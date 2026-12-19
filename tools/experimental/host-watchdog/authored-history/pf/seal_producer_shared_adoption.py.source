@@ -1,0 +1,211 @@
+"""Seal a binding-only rebase of preserved canonical154 after exact shared E adoption."""
+import ast
+from contextlib import ExitStack
+import difflib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import signal
+import socket
+import subprocess
+import sys
+import time
+from unittest.mock import patch
+
+F = Path(__file__).parent
+B = F / "cooperative-retirement-producer-control-02"
+B8 = F / "cooperative-retirement-bridge-8"
+H = B / "provenance/accepted154-before-shared-adoption/reconstruction-index.json"
+DONE = F / "producer02-shared-adoption-source-completion.json"
+B8_COMPLETION = B8 / "shared-correction-source-completion.json"
+assert sys.argv[1:] in ([], ["--authoring-guard-only"]), "UNREVIEWED_PRODUCER_SEAL_MODE"
+GUARD_ONLY = sys.argv[1:] == ["--authoring-guard-only"]
+if GUARD_ONLY:
+    DONE = F / "producer02-shared-authoring-guard-source-completion.json"
+    B8_COMPLETION = B8 / "shared-authoring-guard-final-source-completion.json"
+sys.path.insert(0, str(B8))
+from authoring_io import open_authoring_target
+C_REVIEW = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-shared-review-02.json")
+C_REVIEW_SHA = "29b7d4055ffaf2b0b2ec5d5b33ff7d2d62cecb3187053274cdd41455acba14dc"
+
+
+def sha(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def save(path, value, exclusive=False):
+    with open_authoring_target(Path(path), exclusive) as stream:
+        stream.write((value if isinstance(value, str) else json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def methods(text):
+    return {(owner.name, node.name): ast.get_source_segment(text, node)
+            for owner in ast.parse(text).body if isinstance(owner, ast.ClassDef)
+            for node in owner.body if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+
+
+assert not DONE.exists(), "SHARED_SOURCE_FINAL_ALREADY_PUBLISHED"
+assert sha(C_REVIEW) == C_REVIEW_SHA and C_REVIEW.stat().st_mode & 0o7777 == 0o400
+assert json.loads((B8 / "control.json").read_text())["authoring_mode"] == (
+    "AUTHORING_GUARD_ONLY" if GUARD_ONLY else "EXPLICIT_CORE_CORRECTION")
+assert json.loads(B8_COMPLETION.read_text())["control_sha256"] == sha(B8 / "control.json")
+assert sha(H) == "c8ebd651f5157ae1e89abbbb48a8da7b0b547704c038e5be2d55703d93af55b0"
+preserved = json.loads(H.read_text())
+old = {row["path"]: row for row in preserved["files"]}
+assert len(old) == 156
+for row in old.values():
+    path = Path(row["origin"])
+    assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"]
+    assert path.stat().st_mode & 0o7777 == 0o400
+for row in preserved["changed_shared_origin_preservation"]:
+    assert sha(Path(row["preserved_origin"])) == row["sha256"]
+assert {p.name for p in (B / "work").iterdir()} == {"producer02-intermediates-01"}
+assert not (F / "cooperative-retirement-producer-control-03").exists()
+unchanged = ["control.py", "job.py", "supervise.py", "nested_launch.py", "producer.init.gradle",
+             "producer_proof.py", "producer-policy.json", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "required-release-contract.json", "scope.json",
+             "cache-copy-inputs.json", "implementation-origins.json", "transform-semantics.json"]
+for name in unchanged:
+    assert sha(B / name) == old[name]["sha256"], "RUNTIME_OR_COLLECTOR_GUARD_CHANGED:" + name
+source = json.loads((B / "source-manifest.json").read_text())["files"]
+assert len(source) == len({row["path"] for row in source}) == 1227
+for row in source:
+    path = Path(row["origin"])
+    assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"]
+predecessor = json.loads((B / "predecessor.json").read_text())
+for path, expected in predecessor["pins"].items():
+    assert sha(path) == expected
+bindings = json.loads((B8 / "binding.json").read_text())
+contract = json.loads((B / "implementation-contract.json").read_text())
+assert contract["bindings"]["code"] == bindings["source_sha256"]
+assert contract["bindings"]["coverage"] == bindings["coverage_sha256"]
+plan = json.loads((B / "plan.json").read_text())
+old_plan = json.loads(Path(old["plan.json"]["origin"]).read_text())
+for key in plan:
+    if key != "gradle_argv":
+        assert plan[key] == old_plan[key]
+differences = [(before, after) for before, after in zip(old_plan["gradle_argv"], plan["gradle_argv"])
+               if before != after]
+assert len(plan["gradle_argv"]) == len(old_plan["gradle_argv"]) and len(differences) == 2
+for before, after in differences:
+    prefix = before.split("=", 1)[0] + "="
+    assert prefix in ("-PcameraRetirementSourceSha256=", "-PcameraRetirementCoverageSha256=")
+    assert after.startswith(prefix)
+fixture_changes = []
+count = same = 0
+for name, row in old.items():
+    if not (name.startswith("test_") and name.endswith(".py")):
+        continue
+    previous = methods(Path(row["origin"]).read_text())
+    current = methods((B / name).read_text())
+    assert previous.keys() == current.keys(), name
+    count += len(previous)
+    for identity in previous:
+        if previous[identity] == current[identity]:
+            same += 1
+        else:
+            assert (name, identity[1]) in {
+                ("test_producer_controls.py", "test_bridge8_exact_composition_and_original_tests_new_build_pins_defaults"),
+                ("test_absent_outputs.py", "test_all68_precursor_fixture_files_and_method_bodies_byte_exact"),
+                ("test_absent_outputs.py", "test_original_runtime_resource_owner_final_protocol_functions_unchanged")}
+            fixture_changes.append({"file": name, "class": identity[0], "method": identity[1],
+                "before_body_sha256": hashlib.sha256(previous[identity].encode()).hexdigest(),
+                "after_body_sha256": hashlib.sha256(current[identity].encode()).hexdigest()})
+assert count == 105 and len(fixture_changes) == 3 and same == 102
+PURE_LOG = B / ("shared-authoring-guard-pure-final.log" if GUARD_ONLY else "shared-adoption-pure-final.log")
+log = PURE_LOG.read_text()
+assert "Ran 105 tests" in log and log.rstrip().endswith("OK")
+for path in B.glob("*.py"):
+    ast.parse(path.read_text())
+changed = ["source-manifest.json", "plan.json", "predecessor.json", "implementation-contract.json",
+           "canonical-state.json", "test_producer_controls.py", "test_absent_outputs.py"]
+delta = []
+for name in changed:
+    delta.extend(difflib.unified_diff(Path(old[name]["origin"]).read_text().splitlines(True),
+                                    (B / name).read_text().splitlines(True),
+                                    fromfile="ACCEPTED154/" + name, tofile="MAINTAINED02/" + name))
+save(B / "delta.patch", "".join(delta))
+save(B / "delta.json", {
+    "state": "SHARED_SOURCE_BINDING_ONLY_ADOPTION_DEFAULT_HOLD",
+    "accepted154_seal": preserved["accepted_seal_sha256"], "accepted154_preservation_sha256": sha(H),
+    "B8_source_completion_sha256": sha(B8_COMPLETION),
+    "CORE02_manual_source_review": {"path": str(C_REVIEW), "sha256": C_REVIEW_SHA},
+    "adoption": predecessor["shared_adoption"], "fixture_body_changes": fixture_changes,
+    "prior105_identities": "UNCHANGED", "prior102_bodies": "BYTE_EXACT", "prior92_identities": "UNCHANGED",
+    "changed": {name: {"before_sha256": old[name]["sha256"], "after_sha256": sha(B / name)} for name in changed},
+    "unchanged_guards": {name: sha(B / name) for name in unchanged},
+    "original71_files_and_bodies": "UNCHANGED_UNRUN",
+    "SDK_seed_full_Host02_runtime_qualification": False, "new_runtime_authority": False})
+records = []
+for directory, directories, files in os.walk(B):
+    directories[:] = sorted(name for name in directories if not (Path(directory) == B and name == "work"))
+    for name in sorted(files):
+        path = Path(directory) / name
+        if path in (B / "control-manifest.json", B / "source-seal.json"):
+            continue
+        assert path.resolve(strict=True) == path and not path.is_symlink()
+        records.append({"path": str(path.relative_to(B)), "sha256": sha(path), "bytes": path.stat().st_size,
+                        "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save(B / "control-manifest.json", {"state": "SOURCE_ONLY_SHARED_BINDING_ADOPTION_HOLD", "files": records})
+output = io.StringIO()
+with ExitStack() as stack:
+    stack.enter_context(patch.dict(sys.modules))
+    stack.enter_context(patch.object(sys, "path", [str(B), *sys.path]))
+    stack.enter_context(patch.object(sys, "argv", [str(B / "control.py"), "check"]))
+    stack.enter_context(patch("sys.stdout", output))
+    for module, names in [(subprocess, ["Popen", "run", "call", "check_call", "check_output"]),
+                          (os, ["system", "fork", "forkpty", "posix_spawn", "posix_spawnp",
+                                "kill", "killpg", "pidfd_open", "execv", "execve", "execvp"]),
+                          (socket, ["socket", "socketpair", "create_connection", "getaddrinfo"]),
+                          (signal, ["pthread_kill", "pidfd_send_signal"])]:
+        for name in names:
+            if hasattr(module, name):
+                stack.enter_context(patch.object(module, name, side_effect=AssertionError("NO_EXTERNAL_ACTION:" + name)))
+    for name in ("control", "job", "producer_proof", "supervise", "nested_launch"):
+        sys.modules.pop(name, None)
+    try:
+        runpy.run_path(str(B / "control.py"), run_name="__main__")
+    except SystemExit as error:
+        assert error.code == 2
+hold = json.loads(output.getvalue())
+assert hold["state"] == "HOLD" and hold["heavy_commands"] == hold["device_commands"] == hold["tests_executed"] == 0
+save(B / "source-seal.json", {
+    "state": "SOURCE_ONLY_SHARED_ADOPTION_DEFAULT_HOLD_PENDING_PARENT_REVIEW",
+    "controls": len(records), "control_manifest_sha256": sha(B / "control-manifest.json"),
+    "source_manifest_sha256": sha(B / "source-manifest.json"), "source_refs": 1227,
+    "source_binding": bindings["source_sha256"], "coverage_binding": bindings["coverage_sha256"],
+    "accepted154_preservation_sha256": sha(H), "accepted154_reconstruction_records": 156,
+    "B8_source_completion_sha256": sha(B8_COMPLETION),
+    "CORE02_manual_source_review": {"path": str(C_REVIEW), "sha256": C_REVIEW_SHA},
+    "delta_sha256": sha(B / "delta.json"), "delta_patch_sha256": sha(B / "delta.patch"),
+    "pure_fixtures": 105, "pure_log_sha256": sha(PURE_LOG),
+    "actual_default_CLI_check": hold, "all_guard_hashes": {name: sha(B / name) for name in unchanged},
+    "original71": "UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+    "collector_policies": "UNCHANGED", "Host02_full_inputs": "UNQUALIFIED_UNKNOWN",
+    "SDK_seed_runtime_JVM_Groovy_Gradle_Test_device_requalification": False,
+    "defaultOFF_min26": "UNCHANGED", "new_runtime_authority": False,
+    "consumed_P01_bytes": "IMMUTABLE_NOT_NEW_SOURCE_QUALIFICATION", "full_dynamic_closure": False})
+for row in records:
+    assert sha(B / row["path"]) == row["sha256"]
+completion = {"state": "SOURCE_ONLY_FSYNCED_READBACK_COMPLETE", "seal_sha256": sha(B / "source-seal.json"),
+              "control_manifest_sha256": sha(B / "control-manifest.json"), "controls": len(records),
+              "source_refs": 1227, "source_binding": bindings["source_sha256"],
+              "coverage_binding": bindings["coverage_sha256"], "pure": 105,
+              "readback_monotonic": time.monotonic(), "runtime_authority": False}
+save(DONE, completion, exclusive=True)
+descriptor = os.open(B, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+try:
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+assert json.loads(DONE.read_text()) == completion
+print(json.dumps({**completion, "completion_sha256": sha(DONE)}, sort_keys=True))

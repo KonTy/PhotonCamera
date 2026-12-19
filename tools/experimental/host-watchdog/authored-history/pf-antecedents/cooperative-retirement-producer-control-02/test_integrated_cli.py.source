@@ -1,0 +1,556 @@
+"""Actual Python CLI/controller/job/proof integration with an in-memory unit boundary.
+
+No systemd/bwrap/JVM/task/copy/advice/kernel action runs. Synthetic output bytes
+exercise proof plumbing, never qualify source/artifacts/tests/runtime readiness.
+"""
+from contextlib import ExitStack
+import copy
+import hashlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import stat
+import subprocess
+import sys
+from types import ModuleType, SimpleNamespace
+import unittest
+from unittest.mock import patch
+import zipfile
+
+B = Path(__file__).parent.resolve()
+NAMES = ("control", "job", "producer_proof", "supervise", "nested_launch", "v3_helpers", "delegation")
+REAL = {name: getattr(Path, name) for name in
+        ("open", "read_text", "read_bytes", "stat", "lstat", "exists", "is_file", "is_dir",
+         "is_symlink", "resolve", "mkdir")}
+REAL_WALK = os.walk
+REAL_ZIP = zipfile.ZipFile
+HISTORY = json.loads(REAL["read_text"](B / "provenance/sealed-producer02/reconstruction-index.json"))
+OLD_SOURCES = {name: REAL["read_bytes"](Path(next(row["origin"] for row in HISTORY["files"]
+               if row["path"] == name + ".py"))) for name in ("control", "job")}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Output(io.BytesIO):
+    def __init__(self, fs, path, text=False):
+        super().__init__()
+        self.fs, self.path, self.text = fs, path, text
+
+    def write(self, data):
+        return super().write(data.encode() if isinstance(data, str) else data)
+
+    def flush(self):
+        if not self.closed:
+            self.fs.put(self.path, self.getvalue())
+
+    def close(self):
+        self.flush()
+        super().close()
+
+    def fileno(self):
+        return 987  # os.fsync is a rejecting/recording test boundary, not a real FD.
+
+
+class MemoryFS:
+    def __init__(self):
+        self.data, self.modes, self.inodes, self.dirs = {}, {}, {}, {B}
+        self.work = B / "work/integrated-mock"
+        self.group = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/"
+                          f"user@{os.getuid()}.service/app.slice/photon-retirement-producer02-integrated-mock.service")
+        self.retired = False
+
+    def scope(self, path):
+        return path == B or path.is_relative_to(B) or any(
+            path == Path(root) or path.is_relative_to(Path(root))
+            for root in ("/fixture", "/proc", "/sys/fs/cgroup"))
+
+    def put(self, path, data, mode=0o600):
+        path = Path(path)
+        self.data[path] = data if isinstance(data, bytes) else data.encode()
+        self.modes[path] = mode
+        self.inodes.setdefault(path, len(self.inodes) + 100)
+        self.dirs.update(path.parents)
+
+    def json(self, path, value):
+        self.put(path, json.dumps(value, sort_keys=True).encode() + b"\n")
+
+    def read(self, path):
+        if path not in self.data:
+            raise FileNotFoundError(str(path))
+        return self.data[path]
+
+    def exists(self, path):
+        if path == self.group and self.retired:
+            return False
+        return path in self.data or path in self.dirs
+
+    def metadata(self, path):
+        if not self.exists(path):
+            raise FileNotFoundError(str(path))
+        mode = (stat.S_IFREG | self.modes[path]) if path in self.data else stat.S_IFDIR | 0o700
+        return SimpleNamespace(st_dev=29 if path == self.group else 1,
+            st_ino=900 if path == self.group else self.inodes.get(path, 2), st_mode=mode,
+            st_uid=os.geteuid(), st_gid=os.getegid(), st_size=len(self.data.get(path, b"")),
+            st_mtime_ns=1, st_ctime_ns=1, st_nlink=1)
+
+    def opened(self, path, mode="r", *args, **kwargs):
+        if "x" in mode and path in self.data:
+            raise FileExistsError(str(path))
+        if any(flag in mode for flag in "wx"):
+            return Output(self, path, "b" not in mode)
+        data = self.read(path)
+        return io.BytesIO(data) if "b" in mode else io.StringIO(data.decode())
+
+    def walk(self, path, *args, **kwargs):
+        if not self.scope(Path(path)):
+            return REAL_WALK(path, *args, **kwargs)
+        path = Path(path)
+        def rows(directory):
+            dirs = sorted(item.name for item in self.dirs if item.parent == directory and item != directory)
+            names = sorted(item.name for item in self.data if item.parent == directory)
+            yield str(directory), dirs, names
+            for name in dirs:
+                yield from rows(directory / name)
+        return rows(path)
+
+    def install(self, stack):
+        for name in ("open", "read_text", "read_bytes", "stat", "lstat", "exists", "is_file", "is_dir",
+                     "is_symlink", "resolve", "mkdir"):
+            def operation(path, *args, _name=name, **kwargs):
+                if not self.scope(path):
+                    return REAL[_name](path, *args, **kwargs)
+                if _name == "open":
+                    return self.opened(path, *args, **kwargs)
+                if _name == "read_text":
+                    return self.read(path).decode()
+                if _name == "read_bytes":
+                    return self.read(path)
+                if _name in ("stat", "lstat"):
+                    return self.metadata(path)
+                if _name == "exists":
+                    return self.exists(path)
+                if _name == "is_file":
+                    return path in self.data
+                if _name == "is_dir":
+                    return self.exists(path) and path not in self.data
+                if _name == "is_symlink":
+                    return False
+                if _name == "resolve":
+                    if kwargs.get("strict") and not self.exists(path):
+                        raise FileNotFoundError(str(path))
+                    return path
+                if _name == "mkdir":
+                    if self.exists(path) and not kwargs.get("exist_ok", False):
+                        raise FileExistsError(str(path))
+                    self.dirs.add(path)
+                    self.dirs.update(path.parents)
+            stack.enter_context(patch.object(Path, name, operation))
+        stack.enter_context(patch.object(os, "walk", self.walk))
+
+
+class Integrated:
+    def __init__(self, scenario="success"):
+        self.scenario, self.fs = scenario, MemoryFS()
+        self.calls, self.gates, self.identities, self.errors = [], [], [], []
+        self.mem = 12 * 1024 ** 3
+        self.unit_live = False
+        self.unit_name = self.fs.group.name
+        self.owner = None
+        self.modules = {}
+        self.prepare()
+
+    def prepare(self):
+        fs = self.fs
+        # Program/policy bytes are the actual canonical source; payloads are explicit fixtures.
+        for name in ("control.py", "job.py", "producer_proof.py", "producer.init.gradle", "plan.json",
+                     "profile.json", "parent-policy.json", "producer-policy.json", "implementation-origins.json",
+                     "transform-semantics.json"):
+            fs.put(B / name, REAL["read_bytes"](B / name))
+        original = json.loads(REAL["read_text"](B / "source-manifest.json"))
+        rows = []
+        for row in original["files"]:
+            origin = Path("/fixture/source") / row["path"]
+            data = ("SYNTHETIC_SOURCE_NOT_JAVA_QUALIFICATION:" + row["path"]).encode()
+            fs.put(origin, data, 0o644)
+            rows.append({**row, "origin": str(origin), "sha256": digest(data), "bytes": len(data), "mode": "0644"})
+        fs.json(B / "source-manifest.json", {"files": rows})
+        self.external_bytes = self.archive({"fixture.txt": b"SYNTHETIC_EXTERNAL"})
+        origin = Path("/fixture/cache/external.jar")
+        fs.put(origin, self.external_bytes)
+        fs.json(B / "cache-copy-inputs.json", {"files": [{
+            "path": str(origin), "destination": "gradle/fixture/external.jar",
+            "bytes": len(self.external_bytes), "sha256": digest(self.external_bytes), "mode": "0600"}]})
+        fs.put(Path("/fixture/reference"), b"fixture reference")
+        fs.json(B / "predecessor.json", {"pins": {"/fixture/reference": digest(b"fixture reference")}})
+        listed = [{"path": str(path.relative_to(B)), "sha256": digest(data), "bytes": len(data),
+                   "mode": f"{fs.modes[path]:04o}"} for path, data in list(fs.data.items())
+                  if path.is_relative_to(B)]
+        fs.json(B / "control-manifest.json", {"files": listed})
+        fs.put(Path("/proc/sys/kernel/random/boot_id"), b"mock-boot\n")
+        fs.put(Path("/proc/self/cgroup"), ("0::/" + str(fs.group.relative_to("/sys/fs/cgroup")) + "\n").encode())
+        fs.put(Path("/proc/self/mountinfo"),
+               f"1 0 0:1 / / ro - mock mock ro\n2 1 0:2 / {fs.work} rw - mock mock rw\n"
+               f"3 2 0:3 / {fs.work}/source ro - mock mock ro\n")
+        manager = fs.group.parent.parent
+        fs.put(manager / "cgroup.controllers", b"cpu cpuset memory pids\n")
+        fs.put(manager / "cpuset.cpus.effective", b"0-1\n")
+        for name, value in (("memory.max", "4294967296"), ("memory.swap.max", "0"),
+                            ("pids.max", "256"), ("cpuset.cpus.effective", "0-1")):
+            fs.put(fs.group / name, value.encode())
+        fs.json(Path("/fixture/host-repair.json"), {
+            "state": "HOST_REPAIR_ACCEPTED", "issuer_session": "a8f018da-272c-4a44-a8e9-7273d301d94a",
+            "independently_verified": True, "boot_id": "mock-boot"})
+        self.release = {"state": "RELEASED_UNIT_INTERMEDIATE_PRODUCERS_ONLY",
+            "issuer_session": "a8f018da-272c-4a44-a8e9-7273d301d94a", "mode": "produce",
+            "producer_authority": True, "private_cache_setup_authority": True,
+            **{name: True for name in ("java_compile_authority", "kotlin_compile_authority",
+                "unit_resource_archive_authority", "selected_artifact_transform_authority",
+                "aapt2_resource_authority", "jdk_image_transform_authority")},
+            **{name: False for name in ("test_authority", "discovery_authority", "complete_dynamic_closure_claim",
+                "native_authority", "package_authority", "device_authority")},
+            "boot_id": "mock-boot", "memory_max_bytes": 4294967296, "swap_max_bytes": 0,
+            "cpus": [0, 1], "nice": 19, "pids_max": 256, "whole_clock_seconds": 1800,
+            "deadline_monotonic": 2700, "release_id": "integrated-mock",
+            "host_repair_acceptance_path": "/fixture/host-repair.json",
+            "host_repair_acceptance_sha256": digest(fs.read(Path("/fixture/host-repair.json")))}
+        for field, name in (("source_manifest_sha256", "source-manifest.json"),
+            ("control_manifest_sha256", "control-manifest.json"), ("plan_sha256", "plan.json"),
+            ("profile_sha256", "profile.json"), ("cache_copy_manifest_sha256", "cache-copy-inputs.json"),
+            ("parent_policy_sha256", "parent-policy.json"), ("producer_policy_sha256", "producer-policy.json"),
+            ("implementation_origins_sha256", "implementation-origins.json"),
+            ("transform_semantics_sha256", "transform-semantics.json")):
+            self.release[field] = digest(fs.read(B / name))
+        fs.json(Path("/fixture/release.json"), self.release)
+
+    @staticmethod
+    def archive(entries):
+        stream = io.BytesIO()
+        with REAL_ZIP(stream, "w") as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+        return stream.getvalue()
+
+    def instrument(self):
+        control = importlib.import_module("control")
+        if self.modules.get("control") is control:
+            return
+        self.modules["control"] = control
+        actual_check, actual_pre = control.check, control.pre_popen
+        def checked():
+            job = sys.modules.get("job")
+            if job is None and getattr(sys.modules["__main__"], "__file__", None) == str(B / "job.py"):
+                job = sys.modules["__main__"]
+            if job is not None:
+                self.assert_identity(job.control is control, "job/control")
+                job.copy_input = self.copy_fixture
+            self.calls.append("actual_check")
+            return actual_check()
+        def gated(work, reserve):
+            self.gates.append(reserve)
+            self.assert_identity(control.ACTIVE_WORK == work and control.ACTIVE_BUDGET_SHA is not None,
+                                 "immutable-budget-state")
+            return actual_pre(work, reserve)
+        control.check, control.pre_popen = checked, gated
+
+    def assert_identity(self, value, label):
+        if not value:
+            raise AssertionError("INTEGRATED_IDENTITY:" + label)
+        self.identities.append(label)
+
+    def delegation(self, *args, **kwargs):
+        self.instrument()
+        return {"state": "AVAILABLE", "hierarchy": [
+            {"path": str(self.fs.group.parent.parent)}, {"path": str(self.fs.group.parent)}]}
+
+    def systemctl(self, argv, **kwargs):
+        if argv[:2] == ["systemctl", "show"]:
+            values = {"DelegateControllers": "cpu cpuset memory pids",
+                      "ControlGroup": "/" + str(self.fs.group.parent.parent.relative_to("/sys/fs/cgroup"))}
+        elif argv[:3] == ["systemctl", "--user", "show"]:
+            values = self.owner["actual_unit"] if self.unit_live else {
+                "LoadState": "not-found", "ActiveState": "inactive", "SubState": "dead",
+                "InvocationID": "", "ControlGroup": "", "ExecMainPID": "0"}
+        else:
+            raise AssertionError("UNEXPECTED_COMMAND:" + repr(argv))
+        return SimpleNamespace(returncode=0, stdout="".join(f"{key}={value}\n" for key, value in values.items()))
+
+    def copy_fixture(self, work, item, source_key="origin", destination_key="path"):
+        control = sys.modules["control"]
+        control.remaining(work, 160)
+        self.fs.put(work / item[destination_key], self.fs.read(Path(item[source_key])), int(item["mode"], 8))
+        if destination_key == "destination" and self.scenario == "fresh9":
+            self.mem = 8 * 1024 ** 3
+        if destination_key == "destination" and self.scenario == "budget":
+            budget = json.loads(self.fs.read(work / "attempt-budget.json"))
+            budget["deadline_monotonic"] += 1
+            self.fs.json(work / "attempt-budget.json", budget)
+
+    def gradle_fixture(self):
+        control, job, proof = (importlib.import_module(name) for name in ("control", "job", "producer_proof"))
+        self.assert_identity(job is sys.modules["__main__"], "job-cli-is-imported-job")
+        self.assert_identity(proof.control is control and job.control is control, "proof/shared-control")
+        for module, name in ((job, "hash_selected_artifacts"), (job, "validate_mounts"),
+                             (proof, "validate_production"), (proof, "hash_producer_evidence")):
+            function = getattr(module, name)
+            def called(*args, _name=name, _function=function, **kwargs):
+                self.calls.append(_name)
+                return _function(*args, **kwargs)
+            setattr(module, name, called)
+        # Zip parsing is real; only the file-open boundary is redirected into memory.
+        self.stack.enter_context(patch.object(proof.zipfile, "ZipFile",
+            lambda path, *args, **kwargs: REAL_ZIP(io.BytesIO(self.fs.read(Path(path))), *args, **kwargs)))
+        work, fs = self.fs.work, self.fs
+        archive = work / "build/app/unit/apk-for-local-test.ap_"
+        main, tests = work / "build/app/main", work / "build/app/tests"
+        fs.put(archive, self.archive({"AndroidManifest.xml": b"SYNTHETIC", "resources.arsc": b"SYNTHETIC"}))
+        fs.put(main / "Main.class", b"SYNTHETIC_NOT_CLASS_QUALIFICATION")
+        fs.put(tests / "OriginalCases.class", b"SYNTHETIC_NOT_71_EXECUTED_CASES")
+        policy = json.loads(fs.read(B / "producer-policy.json"))
+        origins = json.loads(fs.read(B / "implementation-origins.json"))["archives"]
+        rows, events = [], []
+        for wanted in policy["tasks"]:
+            row = copy.deepcopy(wanted)
+            member = row["implementation_class"].replace(".", "/") + ".class"
+            origin = next(value for value in origins if member in value["classes"])
+            outputs = []
+            if row["path"] == ":app:packageDebugUnitTestForUnitTest":
+                outputs = [str(archive)]
+            if row["path"] == ":app:compileDebugJavaWithJavac":
+                outputs = [str(main)]
+            if row["path"] == ":app:compileDebugUnitTestJavaWithJavac":
+                outputs = [str(tests)]
+            eligible = row.get("absent_output_policy") is not None
+            if eligible:
+                outputs = [str(work / "build" / row["path"].split(":")[1] / "empty" / row["path"].split(":")[-1])]
+            row.update(outputs=outputs, original_action_count=0, shader_source_files=[],
+                implementation_verified=True, implementation={"member": member, "sha256": origin["sha256"],
+                "class_sha256": origin["classes"][member]})
+            event = {"task": row["path"], "outputs": outputs, "executed": True, "noSource": eligible,
+                     "skipped": eligible, "skipMessage": "NO-SOURCE" if eligible else None,
+                     "didWork": False, "failure": None}
+            if eligible:
+                source = {"declares_source_files": True, "gradle_source_files": [],
+                          "kotlin_sources": [] if "Kotlin" in row["path"] else None}
+                event.update(declaredOutputsBefore=outputs, emptySourceEvidence={"before": source, "after": source})
+            rows.append(row)
+            events.append(event)
+        if self.scenario == "graph":
+            rows[0]["type"] = "FOREIGN_TASK_NOT_APPROVED"
+        external = work / "gradle/fixture/external.jar"
+        artifact = {"component": "fixture:external:1", "originalFile": str(external), "artifact": "fixture.jar"}
+        binding = [str(main), str(tests), str(external)]
+        if self.scenario == "required":
+            binding.append(str(work / "build/app/missing-required"))
+        requested = next(view for view in policy["transformed_views"] if
+                         view == {"configuration": "debugUnitTestCompileClasspath", "artifact_type": "android-classes-jar"})
+        report = {"token": control.ACTIVE_BUDGET_SHA, "mode": "produce",
+            "state": "PRODUCERS_FINISHED_BINDINGS_OBSERVED_NOT_CLOSURE", "failure": None,
+            "testsExecuted": 0, "dynamicClosureComplete": False, "excludedTasks": [],
+            "graphState": "EXACT_INTERMEDIATE_PRODUCER_GRAPH", "tasks": rows, "taskEvents": events,
+            "mountInfo": f"1 0 0:1 / / ro - mock mock ro\n2 1 0:2 / {work} rw - mock mock rw\n"
+                         f"3 2 0:3 / {work}/source ro - mock mock ro\n",
+            "unitResourceArchive": str(archive), "bindingFailures": [],
+            "classpathBindings": [{"label": "testDebugUnitTest.classpath", "files": binding},
+                                  {"label": "testDebugUnitTest.testClassesDirs", "files": [str(tests)]}],
+            "configurations": [{"project": ":app", "name": "debugUnitTestCompileClasspath",
+                                "unresolved": [], "externalArtifacts": [artifact, copy.deepcopy(artifact)]}],
+            "transformedArtifacts": [{"project": ":app", "requested": requested, "component": "fixture:external:1",
+                                      "artifact": "fixture.jar", "file": str(external)}]}
+        fs.json(work / "reports/producer-observation.json", report)
+        return SimpleNamespace(wait=lambda **kwargs: 0)
+
+    def unit_fixture(self):
+        fs, control = self.fs, sys.modules["control"]
+        self.assert_identity(control is sys.modules["__main__"], "controller-cli-is-imported-control")
+        budget_sha = digest(fs.read(fs.work / "attempt-budget.json"))
+        self.owner = {"actual_unit": {"LoadState": "loaded", "ActiveState": "active", "SubState": "running",
+            "Description": "Photon retirement immutable budget SHA256 " + budget_sha, "InvocationID": "mock-invocation",
+            "ExecMainPID": "4242", "ExecMainStartTimestampMonotonic": "1000000000",
+            "ControlGroup": "/" + str(fs.group.relative_to("/sys/fs/cgroup"))},
+            "exact_cgroup_path": str(fs.group), "kernel_cgroup_device": 29, "kernel_cgroup_inode": 900,
+            "budget_sha256": budget_sha, "boot_id": "mock-boot", "exec_main_start_ticks": "1"}
+        fs.json(fs.work / "unit-binding.json", self.owner)
+        self.unit_live = True
+        code = 0
+        try:
+            control.pre_popen(fs.work, 120)  # Actual shared gate; supervisor execution itself is mocked.
+            with patch.object(sys, "argv", [str(B / "job.py"), "produce", str(fs.work)]):
+                if self.scenario == "old-job":
+                    self.old_cli("job")
+                else:
+                    runpy.run_path(str(B / "job.py"), run_name="__main__")
+        except BaseException as error:
+            self.errors.append({"type": type(error).__name__, "message": str(error)})
+            code = 2
+        for label in ("before-rehash", "after-rehash"):
+            fs.json(fs.work / ("actual-final-" + label + ".json"), {
+                "state": "CAPTURED_BOUND_COUNTERS", "binding_sha256": digest(fs.read(fs.work / "unit-binding.json")),
+                "kernel_cgroup_device": 29, "kernel_cgroup_inode": 900, "actual": {"path": str(fs.group)},
+                "synthetic_mock_boundary_not_kernel_acceptance": True})
+        fs.json(fs.work / "supervisor-final.json", {
+            "state": "PASS" if code == 0 else "FAIL", "synthetic_mock_boundary_not_supervisor_acceptance": True})
+        self.unit_live, fs.retired = False, True
+        return SimpleNamespace(poll=lambda: code, wait=lambda **kwargs: code)
+
+    def popen(self, argv, **kwargs):
+        if argv[0] == "systemd-run":
+            self.calls.append("mock_unit_boundary")
+            return self.unit_fixture()
+        if argv[0] == "/usr/bin/bwrap" and argv[1] == "--die-with-parent":
+            self.calls.append("mock_gradle_boundary")
+            return self.gradle_fixture()
+        raise AssertionError("UNEXPECTED_POPEN:" + repr(argv))
+
+    @staticmethod
+    def old_cli(name):
+        source = OLD_SOURCES[name]
+        module = ModuleType("__main__")
+        module.__file__ = str(B / (name + ".py"))
+        with patch.dict(sys.modules, {"__main__": module}):
+            exec(compile(source, module.__file__, "exec"), module.__dict__)
+
+    def execute(self, *, released=True, mode="produce"):
+        fs = self.fs
+        with ExitStack() as stack:
+            self.stack = stack
+            stack.enter_context(patch.dict(sys.modules))
+            for name in NAMES:
+                sys.modules.pop(name, None)
+            stack.enter_context(patch.object(sys, "path", [str(B), *sys.path]))
+            helper = importlib.import_module("v3_helpers")
+            delegation = importlib.import_module("delegation")
+            helper.write = lambda path, value, **kwargs: fs.json(path, value)
+            helper.available_bytes = lambda: self.mem
+            delegation.delegation_report = self.delegation
+            fs.install(stack)
+            stack.enter_context(patch.object(subprocess, "Popen", self.popen))
+            stack.enter_context(patch.object(subprocess, "run", self.systemctl))
+            stack.enter_context(patch("time.monotonic", return_value=1000.0))
+            stack.enter_context(patch.object(os, "fsync"))
+            stack.enter_context(patch.object(os, "sched_getaffinity", return_value={0, 1}))
+            stack.enter_context(patch.object(os, "getpriority", return_value=19))
+            for name in ("open", "posix_fadvise", "execvpe", "kill"):
+                stack.enter_context(patch.object(os, name, side_effect=AssertionError("NO_REAL_" + name)))
+            argv = [str(B / "control.py"), mode]
+            if released:
+                argv += ["--release", "/fixture/release.json", "--release-sha256",
+                         digest(fs.read(Path("/fixture/release.json")))]
+            output = io.StringIO()
+            stack.enter_context(patch("sys.stdout", output))
+            stack.enter_context(patch.object(sys, "argv", argv))
+            try:
+                if self.scenario == "old-control":
+                    self.old_cli("control")
+                else:
+                    runpy.run_path(str(B / "control.py"), run_name="__main__")
+            except SystemExit as error:
+                self.exit = error.code
+            self.console = json.loads(output.getvalue())
+        return self
+
+
+class IntegratedCliFixtures(unittest.TestCase):
+    def test_actual_cli_job_shared_helpers_and_output_proof_success_with_mock_unit_only(self):
+        result = Integrated().execute()
+        self.assertEqual(result.exit, 0, (result.console, result.errors))
+        self.assertEqual(result.gates, [60, 120, 100])
+        self.assertEqual(result.errors, [])
+        self.assertIn("controller-cli-is-imported-control", result.identities)
+        self.assertIn("job-cli-is-imported-job", result.identities)
+        self.assertIn("proof/shared-control", result.identities)
+        for name in ("validate_production", "hash_selected_artifacts", "validate_mounts", "hash_producer_evidence"):
+            self.assertIn(name, result.calls)
+        proof = json.loads(result.fs.read(result.fs.work / "producer-output-bindings.json"))
+        self.assertEqual(proof["unresolved"], [])
+        self.assertEqual(sum(row.get("produced") is False for row in proof["outputs"]), 5)
+        originals = json.loads(result.fs.read(result.fs.work / "selected-artifact-hashes.json"))
+        self.assertEqual((originals["occurrence_count"], originals["repeated_occurrences"]), (2, 1))
+        final = json.loads(result.fs.read(result.fs.work / "final.json"))
+        self.assertEqual(final["task_completion_events"], 59)
+        self.assertEqual(final["task_action_count"], "UNKNOWN")
+        self.assertFalse(final["dynamic_closure_complete"])
+        self.assertTrue(not (B / "work").exists() or
+                        {path.name for path in (B / "work").iterdir()} == {"producer02-intermediates-01"})
+
+    def test_actual_cli_without_release_refuses_before_unit_or_private_setup(self):
+        result = Integrated().execute(released=False)
+        self.assertEqual(result.exit, 2)
+        self.assertEqual(result.calls, [])
+        self.assertFalse(result.fs.exists(result.fs.work))
+
+    def test_actual_cli_check_is_default_hold_without_private_setup(self):
+        result = Integrated().execute(released=False, mode="check")
+        self.assertEqual(result.exit, 2)
+        self.assertEqual(result.console["state"], "HOLD")
+        self.assertFalse(result.console["dynamic_closure_complete"])
+        self.assertEqual(result.calls, [])
+        self.assertFalse(result.fs.exists(result.fs.work))
+
+    def test_actual_cli_wrong_graph_and_missing_required_classpath_fail_integrated(self):
+        for scenario in ("graph", "required"):
+            with self.subTest(scenario=scenario):
+                result = Integrated(scenario).execute()
+                self.assertEqual(result.exit, 2, result.console)
+                self.assertTrue(result.errors)
+                self.assertNotIn(result.fs.work / "final.json", result.fs.data)
+                if scenario == "required":
+                    value = json.loads(result.fs.read(result.fs.work / "producer-output-bindings.json"))
+                    self.assertTrue(any(row.get("state") == "REQUIRED_CLASSPATH_MISSING" for row in value["unresolved"]))
+
+    def test_actual_shared_clock_and_fresh9_guards_refuse_before_mock_gradle(self):
+        for scenario in ("budget", "fresh9"):
+            with self.subTest(scenario=scenario):
+                result = Integrated(scenario).execute()
+                self.assertEqual(result.exit, 2, result.console)
+                self.assertNotIn("mock_gradle_boundary", result.calls)
+                self.assertTrue(result.errors)
+
+    def test_actual_cli_refuses_preexisting_different_canonical_module(self):
+        for name in ("control", "job"):
+            with self.subTest(name=name), patch.dict(sys.modules), \
+                    patch.object(sys, "path", [str(B), *sys.path]), patch.object(subprocess, "Popen") as popen:
+                sys.modules[name] = SimpleNamespace(stale_identity=True)
+                with self.assertRaisesRegex(RuntimeError, "DUPLICATE_"):
+                    runpy.run_path(str(B / (name + ".py")), run_name="__main__")
+                popen.assert_not_called()
+
+    def test_preserved_old_cli_identities_fail_same_integrated_mock_flow(self):
+        for scenario, expected in (("old-control", "controller-cli-is-imported-control"),
+                                   ("old-job", "job-cli-is-imported-job")):
+            with self.subTest(scenario=scenario):
+                result = Integrated(scenario).execute()
+                self.assertEqual(result.exit, 2)
+                errors = result.errors or json.loads(result.fs.read(result.fs.work / "controller-final.json"))["errors"]
+                self.assertTrue(any(expected in row["message"] for row in errors), errors)
+                self.assertNotIn(result.fs.work / "producer-output-bindings.json", result.fs.data)
+
+    def test_supervisor_and_nested_cli_imports_share_one_control_before_any_action(self):
+        for name in ("supervise", "nested_launch"):
+            with self.subTest(name=name), patch.dict(sys.modules), \
+                    patch.object(sys, "path", [str(B), *sys.path]), \
+                    patch.object(sys, "argv", [str(B / (name + ".py"))]), \
+                    patch.object(subprocess, "Popen") as popen, patch.object(os, "execvpe") as execute:
+                for alias in NAMES:
+                    sys.modules.pop(alias, None)
+                module = ModuleType("__main__")
+                module.__file__ = str(B / (name + ".py"))
+                with patch.dict(sys.modules, {"__main__": module}):
+                    with self.assertRaises((IndexError, SystemExit)):
+                        exec(compile(REAL["read_bytes"](Path(module.__file__)), module.__file__, "exec"), module.__dict__)
+                    control = importlib.import_module("control")
+                    self.assertIs(module.control, control)
+                    if name == "supervise":
+                        self.assertIs(module.remaining.__globals__, control.__dict__)
+                    else:
+                        self.assertIs(module.job.control, control)
+                popen.assert_not_called()
+                execute.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

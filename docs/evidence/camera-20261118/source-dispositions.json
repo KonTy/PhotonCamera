@@ -1,0 +1,1119 @@
+{
+  "scope": "FINITE_85_CANDIDATE_SEMANTIC_REVIEW_AND_CONCRETE_EMBEDDED_SOURCE_CLOSURE",
+  "notAnExecutionOrDeletionGrant": true,
+  "comparison": [
+    "Read candidate AST definitions, embedded Python and explicit source references without imports or execution.",
+    "Compared maintained operators/current canonical helpers and prior authored-history/36-file recovery.",
+    "A byte or AST difference alone is not the preservation criterion; missing algorithm/fixture roles and actual source dependencies are.",
+    "Only observer16 and selected250/255/257/262 embedded programs were followed; imported SDK/compiler/library bodies and all generated-file census were excluded."
+  ],
+  "decisions": [
+    {
+      "originalName": "advance-camera-controller.py",
+      "originalSha256": "fc763b7819ddc817b057513d8f0340f81a62970408fea1a5f48b80aa19ee75a9",
+      "originalBytes": 197087,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/advance-camera-controller.py.source",
+      "canonicalSha256": "fea9c1817e10882a8f9f7e542bbec5026a08a8ac10ef3c2655e87028526e6c68",
+      "canonicalBytes": 196999,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "controller-ownership-and-admission",
+      "reason": "Missing native/compiler role binding, owned terminal/freeze accounting, package cardinality and independent post-return audit, with corresponding negative fixtures; no equivalent core exists in maintained operators or prior recovery."
+    },
+    {
+      "originalName": "advance-camera-helper.py",
+      "originalSha256": "f7f0eb7dbfd7612c4e0c22655fe32205392f78b89e27a79a141b3906d6450b7d",
+      "originalBytes": 212523,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/advance-camera-helper.py.source",
+      "canonicalSha256": "e662fafa30ab99ce2689c48fadf6173adcad6580ee2ab041ecf435a54e473919",
+      "canonicalBytes": 212389,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "controller-ownership-and-admission",
+      "reason": "Missing native/compiler role binding, owned terminal/freeze accounting, package cardinality and independent post-return audit, with corresponding negative fixtures; no equivalent core exists in maintained operators or prior recovery."
+    },
+    {
+      "originalName": "audit-current-apv.py",
+      "originalSha256": "cc384be283d6e09f6627c70aab43aa0f7375b9886a978a3a64f9229eb86b8627",
+      "originalBytes": 7087,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/audit-current-apv.py.source",
+      "canonicalSha256": "cc384be283d6e09f6627c70aab43aa0f7375b9886a978a3a64f9229eb86b8627",
+      "canonicalBytes": 7087,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "retained-apv-and-native-metadata",
+      "reason": "Missing bounded ar/ELF and MCRAW parsing, APV sample-table/FLAC/gyro interpretation, whole-video source-clock reconciliation and sustained Android muxer model; canonical ffprobe/bitrate analysis does not implement these checks."
+    },
+    {
+      "originalName": "audit-test-app-retirement-data.py",
+      "originalSha256": "6f24d4b2a467e3e2816f7275815a1b89831e2538ac4ab23eef5828cf91b44a9d",
+      "originalBytes": 9243,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/audit-test-app-retirement-data.py.source",
+      "canonicalSha256": "058f245881f8ea1f5f7b3806c64c9a77c4e6afb8bc0b9e001f497c48240d23c2",
+      "canonicalBytes": 9221,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "preserved-test-app-data-semantics",
+      "reason": "Missing hash-bookended object and typed SharedPreferences/set comparison across canonical/test packages; opaque snapshot preservation alone does not establish semantic migration coverage."
+    },
+    {
+      "originalName": "camera-boundary251-blocked-author-source.py",
+      "originalSha256": "0796dbc45d0313dae4946531ce782b1b441a4cd0c7f1e6c550ba1d4c60262867",
+      "originalBytes": 15795,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary251-blocked-owner-source.py",
+      "originalSha256": "baebcf2d1cef3e2ab60e0f038f12448a5d397649700e4d4a73f6788c80bc95f8",
+      "originalBytes": 14062,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary252-withdrawn-author-source.py",
+      "originalSha256": "a61135cf20f88b44c3a16d0332096319982be43585f2121287b0b060b451fbf5",
+      "originalBytes": 18097,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary252-withdrawn-fixture-source.py",
+      "originalSha256": "b0ee6c5113cf50d5a30dc10b0b9c3fcb57747632e45986b82bc7de673f04386e",
+      "originalBytes": 11029,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary252-withdrawn-owner-source.py",
+      "originalSha256": "5e81418a3933ed2f9f9e4e78c1861acdd300c57e7d78cb8bca326666c7a15557",
+      "originalBytes": 15547,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary253-blocked-author-source.py",
+      "originalSha256": "0ef1df013c134defbb8245d292693fce6306f867c25f2b579eb58715153b16dc",
+      "originalBytes": 19927,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary253-blocked-fixture-source.py",
+      "originalSha256": "2500bd0b886f41c53cfb91d39d0c7ca39d562c906a0e5ed3e0cec2fb690441b7",
+      "originalBytes": 15127,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary253-blocked-owner-source.py",
+      "originalSha256": "a8f27cd85539ed5af089b9fda9c62498da93653b33abe458d3949e6737891b9f",
+      "originalBytes": 18090,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary254-withdrawn-author-source.py",
+      "originalSha256": "58924ef8d854de04eb706337cdc381d179c0c5d8fa799916606d6ca0612b753f",
+      "originalBytes": 21575,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary254-withdrawn-fixture-source.py",
+      "originalSha256": "a095725fa579a38d5750b5b63f8fc8f6b37f65bd813dec91af7f1cbfbe84b265",
+      "originalBytes": 19209,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-boundary254-withdrawn-owner-source.py",
+      "originalSha256": "57b0289044232c2ba7825cdb8de3a3671120be1ed46d3e457e940015fd5c96bc",
+      "originalBytes": 19904,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "251-254 blocked/withdrawn producer, owner or fixture antecedent. Final retained boundary owner/108-case fixture keeps independent checks, failed-owner nonpromotion, mixed-input persistence and all-check dispatch; final emitted255 source is preserved as a code-only delta. Historical pins and original rejected outcomes are not replayed or promoted.",
+      "representedBy": [
+        "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+        "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "camera-census-handback-checks.py",
+      "originalSha256": "f9dd3d9bec6cbb98fdaf14a5e3f727bc0987443117e05b087e1cbbdfb9d8109a",
+      "originalBytes": 21960,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/camera-census-handback-checks.py.source",
+      "canonicalSha256": "46049a2cc4fdd79dea23725da942a841c3ffc2847b2044e9c84b68cf0680b9f6",
+      "canonicalBytes": 21950,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "camera-phone-retirement-census.py",
+      "originalSha256": "afd3b3491282a8918f470953196b99a06dc5b001cbd5210e3d824374263614eb",
+      "originalBytes": 6980,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/camera-phone-retirement-census.py.source",
+      "canonicalSha256": "af8065143573cf7f3fd357bc007160681f2627a0a3a7dd6c4cbc5433210faaf4",
+      "canonicalBytes": 6972,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "camera-sdr459-baseline.py",
+      "originalSha256": "45a715bbe4ec28a419f4334133f6e9b8ab2aaf118dc81599ec9330e112c424e7",
+      "originalBytes": 3143,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Version/snapshot-specific baseline or install/delivery receipt binder. Maintained preservation/matrix restoration and now retained ordinary/APV delivery enforce identity, grants, preserved bytes and retirement; fixed historical tuple supplies no new general algorithm.",
+      "representedBy": [
+        "tools/video-lab/operators/preserve-current-camera-captures.py",
+        "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+        "deliver-camera-basics.py.source"
+      ]
+    },
+    {
+      "originalName": "camera_gate_readiness.py",
+      "originalSha256": "ee937d7852ff5476d69ba442acd6742cf614a07954c9d09288e30247a7d145f1",
+      "originalBytes": 3694,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/camera_gate_readiness.py.source",
+      "canonicalSha256": "ee937d7852ff5476d69ba442acd6742cf614a07954c9d09288e30247a7d145f1",
+      "canonicalBytes": 3694,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "controller-ownership-and-admission",
+      "reason": "Missing native/compiler role binding, owned terminal/freeze accounting, package cardinality and independent post-return audit, with corresponding negative fixtures; no equivalent core exists in maintained operators or prior recovery."
+    },
+    {
+      "originalName": "camera_observation_freezer.py",
+      "originalSha256": "e9ab28fcee106ebbbfe750c4a2c32e1b71102f87f8eb1fc36b751ee060a25fca",
+      "originalBytes": 21324,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/camera_observation_freezer.py.source",
+      "canonicalSha256": "e9ab28fcee106ebbbfe750c4a2c32e1b71102f87f8eb1fc36b751ee060a25fca",
+      "canonicalBytes": 21324,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "controller-ownership-and-admission",
+      "reason": "Missing native/compiler role binding, owned terminal/freeze accounting, package cardinality and independent post-return audit, with corresponding negative fixtures; no equivalent core exists in maintained operators or prior recovery."
+    },
+    {
+      "originalName": "check-camera-capture-deadline-source.py",
+      "originalSha256": "ad8b4a1878636f5c91eeb88ce04e9bdd398c1f9b5b5bbd476c7ffacc211bdc7b",
+      "originalBytes": 6791,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/check-camera-capture-deadline-source.py.source",
+      "canonicalSha256": "ad8b4a1878636f5c91eeb88ce04e9bdd398c1f9b5b5bbd476c7ffacc211bdc7b",
+      "canonicalBytes": 6791,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "capture-observer-negative-regressions",
+      "reason": "Missing sustained/nested-read/decode/parse deadline counterexamples and APV lifecycle failure isolation; retained observer implements the corrected logic but does not contain these fixtures."
+    },
+    {
+      "originalName": "check-camera-compile-post-return.py",
+      "originalSha256": "4f74dc7198e5793f31f43644d9e42a72c6580ba1ccaa60b29ac3f50e18ae58a2",
+      "originalBytes": 6050,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/check-camera-compile-post-return.py.source",
+      "canonicalSha256": "99e82b046df935732de6f8da3624d090c3f6b618f3d58d01bdf0e983b4e681ae",
+      "canonicalBytes": 6040,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "controller-ownership-and-admission",
+      "reason": "Missing native/compiler role binding, owned terminal/freeze accounting, package cardinality and independent post-return audit, with corresponding negative fixtures; no equivalent core exists in maintained operators or prior recovery."
+    },
+    {
+      "originalName": "check-camera-compile248-failed.py",
+      "originalSha256": "ef31e809465457aa67e4b7a0f41840423c6ce69a2ee8fe3fcb4de1cefab4cdd3",
+      "originalBytes": 8247,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Specific failed248 or earlier249 compile ownership wrappers: final retained compile owner plus independent generic post-return checker supersede their process/input/native/class/cgroup audits. Fixed PID/unit, prior class counts and failure-specific tuple assertions are historical bindings, not a missing compile implementation.",
+      "representedBy": [
+        "run-camera-compile-complete.py.source",
+        "check-camera-compile-post-return.py.source"
+      ]
+    },
+    {
+      "originalName": "check-camera-compile249-post-return.py",
+      "originalSha256": "8126a940560f5eb31e84688e74ca8bf1fbc34bfb36b2ce377c0129840419d25a",
+      "originalBytes": 3888,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Specific failed248 or earlier249 compile ownership wrappers: final retained compile owner plus independent generic post-return checker supersede their process/input/native/class/cgroup audits. Fixed PID/unit, prior class counts and failure-specific tuple assertions are historical bindings, not a missing compile implementation.",
+      "representedBy": [
+        "run-camera-compile-complete.py.source",
+        "check-camera-compile-post-return.py.source"
+      ]
+    },
+    {
+      "originalName": "check-camera-sustained-source.py",
+      "originalSha256": "da5cbff62e5225b926fa17ec58a4fd3f50d19622329b477bf89b0f246f843d63",
+      "originalBytes": 8469,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/check-camera-sustained-source.py.source",
+      "canonicalSha256": "da5cbff62e5225b926fa17ec58a4fd3f50d19622329b477bf89b0f246f843d63",
+      "canonicalBytes": 8469,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "capture-observer-negative-regressions",
+      "reason": "Missing sustained/nested-read/decode/parse deadline counterexamples and APV lifecycle failure isolation; retained observer implements the corrected logic but does not contain these fixtures."
+    },
+    {
+      "originalName": "deliver-camera-basics.py",
+      "originalSha256": "3a3fc8e5261866d97eabf582c7b13b2d8ab688c71b7dda64c2ce4c04f6e7c46c",
+      "originalBytes": 6767,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/deliver-camera-basics.py.source",
+      "canonicalSha256": "f5f3fe5fe340225134d2a2be09c48c47b8bda7ac24451d85651e40f2b95eaee5",
+      "canonicalBytes": 6701,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "delivery-preservation-and-restoration",
+      "reason": "Missing integrated signer/UID/grants/data-preservation delivery and post-install restoration logic for the distinct ordinary and APV paths, not present in the recording matrix."
+    },
+    {
+      "originalName": "deliver-camera.py",
+      "originalSha256": "b812a3b47ed398ae2ed775d09624ad40a8526964ed6020cc097e6dac2ac5f205",
+      "originalBytes": 25578,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/deliver-camera.py.source",
+      "canonicalSha256": "b91ca25f1db84c35c3043f5de318c62a7233bbd22ba0b34683f745515297e939",
+      "canonicalBytes": 25536,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "delivery-preservation-and-restoration",
+      "reason": "Missing integrated signer/UID/grants/data-preservation delivery and post-install restoration logic for the distinct ordinary and APV paths, not present in the recording matrix."
+    },
+    {
+      "originalName": "inspect-mcraw-27232.py",
+      "originalSha256": "b73200fe751f3036f76802147121ef694d9c6f6741d60045edfd865753f7335a",
+      "originalBytes": 7274,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/inspect-mcraw-27232.py.source",
+      "canonicalSha256": "53ccf49f8695ae4162aafd576b78760abeba76c38fee197f9a4f1410dbe6c58e",
+      "canonicalBytes": 7263,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "retained-apv-and-native-metadata",
+      "reason": "Missing bounded ar/ELF and MCRAW parsing, APV sample-table/FLAC/gyro interpretation, whole-video source-clock reconciliation and sustained Android muxer model; canonical ffprobe/bitrate analysis does not implement these checks."
+    },
+    {
+      "originalName": "inspect-native-archive-identities.py",
+      "originalSha256": "6e0a31f365b92c59faed511ee82e8601b6144c1937f122d020ad8d9441be2291",
+      "originalBytes": 5785,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/inspect-native-archive-identities.py.source",
+      "canonicalSha256": "a6e744e2de807ef99b9914fa2dc5d63b35a5025b4e60b0450ea8a33f2facdfe6",
+      "canonicalBytes": 5775,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "retained-apv-and-native-metadata",
+      "reason": "Missing bounded ar/ELF and MCRAW parsing, APV sample-table/FLAC/gyro interpretation, whole-video source-clock reconciliation and sustained Android muxer model; canonical ffprobe/bitrate analysis does not implement these checks."
+    },
+    {
+      "originalName": "inspect-retained-apv-tables.py",
+      "originalSha256": "e11eeeb2a1f80df2d2adf7e8912b886e2c4f27dfa42865f7173a7eeac0f9126c",
+      "originalBytes": 14272,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/inspect-retained-apv-tables.py.source",
+      "canonicalSha256": "414bec9e6ad911e02ea2e80dd93477353d1b0e4303386d7f51ba327897b63dd9",
+      "canonicalBytes": 14261,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "retained-apv-and-native-metadata",
+      "reason": "Missing bounded ar/ELF and MCRAW parsing, APV sample-table/FLAC/gyro interpretation, whole-video source-clock reconciliation and sustained Android muxer model; canonical ffprobe/bitrate analysis does not implement these checks."
+    },
+    {
+      "originalName": "install-camera-basics-27250.py",
+      "originalSha256": "f7a5b3da93ba9c2d5dce879c188f91c1727484dfbfb909a948fbec2a13065737",
+      "originalBytes": 3069,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Version/snapshot-specific baseline or install/delivery receipt binder. Maintained preservation/matrix restoration and now retained ordinary/APV delivery enforce identity, grants, preserved bytes and retirement; fixed historical tuple supplies no new general algorithm.",
+      "representedBy": [
+        "tools/video-lab/operators/preserve-current-camera-captures.py",
+        "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+        "deliver-camera-basics.py.source"
+      ]
+    },
+    {
+      "originalName": "investigate-apv-muxer-timestamps.py",
+      "originalSha256": "9f98810fc1fa0849448f548a879dc1f8f87158c739ecbc213e5c4ce198dd3c05",
+      "originalBytes": 4368,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/investigate-apv-muxer-timestamps.py.source",
+      "canonicalSha256": "9f98810fc1fa0849448f548a879dc1f8f87158c739ecbc213e5c4ce198dd3c05",
+      "canonicalBytes": 4368,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "retained-apv-and-native-metadata",
+      "reason": "Missing bounded ar/ELF and MCRAW parsing, APV sample-table/FLAC/gyro interpretation, whole-video source-clock reconciliation and sustained Android muxer model; canonical ffprobe/bitrate analysis does not implement these checks."
+    },
+    {
+      "originalName": "prepare-camera-cadence-compile.py",
+      "originalSha256": "295af9123e0f24aac553e4c1a4779e3b46b73d9b5a7df3068866d401d26824b0",
+      "originalBytes": 23566,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Pinned250/255 assembly recipes primarily transplant frozen source/classpath/native inventories and exact59-task/171-test selections; emitted algorithm deltas are retained separately with frozen runtime data removed. Neither pin transplantation nor author-script replay is a maintained feature.",
+      "representedBy": [
+        "embedded250-entrypoint.patch.source",
+        "embedded255-entrypoint.patch.source"
+      ]
+    },
+    {
+      "originalName": "prepare-camera-cadence-tests.py",
+      "originalSha256": "227860ae6839469278a2a5724c5df2348d988d1aa860d44c333bb34d63b2a497",
+      "originalBytes": 23256,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Pinned250/255 assembly recipes primarily transplant frozen source/classpath/native inventories and exact59-task/171-test selections; emitted algorithm deltas are retained separately with frozen runtime data removed. Neither pin transplantation nor author-script replay is a maintained feature.",
+      "representedBy": [
+        "embedded250-entrypoint.patch.source",
+        "embedded255-entrypoint.patch.source"
+      ]
+    },
+    {
+      "originalName": "prepare-camera-hlg-census.py",
+      "originalSha256": "580898f09d2c878cdc738e20e43d161b4ff2c402c3b46772f660e5441640a361",
+      "originalBytes": 15370,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/prepare-camera-hlg-census.py.source",
+      "canonicalSha256": "c3e27309b8a10d6f8fe7df571b387b8d804de272a62456466722d87f13f086d8",
+      "canonicalBytes": 15348,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "prepare-camera-package-current.py",
+      "originalSha256": "f161e49301cf1bfa89442850efbaa08043bda61b8f9052fd3009551ae7d3d927",
+      "originalBytes": 3283,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/prepare-camera-package-current.py.source",
+      "canonicalSha256": "f161e49301cf1bfa89442850efbaa08043bda61b8f9052fd3009551ae7d3d927",
+      "canonicalBytes": 3283,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "package-owner-and-cardinality",
+      "reason": "Missing APK package-owner adapter and current isolated-checker globals/count fixes; retained boundary owner supplies process guards but not package-output verification or its AST adapters."
+    },
+    {
+      "originalName": "prepare-camera-package.py",
+      "originalSha256": "7eb56feb02f34536f1e8e5f5a3f644c849220ae613cca27ec74f4b38c37433ec",
+      "originalBytes": 17191,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/prepare-camera-package.py.source",
+      "canonicalSha256": "1ab0654d903eba04b4eec5a86d85853b39a4457597483c7b666260088c73bb32",
+      "canonicalBytes": 17181,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "package-owner-and-cardinality",
+      "reason": "Missing APK package-owner adapter and current isolated-checker globals/count fixes; retained boundary owner supplies process guards but not package-output verification or its AST adapters."
+    },
+    {
+      "originalName": "prove-camera-capture-deadline-source.py",
+      "originalSha256": "3f123fe9707b480efec7840d2d4b9ddae43425836de812921311f6a7345910ee",
+      "originalBytes": 8657,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "One-shot source/reverse-edit and pinned evidence-map proof producers. Corrected observer remains in existing recovery; sustained/deadline negative fixtures are now preserved. Reconstructing an obsolete faulty observer or rechecking expired build/class inventories adds no current feature.",
+      "representedBy": [
+        "exercise-camera-apv.py.source",
+        "check-camera-capture-deadline-source.py.source",
+        "check-camera-sustained-source.py.source"
+      ]
+    },
+    {
+      "originalName": "prove-camera-sustained-correction.py",
+      "originalSha256": "febc32ae9b49ed4c11c5150b0b9f2bea898913d7984d846643e670cf0768a8d4",
+      "originalBytes": 10308,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "One-shot source/reverse-edit and pinned evidence-map proof producers. Corrected observer remains in existing recovery; sustained/deadline negative fixtures are now preserved. Reconstructing an obsolete faulty observer or rechecking expired build/class inventories adds no current feature.",
+      "representedBy": [
+        "exercise-camera-apv.py.source",
+        "check-camera-capture-deadline-source.py.source",
+        "check-camera-sustained-source.py.source"
+      ]
+    },
+    {
+      "originalName": "prove-camera-sustained-reversal.py",
+      "originalSha256": "e0fbd171aea5172aadd4e1e1aa16292fbe4a4e8f4c58a899f71db4c8930de062",
+      "originalBytes": 5923,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "One-shot source/reverse-edit and pinned evidence-map proof producers. Corrected observer remains in existing recovery; sustained/deadline negative fixtures are now preserved. Reconstructing an obsolete faulty observer or rechecking expired build/class inventories adds no current feature.",
+      "representedBy": [
+        "exercise-camera-apv.py.source",
+        "check-camera-capture-deadline-source.py.source",
+        "check-camera-sustained-source.py.source"
+      ]
+    },
+    {
+      "originalName": "qualify-camera-hdr-bitrate-policy.py",
+      "originalSha256": "6511f193e4c73b2cc0eb4d07903ac2cdbe4e5b7a0320071f904d4d2546770459",
+      "originalBytes": 6599,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/qualify-camera-hdr-bitrate-policy.py.source",
+      "canonicalSha256": "e22d52a78847e0e37f17a474219d6fef37b092811e5a07ad2f646ea2fea13e28",
+      "canonicalBytes": 6591,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "historical-row-and-coverage-reconciliation",
+      "reason": "Missing cross-route exact coverage/exclusion accounting and real Fn HDR bitrate-row UI policy checks; analyzer validates individual media but not these route/row sets or original failed outcomes."
+    },
+    {
+      "originalName": "qualify-camera-inspector262-identity-source.py",
+      "originalSha256": "9e461e9b2bb4953b0610019a2058b19340ae66fbf8bf18c7257a5c470659cc7c",
+      "originalBytes": 4068,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/qualify-camera-inspector262-identity-source.py.source",
+      "canonicalSha256": "9e461e9b2bb4953b0610019a2058b19340ae66fbf8bf18c7257a5c470659cc7c",
+      "canonicalBytes": 4068,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "inspection-terminal-identity",
+      "reason": "Missing persisted terminal-inspection identity rebinding and independent external-operator regression; complements already retained inspection operator/core rather than copying their bodies."
+    },
+    {
+      "originalName": "reconcile-eightk-main10-246.py",
+      "originalSha256": "cc8541d60dc0de6bf31691b586ab8914a3c999807d3167f19495833abdc9f5ff",
+      "originalBytes": 5372,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "One-shot ingress/zoom/setting/error/caption or historical Main10 tuple check. Shared UI, recorder-only HDR setter, exact matrix/decode checks and current APV control now represent the underlying functionality; old route/version-specific screenshots and expected-result assertions do not implement a separate feature.",
+      "representedBy": [
+        "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+        "tools/video-lab/operators/run-internal-apv-control.py",
+        "tools/video-lab/operators/reconcile-camera-sdr462.py",
+        "tools/video-lab/analyze.py"
+      ]
+    },
+    {
+      "originalName": "reconcile-main10-delivery254.py",
+      "originalSha256": "64cf65060c786e0c391eaaa6778ddb56b41080f151c551137958b200964afca3",
+      "originalBytes": 5421,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Version/snapshot-specific baseline or install/delivery receipt binder. Maintained preservation/matrix restoration and now retained ordinary/APV delivery enforce identity, grants, preserved bytes and retirement; fixed historical tuple supplies no new general algorithm.",
+      "representedBy": [
+        "tools/video-lab/operators/preserve-current-camera-captures.py",
+        "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+        "deliver-camera-basics.py.source"
+      ]
+    },
+    {
+      "originalName": "reconcile-retained-8k-hdr.py",
+      "originalSha256": "63ca10c039157f08226743b9be0cb91dad9eef991a4180395c5b32f644010bc7",
+      "originalBytes": 3844,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/reconcile-retained-8k-hdr.py.source",
+      "canonicalSha256": "63ca10c039157f08226743b9be0cb91dad9eef991a4180395c5b32f644010bc7",
+      "canonicalBytes": 3844,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "historical-row-and-coverage-reconciliation",
+      "reason": "Missing cross-route exact coverage/exclusion accounting and real Fn HDR bitrate-row UI policy checks; analyzer validates individual media but not these route/row sets or original failed outcomes."
+    },
+    {
+      "originalName": "retire-legacy-probe324.py",
+      "originalSha256": "97d82900f0409474c0bbae8a8db88c758f716c403a1e86a09d6c9ea6e47c3c1d",
+      "originalBytes": 3900,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Consumed exact-package uninstall recipe, not data migration or a reusable cleanup grant. It contributes no independent preservation algorithm; typed cross-package data audit is retained and canonical cleanup/preservation guards remain maintained. No uninstall performed.",
+      "representedBy": [
+        "audit-test-app-retirement-data.py.source",
+        "tools/video-lab/operators/cleanup-phone-test-videos471.py"
+      ]
+    },
+    {
+      "originalName": "run-camera-apv-ingress.py",
+      "originalSha256": "abba579a8c12c7e398aa3710304d00e41835d8276bedcab3667ff193e12105c2",
+      "originalBytes": 5063,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "One-shot ingress/zoom/setting/error/caption or historical Main10 tuple check. Shared UI, recorder-only HDR setter, exact matrix/decode checks and current APV control now represent the underlying functionality; old route/version-specific screenshots and expected-result assertions do not implement a separate feature.",
+      "representedBy": [
+        "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+        "tools/video-lab/operators/run-internal-apv-control.py",
+        "tools/video-lab/operators/reconcile-camera-sdr462.py",
+        "tools/video-lab/analyze.py"
+      ]
+    },
+    {
+      "originalName": "run-camera-basics-zoom-device.py",
+      "originalSha256": "8147208eeafd851075779188c270bd6776add0f5ae15c2886a2956d890fc162a",
+      "originalBytes": 4135,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "One-shot ingress/zoom/setting/error/caption or historical Main10 tuple check. Shared UI, recorder-only HDR setter, exact matrix/decode checks and current APV control now represent the underlying functionality; old route/version-specific screenshots and expected-result assertions do not implement a separate feature.",
+      "representedBy": [
+        "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+        "tools/video-lab/operators/run-internal-apv-control.py",
+        "tools/video-lab/operators/reconcile-camera-sdr462.py",
+        "tools/video-lab/analyze.py"
+      ]
+    },
+    {
+      "originalName": "run-camera-census-complete.py",
+      "originalSha256": "dd4502de75f8bb6e2d6c01f52c56135a95c8acfa87c42445ff2ce6fac38e97aa",
+      "originalBytes": 22522,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-census-complete.py.source",
+      "canonicalSha256": "d6952280008a71811b9e146b2ef5f2cc7de4b8d1a56a4b5a31513877e7f18cea",
+      "canonicalBytes": 22512,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "run-camera-compile248.py",
+      "originalSha256": "0776fe78828dd57a2bfc4f8ba2e42fd77cfb5e40de83d391f5545e36c7a04317",
+      "originalBytes": 13561,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Specific failed248 or earlier249 compile ownership wrappers: final retained compile owner plus independent generic post-return checker supersede their process/input/native/class/cgroup audits. Fixed PID/unit, prior class counts and failure-specific tuple assertions are historical bindings, not a missing compile implementation.",
+      "representedBy": [
+        "run-camera-compile-complete.py.source",
+        "check-camera-compile-post-return.py.source"
+      ]
+    },
+    {
+      "originalName": "run-camera-inspector262-terminal-identity-operator.py",
+      "originalSha256": "bfb5f4317ed65a1b8abf63910d540022743143aa3d0195a560fd2913545a7006",
+      "originalBytes": 1732,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-inspector262-terminal-identity-operator.py.source",
+      "canonicalSha256": "bfb5f4317ed65a1b8abf63910d540022743143aa3d0195a560fd2913545a7006",
+      "canonicalBytes": 1732,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "inspection-terminal-identity",
+      "reason": "Missing persisted terminal-inspection identity rebinding and independent external-operator regression; complements already retained inspection operator/core rather than copying their bodies."
+    },
+    {
+      "originalName": "run-camera-package-complete-current.py",
+      "originalSha256": "e9920e6f0b3871ccad26424671ba454be3c5fe325d2babaa04fd6a6db86ed65d",
+      "originalBytes": 1823,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-package-complete-current.py.source",
+      "canonicalSha256": "e9920e6f0b3871ccad26424671ba454be3c5fe325d2babaa04fd6a6db86ed65d",
+      "canonicalBytes": 1823,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "package-owner-and-cardinality",
+      "reason": "Missing APK package-owner adapter and current isolated-checker globals/count fixes; retained boundary owner supplies process guards but not package-output verification or its AST adapters."
+    },
+    {
+      "originalName": "run-camera-package-complete.py",
+      "originalSha256": "723472a1f3286afd90c00de89ac1646589572244f47efd64bff8df4091ebf1a0",
+      "originalBytes": 7456,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-package-complete.py.source",
+      "canonicalSha256": "723472a1f3286afd90c00de89ac1646589572244f47efd64bff8df4091ebf1a0",
+      "canonicalBytes": 7456,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "package-owner-and-cardinality",
+      "reason": "Missing APK package-owner adapter and current isolated-checker globals/count fixes; retained boundary owner supplies process guards but not package-output verification or its AST adapters."
+    },
+    {
+      "originalName": "run-camera-phone-census-current.py",
+      "originalSha256": "50ab7a3784efd63b27ee46b5e6142dc9be56bdf64d9fc5c81087622d36baa482",
+      "originalBytes": 3840,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-phone-census-current.py.source",
+      "canonicalSha256": "50ab7a3784efd63b27ee46b5e6142dc9be56bdf64d9fc5c81087622d36baa482",
+      "canonicalBytes": 3840,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "run-camera-phone-census.py",
+      "originalSha256": "31b8b3f909144d670ed48ac25b8bebf6509a2891236cd603f1be14122dc266d2",
+      "originalBytes": 20968,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-phone-census.py.source",
+      "canonicalSha256": "e4eacbf7400122c02295c72523697b74b93d12ab7285488bbe634234b3bcd361",
+      "canonicalBytes": 20954,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "run-forced-rear-rates266-277.py",
+      "originalSha256": "47498e4969d8b59bc50c400d9fc06d3e7f1473f0e900b792310d45706ad70453",
+      "originalBytes": 5081,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Literal version/trial route schedules calling the maintained color/bitrate operator and preservation helper; no independent capture, analysis, ownership or policy implementation. Old per-run selections are evidence, not reusable code.",
+      "representedBy": [
+        "tools/video-lab/operators/run-camera-color-bitrate-boundaries.py",
+        "tools/video-lab/operators/preserve-current-camera-captures.py"
+      ]
+    },
+    {
+      "originalName": "run-main10-fn255-258.py",
+      "originalSha256": "e9e7d117a522a3200f8e3497ea2cef2e82735234bff285ac5a4f9f023a991ba4",
+      "originalBytes": 2744,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Literal version/trial route schedules calling the maintained color/bitrate operator and preservation helper; no independent capture, analysis, ownership or policy implementation. Old per-run selections are evidence, not reusable code.",
+      "representedBy": [
+        "tools/video-lab/operators/run-camera-color-bitrate-boundaries.py",
+        "tools/video-lab/operators/preserve-current-camera-captures.py"
+      ]
+    },
+    {
+      "originalName": "run-rear-color-grid279-290.py",
+      "originalSha256": "91050bb99c9c51df99698021ff5c31e012ba7706c5c895ad5d0ea10836aa68a4",
+      "originalBytes": 3147,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Literal version/trial route schedules calling the maintained color/bitrate operator and preservation helper; no independent capture, analysis, ownership or policy implementation. Old per-run selections are evidence, not reusable code.",
+      "representedBy": [
+        "tools/video-lab/operators/run-camera-color-bitrate-boundaries.py",
+        "tools/video-lab/operators/preserve-current-camera-captures.py"
+      ]
+    },
+    {
+      "originalName": "set-camera-recorder-only-hdr.py",
+      "originalSha256": "31a6f16266c90e3a01de6f5f3ea76e1758e3c926380281c9a4f50cadffea7f5e",
+      "originalBytes": 3635,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "One-shot ingress/zoom/setting/error/caption or historical Main10 tuple check. Shared UI, recorder-only HDR setter, exact matrix/decode checks and current APV control now represent the underlying functionality; old route/version-specific screenshots and expected-result assertions do not implement a separate feature.",
+      "representedBy": [
+        "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+        "tools/video-lab/operators/run-internal-apv-control.py",
+        "tools/video-lab/operators/reconcile-camera-sdr462.py",
+        "tools/video-lab/analyze.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-boundary-positive-source.py",
+      "originalSha256": "72c78f6dd1f5ecf17d96a0f3b0ef76ad4ad77ce28c5813874416e96faadc99f4",
+      "originalBytes": 7923,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Earlier positive-only boundary invocation fixture superseded by retained full108-case owner fixture (normal/post success, mixed or failed exits, missing/corrupt receipts, cgroup/input/stream failures). No standalone current feature.",
+      "representedBy": [
+        "test-camera-boundary-owner-source.py.source"
+      ]
+    },
+    {
+      "originalName": "test-camera-census-author-gates-source.py",
+      "originalSha256": "164e129a99b067d6476182d4226a5cf3ab73b5e9d290cd2aaccb19dd747e2dfd",
+      "originalBytes": 6850,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-author-gates-source.py.source",
+      "canonicalSha256": "164e129a99b067d6476182d4226a5cf3ab73b5e9d290cd2aaccb19dd747e2dfd",
+      "canonicalBytes": 6850,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "test-camera-census-current-binary-source.py",
+      "originalSha256": "61d1279df2f0b2a247464e2ebcc39223aa44e48f926ee56263e75293c3f5d026",
+      "originalBytes": 11465,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-current-binary-source.py.source",
+      "canonicalSha256": "03eb8eef7ad239fe0b4b97526e86aee1c10ba54fe5d48a7df1d2ace3c4960ddc",
+      "canonicalBytes": 11457,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "test-camera-census-handback-checks-source.py",
+      "originalSha256": "d88b3d636c922765f4b3b27c2ce285ed45b5889a458e10d473134e7c088c430a",
+      "originalBytes": 17132,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-handback-checks-source.py.source",
+      "canonicalSha256": "1061adee7143cd4ee0ebe1963590f85bee45ac0c81ee95cdd2b89b66daaddeab",
+      "canonicalBytes": 17122,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "test-camera-census-owned-pipeline-source.py",
+      "originalSha256": "6341667bf569bc5e2212ddbf7dc7cc9f8ca2b8120978667b21ef95b4112b38a0",
+      "originalBytes": 10553,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-owned-pipeline-source.py.source",
+      "canonicalSha256": "6341667bf569bc5e2212ddbf7dc7cc9f8ca2b8120978667b21ef95b4112b38a0",
+      "canonicalBytes": 10553,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "test-camera-census-persistence-source.py",
+      "originalSha256": "9c582bf20f489e351b828e7d0ecff275fbae85fe7c0b3756097427ac3e4ecfe2",
+      "originalBytes": 4699,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-persistence-source.py.source",
+      "canonicalSha256": "9c582bf20f489e351b828e7d0ecff275fbae85fe7c0b3756097427ac3e4ecfe2",
+      "canonicalBytes": 4699,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "test-camera-census-protocol-source.py",
+      "originalSha256": "11472a86b1aba74d4dcdd35598833475292f4a4267de16cbedf8e9679bdc2be0",
+      "originalBytes": 4000,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-protocol-source.py.source",
+      "canonicalSha256": "11472a86b1aba74d4dcdd35598833475292f4a4267de16cbedf8e9679bdc2be0",
+      "canonicalBytes": 4000,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "test-camera-current-census.py",
+      "originalSha256": "344f45e269b6d9fdfa2cf4cbacf52b102ba3d4e2aff50acc898bf7b2e066dfd7",
+      "originalBytes": 7598,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-current-census.py.source",
+      "canonicalSha256": "3cb7f03fd34c9da8d95f7bfa2e73474ad87c4db67139cabc55e54594add58ab3",
+      "canonicalBytes": 7594,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "test-camera-inspector-sdk-source.py",
+      "originalSha256": "b89bb96c15e11c76bdf1ce32d8e7163a21b475b7f2fee1e48dc91bb97693465c",
+      "originalBytes": 4066,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-inspector-sdk-source.py.source",
+      "canonicalSha256": "1a4c6d413f04155d7a850912c7d9a30fe3ae1b8d446356834a7832ceea7a4e21",
+      "canonicalBytes": 4062,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "owned-census-and-handback",
+      "reason": "Missing persistent bounded-reader ownership/cgroup/protocol census, preservation-only failure auditing and running/frozen/current SDK binary identity checks, plus their distinct regression cases."
+    },
+    {
+      "originalName": "test-camera-inspector261-external-operator-source.py",
+      "originalSha256": "4e5063be9b36e8c4910b06591e9552cab6713ecb973ca897b7f8bcffbf05f695",
+      "originalBytes": 10517,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-inspector261-external-operator-source.py.source",
+      "canonicalSha256": "4e5063be9b36e8c4910b06591e9552cab6713ecb973ca897b7f8bcffbf05f695",
+      "canonicalBytes": 10517,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "inspection-terminal-identity",
+      "reason": "Missing persisted terminal-inspection identity rebinding and independent external-operator regression; complements already retained inspection operator/core rather than copying their bodies."
+    },
+    {
+      "originalName": "test-camera-inspector262-terminal-identity-source.py",
+      "originalSha256": "7a324de880f9f4a29f9adef0cd4467d570ecb4807c9ff777aa5bdb250ea22e81",
+      "originalBytes": 2894,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-inspector262-terminal-identity-source.py.source",
+      "canonicalSha256": "7a324de880f9f4a29f9adef0cd4467d570ecb4807c9ff777aa5bdb250ea22e81",
+      "canonicalBytes": 2894,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "inspection-terminal-identity",
+      "reason": "Missing persisted terminal-inspection identity rebinding and independent external-operator regression; complements already retained inspection operator/core rather than copying their bodies."
+    },
+    {
+      "originalName": "test-camera-native-admission-source.py",
+      "originalSha256": "74cbf3ecdf329cb2cbd309b73f67a1502f1dfae76636e17f0de0b409572fe212",
+      "originalBytes": 4624,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-native-admission-source.py.source",
+      "canonicalSha256": "03438ff4f5899299910c2ae04c96d78eb5b6a7f3adff7cd5a0e58f7bf96ce5d5",
+      "canonicalBytes": 4614,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "controller-ownership-and-admission",
+      "reason": "Missing native/compiler role binding, owned terminal/freeze accounting, package cardinality and independent post-return audit, with corresponding negative fixtures; no equivalent core exists in maintained operators or prior recovery."
+    },
+    {
+      "originalName": "test-camera-package-count.py",
+      "originalSha256": "3d7cf6d30de9b913851f229ce8dff3a19eade6a004f3a4d3106cd80874efb0ac",
+      "originalBytes": 5190,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-count.py.source",
+      "canonicalSha256": "66f8f703162044f3286a7f396ec771ffeba8e689e4ec110f092a56c3b8edac00",
+      "canonicalBytes": 5180,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "controller-ownership-and-admission",
+      "reason": "Missing native/compiler role binding, owned terminal/freeze accounting, package cardinality and independent post-return audit, with corresponding negative fixtures; no equivalent core exists in maintained operators or prior recovery."
+    },
+    {
+      "originalName": "test-camera-package-owner-current-source.py",
+      "originalSha256": "eda2098be1786741d5432a37a21f56402f567d28c61c654e997f4bb9bb15df6a",
+      "originalBytes": 970,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-owner-current-source.py.source",
+      "canonicalSha256": "eda2098be1786741d5432a37a21f56402f567d28c61c654e997f4bb9bb15df6a",
+      "canonicalBytes": 970,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "package-owner-and-cardinality",
+      "reason": "Missing APK package-owner adapter and current isolated-checker globals/count fixes; retained boundary owner supplies process guards but not package-output verification or its AST adapters."
+    },
+    {
+      "originalName": "test-camera-package-owner-source.py",
+      "originalSha256": "88bbbe2c3dc80242beaca308b71ed7d972617784e013db1a1e68968ff0fc547b",
+      "originalBytes": 5522,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-owner-source.py.source",
+      "canonicalSha256": "88bbbe2c3dc80242beaca308b71ed7d972617784e013db1a1e68968ff0fc547b",
+      "canonicalBytes": 5522,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "package-owner-and-cardinality",
+      "reason": "Missing APK package-owner adapter and current isolated-checker globals/count fixes; retained boundary owner supplies process guards but not package-output verification or its AST adapters."
+    },
+    {
+      "originalName": "test-camera-package-positive-current-source.py",
+      "originalSha256": "59cdf1be121c5784f8ac53f04fdf7735f71224837e8aed6425d386e32b701ebf",
+      "originalBytes": 5173,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-positive-current-source.py.source",
+      "canonicalSha256": "59cdf1be121c5784f8ac53f04fdf7735f71224837e8aed6425d386e32b701ebf",
+      "canonicalBytes": 5173,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "package-owner-and-cardinality",
+      "reason": "Missing APK package-owner adapter and current isolated-checker globals/count fixes; retained boundary owner supplies process guards but not package-output verification or its AST adapters."
+    },
+    {
+      "originalName": "test-camera-package-positive-source.py",
+      "originalSha256": "604c72df0d18d8b06c67a89a261271ac136b6a7b246197ccb54bca96e55a2acb",
+      "originalBytes": 10970,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-positive-source.py.source",
+      "canonicalSha256": "604c72df0d18d8b06c67a89a261271ac136b6a7b246197ccb54bca96e55a2acb",
+      "canonicalBytes": 10970,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "package-owner-and-cardinality",
+      "reason": "Missing APK package-owner adapter and current isolated-checker globals/count fixes; retained boundary owner supplies process guards but not package-output verification or its AST adapters."
+    },
+    {
+      "originalName": "test-camera-terminal-binding.py",
+      "originalSha256": "d97b9fab7f14a6ff5d8b67a2dafad920b6f402f44c625630d0608513c351c330",
+      "originalBytes": 94427,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-terminal-binding.py.source",
+      "canonicalSha256": "d97b9fab7f14a6ff5d8b67a2dafad920b6f402f44c625630d0608513c351c330",
+      "canonicalBytes": 94427,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "controller-ownership-and-admission",
+      "reason": "Missing native/compiler role binding, owned terminal/freeze accounting, package cardinality and independent post-return audit, with corresponding negative fixtures; no equivalent core exists in maintained operators or prior recovery."
+    },
+    {
+      "originalName": "test-exercise-camera-apv.py",
+      "originalSha256": "f05af6876b27d0e15aae2fd4b4df9688ebb340cb57ef53ad4aa548c06b835ad4",
+      "originalBytes": 18085,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-exercise-camera-apv.py.source",
+      "canonicalSha256": "d2da8c5adf4c2f1723d0a33a8c88987fbc8484052144f74b65656ed0d1d8b8c2",
+      "canonicalBytes": 18074,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "capture-observer-negative-regressions",
+      "reason": "Missing sustained/nested-read/decode/parse deadline counterexamples and APV lifecycle failure isolation; retained observer implements the corrected logic but does not contain these fixtures."
+    },
+    {
+      "originalName": "test-retained-apv-verifier.py",
+      "originalSha256": "7177c156a967361c57f13fe1270fda76253440a441b34af4040257d8a4619ab8",
+      "originalBytes": 8547,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-retained-apv-verifier.py.source",
+      "canonicalSha256": "7177c156a967361c57f13fe1270fda76253440a441b34af4040257d8a4619ab8",
+      "canonicalBytes": 8547,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "retained-apv-and-native-metadata",
+      "reason": "Missing bounded ar/ELF and MCRAW parsing, APV sample-table/FLAC/gyro interpretation, whole-video source-clock reconciliation and sustained Android muxer model; canonical ffprobe/bitrate analysis does not implement these checks."
+    },
+    {
+      "originalName": "update-configure-observer-12.py",
+      "originalSha256": "f1d2fdbe313199853bf3c69362bb9738bdab219a2e058bd60a2a6e898baf9ac3",
+      "originalBytes": 34205,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "Superseded observer15-to16 writer and old metadata-observation fixture assembly; final observer16 algorithm and its finalization/fixture source dependencies are extracted below. Does not require keeping the old15 receipt/config/native cache or reapplying its replacements.",
+      "representedBy": [
+        "observer16-entrypoint.py.source",
+        "test-camera-terminal-binding.py.source"
+      ]
+    },
+    {
+      "originalName": "verify-4k-high-rate-coverage.py",
+      "originalSha256": "fac1fc7eef0e9152893c7c52977a8fbce8bd442f8f856440c72864ca609c3d80",
+      "originalBytes": 11225,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/verify-4k-high-rate-coverage.py.source",
+      "canonicalSha256": "fac1fc7eef0e9152893c7c52977a8fbce8bd442f8f856440c72864ca609c3d80",
+      "canonicalBytes": 11225,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "historical-row-and-coverage-reconciliation",
+      "reason": "Missing cross-route exact coverage/exclusion accounting and real Fn HDR bitrate-row UI policy checks; analyzer validates individual media but not these route/row sets or original failed outcomes."
+    },
+    {
+      "originalName": "verify-camera-video-error-27253.py",
+      "originalSha256": "6ed377fdafce6d006199f96a2092dd1e5eaa3f751e6624ca09c417acbf942ca8",
+      "originalBytes": 3388,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "One-shot ingress/zoom/setting/error/caption or historical Main10 tuple check. Shared UI, recorder-only HDR setter, exact matrix/decode checks and current APV control now represent the underlying functionality; old route/version-specific screenshots and expected-result assertions do not implement a separate feature.",
+      "representedBy": [
+        "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+        "tools/video-lab/operators/run-internal-apv-control.py",
+        "tools/video-lab/operators/reconcile-camera-sdr462.py",
+        "tools/video-lab/analyze.py"
+      ]
+    },
+    {
+      "originalName": "verify-hdr-caption263.py",
+      "originalSha256": "ae6e0568d17096a50040767e6d20a7f874c5a04bcdc0508be6350ed667af974a",
+      "originalBytes": 5209,
+      "disposition": "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED",
+      "reason": "One-shot ingress/zoom/setting/error/caption or historical Main10 tuple check. Shared UI, recorder-only HDR setter, exact matrix/decode checks and current APV control now represent the underlying functionality; old route/version-specific screenshots and expected-result assertions do not implement a separate feature.",
+      "representedBy": [
+        "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+        "tools/video-lab/operators/run-internal-apv-control.py",
+        "tools/video-lab/operators/reconcile-camera-sdr462.py",
+        "tools/video-lab/analyze.py"
+      ]
+    },
+    {
+      "originalName": "verify-rear-color-coverage.py",
+      "originalSha256": "1171c04b08eb9b6c7e4d743442bc4d6806596576b226680ebcb08bbbe8f051fb",
+      "originalBytes": 6225,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/verify-rear-color-coverage.py.source",
+      "canonicalSha256": "edd33c4c06fc48c9fc84c97c9efe861e2b1cd50b600721a027402113acd549f4",
+      "canonicalBytes": 6171,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "historical-row-and-coverage-reconciliation",
+      "reason": "Missing cross-route exact coverage/exclusion accounting and real Fn HDR bitrate-row UI policy checks; analyzer validates individual media but not these route/row sets or original failed outcomes."
+    },
+    {
+      "originalName": "verify-retained-apv-decode.py",
+      "originalSha256": "83191b71147e3e7862421e9b23f089986d00acb0416943e8fb7b3be1af42edbd",
+      "originalBytes": 22804,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/verify-retained-apv-decode.py.source",
+      "canonicalSha256": "190a376732c17e636ee36edf833b559830700952950c997d0dafc3e2c0b1ba65",
+      "canonicalBytes": 22738,
+      "disposition": "PRESERVED_UNREPRESENTED_LOGIC_INERT",
+      "family": "retained-apv-and-native-metadata",
+      "reason": "Missing bounded ar/ELF and MCRAW parsing, APV sample-table/FLAC/gyro interpretation, whole-video source-clock reconciliation and sustained Android muxer model; canonical ffprobe/bitrate analysis does not implement these checks."
+    }
+  ],
+  "dispositionCounts": {
+    "PRESERVED_UNREPRESENTED_LOGIC_INERT": 51,
+    "SUPERSEDED_OR_ONE_SHOT_BINDING_NOT_COPIED": 34
+  },
+  "embeddedSourceClosure": [
+    {
+      "originalRecord": "native-configure-observer-16.json",
+      "recordSha256": "9a596b76b153724403dd3660b9f251575b2b2b45cc6152849d3c092af825750b",
+      "field": "entrypointSource",
+      "originalSourceSha256": "8849643f5c8c17252c56c3771a4f356ab57778c6f7ef04fdf23fabce21280d71",
+      "frozenConfigurationRemoved": true,
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-entrypoint.py.source",
+      "canonicalSha256": "76ad10d4ec965c64fdeb6047467b1b9173b4120aaac07e49e7959a9765f9d6b5",
+      "canonicalBytes": 74123
+    },
+    {
+      "originalRecord": "native-configure-observer-16.json",
+      "field": "entrypointLoaderSource",
+      "originalSourceSha256": "5d8e5c82b4cb24af60ae1a972d05a19d51fcd76689652495d7be3e603713a107",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-entrypointLoaderSource.py.source",
+      "canonicalSha256": "5d8e5c82b4cb24af60ae1a972d05a19d51fcd76689652495d7be3e603713a107"
+    },
+    {
+      "originalRecord": "native-configure-observer-16.json",
+      "field": "acceptanceAndFinalizationSource",
+      "originalSourceSha256": "d9cc9fad6572b719f9c6934efb8cb65a39b85bcebae8af57074254e7d568e554",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-acceptanceAndFinalizationSource.py.source",
+      "canonicalSha256": "a34822ce6755d79421ddb5bc5496fd6410a1e1e5e0ac0ce37dfad666ae9227ad"
+    },
+    {
+      "originalRecord": "native-configure-observer-16.json",
+      "field": "assemblySelectorSource",
+      "originalSourceSha256": "8249c3243e81100861723ec00ad4759ffefb87233984b1d3268127e367be4198",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-assemblySelectorSource.py.source",
+      "canonicalSha256": "8249c3243e81100861723ec00ad4759ffefb87233984b1d3268127e367be4198"
+    },
+    {
+      "originalRecord": "native-configure-observer-16.json",
+      "field": "finalizationFakeIoBaseSource",
+      "originalSourceSha256": "c22d4c17870d39343574237a54029b68edd1e99361b84292a246ae73ea97e80c",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-finalizationFakeIoBaseSource.py.source",
+      "canonicalSha256": "c22d4c17870d39343574237a54029b68edd1e99361b84292a246ae73ea97e80c"
+    },
+    {
+      "originalRecord": "native-configure-observer-16.json",
+      "field": "finalizationFakeIoSource",
+      "originalSourceSha256": "4d004b7a7f5083a91159bfba3e2eb69f1f96df56648f5b8c89258836737050cf",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-finalizationFakeIoSource.py.source",
+      "canonicalSha256": "434008d2a059c714d6d427122ec4a40ed5df9691231677b39d5cc90d58eea3c7"
+    },
+    {
+      "originalRecord": "native-configure-observer-16.json",
+      "field": "fakePreparationSource",
+      "originalSourceSha256": "b23f87a75b2d2775ce0e34aa95950dade4d10476456ef390a6bbd1cbfc0fba5d",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-fakePreparationSource.py.source",
+      "canonicalSha256": "b23f87a75b2d2775ce0e34aa95950dade4d10476456ef390a6bbd1cbfc0fba5d"
+    },
+    {
+      "originalRecord": "native-configure-observer-16.json",
+      "field": "exactInvocationSource",
+      "originalSourceSha256": "3ab201da7e74930c3a555e27ab8ac1271dc551e1550545801b7a4d302c34967c",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-exactInvocationSource.py.source",
+      "canonicalSha256": "21b2c9ec07e5ce6faf7a0972f24f0f21e4a49b2481bc34a6f680db13cdf18ebc"
+    },
+    {
+      "originalRecord": "native-build-controller-250.json",
+      "recordSha256": "c2b85be76d80be977167ddadd6eb14fe9f70d41c4242f8182f9dc05b8d546d2b",
+      "field": "entrypointSource",
+      "originalSourceSha256": "7c12c9670a49743ffff50cdca8c76f158e6fbd4bdc561ddb4e88cc68e0e62526",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded250-entrypoint.patch.source",
+      "canonicalSha256": "ce9fdfeb48868676fe4288ba7e6961fdcd48c23ccd73b38a4050d4f617ed9eba",
+      "base": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-entrypoint.py.source",
+      "baseSha256": "76ad10d4ec965c64fdeb6047467b1b9173b4120aaac07e49e7959a9765f9d6b5",
+      "reconstructedPortableSourceSha256": "4a62bda5d93229c4728bfead8c552434623ec23b9d71000c7fe532a8c71a1bb7",
+      "frozenConfigurationRemoved": true
+    },
+    {
+      "originalRecord": "apv-helper-controller-255.json",
+      "recordSha256": "7e2b949da1955c7ac52ff277f22ecc2149d37d9dc3cf7ddcd8de101790465e5e",
+      "field": "entrypointSource",
+      "originalSourceSha256": "b95d175442a059fa40fa33e286f4f3a12faf757105e3c9e536d7af92326b2535",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded255-entrypoint.patch.source",
+      "canonicalSha256": "9b59ace6be51129234afd8abae355eab3bd2cd17b7726994d08cf2ba685a82e3",
+      "base": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded250-entrypoint.patch.source",
+      "baseSha256": "4a62bda5d93229c4728bfead8c552434623ec23b9d71000c7fe532a8c71a1bb7",
+      "reconstructedPortableSourceSha256": "d4a2a086a4e321d4933e48b9d88e20a11e63b7eea2021dfe80fde3a80cc590aa",
+      "frozenConfigurationRemoved": true,
+      "baseProgramStage": 250
+    },
+    {
+      "originalRecord": "native-build-controller-257.json",
+      "recordSha256": "a309893f3692d77d9049d37e061ad34eec09662d47aa488d84af36ab18bd1958",
+      "field": "entrypointSource",
+      "originalSourceSha256": "fe4147624dc4eb7bf9575b2ab1190fe18cf4e4b97a5dc18522eac4c75224ac12",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded250-entrypoint.patch.source",
+      "canonicalSha256": "ce9fdfeb48868676fe4288ba7e6961fdcd48c23ccd73b38a4050d4f617ed9eba",
+      "base": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-entrypoint.py.source",
+      "baseSha256": "76ad10d4ec965c64fdeb6047467b1b9173b4120aaac07e49e7959a9765f9d6b5",
+      "reconstructedPortableSourceSha256": "37369607172bf2fb0d75cfa44661ac6df4e3b43040f9d19c1ed03441671c9711",
+      "frozenConfigurationRemoved": true,
+      "representation": "BINDING_ONLY_ALIAS_OF_250_NOT_NEW_FUNCTIONAL_LOGIC",
+      "baseProgramStage": 250,
+      "identitySubstitutions": {
+        "photon-native-build-ca36eff3-70.service": "photon-native-build-ca36eff3-77.service",
+        "native-build-70": "native-build-77"
+      },
+      "requiredSubstitutionCounts": [
+        2,
+        4
+      ],
+      "aliasNote": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded257-entrypoint.patch.source"
+    },
+    {
+      "originalRecord": "apv-helper-controller-262.json",
+      "recordSha256": "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c",
+      "field": "entrypointSource",
+      "originalSourceSha256": "327fc3fee597024c3edb871d4c98cf2587f2d57199ee0e452a5a6c6de6a2e2da",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded262-entrypoint.py.source",
+      "canonicalSha256": "fa7ebc84cba3f693d0287d8c49ffd944e1f5d401397366b62a160f1d153a7781",
+      "reconstructedPortableSourceSha256": "fa7ebc84cba3f693d0287d8c49ffd944e1f5d401397366b62a160f1d153a7781",
+      "frozenConfigurationRemoved": true,
+      "representation": "STANDALONE_CODE_SMALLER_THAN_BASE_DIFF",
+      "aliasNote": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded262-entrypoint.patch.source"
+    }
+  ],
+  "nestedSourceLeads": [
+    {
+      "lead": "advance-camera-controller.py BASE native-configure-observer-16.json",
+      "disposition": "Final code/loader/finalizer/fixture fragments preserved, frozen configuration removed; not a raw receipt backup."
+    },
+    {
+      "lead": "prepare cadence recipes and selected emitted250/255/257/262 entrypointSource",
+      "disposition": "Code-only algorithm deltas against observer16, no copied class/native/SDK/frozen source maps; original accepted/failed outcomes unchanged."
+    },
+    {
+      "lead": "advance-camera-helper.py MCRAW host roundtrip and CodecCapabilitiesProbe.java",
+      "disposition": "Targets already reside in canonical app/src/main/cpp/mediacinemaraw and tools/diagnostics; no second source tree or imported dependency copy."
+    },
+    {
+      "lead": "inspection, package and census adapters loading named Python",
+      "disposition": "Named algorithm dependencies close over selected51 implementations and existing14 maintained/36 inert originals. Expired receipt/source-freeze pins are not executable dependencies to replay."
+    }
+  ],
+  "remainingSourceCandidatesInThisReview": 0,
+  "remainingGates": [
+    "No user commit authorization: selected new source is canonical on disk, not yet committed; master owns authorization/durability.",
+    "No whole-session/data/evidence redundancy claim; earlier feature-specific raw evidence outside the selected scope is not silently discarded.",
+    "Regenerate fresh reviewed input bindings and requalify before any future operator/build/phone/deletion interval."
+  ],
+  "embeddedAlgorithmDeduplication": {
+    "257": "Exactly two unit and four stem substitutions from250 after frozen data removal; alias only.",
+    "255": "Stored as a smaller algorithm patch against250.",
+    "262": "Stored standalone because its whole-function rewrite diff was larger than the code.",
+    "limits": "Raw original source hashes, frozen inputs, per-stage acceptance and outcome identities remain distinct."
+  }
+}

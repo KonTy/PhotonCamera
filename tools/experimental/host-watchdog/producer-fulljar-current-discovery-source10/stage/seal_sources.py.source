@@ -1,0 +1,167 @@
+"""Seal SOURCE07 all-occurrence proof correction; never runs discovery."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+BASE = Path(__file__).resolve().parent
+OLD = BASE.parent / "cooperative-retirement-discovery-control-06"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def save(name, value):
+    with (BASE / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+def functions(path):
+    return {node.name: ast.dump(node, include_attributes=False)
+            for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef)}
+
+assert sha(OLD / "discovery-control.json") == "230274249ebfca57ea47bc51e028ca6fc6d6ad60093e95a8893b779a486ec55b"
+assert sha(OLD / "actual06-attempt-and-retirement.json") == "8c6f056a4757940da7b123e711dfb62296ca8190ae66bab1923caf3685ce2912"
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+actual06 = json.loads((OLD / "actual06-attempt-and-retirement.json").read_text())
+assert len(actual06["raw_pins"]) == 21
+for name, value in actual06["raw_pins"].items():
+    assert sha(Path(name)) == value
+prior = json.loads((BASE / "predecessor.json").read_text())
+for name, value in prior["pins"].items():
+    assert sha(Path(name)) == value
+assert sha(BASE.parent / "prepare_retirement_discovery7.py") == prior["prepare_sha256"]
+unchanged = ("control.py", "supervise.py", "nested_launch.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+             "task-policy.json", "required-release-contract.json", "discovery.init.gradle",
+             "test_pure_controls.py", "test_private_copy.py", "test_nested_launch.py",
+             "gradle811-diagnostics-evidence.json")
+for name in unchanged:
+    assert sha(BASE / name) == sha(OLD / name), name
+before, after = functions(OLD / "job.py"), functions(BASE / "job.py")
+assert set(before) == set(after)
+assert {name for name in before if before[name] != after[name]} == {"hash_selected_artifacts"}
+old_tree = ast.parse((OLD / "job.py").read_text())
+new_tree = ast.parse((BASE / "job.py").read_text())
+for tree in (old_tree, new_tree):
+    tree.body = [node for node in tree.body
+                 if not (isinstance(node, ast.FunctionDef) and node.name == "hash_selected_artifacts")]
+assert ast.dump(old_tree, include_attributes=False) == ast.dump(new_tree, include_attributes=False)
+old_tests = ast.parse((OLD / "test_report_correction.py").read_text())
+new_tests = ast.parse((BASE / "test_report_correction.py").read_text())
+old_methods = {node.name: ast.dump(node, include_attributes=False) for node in ast.walk(old_tests)
+               if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+new_methods = {node.name: ast.dump(node, include_attributes=False) for node in ast.walk(new_tests)
+               if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+assert set(old_methods) == set(new_methods)
+assert {name for name in old_methods if old_methods[name] != new_methods[name]} == \
+       {"test_all_runtime_controls_and_prior58_fixture_sources_byte_exact"}
+plan = json.loads((OLD / "plan.json").read_text())
+plan["gradle_argv"][plan["gradle_argv"].index(str(OLD / "discovery.init.gradle"))] = str(BASE / "discovery.init.gradle")
+assert plan == json.loads((BASE / "plan.json").read_text())
+assert plan["source_inputs_count"] == 1226
+assert "-PcameraRetirementSourceSha256=2f0a37b0259dc897e3418bf38630dbf35940cc81fc1a1fbfae0f85496fee2c1b" in plan["gradle_argv"]
+scope = json.loads((BASE / "scope.json").read_text())
+assert {key: value for key, value in scope.items() if key != "source07_repeat_occurrences"} == \
+       json.loads((OLD / "scope.json").read_text())
+grammar, count, popen_count = {}, 0, 0
+for path in sorted(BASE.glob("*.py")):
+    tree = ast.parse(path.read_text())
+    grammar[path.name] = {"sha256": sha(path), "state": "PYTHON_AST_PASS"}
+    if path.name.startswith("test_"):
+        count += sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+                     for node in ast.walk(tree))
+    if path.name in ("control.py", "supervise.py", "job.py", "nested_launch.py"):
+        popen_count += sum(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and
+                           isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess" and
+                           node.func.attr == "Popen" for node in ast.walk(tree))
+assert count == 73 and popen_count == 3
+save("grammar.json", {"python": grammar, "Groovy": "BYTE_EXACT_SOURCE06",
+                      "all_original_three_Popen_gates": "FUNCTIONS_BYTE_EXACT_SOURCE06",
+                      "new_hash_helper_runtime": "UNRUN_MOCK_ONLY"})
+log = (BASE / "pure-fixtures.log").read_text()
+assert re.search(r"Ran 73 tests in [0-9.]+s", log) and log.rstrip().endswith("OK")
+save("pure-fixtures.json", {
+    "state": "PURE_MOCK_SOURCE_CONTRACT_PASS", "tests": 73,
+    "retained58_fixture_sources_exact": True, "other06_fixtures": "FIVE_METHODS_EXACT_ONE_COUPLED_INVARIANCE_METHOD_UPDATED",
+    "added_repeat_fixtures": 9,
+    "raw_log_sha256": sha(BASE / "pure-fixtures.log"),
+    "first73_log_sha256": sha(BASE / "pure-fixtures-first.log"),
+    "actual06_report_mock_reconstruction": "ALL13_CONFIGURATIONS_287_OCCURRENCES_277_KEYS_10_REPEATS_EXACT_METADATA_ORDER",
+    "actual06_artifact_IO_in_mock": "NONE_PATH_STAT_HASH_AND_CLOCK_MOCKED_NO_ACTUAL_ACCEPTANCE",
+    "actual_Groovy_JVM_mount_copy_cache_budget_device_execution": "NOT_RUN",
+    "preserved06_raw": 21, "source_binding": "SOURCE7_UNCHANGED_NOT_BRIDGE8",
+})
+save("proof-shape.json", {
+    "version": "ALL_SELECTION_OCCURRENCES_V2",
+    "configuration_metadata": "Complete original configuration metadata excluding externalArtifacts, retained once in original configuration order (attributes/components/unresolved/other fields).",
+    "files_and_unresolved": "One row for EVERY original externalArtifacts occurrence; complete artifact object retained without projection or metadata loss.",
+    "occurrence_order": "Each element selects files[index] or unresolved[index] in original global report order.",
+    "row_identity": ["configuration_index", "artifact_index", "occurrence", "first_occurrence",
+                     "previous_occurrence", "selection_occurrence", "selection_occurrence_count"],
+    "key": ["project", "configuration", "component", "originalFile_as_Path"],
+    "repeat_checks": "Full artifact and configuration metadata equality, then EVERY valid occurrence rehashed with unchanged before/after stability checks. Repeat SHA/bytes/stat_before/stat_after must equal previous occurrence.",
+    "conflicts": ["REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT",
+                  "REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT",
+                  "REPEATED_SELECTED_ARTIFACT_STAT_CONFLICT",
+                  "REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT"],
+    "unresolved": "Original missing/outside/redirected/relative handling retained. Every occurrence explicit, repeat stat/hash UNKNOWN, not accepted consistency. Valid/unresolved transitions FAIL.",
+    "not_proved": "No transformed compile/test classpath, complete dynamic closure, readiness or test count. New helper runtime UNRUN.",
+    "actual06": "Original published report+21raw immutable; mock reconstruction cannot qualify its failed hashing or relabel source7 as bridge8.",
+})
+patch = []
+for name in ("job.py", "plan.json", "scope.json", "test_report_correction.py"):
+    patch.extend(difflib.unified_diff((OLD / name).read_text().splitlines(True),
+                                    (BASE / name).read_text().splitlines(True),
+                                    fromfile="discovery06/" + name, tofile="discovery07/" + name))
+for name in ("test_artifact_occurrences.py", "proof-shape.json"):
+    patch.extend(difflib.unified_diff([], (BASE / name).read_text().splitlines(True),
+                                    fromfile="/dev/null", tofile="discovery07/" + name))
+with (BASE / "06-to-07.patch").open("x") as stream:
+    stream.writelines(patch)
+    stream.flush()
+    os.fsync(stream.fileno())
+rows = []
+for path in sorted(BASE.iterdir()):
+    assert path.is_file() and not path.is_symlink()
+    rows.append({"path": path.name, "sha256": sha(path), "bytes": path.stat().st_size,
+                 "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"files": rows})
+save("discovery-control.json", {
+    "state": "SOURCE_ONLY_UNRELEASED_ALL_ARTIFACT_OCCURRENCES_SUCCESSOR", "mode": "discover",
+    "pins": {name: sha(BASE / name) for name in
+             ("control-manifest.json", "source-manifest.json", "cache-copy-inputs.json", "profile.json",
+              "plan.json", "scope.json", "required-release-contract.json", "pure-fixtures.json",
+              "grammar.json", "predecessor.json", "06-to-07.patch", "proof-shape.json")},
+    "source06_control_preserved": sha(OLD / "discovery-control.json"),
+    "source06_actual_receipt_preserved": sha(OLD / "actual06-attempt-and-retirement.json"),
+    "source06_all21_original_raw_pins_and_published_report_preserved": True,
+    "exact_bytes_preserved": list(unchanged),
+    "only_job_function_changed": "hash_selected_artifacts",
+    "coupled_delta": ["plan.json:init_path_only", "scope.json:source07_note_only",
+                     "test_report_correction.py:one_invariance_method_plus_ast_import",
+                     "test_artifact_occurrences.py", "proof-shape.json"],
+    "all_occurrences": "NO_DEDUPLICATION_ALL_ORDER_METADATA_IDENTITIES_LINKS_COUNTS_RETAINED_CONFLICTS_FAIL",
+    "pure_mock_fixtures": 73, "release": None, "attempt_budget": None, "work_setup": None,
+    "future_discovery_executed": False, "Groovy_CLI_JVM_runtime_qualification": False,
+    "source_inputs": "EXACT1226_SOURCE7_NOT_BRIDGE8", "dynamic_input_closure_complete": False,
+    "tests71": "UNRUN", "requirements50": "UNRUN", "all17owners": "UNSEALED_UNKNOWN",
+    "original156": "PRIOR_ACCEPTANCE_UNCHANGED", "preserved": prior["pins"],
+})
+sys.path.insert(0, str(BASE))
+import control
+assert control.check()["state"] == "HOLD"
+assert not (BASE / "work").exists() and not list(BASE.rglob("attempt-budget.json"))
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+assert all(sha(Path(name)) == value for name, value in actual06["raw_pins"].items())
+print(json.dumps({"control": sha(BASE / "discovery-control.json"),
+                  "manifest": sha(BASE / "control-manifest.json"), "patch": sha(BASE / "06-to-07.patch"),
+                  "proof_shape": sha(BASE / "proof-shape.json"), "records": len(rows),
+                  "pure_fixtures": count, "default": "HOLD", "actual_runtime": "UNRUN"}, sort_keys=True))

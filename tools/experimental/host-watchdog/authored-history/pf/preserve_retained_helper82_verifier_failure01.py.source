@@ -1,0 +1,76 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper82-verifier-failure01/"
+os.mkdir(D, 0o700)
+
+
+def v(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def acquire(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size < 2097152
+        raw = b""
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            raw += chunk
+        assert len(raw) == s.st_size and v(s) == v(os.fstat(fd)) == v(os.lstat(path))
+    finally:
+        os.close(fd)
+    return raw, {"path": path, "sha256": hashlib.sha256(raw).hexdigest(),
+                 "bytes": len(raw), "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": v(s)}
+
+
+def write(path, raw):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    got, pin = acquire(path)
+    assert got == raw
+    return pin
+
+
+rows = []
+for i, name in enumerate(("verify_retained_helper82_01.py", "retained-helper82-verification01.stdout.log",
+                          "retained-helper82-verification01.stderr.log")):
+    raw, before = acquire(F + name)
+    copied = write(D + str(i) + ".data", raw)
+    os.chmod(F + name, 0o400)
+    current_raw, after = acquire(F + name)
+    assert raw == current_raw
+    rows.append({"actual_failed_original_before_seal": before,
+                 "current_original_after0400": after, "independent_wholebyte_archive": copied})
+assert rows[1]["current_original_after0400"]["bytes"] == 0
+assert b"STATIC_ONLY_NO_BINDING_BUS_MODEL_NATIVE_SOURCE_EXECUTION" in acquire(F + "retained-helper82-verification01.stderr.log")[0]
+record = {
+    "state": "ACTUAL_INDEPENDENT_STATIC_VERIFIER01_EXIT1_PRESERVED_NOT_RETROPASS",
+    "exit": 1, "rows": rows,
+    "classification": "OWN_VERIFIER_AUDIT_BLOCKED_PYTHON314_LAZY_AST_UNPARSER_IMPORT",
+    "error": "PermissionError: STATIC_ONLY_NO_BINDING_BUS_MODEL_NATIVE_SOURCE_EXECUTION",
+    "product_or_helper_Source_failure": False,
+    "corrective_scope": "NEW_VERIFIER_ONLY_PRELOAD_STDLIB_AST_UNPARSER_BEFORE_FINITE_AUDIT",
+    "source_edits_source_execution_models_bus_native_service_calls": 0,
+    "Sourcecopy": "HELD", "actual_after": None}
+pin = write(D + "failure-preservation82.json", (json.dumps(record, indent=2) + "\n").encode())
+os.chmod(__file__, 0o400)
+print(json.dumps(pin, indent=2))

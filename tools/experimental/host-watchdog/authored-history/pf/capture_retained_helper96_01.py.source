@@ -1,0 +1,95 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import sys
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper-source96/"
+paths = [F + "retained-helper96-finalization01.stdout.log",
+         F + "retained-helper96-finalization01.stderr.log", __file__,
+         D + "final-manifest96.json", D + "final-readback96.json",
+         D + "final-captured-results96.json"]
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in paths):
+        raise PermissionError("EXACT_OWN_FINAL_CAPTURES_ONLY")
+    if event == "import" or event.startswith(("ctypes.", "subprocess.", "socket.", "os.exec",
+                                              "os.spawn", "os.fork", "os.system", "os.kill")):
+        raise PermissionError("NO_MODEL_OR_LIVE_OPERATION")
+
+
+sys.addaudithook(audit)
+
+
+def read(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        assert stat.S_ISREG(before.st_mode) and before.st_size < 1048576
+        raw = b""
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            raw += chunk
+        after = os.fstat(fd)
+        def vec(s):
+            return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+                    s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert vec(before) == vec(after) == vec(os.lstat(path)) and len(raw) == before.st_size
+    finally:
+        os.close(fd)
+    return raw, {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                 "mode": format(stat.S_IMODE(before.st_mode), "04o"), "Root_FD9": vec(before)}
+
+
+raw, final = read(paths[3])
+m = json.loads(raw)
+raw, readback = read(paths[4])
+r = json.loads(raw)
+assert r["final_manifest"] == final and r["members_verified"] == m["member_count"]
+transports = []
+for path in paths[:3]:
+    raw, before = read(path)
+    if before["mode"] != "0400":
+        os.chmod(path, 0o400)
+    current_raw, current = read(path)
+    assert raw == current_raw
+    transports.append({"before_seal": before, "current_after0400": current, "wholebyte_unchanged": True})
+output = json.loads(read(paths[0])[0])
+assert output["final_manifest"] == final and output["final_readback"] == readback
+assert output["members"] == m["member_count"] and output["FIRST_pairs"] == 15
+assert read(paths[1])[0] == b""
+record = {
+    "state": "SEALED_ACTUAL_SOURCE96_FINALIZER_EXIT0_CAPTURES_AND_POSTSEAL_RECEIPT",
+    "final_manifest": final, "final_readback": readback, "source_manifest": output["source_manifest"],
+    "independent_proof": output["independent_proof"], "sources": output["sources"],
+    "deltas": output["deltas"], "FIRST_pairs": 15, "finite_final_manifest_members": m["member_count"],
+    "additional_exact_receipt_members": transports, "finalizer_actual_exit": 0,
+    "capture_sealer_output": "ACTUAL_CLI_TOOL_HISTORY_NOT_INVENTED_REDIRECT_CAPTURES",
+    "old_genuine_failures": "UNCHANGED_NO_RETROPASS",
+    "static_only": True, "EXECUTION_GRANT": None, "QUALIFICATION": None,
+    "new_bootstrap_grant_required": True, "runtime_or_historical_case_credit": 0,
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False}
+raw = (json.dumps(record, indent=2) + "\n").encode()
+fd = os.open(paths[5], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    offset = 0
+    while offset < len(raw):
+        n = os.write(fd, raw[offset:])
+        assert n > 0
+        offset += n
+    os.fsync(fd)
+finally:
+    os.close(fd)
+assert read(paths[5])[0] == raw
+assert read(paths[3])[1] == final and read(paths[4])[1] == readback
+print(json.dumps({"receipt": read(paths[5])[1], "final_manifest": final, "final_readback": readback,
+                  "source_manifest": output["source_manifest"], "independent_proof": output["independent_proof"],
+                  "sources": output["sources"], "deltas": output["deltas"],
+                  "final_manifest_members": m["member_count"], "additional_receipt_members": 3,
+                  "FIRST_pairs": 15}, indent=2))

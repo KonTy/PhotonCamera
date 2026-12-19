@@ -1,0 +1,57 @@
+"""Prepare a one-member static manager inspection request from newly observed exact names."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+OUT = F / "producer-fulljar-library-manager-source-request04"
+helper_raw = (F / "prepare_producer02_collector_correction03.py").read_bytes()
+pres_raw = (F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+expected = next(row for row in json.loads(pres_raw)["records"]
+                if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+assert hashlib.sha256(helper_raw).hexdigest() == expected["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+path = PF / "camera-fulljar-static-agp-library-names-receipt03.json"
+raw, pin = read(path)
+assert pin["sha256"] == "52de554147e615e0a55de067bbec4cb4dd561aec91cb4714ed6752b1c085a0bd"
+receipt = json.loads(raw)
+member = "com/android/build/gradle/internal/LibraryTaskManager.class"
+assert member in receipt["matching_names"] and receipt["matching_name_count"] == 12
+OUT.mkdir(mode=0o700)
+publish(OUT / "library-names03-retained.json", raw)
+request = {
+    "state": "REQUEST_ONLY_EXACT_ONE_MANAGER_MEMBER_STATIC_REGISTRATION_NOT_AUTHORIZED",
+    "names_only_receipt03": pin, "independent_preimage": read(OUT / "library-names03-retained.json")[1],
+    "archive": receipt["archive"], "exact_members": [member],
+    "per_member_uncompressed_limit_bytes": 262144, "aggregate_uncompressed_limit_bytes": 262144,
+    "static_scope": "All class/member/field/method descriptors/annotations as static metadata; "
+                    "registration wiring references/instruction order in createBundleTask only, "
+                    "without invoking that method. Task/signature existence remains UNKNOWN until read. "
+                    "Other method/work-action bodies not inspected. No referenced inner class read in this grant.",
+    "why_one_member": "Actual names03 establishes exact manager class plus createBundleTask$1/$2/$3 names, "
+                      "not their registration semantics. Read the exact manager first to identify genuine task "
+                      "type and specific registration/property callback references instead of bulk-reading "
+                      "three possible lambdas or guessing createFullJar's producer.",
+    "followup_only_if_required": "If manager metadata identifies an exact additional registration/provider "
+                                "lambda needed for createFullJar, request only that observed reference under "
+                                "a new exact allowance; no arbitrary referenced member/body read.",
+    "requirements": "Separate Root one-use authority consumed before archive access, original a0fe22 full "
+                    "compressed-stream hash and exact before/after full9 FD-path identity; unique exact "
+                    "member/actual sizes+SHA; refuse missing/duplicate/oversize/changed input, no retry or "
+                    "filter broadening. Transient buffer only; no class/archive backups.",
+    "prior_operations01_02_03": "CONSUMED_NOT_REPLAYABLE",
+    "prior_candidate": "MergeClassesTask CreationAction proved static merge/Classes and "
+                       "MODULE_AND_RUNTIME_DEPS_CLASSES, NOT missing FullJar; preserve that negative fact.",
+    "authority": "Request only; no current input/source adoption/JVM/javap/classloading/SDK/Gradle/task/"
+                 "graph/native/package/device/resource/clock/runtime/capacity authority.",
+}
+publish(OUT / "manager-member-request04.json", (json.dumps(request, indent=2) + "\n").encode())
+assert read(path)[1] == pin
+print(json.dumps(read(OUT / "manager-member-request04.json")[1]))

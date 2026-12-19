@@ -1,0 +1,380 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+import re
+import types
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+PIN = "1" * 64
+source = (OUT / "run-camera-boundary-complete.py").read_bytes()
+tree = ast.parse(source)
+post_node, = [node for node in tree.body if isinstance(node, ast.If)
+              and isinstance(node.test, ast.Name) and node.test.id == "post"
+              and any(isinstance(child, ast.Name) and child.id == "owner_path"
+                      for child in ast.walk(node))]
+tail_index, = [index for index, node in enumerate(tree.body)
+               if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+               and isinstance(node.value.func, ast.Attribute)
+               and isinstance(node.value.func.value, ast.Name)
+               and node.value.func.value.id == "result" and node.value.func.attr == "update"]
+tail = compile(ast.Module(body=tree.body[tail_index:], type_ignores=[]),
+               "<actual-owner-audits-qualification-persistence-terminal-branches-only>", "exec")
+post_code = compile(ast.Module(body=[post_node], type_ignores=[]),
+                    "<actual-post-owner-admission-branch-only>", "exec")
+functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+             and node.name in ("common_checks", "check_owned_reader", "check_owned_processes",
+                              "check_exact_cgroup", "read_input", "check_original_evidence",
+                              "validate_evidence", "expected_evidence", "driver_evidence_names",
+                              "validate_driver_evidence")]
+assert len(functions) == 10
+functions_code = compile(ast.Module(body=functions, type_ignores=[]),
+                         "<actual-common-dispatch-and-owned-reader-checks-only>", "exec")
+results = []
+
+
+def exercise(name, driver_exit=0, owner=None, actual_owner_exit=None,
+             verification_error=False, native_error=False, corrupt_stream=False,
+             receipt_problem=None, original_evidence_hash_drift=False, evidence_override=None,
+             evidence_failure=None):
+    post = owner is not None
+    before_owner = copy.deepcopy(owner)
+    calls, saved, verified = [], {}, []
+    stdout, stderr = b"{}", b""
+    observed = {"pid": 71, "returncode": driver_exit, "reaped": True, "pipesClosed": True,
+                "acquiredBytes": len(stdout), "retainedBytes": len(stdout)}
+    driver_error = {"type": "CalledProcessError", "actualExit": driver_exit} if driver_exit else None
+    foreign = {"exe": "FAKE-ADB-NOT-EXECUTED", "starttime": "fake"}
+    native = {"fake-native": {"bytes": 1, "sha256": "fake"}}
+    files = {
+        "/fake/fake-unit.json": json.dumps({"observedPids": ["72"],
+                                           "finalRetiredOutputBaseline": native}).encode(),
+        "/fake/fake-unit.completion.json": b"{}",
+        "/fake/camera-boundary-test-independent-handback.json":
+            json.dumps({"exactCgroup": "/sys/fs/cgroup/fake-unit.service", "evidenceSha256": {}}).encode(),
+        "/fake/camera-boundary-test-full-driver.stdout": b"changed" if corrupt_stream else stdout,
+        "/fake/camera-boundary-test-full-driver.stderr": stderr,
+    }
+    if post:
+        files["/fake/camera-boundary-test-owner-handback.json"] = json.dumps(owner).encode()
+    if evidence_override is not None:
+        value = json.loads(files["/fake/camera-boundary-test-independent-handback.json"])
+        value["evidenceSha256"] = evidence_override["value"]
+        files["/fake/camera-boundary-test-independent-handback.json"] = json.dumps(value).encode()
+    absent = set()
+    problems = {
+        "missing-raw": ("/fake/fake-unit.json", None),
+        "malformed-raw": ("/fake/fake-unit.json", b"{bad"),
+        "non-object-raw": ("/fake/fake-unit.json", b"[]"),
+        "missing-pid-evidence": ("/fake/fake-unit.json", b"{}"),
+        "malformed-pid-evidence": ("/fake/fake-unit.json", b'{"observedPids":[null]}'),
+        "missing-completion": ("/fake/fake-unit.completion.json", None),
+        "malformed-completion": ("/fake/fake-unit.completion.json", b"{bad"),
+        "missing-driver": ("/fake/camera-boundary-test-independent-handback.json", None),
+        "malformed-driver": ("/fake/camera-boundary-test-independent-handback.json", b"{bad"),
+        "missing-preserved-stdout": ("/fake/camera-boundary-test-full-driver.stdout", None),
+        "missing-preserved-stderr": ("/fake/camera-boundary-test-full-driver.stderr", None),
+    }
+    if receipt_problem:
+        path, value = problems[receipt_problem]
+        if value is None:
+            absent.add(path)
+            del files[path]
+        else:
+            files[path] = value
+
+    class FakePath:
+        def __init__(self, *parts):
+            self.value = "/".join(str(part).rstrip("/") for part in parts)
+
+        def __truediv__(self, value):
+            return FakePath(self.value, value)
+
+        def __str__(self):
+            return self.value
+
+        @property
+        def name(self):
+            return self.value.rsplit("/", 1)[-1]
+
+        def exists(self):
+            return not (self.value.startswith("/proc/")
+                        or self.value == "/sys/fs/cgroup/fake-unit.service" or self.value in absent)
+
+        def read_bytes(self):
+            if self.value in absent:
+                raise FileNotFoundError(self.value)
+            return files[self.value]
+
+        def stat(self):
+            if self.value in absent:
+                raise FileNotFoundError(self.value)
+            if evidence_failure == "stat" and self.name == "fake-unit.actual.stderr":
+                raise OSError("Synthetic evidence stat failure")
+            return types.SimpleNamespace(st_size=len(files.get(self.value, b"fake-evidence")))
+
+    def checked(label, value):
+        def run(*unused):
+            calls.append(label)
+            if label == "native" and native_error:
+                raise AssertionError("Synthetic current-native audit failure")
+            return copy.deepcopy(value)
+        return run
+
+    def verify(*unused):
+        verified.append(True)
+        if verification_error:
+            raise AssertionError("Synthetic owner-only boundary verification failure")
+        return {"sourceFixtureStubOnly": True}
+
+    def persist(name, value):
+        saved[name] = copy.deepcopy(value)
+        return "fake-report-sha"
+
+    def fake_sha(path):
+        if path.name == "fake-unit.actual.stderr" and evidence_failure in ("hash", "disappeared"):
+            error = FileNotFoundError if evidence_failure == "disappeared" else OSError
+            raise error("Synthetic evidence hash/read failure")
+        return "2" * 64 if original_evidence_hash_drift and str(path) == "/fake/fake-unit.json" else PIN
+
+    namespace = {
+        "__file__": "/fake/owner.py", "pathlib": types.SimpleNamespace(Path=FakePath),
+        "json": json, "re": re, "time": types.SimpleNamespace(monotonic=lambda: 101.0),
+        "OUT": FakePath("/fake"), "label": "camera-boundary-test", "stem": "fake-unit",
+        "anchor": 100.0, "post": post, "observed": observed, "driver_error": driver_error,
+        "unit": "fake-unit.service",
+        "stdout": stdout, "stderr": stderr, "foreign_before": foreign, "owner_sha": PIN,
+        "artifact_path": FakePath("/fake/artifact.json"), "spec": {"output": "fake-result.json"},
+        "args": types.SimpleNamespace(artifact="artifact.json", proof="proof.json",
+                                      artifact_sha256=PIN, proof_sha256=PIN,
+                                      owner_handback_sha256=PIN, post_owner_exit=actual_owner_exit),
+        "result": {"ownerPid": 42, "ownerProgramSha256": PIN,
+                   "actualDriverExit": driver_exit, "driverObservations": [observed],
+                   "driverError": driver_error},
+        "sha": fake_sha,
+        "remaining": lambda: 5, "persist": persist,
+        "print": lambda *unused, **kw: None, "verify_boundary": verify,
+        "state": checked("state", {"LoadState": "not-found", "MainPID": "0"}),
+        "check_inputs": checked("inputs", {"sourceFixtureStubOnly": True}),
+        "check_native": checked("native", native),
+        "check_boundary_inputs": checked("classpath+36-classes", {"sourceFixtureStubOnly": True}),
+        "check_processes": checked("processes", {"sourceFixtureStubOnly": True}),
+        "foreign": checked("foreign", foreign),
+    }
+    exec(functions_code, namespace)
+    actual_reader = namespace["check_owned_reader"]
+
+    def tracked_reader(value):
+        calls.append("reader")
+        return actual_reader(value)
+
+    namespace["check_owned_reader"] = tracked_reader
+    actual_group = namespace["check_exact_cgroup"]
+
+    def tracked_group(value):
+        calls.append("cgroup")
+        return actual_group(value)
+
+    namespace["check_exact_cgroup"] = tracked_group
+    actual_evidence = namespace["check_original_evidence"]
+
+    def tracked_evidence():
+        calls.append("original-evidence")
+        return actual_evidence()
+
+    namespace["check_original_evidence"] = tracked_evidence
+    actual_validate = namespace["validate_evidence"]
+
+    def tracked_validate(value, metadata):
+        if not metadata and (not calls or calls[-1] != "original-evidence"):
+            calls.append("driver-links")
+        return actual_validate(value, metadata)
+
+    namespace["validate_evidence"] = tracked_validate
+    actual_exit = 0
+    try:
+        if post:
+            exec(post_code, namespace)
+        exec(tail, namespace)
+    except SystemExit as error:
+        actual_exit = error.code
+    expected_calls = ["state", "inputs", "native", "classpath+36-classes",
+                      "reader", "processes", "cgroup"]
+    if receipt_problem not in ("missing-driver", "malformed-driver"):
+        expected_calls.append("driver-links")
+    expected_calls += ["state", "foreign"]
+    if post:
+        expected_calls.append("original-evidence")
+    assert calls == expected_calls, (name, calls)
+    target = "camera-boundary-test" + ("-post-return.json" if post else "-owner-handback.json")
+    assert list(saved) == [target], (name, saved)
+    report = saved[target]
+    common_count = len(report["commonChecks"]) + len(report["commonFailures"])
+    assert common_count == (11 if post else 10)
+    assert report["originalWindowStartMonotonic"] == 100.0
+    assert namespace["anchor"] == 100.0
+    if post:
+        assert namespace["owner"] == before_owner and owner == before_owner
+        assert report["recordedActualDriverExit"] == before_owner["actualDriverExit"]
+        assert report["actualOwnerExitFromCompletedShell"] == actual_owner_exit
+        assert report["originalOwnerBoundaryTestsQualified"] == before_owner["candidateBoundaryTestsQualified"]
+    results.append({"case": name, "actualFixtureOwnerOrAuditExit": actual_exit,
+                    "candidateBoundaryTestsQualified": report["candidateBoundaryTestsQualified"],
+                    "preservationAndRetirementVerified": report["preservationAndRetirementVerified"],
+                    "postReturnPreservationAuditQualified": report["postReturnPreservationAuditQualified"],
+                    "allIndependentCommonChecksInvoked": True,
+                    "commonCheckCount": common_count,
+                    "actualPersistTailInvoked": True,
+                    "originalAnchorAndOwnerRecordUnchanged": True,
+                    "positiveVerifierCalled": bool(verified), "fakeComparatorsOnly": True})
+    return report, actual_exit, verified
+
+
+success, exit_code, _ = exercise("normal-driver0-owner0")
+assert exit_code == 0 and success["candidateBoundaryTestsQualified"] is True
+mixed, mixed_exit, _ = exercise("normal-driver0-owner-verification-failure1", verification_error=True)
+assert mixed_exit == 1 and mixed["actualDriverExit"] == 0
+assert mixed["candidateBoundaryTestsQualified"] is False
+failed, failed_exit, _ = exercise("normal-driver1-owner1", driver_exit=1)
+assert failed_exit == 1 and failed["candidateBoundaryTestsQualified"] is False
+
+post_success, exit_code, verified = exercise("post-driver0-owner0", owner=success, actual_owner_exit=0)
+assert exit_code == 0 and post_success["candidateBoundaryTestsQualified"] is True and verified
+post_mixed, exit_code, verified = exercise("post-actual-driver0-owner1-no-promotion",
+                                         owner=mixed, actual_owner_exit=mixed_exit)
+assert exit_code == 0 and post_mixed["candidateBoundaryTestsQualified"] is False and not verified
+assert post_mixed["postReturnPreservationAuditQualified"] is True
+post_failed, exit_code, verified = exercise("post-actual-driver1-owner1",
+                                           owner=failed, actual_owner_exit=failed_exit)
+assert exit_code == 0 and post_failed["candidateBoundaryTestsQualified"] is False and not verified
+contradictory, exit_code, verified = exercise("post-owner0-originally-unqualified-denied",
+                                             owner=mixed, actual_owner_exit=0)
+assert exit_code == 1 and contradictory["candidateBoundaryTestsQualified"] is False and not verified
+native_failed, exit_code, verified = exercise("post-owner1-native-failure-still-runs-all-checks",
+                                             owner=mixed, actual_owner_exit=1, native_error=True)
+assert exit_code == 1 and native_failed["preservationAndRetirementVerified"] is False and not verified
+reader_failed, exit_code, verified = exercise("post-owner1-preserved-stream-corruption-denied",
+                                             owner=mixed, actual_owner_exit=1, corrupt_stream=True)
+assert exit_code == 1 and reader_failed["preservationAndRetirementVerified"] is False and not verified
+late_failure, exit_code, verified = exercise("post-external-owner1-blocks-originally-positive-record",
+                                            owner=success, actual_owner_exit=1)
+assert exit_code == 0 and late_failure["candidateBoundaryTestsQualified"] is False and not verified
+
+for problem in ("missing-raw", "malformed-raw", "non-object-raw", "missing-pid-evidence",
+                "malformed-pid-evidence", "missing-completion", "malformed-completion",
+                "missing-driver", "malformed-driver"):
+    for mode in ("normal", "post"):
+        kwargs = {"owner": mixed, "actual_owner_exit": 1} if mode == "post" else {}
+        denied, exit_code, verified = exercise(mode + "-" + problem + "-audits-still-run",
+                                               receipt_problem=problem, **kwargs)
+        assert exit_code == 1 and denied["candidateBoundaryTestsQualified"] is False and not verified
+        assert denied["preservationAndRetirementVerified"] is False
+        assert denied["inputFailures"] or denied["commonFailures"]
+        if problem in ("missing-raw", "malformed-raw", "non-object-raw",
+                       "missing-pid-evidence", "malformed-pid-evidence"):
+            assert any(row["check"] == "currentProcesses" and "Raw unit-PID evidence" in row["message"]
+                       for row in denied["commonFailures"])
+for problem in ("missing-preserved-stdout", "missing-preserved-stderr"):
+    denied, exit_code, verified = exercise("post-" + problem + "-audits-still-run",
+                                           owner=mixed, actual_owner_exit=1, receipt_problem=problem)
+    assert exit_code == 1 and denied["inputFailures"] and not verified
+    assert denied["candidateBoundaryTestsQualified"] is False
+
+drift, exit_code, verified = exercise("post-owner1-original-evidence-hash-drift-denied",
+                                     owner=mixed, actual_owner_exit=1, original_evidence_hash_drift=True)
+assert exit_code == 1 and drift["preservationAndRetirementVerified"] is False and not verified
+assert any(row["check"] == "originalOwnerEvidence" for row in drift["commonFailures"])
+
+bad_links = {
+    "null-map": None, "list-map": [], "string-map": "bad", "integer-map": 3,
+    "empty-name": {"": PIN}, "parent-name": {"../escape": PIN},
+    "absolute-name": {"/tmp/escape": PIN}, "control-name": {"bad\0.json": PIN},
+    "null-digest": {"linked.json": None}, "object-digest": {"linked.json": {}},
+    "short-digest": {"linked.json": "bad"}, "uppercase-digest": {"linked.json": "A" * 64},
+    "undeclared-name": {"unowned.json": PIN},
+}
+for case, value in bad_links.items():
+    for mode in ("normal", "post"):
+        kwargs = {"owner": mixed, "actual_owner_exit": 1} if mode == "post" else {}
+        denied, exit_code, verified = exercise(mode + "-driver-evidence-" + case,
+                                               evidence_override={"value": value}, **kwargs)
+        assert exit_code == 1 and not verified
+        assert denied["candidateBoundaryTestsQualified"] is False
+        assert denied["preservationAndRetirementVerified"] is False
+        assert denied["driverEvidenceLinksUnavailable"] is True
+        assert any(row["check"] == "driverEvidenceLinks" for row in denied["commonFailures"])
+
+for failure in ("stat", "hash", "disappeared"):
+    for mode in ("normal", "post"):
+        kwargs = {"owner": mixed, "actual_owner_exit": 1} if mode == "post" else {}
+        denied, exit_code, _ = exercise(mode + "-individual-evidence-" + failure,
+                                        evidence_failure=failure, **kwargs)
+        assert exit_code == 1 and denied["evidenceFailures"]
+        assert denied["candidateBoundaryTestsQualified"] is False
+        assert denied["preservationAndRetirementVerified"] is False
+        assert "fake-unit.actual.stdout" in denied["evidence"]
+
+bad_original = {
+    "null-map": None, "list-map": [], "string-map": "bad",
+    "parent-name": {"../escape": {"bytes": 0, "sha256": PIN}},
+    "null-metadata": {"linked.json": None}, "list-metadata": {"linked.json": []},
+    "missing-size": {"linked.json": {"sha256": PIN}},
+    "null-size": {"linked.json": {"bytes": None, "sha256": PIN}},
+    "boolean-size": {"linked.json": {"bytes": True, "sha256": PIN}},
+    "negative-size": {"linked.json": {"bytes": -1, "sha256": PIN}},
+    "null-digest": {"linked.json": {"bytes": 0, "sha256": None}},
+}
+for case, value in bad_original.items():
+    malformed_owner = copy.deepcopy(mixed)
+    malformed_owner["evidence"] = value
+    denied, exit_code, verified = exercise("post-original-evidence-" + case,
+                                           owner=malformed_owner, actual_owner_exit=1)
+    assert exit_code == 1 and not verified
+    assert denied["preservationAndRetirementVerified"] is False
+    assert any(row["check"] == "originalOwnerEvidence" for row in denied["commonFailures"])
+
+for original, original_exit, scope in ((success, 0, "positive"), (mixed, 1, "failed")):
+    modifications = [("empty", {})]
+    for missing in original["evidence"]:
+        subset = copy.deepcopy(original["evidence"])
+        del subset[missing]
+        modifications.append(("missing-" + missing, subset))
+    extra = copy.deepcopy(original["evidence"])
+    extra["unowned.json"] = {"bytes": 0, "sha256": PIN}
+    modifications.append(("unexpected", extra))
+    for case, value in modifications:
+        malformed_owner = copy.deepcopy(original)
+        malformed_owner["evidence"] = value
+        denied, exit_code, verified = exercise("post-original-" + scope + "-closure-" + case,
+                                               owner=malformed_owner, actual_owner_exit=original_exit)
+        assert exit_code == 1 and not verified
+        assert denied["candidateBoundaryTestsQualified"] is False
+        assert denied["preservationAndRetirementVerified"] is False
+        assert any(row["check"] == "originalOwnerEvidence" for row in denied["commonFailures"])
+    for case, links in (("null", None), ("undeclared", {"unowned.json": PIN}),
+                        ("current-mismatch", {"fake-unit.json": PIN})):
+        malformed_owner = copy.deepcopy(original)
+        malformed_owner["commonChecks"]["driverEvidenceLinks"] = links
+        denied, exit_code, verified = exercise("post-original-" + scope + "-driver-links-" + case,
+                                               owner=malformed_owner, actual_owner_exit=original_exit)
+        assert exit_code == 1 and not verified
+        assert denied["candidateBoundaryTestsQualified"] is False
+        assert denied["preservationAndRetirementVerified"] is False
+
+report = {
+    "sourceOnly": True, "sourceSha256": hashlib.sha256(source).hexdigest(),
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "actualMaintainedCommonDispatchPostAdmissionAuditPersistenceAndTerminalBranches": True,
+    "normalDriverLaunchAndOwnerMainNotExecuted": True,
+    "systemAccessIsSyntheticActualMaintainedValidationAndDispatchRun": True,
+    "callerUnitJVMJUnitSDKPhoneRawServerDecoderOrHostAdmissionInvocations": 0,
+    "sourceFixturePassIsNotIntegratedRuntimeQualification": True, "checks": results,
+}
+target = OUT / "camera-boundary-owner-source-fixtures05.json"
+with target.open("x") as stream:
+    json.dump(report, stream, indent=2)
+    stream.write("\n")
+print(json.dumps({"cases": len(results), "passed": True, "sourceOnly": True,
+                  "reportSha256": hashlib.sha256(target.read_bytes()).hexdigest()}))

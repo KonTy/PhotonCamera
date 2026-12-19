@@ -1,0 +1,176 @@
+"""Seal exact recovered-antecedent SOURCE successor; preserve rejecting SOURCE08 unchanged."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+F = Path(__file__).resolve().parent
+OLD = F / "producer-fulljar-current-discovery-source08"
+OUT = F / "producer-fulljar-current-discovery-source09"
+STAGE = OUT / "stage"
+hp = next(row for row in json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+
+
+def deny(event, args):
+    if event.startswith(("subprocess.", "socket.", "os.spawn", "os.exec")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.forkpty", "os.posix_spawn", "ctypes.dlopen"):
+        raise AssertionError("SOURCE09_SEAL_ACTION_DENIED")
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        name = os.fsdecode(args[0])
+        if name.startswith(("/proc/", "/sys/", "__PRIVATE_HOST_SCRATCH__/", "__PRIVATE_HOME__/Android/Sdk/")) or name.endswith(
+                (".jar", ".class", ".zip", ".apk", ".png", ".jpg", ".jpeg", ".mp4")):
+            raise AssertionError("SOURCE09_SEAL_KERNEL_PAYLOAD_MEDIA_DENIED")
+
+
+sys.addaudithook(deny)
+pres_raw, pres_pin = read(OUT / "preservation09.json")
+assert pres_pin["sha256"] == "1d7e4ad929a125e26f5958705a1e33ceecbe0efdad4e83e32e03caee676b819d"
+pres = json.loads(pres_raw)
+for pin in pres["frozen_direct_pins"]:
+    assert read(Path(pin["path"]))[1] == pin
+assert read(Path(pres["frozen_source08"]["path"]))[1] == pres["frozen_source08"]
+assert read(Path(pres["frozen_readback08"]["path"]))[1] == pres["frozen_readback08"]
+for row in pres["new_original_archive_pairs"]:
+    assert read(Path(row["path"]))[1] == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+    assert read(Path(row["archive"]["path"]))[1] == row["archive"]
+status = json.loads(read(OUT / "source-tests-attempt02.json")[0])
+assert status["state"] == "PASS_SOURCE_ONLY" and status["tests"] == 33
+assert status["failures"] == status["errors"] == status["skips"] == 0
+contract_path = STAGE / "current-graph-source-contract.json"
+contract = json.loads(read(contract_path)[0])
+contract["SOURCE_tests"] = {"reviewed11": 11, "current18": 18, "recovery4": 4, "total": 33,
+                            "result": "PASS0_FAILURE_ERROR_SKIP", "frozen08_failures": "PRESERVED"}
+os.chmod(contract_path, 0o600)
+with contract_path.open("wb") as stream:
+    stream.write((json.dumps(contract, indent=2) + "\n").encode())
+    stream.flush()
+    os.fchmod(stream.fileno(), 0o400)
+    os.fsync(stream.fileno())
+predecessor = json.loads(read(STAGE / "predecessor.json")[0])
+assert predecessor["historical_antecedents_complete"] is True
+assert predecessor["missing_exact_historical_source"] == []
+for name, sha in predecessor["pins"].items():
+    assert read(Path(name))[1]["sha256"] == sha
+old_manifest = json.loads(read(OLD / "stage/control-manifest.json")[0])
+unchanged = []
+changed = []
+patch = []
+core = {
+    "control.py", "job.py", "supervise.py", "nested_launch.py", "graph_contract.py", "retirement_provenance.py",
+    "graph_metadata_validator.py", "test_graph_metadata_source.py", "test_current_graph_route_source.py",
+    "discovery.init.gradle", "profile.json", "parent-policy.json", "plan.json", "task-policy.json",
+    "source-manifest.json", "cache-copy-inputs.json",
+}
+for item in old_manifest["files"]:
+    old_raw, old_pin = read(OLD / "stage" / item["path"])
+    new_raw, new_pin = read(STAGE / item["path"])
+    if old_raw == new_raw:
+        unchanged.append(item["path"])
+    else:
+        changed.append({"name": item["path"], "before": old_pin, "after_before_final_seal": new_pin})
+        patch.extend(difflib.unified_diff(old_raw.decode().splitlines(True), new_raw.decode().splitlines(True),
+                                         fromfile="frozen-SOURCE08/" + item["path"],
+                                         tofile="private-SOURCE09/" + item["path"]))
+    if item["path"] in core:
+        assert old_raw == new_raw, "UNREQUESTED_CORE_OR_CURRENT_INPUT_CHANGE:" + item["path"]
+for path in STAGE.glob("*.py"):
+    compile(read(path)[0], str(path), "exec")
+    ast.parse(read(path)[0])
+publish(OUT / "source08-to-source09.patch", "".join(patch).encode())
+files = []
+for path in sorted(STAGE.iterdir()):
+    assert path.is_file()
+    os.chmod(path, 0o400)
+    pin = read(path)[1]
+    files.append({"path": path.name, "sha256": pin["sha256"], "bytes": pin["bytes"], "mode": pin["mode"]})
+for row in changed:
+    row["after_final_seal"] = read(STAGE / row["name"])[1]
+publish(STAGE / "control-manifest.json", (json.dumps({
+    "state": "PRIVATE_SOURCE09_RECOVERED_HISTORICAL_SOURCE_NO_ADOPTION",
+    "files": files, "runtime_authority": False,
+}, indent=2) + "\n").encode())
+publish(STAGE / "discovery-control.json", (json.dumps({
+    "state": "PRIVATE_SOURCE09_REQUIRES_FRESH_C_REVIEW_CURRENT_ADOPTION_INPUT_UNUSED_ID_DECISIONS",
+    "control_manifest": read(STAGE / "control-manifest.json")[1],
+    "frozen_SOURCE08": pres["frozen_source08"], "historical_byte_antecedent_only": "EXACT_F73F_RECOVERED",
+    "actual_graph_count_order_deps_outputs": "UNKNOWN_UNRUN",
+    "source_adoption_input_runtime_resource_capacity_authority": False,
+}, indent=2) + "\n").encode())
+direct = list(pres["frozen_direct_pins"]) + [pres["frozen_source08"], pres["frozen_readback08"], pres_pin]
+for row in pres["new_original_archive_pairs"]:
+    direct += [{key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}, row["archive"]]
+content_pres_raw, content_pres_pin = read(OUT / "content-preservation09.json")
+assert content_pres_pin["sha256"] == "635272902f8a58e5b150d0b428e5109ba2870d5e859ff01a9fd72226c9049dc0"
+content_pres = json.loads(content_pres_raw)
+direct.append(content_pres_pin)
+for row in content_pres["records"]:
+    source_pin = {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+    assert read(Path(row["path"]))[1] == source_pin
+    assert read(Path(row["archive"]["path"]))[1] == row["archive"]
+    direct += [source_pin, row["archive"]]
+direct += [read(path)[1] for path in sorted(STAGE.iterdir())]
+direct += [read(path)[1] for path in (
+    OUT / "preservation.json", OUT / "source-tests-attempt01.log", OUT / "source-tests-attempt01.json",
+    OUT / "source-tests-attempt02.log", OUT / "source-tests-attempt02.json",
+    OUT / "source08-to-source09.patch", Path(__file__).resolve(),
+)]
+unique = {}
+for pin in direct:
+    if pin["path"] in unique:
+        assert unique[pin["path"]] == pin
+    unique[pin["path"]] = pin
+for pin in unique.values():
+    assert read(Path(pin["path"]))[1] == pin
+packet = {
+    "state": "PRIVATE_SOURCE09_EXACT_RECOVERED_ANTECEDENT_SUCCESSOR_REQUIRES_FRESH_C_REVIEW",
+    "frozen_SOURCE08_packet": pres["frozen_source08"], "frozen_SOURCE08_readback": pres["frozen_readback08"],
+    "SOURCE08_C_conformance": {key: pres["new_original_archive_pairs"][1][key] for key in ("path", "sha256", "bytes", "mode", "stat")},
+    "preservation": pres_pin, "manifest": read(STAGE / "control-manifest.json")[1],
+    "manifest_files": len(files), "direct_pins": list(unique.values()), "unique_direct_pins": len(unique),
+    "recovered_original": predecessor["historical_recovery"],
+    "CONTENT_provenance": read(STAGE / "recovery-content-provenance09.json")[1],
+    "original_control_filesystem_nine_stats": "UNKNOWN_NOT_RECOVERED",
+    "original_live_log_acquisition": "REPORTED_BY_ROOT_NOT_REPERFORMED_OR_INDEPENDENTLY_QUALIFIED",
+    "scope": "Exact original Source f73f/7512/0400 only; remove solely missing historical-byte condition in private successor. No legacy1220 source inputs, members/transitive closures or old partial control qualification adopted.",
+    "core_code_plan_policy_profile_current1227_P330": "BYTE_EXACT_SOURCE08_UNCHANGED",
+    "changed_maintained_successor_files": changed, "unchanged_manifest_files": unchanged,
+    "validation": status,
+    "original_SOURCE29": "Original two test modules byte exact; all29 rerun, plus4 SOURCE content/UNKNOWN-filesystem/defaultHOLD/private refusal models.",
+    "permission_refusal": "apply_patch added new test then refused read-only private successor runner; only that unsealed runner made writable and remaining hunks applied. SOURCE08 untouched; final runner0400.",
+    "default_check": "SOURCE model remains NO_EXACT_SEPARATE_DISCOVERY_RELEASE HOLD; source-input verification mocked and not qualification.",
+    "all_private_actor_entrypoints": "UNCHANGED_PRECLOCK_REFUSAL",
+    "canonical_D07_P330_59_original9_raw03_04_05_06_08": "UNCHANGED_NO_ADOPTION_OR_REWRITING",
+    "actual_graph_task_registration_count_order_deps_output_existence": "UNKNOWN_UNRUN",
+    "remaining_separate_gates": [
+        "Fresh exact SOURCE09 C review", "Parent current SOURCE adoption decision",
+        "Current1227/currentcontrols input/provenance acceptance", "New unused parent one-use acquisition decision",
+        "OriginalP1800/4GiB/swap0/CPU01/nice19/pids256/fresh9/reserve5/owned retirement gates",
+    ],
+    "old_SOURCE08_rejection_and_failures": "PRESERVED_AS_HISTORICAL_NOT_REWRITTEN",
+    "source_adoption_input_execution_graph_JVM_SDK_kernel_resource_capacity_device_authority": False,
+}
+publish(OUT / "source-preparation09.json", (json.dumps(packet, indent=2) + "\n").encode())
+for pin in unique.values():
+    assert read(Path(pin["path"]))[1] == pin
+publish(OUT / "final-readback09.json", (json.dumps({
+    "state": "SOURCE09_EXACT_FSYNC_READBACK_NO_ADOPTION_OR_RUNTIME",
+    "packet": read(OUT / "source-preparation09.json")[1],
+    "manifest": read(STAGE / "control-manifest.json")[1], "unique_direct_pins_verified": len(unique),
+    "SOURCE_tests": status, "runtime_authority": False,
+}, indent=2) + "\n").encode())
+print(json.dumps({
+    "packet": read(OUT / "source-preparation09.json")[1],
+    "readback": read(OUT / "final-readback09.json")[1],
+    "manifest": read(STAGE / "control-manifest.json")[1],
+    "unchanged": len(unchanged), "changed": [row["name"] for row in changed], "unique_pins": len(unique),
+}))

@@ -1,0 +1,106 @@
+import ast
+import contextlib
+import hashlib
+import io
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import types
+
+
+OUT = pathlib.Path(__file__).parent
+source = OUT / "run-camera-phone-census.py"
+tree = ast.parse(source.read_bytes())
+main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
+definitions = [
+    node for node in main.body if isinstance(node, ast.FunctionDef) and node.name in {"save", "remaining"}
+]
+assert len(definitions) == 2
+tail_start = next(
+    index for index, node in enumerate(main.body)
+    if isinstance(node, ast.Assign) and any(
+        isinstance(target, ast.Name) and target.id == "completed" for target in node.targets))
+tail = main.body[tail_start:]
+assert isinstance(tail[-1], ast.If)
+checks = []
+for label, initial, persistence_delay, stdout_delay, handback_delay, expected in (
+    ("durable-success-still-pending-real-caller-exit", 299., .01, 0., 0., None),
+    ("completion-write-crosses-original-deadline", 299.9, .3, 0., 0., TimeoutError),
+    ("completion-write-exact-deadline", 299.9, .1, 0., 0., TimeoutError),
+    ("stdout-flush-crosses-original-deadline", 299.9, 0., .2, 0., TimeoutError),
+    ("handback-write-crosses-original-deadline", 299.9, 0., 0., .3, TimeoutError),
+):
+    clock = [initial]
+    fsync_calls = []
+    current_write_delay = [handback_delay]
+
+    def fsync(fd):
+        os.fsync(fd)
+        fsync_calls.append(fd)
+        clock[0] += current_write_delay[0]
+        current_write_delay[0] = 0.
+
+    class Output(io.StringIO):
+        def flush(self):
+            super().flush()
+            clock[0] += stdout_delay
+
+    with tempfile.TemporaryDirectory(prefix="census-persistence-source-", dir=OUT) as directory:
+        root = pathlib.Path(directory)
+
+        def sha(path):
+            return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+        namespace = {
+            "json": json, "OUT": root, "STEM": "source-fixture",
+            "os": types.SimpleNamespace(
+                fsync=fsync, open=os.open, close=os.close,
+                O_RDONLY=os.O_RDONLY, O_DIRECTORY=os.O_DIRECTORY),
+            "time": types.SimpleNamespace(monotonic=lambda: clock[0]), "anchor": 0.,
+            "sha": sha, "failure": None,
+            "report": {"candidateReadOnlyCensusQualified": True},
+        }
+        exec(compile(ast.Module(body=definitions, type_ignores=[]), str(source), "exec"), namespace)
+        output = Output()
+        caught = None
+        try:
+            namespace["save"]("source-fixture-full-handback.json", {"candidate": True})
+            current_write_delay[0] = persistence_delay
+            namespace["sys"] = types.SimpleNamespace(stdout=output)
+            with contextlib.redirect_stdout(output):
+                exec(compile(ast.Module(body=tail, type_ignores=[]), str(source), "exec"), namespace)
+        except TimeoutError as error:
+            caught = error
+        assert (caught is None) is (expected is None), (label, caught)
+        completion = root / "source-fixture-completion.json"
+        if completion.exists():
+            saved = json.loads(completion.read_bytes())
+            assert saved["actualCompleteReadOnlyCensusQualified"] is False
+            assert saved["pendingActualCallerExitAndIndependentWithinOriginalDeadlineCheck"]
+        lines = output.getvalue().splitlines()
+        assert all(not json.loads(line)["actualCompleteReadOnlyCensusQualified"] for line in lines)
+        assert fsync_calls
+        if caught is None:
+            assert len(fsync_calls) == 4 and len(lines) == 1 and clock[0] < 300
+        checks.append({
+            "name": label, "passed": True, "finalSyntheticMonotonic": clock[0],
+            "actualFileAndDirectoryFsyncCalls": len(fsync_calls),
+            "completionPersistedButNeverIndependentlyPromoted": completion.exists(),
+            "failureType": type(caught).__name__ if caught else None,
+        })
+result = {
+    "sourceOnly": True, "actualAstExtractedSaveRemainingAndCompletionTail": True,
+    "onlyTemporarySourceFixtureFilesFsyncedAndReadBack": True,
+    "callerMainSdkPhoneSocketUnitBuildDecoderInvocations": 0,
+    "callerSha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "checks": checks, "notActualCensusOrCallerExitQualification": True,
+}
+target = OUT / "camera-hlg-census-persistence-source-fixtures02.json"
+with target.open("x") as stream:
+    json.dump(result, stream, indent=2)
+    stream.write("\n")
+print(json.dumps({"checksPassed": len(checks), "report": str(target),
+                  "sha256": hashlib.sha256(target.read_bytes()).hexdigest()}))

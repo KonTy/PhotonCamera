@@ -1,0 +1,254 @@
+#define _GNU_SOURCE
+#include <Python.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <linux/sched.h>
+#include <linux/pidfd.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdint.h>
+#include <sys/ioctl.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/vfs.h>
+#include <sys/xattr.h>
+#include <time.h>
+#include <unistd.h>
+
+static PyObject *failed(void) { return PyErr_SetFromErrno(PyExc_OSError); }
+static int exact_fd(PyObject *o, int *fd) {
+    if (!PyLong_CheckExact(o)) { PyErr_SetString(PyExc_TypeError, "exact fd"); return 0; }
+    long n = PyLong_AsLong(o);
+    if (PyErr_Occurred()) return 0;
+    if (n < 3 || n > INT_MAX) { PyErr_SetString(PyExc_ValueError, "fd > 2"); return 0; }
+    *fd = (int)n; return 1;
+}
+static PyObject *clock_ns(PyObject *self, PyObject *unused) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts)) return failed();
+    return PyLong_FromUnsignedLongLong((unsigned long long)ts.tv_sec * 1000000000ULL + ts.tv_nsec);
+}
+static PyObject *self_thread_pidfd(PyObject *self, PyObject *unused) {
+#if defined(SYS_pidfd_open) && defined(PIDFD_THREAD)
+    pid_t pid = getpid(), tid = (pid_t)syscall(SYS_gettid);
+    if (pid != tid) { errno = EPERM; return failed(); }
+    int fd = (int)syscall(SYS_pidfd_open, tid, PIDFD_THREAD);
+    if (fd < 0) return failed();
+    /* Return even a low acquired fd for explicit Python ownership refusal/pending accounting. */
+    return Py_BuildValue("(ii)", (int)tid, fd);
+#else
+    errno = ENOSYS; return failed();
+#endif
+}
+static PyObject *parent_death(PyObject *self, PyObject *unused) {
+    int value = 0;
+    if (prctl(PR_GET_PDEATHSIG, &value)) return failed();
+    return PyLong_FromLong(value);
+}
+static PyObject *ns_type(PyObject *self, PyObject *o) {
+    int fd; if (!exact_fd(o, &fd)) return NULL;
+    int result = ioctl(fd, 0xb703);
+    if (result < 0) return failed();
+    return PyLong_FromLong(result);
+}
+static PyObject *fs_magic(PyObject *self, PyObject *o) {
+    int fd; struct statfs s; if (!exact_fd(o, &fd)) return NULL;
+    if (fstatfs(fd, &s)) return failed();
+    return PyLong_FromUnsignedLong((unsigned long)s.f_type);
+}
+static PyObject *sigkill_pidfd(PyObject *self, PyObject *o) {
+    int fd; if (!exact_fd(o, &fd)) return NULL;
+#ifdef SYS_pidfd_send_signal
+    if (syscall(SYS_pidfd_send_signal, fd, SIGKILL, NULL, 0)) return failed();
+    Py_RETURN_NONE;
+#else
+    errno = ENOSYS; return failed();
+#endif
+}
+static PyObject *poll_fds(PyObject *self, PyObject *args) {
+    PyObject *list, *timeout; struct pollfd p[8]; int n;
+    if (!PyArg_ParseTuple(args, "OO", &list, &timeout)) return NULL;
+    if (!PyList_CheckExact(list) || !PyLong_CheckExact(timeout) ||
+        (n = (int)PyList_Size(list)) < 1 || n > 8) {
+        PyErr_SetString(PyExc_TypeError, "finite exact poll input"); return NULL;
+    }
+    long ms = PyLong_AsLong(timeout);
+    if (PyErr_Occurred()) return NULL;
+    if (ms < 0 || ms > INT_MAX) { PyErr_SetString(PyExc_ValueError, "bounded poll"); return NULL; }
+    for (int i = 0; i < n; ++i) {
+        if (!exact_fd(PyList_GetItem(list, i), &p[i].fd)) return NULL;
+        p[i].events = POLLIN | POLLHUP; p[i].revents = 0;
+    }
+    if (poll(p, n, (int)ms) < 0) return failed();
+    PyObject *out = PyList_New(n); if (!out) return NULL;
+    for (int i = 0; i < n; ++i) {
+        PyObject *v = PyLong_FromLong(p[i].revents);
+        if (!v) { Py_DECREF(out); return NULL; }
+        PyList_SET_ITEM(out, i, v);
+    }
+    return out;
+}
+static PyObject *socket_pair(PyObject *self, PyObject *unused) {
+    int fds[2], one = 1;
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, fds)) return failed();
+    /* Configuration failures return acquired descriptors, never silently discard their ownership. */
+    int e = 0;
+    if (setsockopt(fds[0], SOL_SOCKET, SO_PASSCRED, &one, sizeof(one)) ||
+        setsockopt(fds[1], SOL_SOCKET, SO_PASSCRED, &one, sizeof(one))) e = errno;
+    return Py_BuildValue("(iii)", fds[0], fds[1], e);
+}
+static PyObject *clone_exec(PyObject *self, PyObject *args) {
+    PyObject *exec_o, *argv_o, *env_o, *keep_o, *channel_o, *thread_o, *parent_o;
+    int execfd, channel, parentfd, keep[66], nk;
+    char *argv[65], *env[65];
+    if (!PyArg_ParseTuple(args, "OOOOOOO", &exec_o, &argv_o, &env_o, &keep_o,
+                          &channel_o, &thread_o, &parent_o)) return NULL;
+    if (!exact_fd(exec_o, &execfd) || !exact_fd(channel_o, &channel) ||
+        !exact_fd(thread_o, &parentfd) || !PyLong_CheckExact(parent_o)) return NULL;
+    long parent = PyLong_AsLong(parent_o);
+    if (PyErr_Occurred()) return NULL;
+    if (parent < 2 || parent != getpid() || syscall(SYS_gettid) != parent ||
+        !PyList_CheckExact(argv_o) || !PyList_CheckExact(env_o) || !PyList_CheckExact(keep_o)) {
+        PyErr_SetString(PyExc_ValueError, "exact main creator and finite exec vectors"); return NULL;
+    }
+    int na = (int)PyList_Size(argv_o), ne = (int)PyList_Size(env_o);
+    nk = (int)PyList_Size(keep_o);
+    if (na < 1 || na > 64 || ne > 64 || nk < 2 || nk > 66) {
+        PyErr_SetString(PyExc_ValueError, "exec bounds"); return NULL;
+    }
+    for (int v = 0; v < 2; ++v) {
+        int n = v ? ne : na; PyObject *list = v ? env_o : argv_o;
+        char **out = v ? env : argv;
+        for (int i = 0; i < n; ++i) {
+            PyObject *s = PyList_GetItem(list, i); Py_ssize_t length;
+            if (!PyUnicode_CheckExact(s)) { PyErr_SetString(PyExc_TypeError, "exact exec string"); return NULL; }
+            out[i] = (char *)PyUnicode_AsUTF8AndSize(s, &length);
+            if (!out[i]) return NULL;
+            if (length > 4096 || (Py_ssize_t)strlen(out[i]) != length) {
+                PyErr_SetString(PyExc_ValueError, "exec string bounds/NUL"); return NULL;
+            }
+        }
+        out[n] = NULL;
+    }
+    int found_channel = 0, found_thread = 0;
+    for (int i = 0; i < nk; ++i) {
+        if (!exact_fd(PyList_GetItem(keep_o, i), &keep[i])) return NULL;
+        if (i && keep[i - 1] >= keep[i]) { PyErr_SetString(PyExc_ValueError, "sorted unique inherited fd"); return NULL; }
+        found_channel |= keep[i] == channel; found_thread |= keep[i] == parentfd;
+    }
+    if (!found_channel || !found_thread) { PyErr_SetString(PyExc_ValueError, "lifetime/channel inheritance"); return NULL; }
+#if defined(SYS_clone3) && defined(SYS_close_range) && defined(SYS_execveat)
+    int pidfd = -1;
+    struct clone_args ca = {0};
+    ca.flags = CLONE_PIDFD; ca.pidfd = (uintptr_t)&pidfd; ca.exit_signal = SIGCHLD;
+    long pid = syscall(SYS_clone3, &ca, sizeof(ca));
+    if (pid < 0) return failed();
+    if (!pid) {
+        struct pollfd parent_poll = {parentfd, POLLIN | POLLHUP, 0};
+        struct stat executable;
+        uid_t uid = getuid(), euid = geteuid(); gid_t gid = getgid(), egid = getegid();
+        /* PDEATHSIG is creator-thread based. Its actual pidfd closes the before-arm race. */
+        if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent ||
+            poll(&parent_poll, 1, 0) != 0 || fstat(execfd, &executable) ||
+            !S_ISREG(executable.st_mode) || (executable.st_mode & (S_ISUID | S_ISGID))) _exit(126);
+        char capability[256];
+        ssize_t cap = fgetxattr(execfd, "security.capability", capability, sizeof(capability));
+        if (cap >= 0 || errno != ENODATA) _exit(126);
+        /* Close only this child's non-roster descriptors, leaving parent/borrowed descriptors intact. */
+        unsigned int cursor = 3;
+        for (int i = 0; i < nk; ++i) {
+            if ((unsigned int)keep[i] > cursor &&
+                syscall(SYS_close_range, cursor, (unsigned int)keep[i] - 1, 0)) _exit(126);
+            if (fcntl(keep[i], F_SETFD, 0)) _exit(126);
+            cursor = (unsigned int)keep[i] + 1;
+        }
+        /* execfd must also be in the exact inherited roster to survive the close-range gaps. */
+        if (syscall(SYS_close_range, cursor, ~0U, 0)) _exit(126);
+        parent_poll.revents = 0;
+        if (getppid() != parent || poll(&parent_poll, 1, 0) != 0 ||
+            getuid() != uid || geteuid() != euid || getgid() != gid || getegid() != egid) _exit(126);
+        syscall(SYS_execveat, execfd, "", argv, env, AT_EMPTY_PATH);
+        _exit(127);
+    }
+    return Py_BuildValue("(li)", pid, pidfd);
+#else
+    errno = ENOSYS; return failed();
+#endif
+}
+static PyObject *send_packet(PyObject *self, PyObject *args) {
+    PyObject *channel_o, *bytes, *fd_o; int channel, fd;
+    if (!PyArg_ParseTuple(args, "OOO", &channel_o, &bytes, &fd_o) ||
+        !exact_fd(channel_o, &channel)) return NULL;
+    if (!PyBytes_CheckExact(bytes) || PyBytes_Size(bytes) > 65536) {
+        PyErr_SetString(PyExc_TypeError, "bounded exact packet"); return NULL;
+    }
+    struct iovec iov = {PyBytes_AsString(bytes), (size_t)PyBytes_Size(bytes)};
+    char control[CMSG_SPACE(sizeof(int))] = {0};
+    struct msghdr msg = {0}; msg.msg_iov = &iov; msg.msg_iovlen = 1;
+    if (fd_o != Py_None) {
+        if (!exact_fd(fd_o, &fd)) return NULL;
+        msg.msg_control = control; msg.msg_controllen = sizeof(control);
+        struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+        c->cmsg_level = SOL_SOCKET; c->cmsg_type = SCM_RIGHTS; c->cmsg_len = CMSG_LEN(sizeof(int));
+        memcpy(CMSG_DATA(c), &fd, sizeof(fd));
+    }
+    ssize_t n = sendmsg(channel, &msg, MSG_NOSIGNAL | MSG_DONTWAIT);
+    if (n < 0) return failed();
+    if (n != PyBytes_Size(bytes)) { errno = EIO; return failed(); }
+    Py_RETURN_NONE;
+}
+static PyObject *receive_packet(PyObject *self, PyObject *args) {
+    PyObject *channel_o, *timeout_o; int channel;
+    if (!PyArg_ParseTuple(args, "OO", &channel_o, &timeout_o) || !exact_fd(channel_o, &channel) ||
+        !PyLong_CheckExact(timeout_o)) return NULL;
+    long timeout = PyLong_AsLong(timeout_o);
+    if (PyErr_Occurred()) return NULL;
+    if (timeout < 0 || timeout > INT_MAX) { PyErr_SetString(PyExc_ValueError, "bounded receive"); return NULL; }
+    struct pollfd p = {channel, POLLIN | POLLHUP, 0};
+    int ready = poll(&p, 1, (int)timeout);
+    if (ready < 0) return failed();
+    if (!ready) { errno = ETIMEDOUT; return failed(); }
+    char buffer[65536], control[CMSG_SPACE(sizeof(struct ucred)) + CMSG_SPACE(8 * sizeof(int))];
+    struct iovec iov = {buffer, sizeof(buffer)};
+    struct msghdr msg = {0};
+    msg.msg_iov = &iov; msg.msg_iovlen = 1; msg.msg_control = control; msg.msg_controllen = sizeof(control);
+    ssize_t n = recvmsg(channel, &msg, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
+    if (n < 0) return failed();
+    PyObject *fds = PyList_New(0), *credentials = PyList_New(0);
+    if (!fds || !credentials) { Py_XDECREF(fds); Py_XDECREF(credentials); return NULL; }
+    int credentials_count = 0;
+    for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
+        if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_CREDENTIALS &&
+            c->cmsg_len == CMSG_LEN(sizeof(struct ucred))) {
+            struct ucred u; memcpy(&u, CMSG_DATA(c), sizeof(u)); credentials_count++;
+            Py_DECREF(credentials); credentials = Py_BuildValue("[iii]", u.pid, u.uid, u.gid);
+        } else if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
+            size_t bytes = c->cmsg_len - CMSG_LEN(0);
+            for (size_t i = 0; i + sizeof(int) <= bytes; i += sizeof(int)) {
+                int fd; memcpy(&fd, CMSG_DATA(c) + i, sizeof(fd));
+                PyObject *v = PyLong_FromLong(fd);
+                if (!v || PyList_Append(fds, v)) { Py_XDECREF(v); Py_DECREF(fds); Py_DECREF(credentials); return NULL; }
+                Py_DECREF(v);
+            }
+        } else msg.msg_flags |= 0x40000000;
+    }
+    if (credentials_count != 1) msg.msg_flags |= 0x40000000;
+    PyObject *raw = PyBytes_FromStringAndSize(buffer, n);
+    if (!raw || !credentials) { Py_XDECREF(raw); Py_DECREF(fds); Py_XDECREF(credentials); return NULL; }
+    return Py_BuildValue("(NNNi)", raw, credentials, fds, msg.msg_flags);
+}
+static PyMethodDef methods[] = {
+    {"monotonic_ns", clock_ns, METH_NOARGS, NULL},
+    {"open_self_thread_pidfd", self_thread_pidfd, METH_NOARGS, NULL},
+    {"get_parent_death_signal", parent_death, METH_NOARGS, NULL},
+    {"ns_type", ns_type, METH_O, NULL}, {"fstatfs_magic", fs_magic, METH_O, NULL},
+    {"pidfd_sigkill", sigkill_pidfd, METH_O, NULL}, {"poll_fds", poll_fds, METH_VARARGS, NULL},
+    {"socket_pair", socket_pair, METH_NOARGS, NULL}, {"clone_exec_pdeath", clone_exec, METH_VARARGS, NULL},
+    {"send_packet", send_packet, METH_VARARGS, NULL}, {"receive_packet", receive_packet, METH_VARARGS, NULL},
+    {NULL, NULL, 0, NULL}
+};
+static struct PyModuleDef module = {PyModuleDef_HEAD_INIT, "camera_watchdog_native", NULL, -1, methods};
+PyMODINIT_FUNC PyInit_camera_watchdog_native(void) { return PyModule_Create(&module); }

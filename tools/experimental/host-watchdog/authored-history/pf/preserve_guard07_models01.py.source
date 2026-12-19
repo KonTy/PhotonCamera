@@ -1,0 +1,44 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import ast
+import os
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-source11-composition-source07/"
+tool = F + "prepare_camera_guard07.py"
+with open(tool, "rb") as stream:
+    raw = stream.read(16777217)
+assert len(raw) <= 16777216
+tree = ast.parse(raw)
+nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ("read", "emit")]
+assert len(nodes) == 2
+scope = {"os": os, "stat": __import__("stat"), "json": json, "hashlib": hashlib}
+exec(compile(ast.Module(body=nodes, type_ignores=[]), tool + ":METADATA_ONLY_FUNCTIONS", "exec"), scope)
+read, emit = scope["read"], scope["emit"]
+directory = H + "model-failure01/"
+os.mkdir(directory, 0o700)
+names = [
+    F + "guard07-selected-models.py", H + "adapter/qualified_capture_guard.py",
+    H + "guard-roster-models01.json", H + "models01.stdout.log", H + "models01.stderr.log",
+]
+pairs = []
+for index, path in enumerate(names):
+    raw, pin = read(path)
+    archive = emit(directory + "%02d-%s.retained" % (index, path.rsplit("/", 1)[1]), raw, True)
+    assert read(archive["path"], archive)[0] == raw
+    pairs.append({"preimage": pin, "archive": archive})
+model = json.loads(read(H + "guard-roster-models01.json")[0])
+assert model["cases"] == 171 and model["passed"] == 169
+assert [row["name"] for row in model["results"] if not row["pass"]] == [
+    "preserved_open_EINTR_four_failures", "preserved_open_EPERM"]
+record = emit(directory + "failure-preservation01.json", {
+    "state": "GENUINE_SOURCE07_169_OF_171_MODEL_ORACLE_FAILURE_PRESERVED_BEFORE_CORRECTION",
+    "pairs": pairs, "cases": 171, "passed": 169,
+    "raw_stdout_and_stderr": "ACTUALLY_CAPTURED_EXACT_BYTES_RETAINED",
+    "cause": "Runner incorrectly requires GuardFDRefused after an os.open failure that returned no descriptor.",
+    "repair": "Separate OPEN_ERROR_NO_FD oracle; no guard/product Source change.",
+    "Source07_guard": read(H + "adapter/qualified_capture_guard.py")[1],
+    "C_or_runtime_acceptance": None, "Sourcecopy": "HELD", "actual_after": None})
+print(json.dumps(record))

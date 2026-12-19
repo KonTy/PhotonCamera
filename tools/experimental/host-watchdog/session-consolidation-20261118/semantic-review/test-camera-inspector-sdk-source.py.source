@@ -1,0 +1,94 @@
+import ast
+import hashlib
+import json
+import os
+import pathlib
+import types
+
+
+OUT = pathlib.Path(__file__).parent
+SOURCE = OUT / "inspect-camera.py"
+REPORT = OUT / "camera-hlg-inspector-sdk-source-fixtures01.json"
+raw = SOURCE.read_bytes()
+tree = ast.parse(raw)
+prefix = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "apk_path" for target in node.targets):
+        break
+    if not isinstance(node, (ast.Import, ast.ImportFrom)):
+        prefix.append(node)
+else:
+    raise AssertionError("Maintained inspector first SDK-call boundary missing")
+assert [node.name for node in prefix if isinstance(node, ast.FunctionDef)] == ["device"]
+assert len(prefix) == 5
+code = compile(ast.Module(body=prefix, type_ignores=[]), "<maintained-inspector-sdk-prefix>", "exec")
+package = "com.particlesdevs.photoncamera"
+bound_prefix = [
+    "@HOME@/Android/Sdk/platform-tools/adb", "-H", "127.0.0.1",
+    "-P", "5037", "-s", "3B164H00N0900000",
+]
+cases = [
+    ("bound-canonical", True, {}, True),
+    ("bound-independent-of-PATH", True, {"PATH": "/fixture/not-a-real-adb-directory"}, True),
+    ("bound-benign-environment", True, {"HOME": "/fixture", "LANG": "C.UTF-8"}, True),
+    ("legacy-route-preserved", False, {"ADB_SERVER_SOCKET": "fixture-only"}, True),
+]
+for name in (
+        "ADB_SERVER_SOCKET", "ADB_SERVER_PORT", "ADB_VENDOR_KEYS", "ADB_TRACE",
+        "ANDROID_ADB_SERVER_PORT", "ANDROID_ADB_CUSTOM", "ANDROID_SERIAL",
+        "LD_PRELOAD", "LD_LIBRARY_PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONUNBUFFERED"):
+    cases.append(("bound-rejects-" + name, True, {name: "fixture-not-used"}, False))
+results = []
+for label, bound, environment, accepted in cases:
+    calls = []
+
+    def fake_check_output(argv, timeout):
+        calls.append({"argv": argv, "timeout": timeout})
+        return b"fixture-only-no-sdk-execution"
+
+    argv = ["inspect-camera.py", package, "--signer-only"]
+    if bound:
+        argv.append("--bound-sdk-server")
+    namespace = {
+        "os": types.SimpleNamespace(environ=environment),
+        "sys": types.SimpleNamespace(argv=argv),
+        "subprocess": types.SimpleNamespace(check_output=fake_check_output),
+    }
+    failure = None
+    try:
+        exec(code, namespace)
+        assert namespace["device"]("shell", "pm", "path", package) == (
+            b"fixture-only-no-sdk-execution")
+    except AssertionError as error:
+        failure = str(error)
+    if accepted:
+        assert failure is None, (label, failure)
+        expected = bound_prefix if bound else ["adb", "-s", "3B164H00N0900000"]
+        assert calls == [{"argv": expected + ["shell", "pm", "path", package], "timeout": 90}]
+    else:
+        assert failure and failure.startswith("Unreviewed SDK/interpreter environment overrides:")
+        assert not calls, (label, "Forbidden override reached dispatch")
+    results.append({
+        "case": label, "passed": True, "expectedPrefixAdmission": accepted,
+        "fakeDispatchCalls": len(calls), "realSDKOrSubprocessInvocations": 0,
+    })
+assert SOURCE.read_bytes() == raw
+report = {
+    "sourceOnly": True, "sourceSha256": hashlib.sha256(raw).hexdigest(),
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "maintainedPrefixAstNodeCount": len(prefix),
+    "extractionStopsBeforeFirstRealSDKCall": True, "cases": results,
+    "actualInspectorModuleOrMainRun": False,
+    "actualSubprocessOrSDKOrPhoneOrSocketQueries": 0,
+    "limit": "Actual maintained route/environment/dispatch source only; fake check_output, "
+             "no signer parsing/APK identity/server protocol or real-device acceptance.",
+}
+encoded = (json.dumps(report, indent=2) + "\n").encode()
+with REPORT.open("xb") as stream:
+    assert stream.write(encoded) == len(encoded)
+    stream.flush()
+    os.fsync(stream.fileno())
+assert REPORT.read_bytes() == encoded
+print(json.dumps({"checksPassed": len(results), "sourceOnly": True,
+                  "report": REPORT.name, "sha256": hashlib.sha256(encoded).hexdigest()}))

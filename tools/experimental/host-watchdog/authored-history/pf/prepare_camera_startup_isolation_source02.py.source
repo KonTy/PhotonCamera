@@ -1,0 +1,67 @@
+"""Preserve sealed startup Source01 before the newly reported exact-prefix-type correction."""
+import json
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+OLD = F / "camera-startup-isolation-source01"
+OUT = F / "camera-startup-isolation-source02"
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(OUT)
+    raw, packet_pin = read(OLD / "source-preparation01.json")
+    assert packet_pin["sha256"] == "84468e3005144f64b605f997a9656fd1e3558986d6bbd702e5a69f467c6b37a8"
+    pins = {row["path"]: row for row in json.loads(raw)["direct_pins"]}
+    assert len(pins) == 1387
+    for path, sha in (
+            (OLD / "source-preparation01.json", packet_pin["sha256"]),
+            (OLD / "final-readback01.json", "027b34e4130e094e0d88c512542ddf5bdf54fe39692cfee4069daa7900da8702")):
+        _, pin = read(path)
+        assert pin["sha256"] == sha and pin["mode"] == "0400"
+        pins[str(path)] = pin
+    pins[str(Path(__file__).resolve())] = read(Path(__file__).resolve())[1]
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    OUT.mkdir(mode=0o700)
+    (OUT / "preimages02").mkdir(mode=0o700)
+    records = []
+    for path in sorted({path for path in OLD.rglob("*") if path.is_file()} | {Path(__file__).resolve()}):
+        raw, pin = read(path)
+        archive = OUT / "preimages02" / f"{len(records):03d}-{path.name}.retained"
+        publish(archive, raw)
+        records.append({**pin, "archive": read(archive)[1]})
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    publish(OUT / "startup-preservation02.json", json_bytes({
+        "state": "SEALED_STARTUP_SOURCE01_PRESERVED_BEFORE_NEW_PREFIX_SUBCLASS_COUNTERMODEL_FIX",
+        "direct_pins": list(pins.values()), "records": records,
+        "Root_reported_countermodel": "Prefix(str) equality passes but rstrip redirects importlib to poisoned generated cache; Root C21c0 record not acquired or adopted here.",
+        "canonical_or_actual_runtime_authority": False,
+    }))
+    for dirname in ("startup", "prior-art", "root-instruction-supplement"):
+        (OUT / dirname).mkdir(mode=0o700)
+        for path in sorted((OLD / dirname).iterdir()):
+            publish(OUT / dirname / path.name, read(path)[0])
+    (OUT / "preimages").mkdir(mode=0o700)
+    publish(OUT / "preimages/test_graph_metadata_source.py.fixture-source",
+            read(OLD / "preimages/test_graph_metadata_source.py.fixture-source")[0])
+    for name in ("run-camera-source10-graph-once-01.py", "preservation01.json", "preservation03.json",
+                 "startup-preservation01.json", "test_graph_wrapper_source.py", "test_source02_corrections.py",
+                 "test_source03_review_gate.py", "test_startup_isolation.py", "run_source_models.py", "startup-contract01.json"):
+        publish(OUT / name, read(OLD / name)[0])
+    for name in ("control", "supervise", "job", "nested_launch", "startup_bootstrap"):
+        (OUT / "startup" / (name + ".py")).chmod(0o600)
+    for name in ("run_source_models.py", "startup-contract01.json"):
+        (OUT / name).chmod(0o600)
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    print(json.dumps({"preservation": read(OUT / "startup-preservation02.json")[1],
+                      "baseline_pins": len(pins), "archive_pairs": len(records)}))
+
+
+if __name__ == "__main__":
+    main()

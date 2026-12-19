@@ -1,0 +1,100 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import json
+import stat
+import hashlib
+import ast
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-source11-composition-source06/"
+
+
+def read(path, expected=None):
+    parent = path
+    while parent != "/":
+        assert not stat.S_ISLNK(os.lstat(parent).st_mode)
+        parent = parent.rsplit("/", 1)[0] or "/"
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and s.st_nlink == 1 and s.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        key = lambda t: [t.st_dev, t.st_ino, t.st_mode, t.st_uid, t.st_gid,
+                         t.st_size, t.st_mtime_ns, t.st_ctime_ns, t.st_nlink]
+        assert key(s) == key(os.fstat(fd)) == key(os.lstat(path)) and len(raw) == s.st_size
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "stat": key(s)}
+    if expected:
+        for name in pin:
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+    return raw, pin
+
+
+packet_raw, packet_pin = read(H + "source-preparation06.json", {
+    "sha256": "f72e62d22980a8f683085bed0328b86956e052e0c4dcdf616f3fa72f4f0e69a0", "bytes": 7308, "mode": "0400"})
+readback_raw, readback_pin = read(H + "final-readback06.json", {
+    "sha256": "2809276fc4068dd5cb3182bc326b4556b1b96928e4eec27d86d534d35cc5aa9f", "bytes": 1611, "mode": "0400"})
+p, r = json.loads(packet_raw), json.loads(readback_raw)
+assert r["packet"] == packet_pin and p["actual_after"] is None and p["Source_C_review"] is None
+m = json.loads(read(p["manifest"]["path"], p["manifest"])[0])
+for pin in m["files"] + m["direct_predecessor_pins"]:
+    read(pin["path"], pin)
+for key in ("predecessor_archive_pairs", "inherited_pairs05", "inherited_pairs04", "inherited_pairs03", "inherited_pairs02"):
+    for pair in m[key]:
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+held = m["held_Sourcecopy"]
+assert read(held["original"]["path"], held["original"])[0] == read(held["archive"]["path"], held["archive"])[0]
+models = json.loads(read(p["models"]["path"], p["models"])[0])
+assert models["cases"] == models["passed"] == 104
+for row in models["source_pins"]:
+    raw, _ = read(row["path"], row)
+    nodes = [node for node in ast.parse(raw).body
+             if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in row["selected"]]
+    assert hashlib.sha256(ast.dump(ast.Module(body=nodes, type_ignores=[]),
+                                  include_attributes=False).encode()).hexdigest() == row["ast_sha256"]
+for name in ("startup-source-manifest.json", "control-manifest.json"):
+    value = json.loads(read(H + "stage/" + name)[0])
+    for row in value["files"]:
+        read(H + "stage/" + row["path"], row)
+scope = json.loads(read(p["scope"]["path"], p["scope"])[0])
+for row in scope["initial35_Source_and_model_preimages"]["records"]:
+    raw, _ = read(row["archive"])
+    assert hashlib.sha256(raw).hexdigest() == row["sha256"] and len(raw) == row["bytes"]
+addendum = json.loads(read(p["C05_addendum_preservation"]["path"], p["C05_addendum_preservation"])[0])
+for row in addendum["pairs"]:
+    raw, _ = read(row["archive"]["path"], row["archive"])
+    assert hashlib.sha256(raw).hexdigest() == row["preimage"]["sha256"] and len(raw) == row["preimage"]["bytes"]
+try:
+    os.lstat(F + "cooperative-retirement-discovery-current-11")
+except FileNotFoundError:
+    pass
+else:
+    raise AssertionError("canonical11 must remain absent")
+os.chmod(__file__, 0o400)
+proof = {"state": "SOURCE06_INDEPENDENT_POSTREADBACK_PINS_BYTEPAIRS_AST_ONLY",
+         "packet": packet_pin, "readback": readback_pin, "manifest": p["manifest"],
+         "counts": p["counts"], "inherited_pairs": {
+             key: len(m[key]) for key in ("inherited_pairs05", "inherited_pairs04", "inherited_pairs03", "inherited_pairs02")},
+         "held_transaction_pairs": 1, "actual_after": None, "canonical11": "ABSENT",
+         "Source_review_stdio_syscall_observer_or_watchdog_authority": False,
+         "verifier": read(__file__)[1]}
+output = F + "camera-guard06-postreadback-proof.json"
+fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    raw = (json.dumps(proof, indent=2) + "\n").encode()
+    offset = 0
+    while offset < len(raw):
+        offset += os.write(fd, raw[offset:])
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps({"proof": read(output)[1], "counts": p["counts"], "inherited_pairs": proof["inherited_pairs"],
+                  "preservation": p["preservation"], "addendum": p["C05_addendum_preservation"]}, indent=2))

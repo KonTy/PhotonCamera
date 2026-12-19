@@ -1,0 +1,105 @@
+import hashlib
+import itertools
+import json
+from pathlib import Path
+import re
+
+OUT = Path("@CAMERA_EVIDENCE_ROOT@")
+TARGET = OUT / "camera-basics-rear-color96-coverage.json"
+assert not TARGET.exists()
+matrices = [
+    "camera-basics-27250-color-matrix-01",
+    "camera-basics-27251-color-boundaries-01",
+    "camera-basics-27251-rear-color60-01",
+    "camera-basics-27253-color-remainder-01",
+]
+rates = [(size, fps) for size in ("1280x720", "1920x1080") for fps in (24, 30, 60)]
+rates += [("3840x2160", fps) for fps in (24, 30)]
+colors = ("Main10 SDR (input precision unknown)", "HLG10", "HDR10 PQ")
+expected = {(lens, size, fps, color) for lens, (size, fps), color in
+            itertools.product(("1x", "0.6x", "3x", "9.8x"), rates, colors)}
+assert len(expected) == 96
+cells = {}
+pins = {}
+versions = set()
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+for name in matrices:
+    path = OUT / name / "matrix.json"
+    matrix = json.loads(path.read_text())
+    assert matrix["result"] == "ALL_AVAILABLE_CASES_DECODE_REQUEST_CADENCE_PASS", name
+    assert matrix["scope"] == "ADVERTISED_COLOR_HEVC_REAR_UI_MATRIX"
+    versions.add(matrix["version"])
+    pins[str(path)] = digest(path)
+    for cell in matrix["cases"]:
+        key = cell["lens"], cell["resolution"], cell["requestedFps"], cell["color"]
+        assert key in expected and key not in cells, key
+        assert cell["result"] == "DECODE_REQUEST_CADENCE_PASS"
+        assert cell["captureExit"] == cell["decodeExit"] == 0
+        capture = cell["capture"]
+        assert capture["canonicalPackage"] == "com.particlesdevs.photoncamera"
+        assert capture["uiRecordingObserved"] and capture["audioReleased"]
+        assert capture["terminalCadenceObserved"] and not capture["retirementRequiresFurtherVerification"]
+        assert len(capture["newOutputs"]) == 1 and len(capture["cadence"]) == 1
+        recorded = capture["newOutputs"][0]
+        media = Path(recorded["localPath"])
+        original_capture = media.parent / "capture.json"
+        assert json.loads(original_capture.read_text()) == capture
+        assert media.stat().st_size == recorded["bytes"] and digest(media) == recorded["sha256"]
+        report_path = Path(cell["analysisReport"])
+        report = json.loads(report_path.read_text())
+        assert report["status"] == "LOCAL_DECODE_ANALYSIS_COMPLETE"
+        assert report["full_video_audio_decode"] == "PASS"
+        assert report["fps_policy"] == "STRICT_REQUESTED_FPS" and report["request_mismatches"] == []
+        assert report["capture_sha256"] == recorded["sha256"]
+        assert report["capture_bytes"] == recorded["bytes"] and Path(report["input"]) == media
+        video = report["video"]
+        assert video["codec"] == "hevc"
+        assert (video["width"], video["height"]) == tuple(map(int, cell["resolution"].split("x")))
+        pixels = video["pixels_and_color"]
+        assert pixels["component_bit_depths"] == [10] and pixels["chroma_subsampling"] == "4:2:0"
+        if cell["color"] != colors[0]:
+            assert pixels["color_transfer"] == {"HLG10": "arib-std-b67", "HDR10 PQ": "smpte2084"}[cell["color"]]
+        else:
+            assert pixels["hdr_transfer_signalling"] is None
+        timing = report["decoded_timing"]
+        assert timing["decoded_frames"] > 2 and timing["raw_pts_strictly_monotonic"]
+        assert float(timing["requested_fps"]) == cell["requestedFps"]
+        assert abs(timing["observed_fps_first_to_last"] / cell["requestedFps"] - 1) <= 0.02
+        assert report["audio_stream"]["channels"] == 2 and report["audio_stream"]["sample_rate"] == "48000"
+        audio = report["decoded_audio"]
+        assert audio["samples_per_channel"] > 0 and audio["raw_pts_strictly_monotonic"]
+        assert audio["gaps_above_one_timebase_tick"] == audio["overlaps_above_one_timebase_tick"] == 0
+        cadence = dict(re.findall(r"\b(\w+)=([^\s]+)", capture["cadence"][0]))
+        assert cadence["recorder_finalized"] == "true"
+        for field in ("active_capture_failures", "active_buffer_losses", "invalid_timestamps",
+                      "non_increasing_timestamps", "callbacks_without_recorder_target_proof"):
+            assert cadence[field] == "0", (key, field)
+        pins[str(original_capture)] = digest(original_capture)
+        pins[str(report_path)] = digest(report_path)
+        cells[key] = dict(lens=key[0], resolution=key[1], requestedFps=key[2], color=key[3],
+                          version=matrix["version"], captureSha256=recorded["sha256"],
+                          report=str(report_path), decodedFrames=timing["decoded_frames"],
+                          observedFps=timing["observed_fps_first_to_last"],
+                          encodedTimingGaps=timing["gaps_over_1_5_requested_periods"],
+                          sensorLedgerGaps=int(cadence["gaps_above_one_and_half_nominal_periods"]))
+assert set(cells) == expected, sorted(expected - set(cells))
+result = dict(status="ALL96_ADVERTISED_REAR_COLOR_CELLS_DECODED_NOT_NO_DROP",
+              cells=len(cells), versions=sorted(versions),
+              decodedFrames=sum(c["decodedFrames"] for c in cells.values()),
+              encodedTimingGaps=sum(c["encodedTimingGaps"] for c in cells.values()),
+              sensorLedgerGaps=sum(c["sensorLedgerGaps"] for c in cells.values()),
+              physicalNoDropQualified=False, opticalHdrQualified=False,
+              limits=["Mixed integrated builds27250/27251/27253; not96 reruns on27253",
+                      "Short/static-scene clips do not qualify endurance, motion freshness or optical color",
+                      "The27251 eighteen-cell batch was not a successful cooled-control experiment",
+                      "Front, HFR and nonadvertised modes are outside this96-cell rear color set"],
+              cases=sorted(cells.values(), key=lambda c: (c["lens"], c["resolution"], c["requestedFps"], c["color"])),
+              evidenceSha256=pins)
+TARGET.write_text(json.dumps(result, indent=2) + "\n")
+print(json.dumps({key: value for key, value in result.items() if key not in ("cases", "evidenceSha256")}, indent=2))

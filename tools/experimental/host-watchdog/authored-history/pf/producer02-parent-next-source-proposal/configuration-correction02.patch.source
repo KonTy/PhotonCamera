@@ -1,0 +1,196 @@
+--- preserved71f95/camera_producer02_parent_closure.py
++++ current-correction02/camera_producer02_parent_closure.py
+@@ -12,6 +12,11 @@
+ 
+ LIMIT = 4 * 1024 ** 3
+ PASS = "PASS_PARENT_P_INTERMEDIATES_BOUND_REHASHED_RETIRED_NO_READINESS"
++CONFIGURATIONS = (
++    "debugCompileClasspath", "debugRuntimeClasspath",
++    "debugUnitTestCompileClasspath", "debugUnitTestRuntimeClasspath",
++    "debugAnnotationProcessor", "debugUnitTestAnnotationProcessor", "kotlinCompilerClasspath",
++)
+ 
+ 
+ def require(condition, reason):
+@@ -125,7 +130,50 @@
+     }
+ 
+ 
++def configuration_outcomes(observation):
++    expected = {(project, name) for project in (":app", ":circularbarlib", ":") for name in CONFIGURATIONS}
++    outcomes = {}
++    require(isinstance(observation["configurations"], list) and isinstance(observation["unresolved"], list),
++            "CONFIGURATION_OUTCOMES_NOT_LISTS")
++    for row in observation["configurations"]:
++        require(isinstance(row, dict) and set(row) ==
++                {"project", "name", "attributes", "components", "externalArtifacts", "unresolved"},
++                "PRESENT_CONFIGURATION_SCHEMA_CHANGED")
++        require(isinstance(row["project"], str) and isinstance(row["name"], str),
++                "CONFIGURATION_IDENTITY_NOT_STRINGS")
++        pair = row["project"], row["name"]
++        require(pair in expected and pair not in outcomes, "UNKNOWN_OR_DUPLICATE_PRESENT_CONFIGURATION")
++        require(isinstance(row["attributes"], dict) and
++                all(isinstance(k, str) and isinstance(v, str) for k, v in row["attributes"].items()) and
++                isinstance(row["components"], list) and isinstance(row["externalArtifacts"], list) and
++                row["unresolved"] == [], "PRESENT_CONFIGURATION_FAILED_OR_MALFORMED")
++        for component in row["components"]:
++            require(isinstance(component, dict) and set(component) == {"id", "reason", "type"} and
++                    all(isinstance(value, str) for value in component.values()),
++                    "PRESENT_COMPONENT_SCHEMA_CHANGED")
++        for artifact in row["externalArtifacts"]:
++            require(isinstance(artifact, dict) and set(artifact) == {
++                "component", "artifact", "name", "type", "extension", "classifier", "originalFile", "selection"} and
++                all(isinstance(value, str) for key, value in artifact.items() if key != "classifier") and
++                (artifact["classifier"] is None or isinstance(artifact["classifier"], str)) and
++                artifact["selection"] == "ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED",
++                "PRESENT_ARTIFACT_SCHEMA_CHANGED")
++        outcomes[pair] = True
++    for row in observation["unresolved"]:
++        require(isinstance(row, dict) and set(row) == {"project", "configuration", "state"} and
++                row["state"] == "ABSENT_OR_NOT_RESOLVABLE", "FAILED_OR_UNADMITTED_OUTER_CONFIGURATION")
++        require(isinstance(row["project"], str) and isinstance(row["configuration"], str),
++                "ABSENT_CONFIGURATION_IDENTITY_NOT_STRINGS")
++        pair = row["project"], row["configuration"]
++        require(pair in expected and pair not in outcomes, "UNKNOWN_DUPLICATE_OR_CONFLICTING_ABSENCE")
++        outcomes[pair] = False
++    require(set(outcomes) == expected and len(outcomes) == 21, "ORIGINAL21_CONFIGURATION_OUTCOMES_MISSING")
++    return outcomes
++
++
+ def facet_contract(observation, policy, plan):
++    require(plan["external_configurations"] == list(CONFIGURATIONS), "ORIGINAL_SEVEN_CONFIGURATIONS_CHANGED")
++    outcomes = configuration_outcomes(observation)
+     phases = {p: "OBSERVED" for p in ("testDebugUnitTest.realization", "testDebugUnitTest.classpath",
+                                       "testDebugUnitTest.testClassesDirs", "unitResourceArchive")}
+     for task in policy["tasks"]:
+@@ -135,13 +183,9 @@
+                 phases[task["path"] + "." + field] = "OBSERVED"
+         elif implementation == "org.jetbrains.kotlin.gradle.tasks.KotlinCompile":
+             phases[task["path"] + ".libraries"] = "OBSERVED"
+-    configs = {(row["project"], row["name"]) for row in observation["configurations"]}
+-    absences = {(row["project"], row["configuration"]) for row in observation["unresolved"]
+-                if row.get("state") == "ABSENT_OR_NOT_RESOLVABLE"}
+     for project in (":app", ":circularbarlib", ":"):
+         for name in plan["external_configurations"]:
+-            present = (project, name) in configs
+-            require(present != ((project, name) in absences), "CONFIGURATION_FACET_PRESENCE_UNKNOWN")
++            present = outcomes[project, name]
+             prefix = project + ":" + name
+             phases[prefix + ".configuration"] = "OBSERVED"
+             children = ["attributes", "components", "unresolvedOriginals", "externalArtifacts"]
+@@ -450,6 +494,7 @@
+ 
+ 
+ def verify_binding_provenance(bindings, selected, obs, policy, work, source):
++    configuration_outcomes(obs)
+     producers, directories = output_census(work, bindings["outputs"], obs, policy, source)
+     require(len(bindings["transformedArtifacts"]) == len(obs["transformedArtifacts"]),
+             "TRANSFORMED_OCCURRENCE_COUNT_CHANGED")
+--- preserved71f95/test_parent_producer02_source.py
++++ current-correction02/test_parent_producer02_source.py
+@@ -75,8 +75,11 @@
+         events.append({"task": w["path"], "failure": None, "skipped": w["execution"] == "EMPTY_SHADER_SKIP_ONLY",
+                        "skipMessage": "NO-SOURCE", "didWork": False, "outputs": []})
+     selected_file = str(work / "gradle/core.aar")
+-    artifact = {"component": "androidx.core:core:1.18.0", "originalFile": selected_file}
+-    configuration = {"project": ":app", "name": "debugUnitTestRuntimeClasspath", "externalArtifacts": [artifact]}
++    artifact = {"component": "androidx.core:core:1.18.0", "originalFile": selected_file,
++                "artifact": "synthetic-core.aar", "name": "core", "type": "aar", "extension": "aar",
++                "classifier": None, "selection": "ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED"}
++    configuration = {"project": ":app", "name": "debugUnitTestRuntimeClasspath",
++                     "attributes": {}, "components": [], "unresolved": [], "externalArtifacts": [artifact]}
+     binding = {"label": "testDebugUnitTest.classpath", "files": [selected_file], "producerDependencies": []}
+     obs = {"token": "b" * 64, "mode": "produce",
+            "state": "PRODUCERS_FINISHED_BINDINGS_OBSERVED_NOT_CLOSURE", "failure": None,
+@@ -104,7 +107,7 @@
+                                    for name in labels)
+     selected = {"dynamic_closure_complete": False, "unresolved": [], "proof_shape": "ALL_SELECTION_OCCURRENCES_V2",
+                 "occurrence_count": 1, "occurrence_order": [{"outcome": "files", "index": 0}],
+-                "configuration_metadata": [{"project": ":app", "name": "debugUnitTestRuntimeClasspath"}],
++                "configuration_metadata": [{k: v for k, v in configuration.items() if k != "externalArtifacts"}],
+                 "files": [{"project": ":app", "configuration": "debugUnitTestRuntimeClasspath",
+                            "configuration_index": 0, "artifact_index": 0, "artifact": artifact,
+                            "occurrence": 1, "first_occurrence": 1, "previous_occurrence": None,
+@@ -547,6 +550,82 @@
+             closure.publish_exclusive(HERE / "synthetic-publication", {"state": "SOURCE_ONLY"})
+         closed.assert_called_once_with(123)
+ 
++    def test_exact_configuration_outcomes_and_real_failures_reject_in_both_predicates(self):
++        mutations = (
++            "unknown-present", "duplicate-present", "unknown-absence", "duplicate-absence",
++            "missing-outcome", "conflicting-outcome", "CONFIGURATION_FACET_FAILED",
++            "unadmitted-outer-state", "unresolved-dependency", "missing-present-field", "bad-attributes",
++            "bad-components", "bad-artifact-schema", "bad-unresolved-type",
++        )
++        for mutation in mutations:
++            e, r, c, w = fixture()
++            bindings = complete_bindings(e, c, w)
++            obs = e["reports/producer-observation.json"]
++            if mutation in ("unknown-present", "duplicate-present"):
++                row = copy.deepcopy(obs["configurations"][0])
++                row["externalArtifacts"] = []
++                if mutation == "unknown-present":
++                    row["project"] = ":unexpected"
++                obs["configurations"].append(row)
++            elif mutation in ("unknown-absence", "duplicate-absence"):
++                row = copy.deepcopy(obs["unresolved"][0])
++                if mutation == "unknown-absence":
++                    row["project"] = ":unexpected"
++                obs["unresolved"].append(row)
++            elif mutation == "missing-outcome":
++                obs["unresolved"].pop()
++            elif mutation in ("conflicting-outcome", "CONFIGURATION_FACET_FAILED", "unadmitted-outer-state"):
++                obs["unresolved"].append({
++                    "project": ":app", "configuration": "debugUnitTestRuntimeClasspath",
++                    "state": "ABSENT_OR_NOT_RESOLVABLE" if mutation == "conflicting-outcome" else
++                             "CONFIGURATION_FACET_FAILED" if mutation == "CONFIGURATION_FACET_FAILED" else "UNKNOWN",
++                })
++            elif mutation == "unresolved-dependency":
++                obs["configurations"][0]["unresolved"] = [
++                    {"selector": "synthetic-missing-module", "failure": {"type": "SyntheticFailure"}}]
++            elif mutation == "missing-present-field":
++                del obs["configurations"][0]["unresolved"]
++            elif mutation == "bad-components":
++                obs["configurations"][0]["components"] = [{"id": "synthetic"}]
++            elif mutation == "bad-artifact-schema":
++                del obs["configurations"][0]["externalArtifacts"][0]["selection"]
++            elif mutation == "bad-unresolved-type":
++                obs["configurations"][0]["unresolved"] = None
++            else:
++                obs["configurations"][0]["attributes"] = []
++            e["selected-artifact-hashes.json"]["configuration_metadata"] = [
++                {key: value for key, value in row.items() if key != "externalArtifacts"}
++                for row in obs["configurations"]]
++            with self.subTest(mutation=mutation, predicate="evidence"), self.assertRaises(RuntimeError):
++                closure.verify_evidence(e, r, c, w, 0)
++            with self.subTest(mutation=mutation, predicate="provenance"), self.assertRaises(RuntimeError):
++                closure.verify_binding_provenance(bindings, e["selected-artifact-hashes.json"],
++                                                 obs, c["policy"], w, {"files": []})
++
++    def test_valid_configuration_retains_repeated_artifact_occurrences(self):
++        e, r, c, w = fixture()
++        bindings = complete_bindings(e, c, w)
++        obs = e["reports/producer-observation.json"]
++        obs["configurations"][0]["externalArtifacts"].append(
++            copy.deepcopy(obs["configurations"][0]["externalArtifacts"][0]))
++        selected = e["selected-artifact-hashes.json"]
++        second = copy.deepcopy(selected["files"][0])
++        second.update(artifact_index=1, occurrence=2, previous_occurrence=1,
++                      selection_occurrence=2, selection_occurrence_count=2)
++        selected["files"][0]["selection_occurrence_count"] = 2
++        selected["files"].append(second)
++        selected.update(occurrence_count=2, distinct_selection_keys=1, repeated_occurrences=1)
++        selected["occurrence_order"].append({"outcome": "files", "index": 1})
++        for binding in bindings["classpaths"]:
++            for entry in binding["entries"]:
++                if entry["original_selection_occurrences"]:
++                    entry["original_selection_occurrences"] = [1, 2]
++        result = closure.verify_evidence(e, r, c, w, 0)
++        closure.verify_binding_provenance(bindings, selected, obs, c["policy"], w, {"files": []})
++        self.assertEqual(result["state"], closure.PASS)
++        self.assertFalse(result["dynamic_closure_complete"])
++        self.assertEqual(result["current_Test_graph"], "UNKNOWN")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

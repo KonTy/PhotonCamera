@@ -1,0 +1,28 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+root = Path(__file__).parent
+prior = root / "cooperative-retirement-bridge-4"
+target = root / "cooperative-retirement-bridge-5"
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+assert sha(prior / "control.json") == "48b9205780b9d7d1ce80e48565c98e4d2ef78083b6188a1fa5403102e96a1712"
+for name, digest in json.loads((prior / "control.json").read_text())["pins"].items():
+    assert sha(prior / name) == digest, name
+pins = json.loads((prior / "source-manifest.json").read_text())["files"]
+for name, digest in pins.items():
+    assert sha(prior / "source" / name) == digest, name
+assert not target.exists()
+for name, digest in pins.items():
+    dest = target / "source" / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(prior / "source" / name, dest)
+    assert sha(dest) == digest
+with (target / "predecessor.json").open("x") as stream:
+    json.dump({"source4_control_sha256": sha(prior / "control.json"),
+               "source4_manifest_sha256": sha(prior / "source-manifest.json"),
+               "source4_preserved_unchanged": True,
+               "authority": "Separate SOURCEONLY primary-preservation correction paired with actual host-test source; no JVM/native/unit/device release"}, stream, indent=2)
+    stream.write("\n")

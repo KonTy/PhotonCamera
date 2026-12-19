@@ -7,6 +7,11 @@ import android.widget.ImageView;
 
 import androidx.databinding.BindingAdapter;
 
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.request.RequestOptions;
+import com.bumptech.glide.signature.ObjectKey;
+import com.particlesdevs.photoncamera.gallery.model.GalleryItem;
 import com.particlesdevs.photoncamera.gallery.views.Histogram;
 
 public class CustomBinding {
@@ -18,9 +23,9 @@ public class CustomBinding {
      */
     @BindingAdapter("bindHistogram")
     public static void updateHistogram(Histogram histogram, Histogram.HistogramModel model) {
-        if (model != null) {
-            histogram.setHistogramModel(model);
-        }
+        // null clears the view: keeping the previous image's model would show
+        // a histogram belonging to a different photo.
+        histogram.setHistogramModel(model);
     }
 
     @BindingAdapter("imageFromBitmap")
@@ -48,5 +53,31 @@ public class CustomBinding {
             }
         });
         view.startAnimation(anim_out);
+    }
+
+    @BindingAdapter("loadImage")
+    public static void loadImage(ImageView imageView, GalleryItem galleryItem) {
+        if (galleryItem != null && galleryItem.getFile() != null && galleryItem.getFile().getFileUri() != null) {
+            Glide.with(imageView)
+                    .asBitmap()
+                    .load(galleryItem.getFile().getFileUri())
+                    .apply(new RequestOptions()
+                            .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
+                            .signature(new ObjectKey(galleryItem.getFile().getDisplayName() + galleryItem.getFile().getLastModified()))
+                            .override(200, 200)
+                            .centerCrop()
+                    )
+                    .into(imageView);
+        } else {
+            Glide.with(imageView).clear(imageView);
+            imageView.setImageDrawable(null);
+        }
+    }
+
+    public static void clearImage(ImageView imageView) {
+        try {
+            Glide.with(imageView).clear(imageView);
+        } catch (Exception ignored) {}
+        imageView.setImageDrawable(null);
     }
 }

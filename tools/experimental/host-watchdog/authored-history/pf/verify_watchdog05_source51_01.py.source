@@ -1,0 +1,193 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source05/"
+
+
+def read(path, expected=None):
+    assert type(path) is str and path.startswith("/")
+    parent = path
+    while parent != "/":
+        assert not stat.S_ISLNK(os.lstat(parent).st_mode), parent
+        parent = parent.rsplit("/", 1)[0] or "/"
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert 0 <= before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "FDpath9": key(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode", "FDpath9"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+    return raw, pin
+
+
+packet_raw, packet_pin = read(H + "source-preparation05.json", {
+    "sha256": "3a55e78486460e58a4763ab5e658ebeb75894c02580a8008fdebf52117286da1",
+    "bytes": 5270, "mode": "0400"})
+packet = json.loads(packet_raw)
+manifest_raw, manifest_pin = read(packet["manifest"]["path"], packet["manifest"])
+manifest = json.loads(manifest_raw)
+rb_raw, rb_pin = read(H + "final-readback05.json", {
+    "sha256": "2c034387e60ff853824bcf4a6193bd946be567b9172c5f6688885df621a9ece3",
+    "bytes": 2271, "mode": "0400"})
+rb = json.loads(rb_raw)
+assert rb["packet"] == packet_pin and rb["manifest"] == manifest_pin and rb["counts"] == packet["counts"]
+assert packet["acceptance"] is None and packet["actual_after"] is None and packet["Sourcecopy"] == "HELD"
+assert not packet["watchdog_ready_live_receipt_permission"]
+assert len(manifest["files"]) == len({pin["path"] for pin in manifest["files"]}) == 155
+for pin in manifest["files"]:
+    read(pin["path"], pin)
+p = json.loads(read(packet["preservation"]["path"], packet["preservation"])[0])
+for kind in ("FIRST_pairs", "metadata_pairs", "fixture_pairs"):
+    assert manifest[kind] == p[kind]
+    for pair in manifest[kind]:
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+assert len(manifest["FIRST_pairs"]) == 78 and len(manifest["metadata_pairs"]) == 51
+assert len(manifest["fixture_pairs"]) == 3
+first = json.loads(read(p["FIRST"]["path"], p["FIRST"])[0])
+assert first["FIRST_reads"] == 77 and first["issuer_count"] == 1
+assert first["pairs"] == manifest["FIRST_pairs"]
+scope = json.loads(read(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+assert len(scope["FIRST_reads"]) == 77
+for expected, pair in zip(scope["FIRST_reads"], first["pairs"][1:]):
+    original = pair["original"]
+    assert all(original[key] == expected[key] for key in ("path", "sha256", "bytes", "mode"))
+    assert original["FDpath9"] == expected["Root_FD9"]
+d = json.loads(read(packet["scope"]["path"], packet["scope"])[0])
+contract = json.loads(read(packet["contract"]["path"], packet["contract"])[0])
+assert not contract["actual_native_kernel_clock_observer_runtime_currentinput_canonical_repo_device_authority"]
+assert "10 pairs" in contract["historical_limits"]["scope49"]
+assert "UNQUALIFIED" in contract["historical_limits"]["P396_398"]
+assert "UNKNOWN" in contract["historical_limits"]["P429"]
+assert "no referenced body reads" in contract["historical_limits"]["C30"]
+
+
+def inventory(raw):
+    tree = ast.parse(raw)
+    result = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            result[node.name] = ast.dump(node, include_attributes=False)
+        elif isinstance(node, ast.ClassDef):
+            for method in node.body:
+                if isinstance(method, ast.FunctionDef):
+                    result[node.name + "." + method.name] = ast.dump(method, include_attributes=False)
+    return result, tree
+
+
+for pin in packet["sources"]:
+    current = read(pin["path"], pin)[0]
+    name = pin["path"].rsplit("/", 1)[1]
+    delta = next(row for row in d["deltas"] if row["basename"] == name)
+    old = read(delta["preimage"]["path"], delta["preimage"])[0]
+    read(delta["patch"]["path"], delta["patch"])
+    if name != "linux_watchdog_platform.py":
+        assert old == current and delta["wholebyte_unchanged"] and not delta["changed_definitions"]
+    if name.endswith(".py"):
+        before, _ = inventory(old)
+        after, tree = inventory(current)
+        actual = [key for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)]
+        assert actual == delta["changed_definitions"]
+        assert actual == (["LinuxWatchdogPlatform.spawn"] if name == "linux_watchdog_platform.py" else [])
+        assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree))
+        assert hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest() == delta["ast_sha256"]
+    if name == "linux_watchdog_platform.py":
+        candidate_patch = read(p["patch_DATA"]["path"], p["patch_DATA"])[0].decode().splitlines(True)
+        start, count = [int(value) for value in candidate_patch[2].split()[1][1:].split(",")]
+        removed = [line[1:] for line in candidate_patch[3:] if line.startswith("-")]
+        added = [line[1:] for line in candidate_patch[3:] if line.startswith("+")]
+        old_lines = old.decode().splitlines(True)
+        assert old_lines[start - 1:start - 1 + count] == removed
+        candidate = "".join(old_lines[:start - 1] + added + old_lines[start - 1 + count:]).encode()
+        historical = d["candidate_historical_descriptor"]
+        assert len(candidate) == historical["bytes"] and hashlib.sha256(candidate).hexdigest() == historical["sha256"]
+        needle = b"        def guarded_clone():\n            self.ledger.require_policy()\n"
+        assert candidate.count(needle) == 1
+        assert current == candidate.replace(needle, needle + d["post_candidate_edit"].encode(), 1)
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "LinuxWatchdogPlatform")
+        spawn = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "spawn")
+        guard = next(node for node in spawn.body if isinstance(node, ast.FunctionDef) and node.name == "guarded_clone")
+        clone_return = next(node for node in guard.body if isinstance(node, ast.Return))
+        assert ast.unparse(clone_return.value.func) == "self.native_call"
+        assert ast.unparse(clone_return.value.args[0]) == "self.native.clone_exec_pdeath"
+        assert "CURRENT_EXACT_CLONE_ROLE" in ast.unparse(guard)
+        assert "self.retry(request, guarded_clone)" in ast.unparse(spawn)
+model = json.loads(read(packet["models"]["path"], packet["models"])[0])
+assert model["cases"] == model["passed"] == 547 and all(row["pass"] for row in model["results"])
+assert len(model["audit_denials"]) == 3 and all(row["pass"] for row in model["audit_denials"])
+assert model["P447_C176_P202_D104_patch49_count_transfer"] == 0
+for pin in model["source_pins"]:
+    read(pin["path"], {"sha256": pin["sha256"], "bytes": pin["bytes"]})
+read(d["fixture"]["path"], d["fixture"])
+names = {row["name"] for row in model["results"]}
+for stage in ("creator_callback", "second_EINTR"):
+    for label in ("remove_borrowed_exec", "remove_owned_thread", "remove_owned_channel",
+                  "borrowed_float", "inherited_low", "argv_utf8_over4096", "valid_UTF8_boundaries"):
+        assert "fresh_clone_" + stage + "_" + label in names
+assert "fresh_clone_all_four_attempts_requalify_original_bound" in names
+assert manifest["inherited_metadata_ledgers"] == p["inherited_metadata_ledgers"]
+# Counts below describe sealed metadata, never authority to open referenced old bodies.
+assert p["inherited_metadata_ledgers"]["direct"]["total"] == 9079
+for pair in p["metadata_pairs"]:
+    if "/ledgers/" in pair["original"]["path"]:
+        raw = read(pair["archive"]["path"], pair["archive"])[0]
+        assert len(raw) <= 2097152
+        body = json.loads(raw)
+        assert body["count"] == len(body["rows"])
+captured = [read(F + name)[1] for name in ("watchdog05-FIRST51.stdout.log", "watchdog05-FIRST51.stderr.log",
+                                         "watchdog05-preparation51.stdout.log", "watchdog05-preparation51.stderr.log",
+                                         "watchdog05-sealing51.stdout.log", "watchdog05-sealing51.stderr.log")]
+captured.extend(read(H + name)[1] for name in ("models01.stdout.log", "models01.stderr.log"))
+assert all(pin["bytes"] == 0 for pin in captured if pin["path"].endswith(".stderr.log"))
+os.chmod(__file__, 0o400)
+value = {"state": "SOURCE05_INDEPENDENT_FULL_AUTHORIZED_INPUT_NEW_SOURCE_METADATA_PROOF",
+         "packet": packet_pin, "manifest": manifest_pin, "readback": rb_pin,
+         "verifier": read(__file__)[1], "counts": packet["counts"], "sources": packet["sources"],
+         "models": packet["models"], "captures": captured,
+         "sole_AST_delta": "LinuxWatchdogPlatform.spawn",
+         "patch49_plus_exact_role_only": True, "engine_protocol_native_exact04": True,
+         "qualified_pairs_checked": {"FIRST": 78, "own_metadata": 51, "fixtures": 3},
+         "all_files_le16MiB_metadata_parts_le2MiB": True,
+         "inherited9079_and_pair_rows": "METADATA_ONLY_NOT_BODY_REHASHED",
+         "C30_missing_bodies_opened": 0, "grantreadback51_ingested": False,
+         "scope49_FIRST_discrepancy_not_retrogranted": True,
+         "P396_398_UNQUALIFIED_P429_historical_fixture_stat_UNKNOWN": True,
+         "fresh_model_report_checked": 547, "models_reexecuted_by_verifier": False,
+         "own_failures": [], "actual_after": None, "Sourcecopy": "HELD",
+         "acceptance_live_watchdog_runtime_currentinput_permission": False}
+raw = (json.dumps(value, indent=2) + "\n").encode()
+assert len(raw) <= 16777216
+out = F + "camera-watchdog05-independent-proof51.json"
+fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    offset = 0
+    while offset < len(raw):
+        count = os.write(fd, raw[offset:])
+        assert count > 0
+        offset += count
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps(read(out)[1]))

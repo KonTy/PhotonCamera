@@ -1,0 +1,53 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source03/"
+raw = open(F + "prepare_camera_guard07.py", "rb").read(16777217)
+nodes = [node for node in ast.parse(raw).body if isinstance(node, ast.FunctionDef) and node.name in ("read", "emit")]
+s = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "metadata-functions", "exec"), s)
+read, emit = s["read"], s["emit"]
+report = json.loads(read(H + "models04.json")[0])
+assert report["cases"] == report["passed"]
+directory = H + "models04-history/"
+os.mkdir(directory, 0o700)
+records = []
+for row in report["source_pins"]:
+    raw, current = read(row["path"])
+    recovered = False
+    if row["path"].endswith("linux_watchdog_platform.py"):
+        block = b'    bridge = ObserverDeadlineBridge(platform, request, monitor, target, packet["gate"])\n' \
+                b'    platform.qualifications.bind_new_observer_original_deadline_watchdog_source_bridge(\n' \
+                b'        bridge, request, platform.bindings)\n'
+        assert raw.count(block) == 1
+        raw = raw.replace(block, b"", 1)
+        recovered = True
+    elif row["path"].endswith("watchdog_entry_protocol.py"):
+        start = raw.index(b"class ObserverDeadlineBridge:")
+        end = raw.index(b"def dispatch_watchdog_role(")
+        raw = raw[:start] + raw[end:]
+        raw = raw.replace(b'need(type(role_context) is dict and type(role_context["state"]) is str and',
+                          b'need(type(role_context) is dict and', 1)
+        recovered = True
+    assert hashlib.sha256(raw).hexdigest() == row["sha256"] and len(raw) == row["bytes"]
+    archive = emit(directory + row["path"].rsplit("/", 1)[1] + ".retained", raw, True)
+    records.append({"model_source_descriptor": row, "archive": archive,
+                    "content_recovered_after_edit_by_exact_inverse_delta": recovered,
+                    "original_inode_mode_before_bridge": "NOT_ACQUIRED_NO_STAT_OR_TIMING_PROVENANCE_TRANSFER"})
+for name in ("models04.json", "models04.stdout.log", "models04.stderr.log"):
+    raw, pin = read(H + name)
+    records.append({"original": pin, "archive": emit(directory + name + ".retained", raw, True)})
+raw, pin = read(F + "watchdog03-selected-models.py")
+records.append({"original": pin, "archive": emit(directory + "fixture04.py.retained", raw, True)})
+record = emit(directory + "preservation04.json", {
+    "state": "PASSED_MODEL04_HISTORY_CONTENT_PRESERVED_BEFORE_BRIDGE_MODEL_EXPANSION",
+    "cases": report["cases"], "passed": report["passed"], "records": records,
+    "limitation": "Platform/protocol prebridge content was recovered after the edit by exact inverse delta and full byte/hash match; NOT claimed as original pre-edit inode/stat or before-edit capture. No failure logs reconstructed.",
+    "runtime_or_permission": False, "actual_after": None, "Sourcecopy": "HELD"})
+print(json.dumps(record))

@@ -1,0 +1,193 @@
+import argparse
+import hashlib
+import itertools
+import json
+from pathlib import Path
+import re
+
+root = Path(__file__).parent
+parser = argparse.ArgumentParser()
+group = parser.add_mutually_exclusive_group()
+group.add_argument("--color-extension", action="store_true")
+group.add_argument("--sdr-bitrate-endpoints", action="store_true")
+group.add_argument("--sustained-main", action="store_true")
+group.add_argument("--sustained-rear", action="store_true")
+group.add_argument("--normal-bitrate-endpoints", action="store_true")
+group.add_argument("--normal-bitrate-correction", action="store_true")
+group.add_argument("--sustained-main-color", choices=("hlg", "pq"))
+args = parser.parse_args()
+normal_bitrate = args.normal_bitrate_endpoints or args.normal_bitrate_correction
+extended = args.color_extension or args.sdr_bitrate_endpoints or normal_bitrate
+sustained = args.sustained_main or args.sustained_rear or args.sustained_main_color
+version = 27258 if args.normal_bitrate_correction else 27257 if sustained or normal_bitrate else 27256
+sources = [
+    "camera-basics-27256-4k60-trial-02",
+    "camera-basics-27256-4k100-trial-01",
+    "camera-basics-27256-4k120-trial-01",
+    "camera-basics-27256-4k-rear-trials-01",
+]
+destination = root / "camera-basics-27256-4k-high-rate-coverage.json"
+expected = set(itertools.product(("1x", "0.6x", "3x", "9.8x"), (60, 100, 120)))
+if args.color_extension:
+    sources = [
+        "camera-basics-27256-4k60-sdr10-01",
+        "camera-basics-27256-4k60-sdr10-02",
+        "camera-basics-27256-4k60-hlg10-01",
+        "camera-basics-27256-4k60-hlg10-02",
+        "camera-basics-27256-4k60-hdr10-01",
+        "camera-basics-27256-4k60-hlg10-50m-02",
+        "camera-basics-27256-4k60-hlg10-200m",
+    ]
+    destination = root / "camera-basics-27256-4k60-color-bitrate-coverage.json"
+    expected = {(lens, color, 100)
+                for lens, color in itertools.product(
+                    ("1x", "0.6x", "3x", "9.8x"),
+                    ("Main10 SDR (input precision unknown)", "HLG10", "HDR10 PQ"))}
+    expected.update({("1x", "HLG10", 50), ("1x", "HLG10", 200)})
+if args.sdr_bitrate_endpoints:
+    sources = ["camera-basics-27256-4k60-sdr8-50m",
+               "camera-basics-27256-4k60-sdr8-200m"]
+    destination = root / "camera-basics-27256-4k60-sdr-bitrate-coverage.json"
+    expected = {("1x", "SDR 8-bit", 50), ("1x", "SDR 8-bit", 200)}
+if args.sustained_main:
+    sources = ["camera-basics-27257-main4k60-sustained"]
+    destination = root / "camera-basics-27257-main4k60-sustained-coverage.json"
+    expected = {("1x", 60)}
+if args.sustained_rear:
+    sources = ["camera-basics-27257-main4k60-sustained",
+               "camera-basics-27257-rear4k60-sustained"]
+    destination = root / "camera-basics-27257-allrear4k60-sustained-coverage.json"
+    expected = {(lens, 60) for lens in ("1x", "0.6x", "3x", "9.8x")}
+if args.normal_bitrate_endpoints:
+    sources = ["camera-basics-27257-normal-bitrate-30m",
+               "camera-basics-27257-normal-bitrate-100m",
+               "camera-basics-27257-normal-bitrate-15m",
+               "camera-basics-27257-normal-hlg-bitrate-30m",
+               "camera-basics-27257-normal-hlg-bitrate-100m"]
+    destination = root / "camera-basics-27257-normal-bitrate-expanded-coverage.json"
+    expected = {("1x", color, bitrate) for color, bitrate in itertools.product(
+        ("SDR 8-bit", "HLG10"), (30, 100))}
+    expected.add(("1x", "SDR 8-bit", 15))
+if args.normal_bitrate_correction:
+    sources = ["camera-basics-27258-normal-bitrate-15m",
+               "camera-basics-27258-normal-bitrate-30m",
+               "camera-basics-27258-normal-hlg-bitrate-15m",
+               "camera-basics-27258-normal-avc-bitrate-15m"]
+    destination = root / "camera-basics-27258-normal-bitrate-correction-coverage.json"
+    expected = {("1x", "SDR 8-bit", 15, "hevc"),
+                ("1x", "SDR 8-bit", 30, "hevc"),
+                ("1x", "HLG10", 15, "hevc"),
+                ("1x", "SDR 8-bit", 15, "h264")}
+if args.sustained_main_color:
+    sources = ["camera-basics-27257-main4k60-%s-sustained" % args.sustained_main_color]
+    destination = root / ("camera-basics-27257-main4k60-%s-sustained-coverage.json"
+                          % args.sustained_main_color)
+    expected = {("1x", 60)}
+assert not destination.exists()
+observed = {}
+for name in sources:
+    matrix = json.loads((root / name / "matrix.json").read_text())
+    assert matrix["version"] == version
+    codec = "h264" if matrix["scope"] == "NORMAL_SDR_AVC_REAR_UI_MATRIX" else "hevc"
+    for case in matrix["cases"]:
+        if args.color_extension and "analysisReport" not in case:
+            assert name == "camera-basics-27256-4k60-sdr10-01"
+            assert case["result"] == "INCOMPLETE" and "captureExit" not in case
+            continue
+        key = ((case["lens"], case["color"], case["requestedBitrateMbps"])
+               if extended else (case["lens"], case["requestedFps"]))
+        if args.normal_bitrate_correction:
+            key += (codec,)
+        assert key in expected and key not in observed
+        fps = case["requestedFps"]
+        bitrate = case["requestedBitrateMbps"]
+        dimensions = (1920, 1080) if normal_bitrate else (3840, 2160)
+        assert case["resolution"] == "%dx%d" % dimensions
+        if args.sustained_main_color:
+            assert case["color"] == {"hlg": "HLG10", "pq": "HDR10 PQ"}[args.sustained_main_color]
+        assert fps == (30 if normal_bitrate else 60) if extended else bitrate == 100
+        assert case["captureExit"] == 0
+        capture = case["capture"]
+        assert capture["result"] == "CAPTURE_RETIRED_REQUIRES_DECODE"
+        assert capture["audioReleased"] and not capture["retirementRequiresFurtherVerification"]
+        assert len(capture["newOutputs"]) == len(capture["cadence"]) == 1
+        output = capture["newOutputs"][0]
+        media = Path(output["localPath"])
+        with media.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        analysis = json.loads(Path(case["analysisReport"]).read_text())
+        assert digest == output["sha256"] == analysis["capture_sha256"]
+        assert analysis["full_video_audio_decode"] == "PASS"
+        assert analysis["fps_policy"] == "STRICT_REQUESTED_FPS"
+        assert analysis["video"]["codec"] == codec
+        if args.normal_bitrate_correction:
+            log = (Path(case["analysisReport"]).parent.parent
+                   / Path(case["analysisReport"]).parent.name.removesuffix("-analysis") / "logcat.txt").read_text()
+            requests = re.findall(r"video bitrate requested=(\d+); not measured output", log)
+            assert requests and set(requests) == {str(bitrate * 1_000_000)}, requests
+        assert (analysis["video"]["width"], analysis["video"]["height"]) == dimensions
+        color = analysis["video"]["pixels_and_color"]
+        assert color["component_bit_depths"] == ([8] if case["color"] == "SDR 8-bit" else [10])
+        transfer = {"HLG10": "HLG", "HDR10 PQ": "PQ"}.get(case["color"])
+        assert color["hdr_transfer_signalling"] == transfer
+        if transfer:
+            assert color["color_primaries"] == "bt2020" and color["color_space"] == "bt2020nc"
+        assert analysis["video"]["requested_bitrate_mbps"] == bitrate
+        assert analysis["decoded_audio"]["gaps_above_one_timebase_tick"] == 0
+        assert analysis["decoded_audio"]["overlaps_above_one_timebase_tick"] == 0
+        timing = analysis["decoded_timing"]
+        assert timing["raw_pts_strictly_monotonic"] and timing["decoded_frames"] >= 2
+        if sustained:
+            assert capture["requestedSeconds"] == 60
+            assert timing["first_to_last_span_seconds"] >= 60
+        assert int(timing["requested_fps"]) == fps
+        fields = dict(re.findall(r"\b(\w+)=([^\s]+)", capture["cadence"][0]))
+        assert fields["recorder_finalized"] == "true"
+        assert fields["callback_domain"] == "CAMERA2_CAPTURE_RESULTS"
+        assert int(fields["requested_fps"]) == fps and int(fields["active_frames"]) >= 2
+        if sustained:
+            assert int(fields["sensor_span_ns"]) >= 60_000_000_000
+        for field in ("invalid_timestamps", "non_increasing_timestamps", "invalid_frame_numbers",
+                      "non_increasing_frame_numbers", "callbacks_without_recorder_target_proof"):
+            assert fields[field] == "0", (key, field)
+        mismatches = analysis["request_mismatches"]
+        expected_pass = ((case["lens"] != "1x" or case["color"].startswith("Main10 SDR"))
+                         if args.color_extension else fps == (30 if normal_bitrate else 60))
+        if expected_pass:
+            assert not mismatches and case["decodeExit"] == 0
+        else:
+            assert case["decodeExit"] == 2 and mismatches
+            assert all(item["field"] == "average_fps" for item in mismatches)
+        observed[key] = dict(
+            lens=case["lens"], color=case["color"], codec=codec,
+            requestedFps=fps, measuredFps=timing["observed_fps_first_to_last"],
+            frames=timing["decoded_frames"],
+            encodedGapsAgainstRequestedRate=timing["gaps_over_1_5_requested_periods"],
+            sensorLedgerGaps=int(fields["gaps_above_one_and_half_nominal_periods"]),
+            requestedBitrateMbps=bitrate, measuredBitrateMbps=analysis["video"]["average_stream_mbps"],
+            activeCaptureFailures=int(fields["active_capture_failures"]),
+            activeRecorderBufferLosses=int(fields["active_buffer_losses"]),
+            videoAudioDecode="PASS", strictRateMatch=not mismatches,
+            sha256=digest, originalMatrix=str(root / name / "matrix.json"),
+            originalAnalysis=case["analysisReport"],
+        )
+assert set(observed) == expected
+report = dict(
+    status=("MAIN_4K60_%s_OVER_60_SECONDS_RATE_DECODE_PASS_WITH_GAPS" %
+            args.sustained_main_color.upper() if args.sustained_main_color else
+            "NORMAL_BITRATE_CORRECTION_EXACT_REQUEST_AND_RATE_DECODE_PASS"
+            if args.normal_bitrate_correction else "NORMAL_MAIN1080P30_SDR_HLG_BITRATE_ENDPOINTS_RATE_DECODE_PASS"
+            if args.normal_bitrate_endpoints else "ALL_14_COLOR_BITRATE_TARGETS_ATTEMPTED_WITH_MAIN_HDR_RATE_DEFICITS"
+            if args.color_extension else "BOTH_SDR_BITRATE_ENDPOINTS_RATE_DECODE_PASS"
+            if args.sdr_bitrate_endpoints else "MAIN_4K60_OVER_60_SECONDS_RATE_DECODE_PASS_WITH_GAPS"
+            if args.sustained_main else "ALL_REAR_4K60_OVER_60_SECONDS_RATE_DECODE_PASS_WITH_GAPS"
+            if args.sustained_rear else "ALL_12_TARGETS_ATTEMPTED_NOT_ALL_REQUESTED_RATES_DELIVERED"),
+    version=version, cases=[observed[key] for key in sorted(observed)],
+    passedRequestedRates=sum(case["strictRateMatch"] for case in observed.values()),
+    originalFailuresUnchanged=True, physicalFreshness="UNQUALIFIED",
+    sustained=("MAIN_%s_60_SECONDS_ONLY" % args.sustained_main_color.upper())
+              if args.sustained_main_color else "MAIN_SDR8_60_SECONDS_ONLY" if args.sustained_main else
+              "ALL_REAR_SDR8_60_SECONDS_ONLY" if args.sustained_rear else "UNQUALIFIED",
+)
+destination.write_text(json.dumps(report, indent=2) + "\n")
+print(json.dumps(report, indent=2))

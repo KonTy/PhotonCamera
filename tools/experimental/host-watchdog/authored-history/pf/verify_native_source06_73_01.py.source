@@ -1,0 +1,205 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import sys
+import re
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "camera-observer-deadline-watchdog-source06/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        b = b""
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            b += chunk
+            assert len(b) <= 2097152
+        assert len(b) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for field in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if field in expected:
+                assert pin[field] == expected[field], (path, field)
+    return b, pin
+
+
+raw, manifest_pin = read(D + "source-manifest06.json", {
+    "sha256": "a4a477772043b61c10d05e40c31a0f1c353909ffbb888dda80cfb413d2e38a60",
+    "bytes": 97261, "mode": "0400"})
+m = json.loads(raw)
+allowed = {manifest_pin["path"], __file__, D + "independent-proof06.json"}
+allowed.update(pin["path"] for pin in m["members"])
+for pair in m["FIRST_pairs"]:
+    allowed.update((pair["original"]["path"], pair["archive"]["path"]))
+for header in m["installed_headers"]:
+    allowed.update((header["installed_original"]["path"], header["independent_private"]["path"]))
+capture_paths = [F + name for name in ("native-source06-sealing73-01.stdout.log",
+                                      "native-source06-sealing73-01.stderr.log")]
+allowed.update(capture_paths)
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in allowed):
+        raise PermissionError("EXACT17_FIRST_NEW06_HEADERS_OWN_ARTIFACTS_ONLY")
+    if event == "import" or event.startswith(("subprocess.", "socket.", "ctypes.", "os.exec",
+                                              "os.spawn", "os.fork", "os.kill", "os.system")):
+        raise PermissionError("STATIC_ONLY_NO_NATIVE_COMPILER_HELPER_IMPORT_ACTOR")
+
+
+sys.addaudithook(audit)
+for member in m["members"]:
+    assert member["mode"] == "0400"
+    read(member["path"], member)
+first_raw = read(m["FIRST"]["path"], m["FIRST"])[0]
+first = json.loads(first_raw)
+assert len(first["pairs"]) == len(m["FIRST_pairs"]) == 17
+assert first["pairs"] == m["FIRST_pairs"]
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+assert [pair["declared"] for pair in first["pairs"][1:]] == scope["FIRST_metadata_reads"]
+assert first["preparation_operator_headers_edits_before_FIRST"] == 0
+assert not first["grantreadback73_read"]
+assert scope["Sourcecopy"] == m["Sourcecopy"] == "HELD"
+texts, header_pairs = {}, []
+for row in m["installed_headers"]:
+    source = row["installed_original"]
+    assert source["Root_FD9"] == row["route_observation"]["Root_FD9_before_body"]
+    assert source["Root_FD9"][3] == 0 and source["mode"] == "0644"
+    assert source["bytes"] <= 2097152
+    body, installed = read(source["path"], source)
+    assert body == read(row["independent_private"]["path"], row["independent_private"])[0]
+    assert row["independent_private"]["mode"] == "0400"
+    texts[source["path"]] = body.decode("utf-8", "strict")
+    header_pairs.append({"installed": source, "private": row["independent_private"]})
+assert set(texts) == {"/usr/include/sys/pidfd.h", "/usr/include/bits/fcntl-linux.h",
+                      "/usr/include/linux/pidfd.h", "/usr/include/asm-generic/fcntl.h"}
+# Independently examine only the directive prefix up to the concrete macro declaration.
+sys_lines = texts["/usr/include/sys/pidfd.h"].splitlines()
+macro_line = next(i for i, line in enumerate(sys_lines) if line == "#define PIDFD_THREAD O_EXCL")
+assert macro_line == 25
+prefix_directives = [line.strip() for line in sys_lines[:macro_line] if line.lstrip().startswith("#")]
+assert prefix_directives == ["#ifndef _PIDFD_H", "#include <fcntl.h>",
+                             "#include <bits/types/siginfo_t.h>", "#include <sys/ioctl.h>",
+                             "#define PIDFD_NONBLOCK O_NONBLOCK"]
+assert len(re.findall(r"^\s*#\s*define\s+PIDFD_THREAD\b", texts["/usr/include/sys/pidfd.h"], re.M)) == 1
+assert not re.search(r"^\s*#\s*undef\s+PIDFD_THREAD\b", texts["/usr/include/sys/pidfd.h"], re.M)
+assert texts["/usr/include/linux/pidfd.h"].splitlines()[11].split() == ["#define", "PIDFD_THREAD", "O_EXCL"]
+libc_lines = texts["/usr/include/bits/fcntl-linux.h"].splitlines()
+kernel_lines = texts["/usr/include/asm-generic/fcntl.h"].splitlines()
+assert libc_lines[48] == "#ifndef O_EXCL" and libc_lines[50] == "#endif"
+assert libc_lines[49].split("/*", 1)[0].split() == ["#", "define", "O_EXCL", "0200"]
+assert kernel_lines[28] == "#ifndef O_EXCL" and kernel_lines[30] == "#endif"
+assert kernel_lines[29].split("/*", 1)[0].split() == ["#define", "O_EXCL", "(1", "<<", "7)"]
+assert int("0200", 8) == 2 ** 7
+python_sources = 0
+source_pairs = []
+for pair in m["current_source_pairs"]:
+    old = read(pair["predecessor05"]["path"], pair["predecessor05"])[0]
+    new = read(pair["successor06"]["path"], pair["successor06"])[0]
+    if pair["successor06"]["path"].endswith(".py"):
+        assert old == new and pair["change"] == "WHOLEBYTE_EXACT05"
+        python_sources += 1
+    else:
+        assert old[:old.index(b"#include <linux/pidfd.h>")] == new[:new.index(b"#include <sys/pidfd.h>")]
+        old_lines, new_lines = old.splitlines(keepends=True), new.splitlines(keepends=True)
+        assert len(old_lines) == len(new_lines)
+        changed = [i + 1 for i, (a, b) in enumerate(zip(old_lines, new_lines)) if a != b]
+        assert changed == [7, 244, 245], changed
+        assert old_lines[6] == b"#include <linux/pidfd.h>\n" and new_lines[6] == b"#include <sys/pidfd.h>\n"
+        assert new_lines[243] == b'    if (!PyArg_ParseTuple(args, "OOO", &channel_o, &timeout_o, &box_o) || !exact_fd(channel_o, &channel)) return NULL;\n'
+        assert new_lines[244] == b'    if (!PyLong_CheckExact(timeout_o)) { PyErr_SetString(PyExc_TypeError, "exact receive timeout"); return NULL; }\n'
+        assert new.startswith(b"#define _GNU_SOURCE\n")
+        assert b"_PIDFD_H" not in new and b"#undef PIDFD_THREAD" not in new
+        assert old_lines[61] == new_lines[61] == b"#if defined(SYS_pidfd_open) && defined(PIDFD_THREAD)\n"
+        assert old_lines[64] == new_lines[64] == b"    int fd = (int)syscall(SYS_pidfd_open, tid, PIDFD_THREAD);\n"
+        assert old[old.index(b"static char *pending_box"):old.index(b"static PyObject *receive_packet")] == new[
+            new.index(b"static char *pending_box"):new.index(b"static PyObject *receive_packet")]
+        assert old_lines[245:] == new_lines[245:]
+        native_pin = pair["successor06"]
+    source_pairs.append(pair)
+assert python_sources == 3 and len(source_pairs) == 4
+boundary = json.loads(read(m["boundary"]["path"], m["boundary"])[0])
+patch_pin = boundary["delta"]
+patch = read(patch_pin["path"], patch_pin)[0].decode()
+assert len(re.findall(r"^@@ ", patch, re.M)) == 2
+assert boundary["fresh_execution_models_compiler_preprocessor_native_calls"] == 0
+assert boundary["count_transfer_C143_P547_C272"] == 0
+trace = json.loads(read(boundary["header_feature_provenance"]["path"],
+                        boundary["header_feature_provenance"])[0])
+assert trace["libc_macro"] == [{
+    "line": 26, "directive": "#define PIDFD_THREAD O_EXCL", "conditions": ["ifndef _PIDFD_H"]}]
+assert trace["authoritative_value_relation"]["declared_defaults_equal"]
+assert not trace["authoritative_value_relation"]["source_numeric_or_O_EXCL_substitution"]
+assert not trace["recursive_includes_expanded"]
+sealer_captures = []
+for path in capture_paths:
+    os.chmod(path, 0o400)
+    sealer_captures.append(read(path)[1])
+assert sealer_captures[1]["bytes"] == 0
+sealer_result = json.loads(read(capture_paths[0], sealer_captures[0])[0])
+assert sealer_result["manifest"] == manifest_pin
+assert sealer_result["FIRST_pairs"] == 17
+os.chmod(__file__, 0o400)
+proof = {
+    "state": "PRIVATE_SOURCE06_INDEPENDENT_STATIC_TWO_LOCATION_FEATURE_TRACE_PRESERVATION_VERIFIED",
+    "manifest": manifest_pin, "FIRST": m["FIRST"], "verifier": read(__file__)[1],
+    "sealer_actual_captures": sealer_captures, "sealer_exit": 0,
+    "exact17_first_original_private_wholebytes_modes_fullFD9_verified": True,
+    "exact_current_four_source_pairs": source_pairs, "native06": native_pin,
+    "delta": patch_pin, "native_changed_lines": [7, 244, 245],
+    "native_changed_locations": 2, "Python_sources_wholebyte_exact05": 3,
+    "header_current_original_private_pairs": header_pairs,
+    "PIDFD_THREAD_feature": {
+        "libc_macro_line26": "PIDFD_THREAD O_EXCL", "kernel_macro_line12": "PIDFD_THREAD O_EXCL",
+        "libc_macro_conditions": ["ifndef _PIDFD_H"], "no_GNU_macro_gate_on_this_declaration": True,
+        "existing_source_GNU_context_before_includes": True,
+        "authoritative_O_EXCL_default_expressions": ["0200", "(1 << 7)"],
+        "authoritative_declared_defaults_equal": True,
+        "source_hardcode_substitution_shim_guard_weakening": False,
+        "transitive_arch_override_or_guard_state_not_preprocessed": True,
+        "future_separate_compile_must_require_PIDFD_THREAD": True},
+    "receive_timeout_static_control_flow": {
+        "parse_or_channel_failure_returns_existing_error": True,
+        "nonexact_timeout_sets_TypeError_before_NULL_before_pending_box": True,
+        "exact_timeout_conversion_range_and_all_remaining_branches_byteexact": True,
+        "no_error_clear_or_double_error_handler": True},
+    "static_not_executed_C_native_Python_models_compiler_preprocessor": True,
+    "native_model_compile_counts": 0, "old_counts_transfer": 0,
+    "old05_04_runtime_input_sources_unchanged": "EXACT_GRANTED05_PINS_VERIFIED_NO_OTHER_PREDECESSOR_MUTATIONS",
+    "own_failures": [], "historical69_failure": "PRESERVED_NO_RETRY_NOT_RETROPASS",
+    "borrowed_unicode_PyBytes_mutable96B_realGIL_ABI_provider": "UNCHANGED_UNQUALIFIED",
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False,
+    "native_ABI_provider_sharedinput_runtime_current_canonical_device": "UNISSUED"}
+raw = (json.dumps(proof, indent=2) + "\n").encode()
+fd = os.open(D + "independent-proof06.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    n = 0
+    while n < len(raw):
+        k = os.write(fd, raw[n:])
+        assert k > 0
+        n += k
+    os.fsync(fd)
+finally:
+    os.close(fd)
+proof_pin = read(D + "independent-proof06.json")[1]
+print(json.dumps({"proof": proof_pin, "manifest": manifest_pin, "native06": native_pin,
+                  "FIRST_pairs": 17, "models_compile_native_calls": 0}, indent=2))

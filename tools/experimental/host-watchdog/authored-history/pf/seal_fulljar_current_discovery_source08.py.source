@@ -1,0 +1,235 @@
+"""Seal the fully coupled PRIVATE maintained D07 SOURCE proposal; never adopt or execute."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-current-discovery-source08"
+STAGE = OUT / "stage"
+D = F / "cooperative-retirement-discovery-control-07"
+P = F / "cooperative-retirement-producer-control-02"
+hp = next(row for row in json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+sys.path.insert(0, str(STAGE))
+import graph_contract as graph
+
+
+def deny(event, args):
+    if event.startswith(("subprocess.", "socket.", "os.spawn", "os.exec")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.forkpty", "os.posix_spawn", "ctypes.dlopen"):
+        raise AssertionError("SOURCE_SEAL_ACTOR_ACTION_DENIED")
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        path = os.fsdecode(args[0])
+        if path.startswith(("/proc/", "/sys/", "__PRIVATE_HOST_SCRATCH__/", "__PRIVATE_HOME__/Android/Sdk/")) or path.endswith(
+                (".jar", ".class", ".zip", ".apk", ".png", ".jpg", ".jpeg", ".mp4")):
+            raise AssertionError("SOURCE_SEAL_KERNEL_PAYLOAD_MEDIA_OPEN_DENIED")
+
+
+sys.addaudithook(deny)
+
+
+def replace_generated(name, value):
+    path = STAGE / name
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    if not path.exists():
+        publish(path, raw)
+    else:
+        os.chmod(path, 0o600)
+        with path.open("wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o400)
+            os.fsync(stream.fileno())
+    assert read(path)[0] == raw
+
+
+def verify_pairs(path):
+    value = json.loads(read(path)[0])
+    for row in value["records"]:
+        assert read(Path(row["path"]))[1] == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+        if "archive" in row:
+            assert read(Path(row["archive"]["path"]))[1] == row["archive"]
+    return value
+
+
+pres = verify_pairs(OUT / "preservation.json")
+supplement = verify_pairs(OUT / "supplement-preservation.json")
+prior = verify_pairs(OUT / "parent-prior-art/preservation.json")
+assert read(P / "control-manifest.json")[1]["sha256"] == graph.P_CONTROL_SHA
+assert read(STAGE / "source-manifest.json")[0] == read(P / "source-manifest.json")[0]
+assert read(STAGE / "cache-copy-inputs.json")[0] == read(P / "cache-copy-inputs.json")[0]
+graph.validate_plan(json.loads(read(STAGE / "plan.json")[0]), json.loads(read(STAGE / "task-policy.json")[0]), D)
+status = json.loads(read(OUT / "source-tests-attempt02.json")[0])
+assert status["state"] == "PASS_SOURCE_ONLY" and status["tests"] == 28
+assert status["failures"] == status["errors"] == status["skips"] == 0
+
+# Historical strict references are retained bytes, never old hashes on mutable current controls.
+old_predecessor = json.loads(read(D / "predecessor.json")[0])
+(OUT / "historical-preimages").mkdir(mode=0o700)
+historical = []
+for index, (name, sha) in enumerate(sorted(old_predecessor["pins"].items())):
+    path = Path(name)
+    raw, pin = read(path)
+    assert pin["sha256"] == sha, "HISTORICAL_ANTECEDENT_CHANGED_REQUIRES_EXACT_RETAINED_SOURCE:" + name
+    archive = OUT / "historical-preimages" / f"{index:03d}-{path.name}.retained"
+    publish(archive, raw)
+    historical.append({**pin, "archive": read(archive)[1]})
+for row in historical:
+    assert read(Path(row["path"]))[1] == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+publish(OUT / "historical-preservation.json", (json.dumps({
+    "state": "MAINTAINED_D07_HISTORICAL_ANTECEDENTS_RETAINED_NO_CURRENT_INPUT_CLAIM",
+    "records": historical, "runtime_authority": False,
+}, indent=2) + "\n").encode())
+predecessor = json.loads(read(STAGE / "predecessor.json")[0])
+for name in old_predecessor["pins"]:
+    del predecessor["pins"][name]
+predecessor["pins"].update({row["archive"]["path"]: row["archive"]["sha256"] for row in historical})
+predecessor["pins"][str(OUT / "historical-preservation.json")] = read(OUT / "historical-preservation.json")[1]["sha256"]
+predecessor["pins"][str(OUT / "parent-prior-art/preservation.json")] = read(OUT / "parent-prior-art/preservation.json")[1]["sha256"]
+replace_generated("predecessor.json", predecessor)
+required = json.loads(read(STAGE / "required-release-contract.json")[0])
+required["required_exact_pins"] += ["current_SOURCE_C_review_sha256", "reviewed_SOURCE_packet_sha256"]
+required["required_parent_record_fields"] = [
+    "independently_verified_current_SOURCE_C_review",
+    "current_SOURCE_C_review_path", "current_SOURCE_C_review_sha256",
+    "reviewed_SOURCE_packet_path", "reviewed_SOURCE_packet_sha256",
+]
+required["parent_record_basis"] = "Parent verifies exact current C review and reviewed SOURCE packet; no guessed C receipt schema or SOURCE-to-runtime grant conversion."
+replace_generated("required-release-contract.json", required)
+contract = json.loads(read(STAGE / "current-graph-source-contract.json")[0])
+contract.update({
+    "parent_retired_closure_entrypoint": "graph_contract.validate_parent_retired_closure",
+    "current_owned_raw": "Prospective acquired direct systemd-run CLI owner/reap plus SAME existing final onequery stdout/stderr/argv/rc. Completed-query postparse/boot/three absence/time failures keep typed partialUNKNOWN; primary and secondary publication errors remain failed.",
+    "P_D07_namespace": "photon-retirement-discovery01-<unused-release-id>.service unchanged; no E issuer/profile transfer.",
+    "parent_prior_art": read(OUT / "parent-prior-art/preservation.json")[1],
+    "actual03_raw_retirement_gap": "PRESERVED_NOT_RETROFITTED",
+    "whole_owner_atomic_kernel_or_hard_syscall_deadline_qualification": False,
+    "SOURCE_tests": {"reviewed11": 11, "new_current17": 17, "total": 28,
+                     "result": "PASS0_FAILURE_ERROR_SKIP", "attempt01_count_assertion_failure": "PRESERVED"},
+})
+replace_generated("current-graph-source-contract.json", contract)
+for name in ("grammar.json", "scope.json", "proof-shape.json", "pure-fixtures.json"):
+    value = json.loads(read(STAGE / name)[0])
+    value["parent_retired_closure_entrypoint"] = "graph_contract.validate_parent_retired_closure"
+    value["current_owned_raw_required"] = "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success."
+    replace_generated(name, value)
+
+changed = []
+unchanged = []
+patch = []
+old_files = json.loads(read(D / "control-manifest.json")[0])["files"]
+for item in old_files:
+    old_raw, old_pin = read(D / item["path"])
+    new_raw, new_pin = read(STAGE / item["path"])
+    if old_raw == new_raw:
+        unchanged.append(item["path"])
+    else:
+        changed.append({"name": item["path"], "before": old_pin, "after": new_pin})
+        if item["path"] not in ("source-manifest.json", "cache-copy-inputs.json"):
+            patch.extend(difflib.unified_diff(old_raw.decode().splitlines(True), new_raw.decode().splitlines(True),
+                                             fromfile="maintained-D07/" + item["path"],
+                                             tofile="proposed-current-D07/" + item["path"]))
+for path in STAGE.glob("*.py"):
+    compile(read(path)[0], str(path), "exec")
+    ast.parse(read(path)[0])
+publish(OUT / "D07-to-current-source08.patch", "".join(patch).encode())
+files = []
+for path in sorted(STAGE.iterdir()):
+    if path.is_file() and path.name not in ("control-manifest.json", "discovery-control.json"):
+        if path.name not in ("source-manifest.json", "cache-copy-inputs.json"):
+            os.chmod(path, 0o400)
+        pin = read(path)[1]
+        files.append({"path": path.name, "sha256": pin["sha256"], "bytes": pin["bytes"], "mode": pin["mode"]})
+publish(STAGE / "control-manifest.json", (json.dumps({
+    "files": files, "state": "PRIVATE_CURRENT_D07_GRAPH_SOURCE_ONLY_UNADOPTED",
+    "runtime_authority": False,
+}, indent=2) + "\n").encode())
+publish(STAGE / "discovery-control.json", (json.dumps({
+    "state": "PRIVATE_CURRENT_SOURCE08_NOT_CANONICAL_OR_RELEASE",
+    "control_manifest": read(STAGE / "control-manifest.json")[1],
+    "maintained_origin": str(D), "graph": "UNKNOWN_UNRUN", "outputs": "UNKNOWN",
+    "source_review_adoption_input_or_execution_authority": False,
+}, indent=2) + "\n").encode())
+for item in files:
+    pin = read(STAGE / item["path"])[1]
+    assert all(pin[key] == item[key] for key in ("sha256", "bytes", "mode"))
+
+direct = [read(path)[1] for path in sorted(STAGE.iterdir()) if path.is_file()]
+direct += [read(path)[1] for path in (
+    OUT / "preservation.json", OUT / "supplement-preservation.json",
+    OUT / "historical-preservation.json", OUT / "parent-prior-art/preservation.json",
+    OUT / "source-tests-attempt01.log", OUT / "source-tests-attempt01.json",
+    OUT / "source-tests-attempt01-preservation.json", OUT / "test-current-graph-route-attempt01.py.retained",
+    OUT / "source-tests-attempt02.log", OUT / "source-tests-attempt02.json", OUT / "D07-to-current-source08.patch",
+    F / "prepare_fulljar_current_discovery_source08.py", F / "revise_fulljar_current_discovery_source08_metadata.py",
+    F / "preserve_source08_parent_prior_art.py", F / "preserve_source08_failed_tests01.py", Path(__file__).resolve(),
+)]
+for value in (pres, supplement, prior, {"records": historical}):
+    for row in value["records"]:
+        direct += [{key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}, row["archive"]]
+unique = {}
+for pin in direct:
+    if pin["path"] in unique:
+        assert unique[pin["path"]] == pin
+    unique[pin["path"]] = pin
+for pin in unique.values():
+    assert read(Path(pin["path"]))[1] == pin
+packet = {
+    "state": "PRIVATE_FULLY_COUPLED_MAINTAINED_CURRENT_D07_SOURCE08_REQUIRES_FRESH_C_REVIEW",
+    "intended_canonical_route": str(D), "private_stage": str(STAGE),
+    "current_source1227_sha256": graph.SOURCE_SHA, "current_P330_sha256": graph.P_CONTROL_SHA,
+    "selected_proposed_task": graph.SELECTED_TASK,
+    "actual_static_producer": "Manager05 -> ZipMergingTask.CreationAction06 -> createFullJar/ZipMergingTask/FULL_JAR -> outputFile RegularFileProperty @OutputFile/provider07.",
+    "actual_configured_debug_task_graph_count_order_deps_outputs": "UNKNOWN_UNRUN",
+    "manifest": read(STAGE / "control-manifest.json")[1], "manifest_files": len(files),
+    "direct_pins": list(unique.values()), "unique_direct_pin_count": len(unique),
+    "changed_maintained_files": changed, "unchanged_maintained_files": unchanged,
+    "callback": "Reviewed8f exact except one current P buildDirectory relocation line; output metadata remains UNKNOWN.",
+    "validator63eb_and_original11_test_source": "BYTE_EXACT_UNCHANGED",
+    "code_coupling": [
+        "Outer check/current1227 source/exact current parent C-packet/input/adoption/release binding and final.",
+        "Job exact current fullJar/no Test filters/offline dryrun plus real graph validator/no artifact hashes/current final.",
+        "Nested exact packet/argv/token gates and supervisor shared graph-final validation.",
+        "Original caps/ownership/clock/fresh/reserve/copy/retirement helper35 AST and method bytes exact.",
+        "Current direct CLI owner/reap and same existing final query raw preservation with partialUNKNOWN/publication failure latch.",
+        "Parent graph+current-owned-raw/retirement namespace/budget/token/hash/deadline closure; no readiness promotion.",
+        "Current plan/policy/release/proof/grammar/scope/manifest/provenance; historical antecedent pins moved to exact retained Source bytes.",
+    ],
+    "SOURCE_validation": status,
+    "failed_SOURCE_attempt01": "27 cases, one erroneous >40 unchanged-helper count assertion; actual35 helpers matched. Failed test/log/status retained before correcting count and adding current C-record test. Final28 PASS.",
+    "old_D07_73_Java71_runtime50_owners17": "NOT_RERUN_NOT_QUALIFIED",
+    "canonical_P_produce59_original9_outputs_raw03_04_05_06": "UNCHANGED_NO_ADOPTION_EXPANSION_OR_REPAIR",
+    "limits": [
+        "SOURCE only; no actual JVM/Gradle/SDK/task/graph/systemd/proc/sys/resource/device/media action.",
+        "Only independently authorized PHASE07 archive inspection occurred separately; operations01..07 spent, no replay.",
+        "No current C SOURCE acceptance/adoption/input/provenance/parent unused-ID acquisition release is created.",
+        "Actual graph acquisition still requires all separate current review/input/one-use decisions and original P1800/4GiB/fresh9/reserve5/retirement gates.",
+        "No atomic kernel/whole-owner/hard syscall deadline qualification; actual03 raw-retirement gap not rewritten.",
+        "No task action allowed, including Test/native/package/device; observed count/order/deps not predetermined60.",
+    ],
+    "source_adoption_input_graph_actor_runtime_capacity_authority": False,
+}
+publish(OUT / "source-preparation08.json", (json.dumps(packet, indent=2) + "\n").encode())
+packet_pin = read(OUT / "source-preparation08.json")[1]
+for pin in unique.values():
+    assert read(Path(pin["path"]))[1] == pin
+publish(OUT / "final-readback08.json", (json.dumps({
+    "state": "SOURCE08_EXACT_FSYNC_READBACK_NOT_ADOPTION",
+    "packet": packet_pin, "control_manifest": read(STAGE / "control-manifest.json")[1],
+    "verified_unique_direct_pins": len(unique), "SOURCE_tests": status, "runtime_authority": False,
+}, indent=2) + "\n").encode())
+print(json.dumps({
+    "packet": packet_pin, "readback": read(OUT / "final-readback08.json")[1],
+    "manifest": read(STAGE / "control-manifest.json")[1],
+    "changed": [row["name"] for row in changed], "unique_pins": len(unique),
+}))

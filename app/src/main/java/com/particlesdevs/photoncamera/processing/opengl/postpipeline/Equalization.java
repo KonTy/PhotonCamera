@@ -5,35 +5,38 @@ import android.graphics.BitmapFactory;
 import android.graphics.Point;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
-import android.util.Log;
+import com.particlesdevs.photoncamera.util.Log;
 
-import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.processing.opengl.GLFormat;
+import com.particlesdevs.photoncamera.processing.opengl.GLImage;
 import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
-import com.particlesdevs.photoncamera.processing.opengl.postpipeline.dngprocessor.Histogram;
+import com.particlesdevs.photoncamera.processing.opengl.scripts.GLHistogram;
+import com.particlesdevs.photoncamera.util.BufferUtils;
 import com.particlesdevs.photoncamera.util.FileManager;
 import com.particlesdevs.photoncamera.util.RANSAC;
 import com.particlesdevs.photoncamera.util.SplineInterpolator;
 import com.particlesdevs.photoncamera.util.Utilities;
 
 import java.io.File;
-import java.nio.FloatBuffer;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+
 import static android.opengl.GLES20.GL_CLAMP_TO_EDGE;
 import static android.opengl.GLES20.GL_LINEAR;
 import static com.particlesdevs.photoncamera.util.Math2.MirrorCoords;
+import static com.particlesdevs.photoncamera.util.Math2.buildCumulativeHist;
 import static com.particlesdevs.photoncamera.util.Math2.mix;
 import static com.particlesdevs.photoncamera.util.Math2.pdf;
 
 public class Equalization extends Node {
     public Equalization() {
-        super(0,"Equalization");
+        super("","Equalization");
     }
     private final PorterDuffXfermode porterDuffXfermode = new PorterDuffXfermode(PorterDuff.Mode.ADD);
     private void GenerateCurveBitmWB(float[] curve, float[] BL, float[] WB){
@@ -60,7 +63,8 @@ public class Equalization extends Node {
     }
     @Override
     public void Compile() {}
-    private Histogram Analyze(){
+    private GLHistogram Analyze(){
+
         int resize = 6;
         GLTexture r1 = new GLTexture(previousNode.WorkingTexture.mSize.x/resize,
                 previousNode.WorkingTexture.mSize.y/resize,previousNode.WorkingTexture.mFormat);
@@ -68,24 +72,35 @@ public class Equalization extends Node {
         glProg.setDefine("SAMPLING",resize);
         glProg.setDefine("ANALYZEINTENSE", analyzeIntensity);
         glProg.setDefine("LUT",true);
-        glProg.useProgram(R.raw.analyze);
+        glProg.useAssetProgram("Equalization/analyze");
         File customAnalyzelut = new File(FileManager.sPHOTON_TUNING_DIR,"analyze_lut.png");
-        Bitmap analyze_lutbm;
-        GLTexture analyze_lut;
+        GLImage analyze_lutbm = null;
+        GLTexture analyze_lut = null;
+        boolean loaded = false;
         if(customAnalyzelut.exists()){
-            analyze_lutbm = BitmapFactory.decodeFile(customAnalyzelut.getAbsolutePath());
+            analyze_lutbm = new GLImage(customAnalyzelut);
             analyze_lut = new GLTexture(analyze_lutbm,GL_LINEAR,GL_CLAMP_TO_EDGE,0);
+            loaded = true;
         } else {
-            analyze_lutbm = BitmapFactory.decodeResource(PhotonCamera.getResourcesStatic(),R.drawable.analyze_lut);
-            analyze_lut = new GLTexture(analyze_lutbm,GL_LINEAR,GL_CLAMP_TO_EDGE,0);
+            try {
+                analyze_lutbm = new GLImage(PhotonCamera.getAssetLoader().getInputStream("analyze_lut.png"));
+                analyze_lut = new GLTexture(analyze_lutbm,GL_LINEAR,GL_CLAMP_TO_EDGE,0);
+                loaded = true;
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+
         }
-        glProg.setTexture("LookupTable",analyze_lut);
+        if(loaded)
+            glProg.setTexture("LookupTable",analyze_lut);
         glProg.setTexture("InputBuffer",previousNode.WorkingTexture);
         glProg.setVar("stp",0);
         glProg.drawBlocks(r1);
-        Bitmap bmp = glUtils.GenerateBitmap(r1.mSize);
-        analyze_lut.close();
-        analyze_lutbm.recycle();
+        //GLImage bmp = glUtils.GenerateGLImage(r1.mSize);
+        if(loaded) {
+            analyze_lut.close();
+            analyze_lutbm.close();
+        }
         /*float [] brArr = new float[r1.mSize.x*r1.mSize.y * 4];
         FloatBuffer fb = ByteBuffer.allocateDirect(brArr.length * 4)
                 .order(ByteOrder.nativeOrder())
@@ -95,8 +110,13 @@ public class Equalization extends Node {
         fb.get(brArr);
         fb.reset();
         r1.close();*/
-        Histogram histogram = new Histogram(bmp, r1.mSize.x*r1.mSize.y,histSize);
-        bmp.recycle();
+        endT("Equalization Part 01");
+        startT();
+        GLHistogram histogram = new GLHistogram(basePipeline.glint.glProcessing);
+        histogram.Compute(r1);
+        endT("Equalization Part 02");
+        r1.close();
+
         return histogram;
     }
     private float gauss(float[] in,int ind){
@@ -210,11 +230,17 @@ public class Equalization extends Node {
         }
         return (float)(intege/integin);
     }
-    private float[] bSpline(float[] input,float WL){
+    private float[] bSpline(float[] input, float[] blwl){
+        boolean nightMode = PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT;
+        float bilateralk = edgesBilateralSmooth;
+        if(nightMode) bilateralk = edgesBilateralSmoothNight;
+        blwl[0] = pdf(blwl[0]/input.length,bilateralk)*blwl[0]*edgesStretchShadows;
+        blwl[1] = input.length - pdf(1.f - blwl[1]/input.length,bilateralk*highLightSmoothAmplify)*(input.length - blwl[1])*edgesStretchHighLight;
+        blwl[1] = Math.min(blwl[1],input.length-1);
         ArrayList<Float> my,mx;
         my = new ArrayList<>();
         mx = new ArrayList<>();
-        int wlind = (int)WL;
+        int wlind = (int)blwl[1];
         float[] output = new float[wlind];
         float clevel = contrastLevel(input,wlind);
         Log.d(Name,"ContrastLevel:"+clevel);
@@ -478,7 +504,7 @@ public class Equalization extends Node {
         return new float[]{outp[0],outp[1],outp[2]};
     }
     GLTexture lut;
-    Bitmap lutbm;
+    GLImage lutbm;
     float analyzeIntensity = -2.0f;
     float analyzeCenter = 0.5f;
     float curveCenter = 0.5f;
@@ -495,12 +521,14 @@ public class Equalization extends Node {
     float whiteBalanceSaturation = 1.35f;
     float[] tonemapCoeffs = new float[]{-0.78360f / 1.0063f, 0.84690f / 1.0063f, 0.9430f / 1.0063f, 0f};
     boolean disableEqualization = false;
-    boolean enableTonemap = true;
+    boolean enableTonemap = false;
     float highlightCompress = 0.4f;
     float contrast = 0.2f;
+    boolean useOldEqualization = false;
     boolean removeUnderexpose = true;
     @Override
     public void Run() {
+        startT();
         disableEqualization = getTuning("DisableEqualization",disableEqualization);
         if(disableEqualization){
             WorkingTexture = previousNode.WorkingTexture;
@@ -511,6 +539,7 @@ public class Equalization extends Node {
         contrast = getTuning("Contrast",contrast);
         enableTonemap = getTuning("EnableTonemap",enableTonemap);
         removeUnderexpose = getTuning("RemoveUnderexpose",removeUnderexpose);
+        useOldEqualization = getTuning("UseOldEqualization",useOldEqualization);
         analyzeIntensity = getTuning("AnalyzeIntensity", analyzeIntensity);
         edgesStretchShadows = getTuning("EdgesStretchShadows", edgesStretchShadows);
         edgesStretchHighLight = getTuning("EdgesStretchHighLight", edgesStretchHighLight);
@@ -530,88 +559,71 @@ public class Equalization extends Node {
         float gmax = (float)(Math.sqrt(basePipeline.mParameters.noiseModeler.computeModel[1].second) + Math.sqrt(basePipeline.mParameters.noiseModeler.computeModel[1].first));
         float bmax = (float)(Math.sqrt(basePipeline.mParameters.noiseModeler.computeModel[2].second) + Math.sqrt(basePipeline.mParameters.noiseModeler.computeModel[2].first));
         Log.d("Equalization","rgb max shift:"+rmax+","+gmax+","+bmax);
-        Histogram histParser = Analyze();
+        endT("Equalization Part 00");
+        GLHistogram histParser = Analyze();
+        if (histParser.outputArr[0] == null) {
+            Log.d(Name, "No histogram data");
+            WorkingTexture = previousNode.WorkingTexture;
+            glProg.closed = true;
+            return;
+        }
+        float[] histr = buildCumulativeHist(histParser.outputArr[0],1024);
+        float[] histg = buildCumulativeHist(histParser.outputArr[1],1024);
+        float[] histb = buildCumulativeHist(histParser.outputArr[2],1024);
+        float[] hist = buildCumulativeHist(histParser.outputArr[3],1024);
+        startT();
         //Bitmap lutbm = BitmapFactory.decodeResource(PhotonCamera.getResourcesStatic(), R.drawable.lut2);
         int wrongHist = 0;
         int brokeHist = 0;
-        for(int i =0; i<histParser.hist.length;i++){
-            float val = ((float)(i))/histParser.hist.length;
-            //if(3.f < histParser.hist[i] || val*0.25 > histParser.hist[i]) {
+        for(int i =0; i<hist.length;i++){
+            float val = ((float)(i))/hist.length;
+            //if(3.f < hist[i] || val*0.25 > hist[i]) {
                 //wrongHist++;
             //}
-            if(histParser.hist[i] > 15.f){
+            if(hist[i] > 15.f){
                 brokeHist++;
             }
-            if(Float.isNaN(histParser.hist[i])){
+            if(Float.isNaN(hist[i])){
                 brokeHist+=2;
             }
         }
         if(brokeHist >= 10){
-            wrongHist = histParser.hist.length;
+            wrongHist = hist.length;
         }
         Log.d(Name,"WrongHistFactor:"+wrongHist);
         if(wrongHist != 0){
-            float wrongP = ((float)wrongHist)/histParser.hist.length;
+            float wrongP = ((float)wrongHist)/hist.length;
             wrongP-=0.5f;
             if(wrongP > 0.0) wrongP*=1.6f;
             wrongP+=0.5f;
             wrongP = Math.min(wrongP,1.f);
             Log.d(Name,"WrongHistPercent:"+wrongP);
-            histParser.gamma = (1.f-wrongP)*histParser.gamma + 1.f*wrongP;
-            for(int i =0; i<histParser.hist.length;i++){
-                histParser.hist[i] = (((float)(i))/histParser.hist.length)*wrongP + histParser.hist[i]*(1.f-wrongP);
+            for(int i =0; i<hist.length;i++){
+                hist[i] = (((float)(i))/hist.length)*wrongP + hist[i]*(1.f-wrongP);
             }
         }
-        //Log.d(Name,"hist:"+Arrays.toString(histParser.hist));
 
-        /*histParser.hist[0] = 0.f;
-        float prev = histParser.hist[0];
-        for(int i = 0; i<histParser.hist.length;i++){
-            float prevh = histParser.hist[i];
-            histParser.hist[i] = prev-Math.min(histParser.hist[i]-prev,0.001f);
-            prev = prevh;
-        }
-        */
-        /*float eq = histParser.gamma;
-        eq = Math.min(eq,1.f);
-        Log.d(Name,"Gamma:"+eq);
-        float minGamma = Math.min(1f, MIN_GAMMA + 3f * (float) Math.hypot(histParser.sigma[0], histParser.sigma[1]));
-        eq = Math.max(minGamma, eq < 1.f ? 0.55f + 0.45f * eq : eq);
-        eq = (float) Math.pow(eq, 0.6);
-        Log.d(Name,"Equalizek:"+eq);*/
-
-
-        /*for(int j =0; j<2;j++) {
-            histParser.hist[0] = 0.f;
-            for (int i = 0; i < histParser.hist.length - 8; i++) {
-                histParser.hist[i] = gauss(histParser.hist, i);
-                histParser.histr[i] = gauss(histParser.histr, i);
-                histParser.histg[i] = gauss(histParser.histg, i);
-                histParser.histb[i] = gauss(histParser.histb, i);
-            }
-        }*/
-
-        //Log.d(Name,"Hist:"+Arrays.toString(histParser.hist));
-
-
-
-
-        float[] averageCurve = new float[histParser.hist.length];
+        float[] averageCurve = new float[hist.length];
         for(int i =0; i<averageCurve.length;i++){
-            averageCurve[i] = (histParser.histr[i]+histParser.histg[i]+histParser.histb[i])/3.f;
+            averageCurve[i] = (histr[i]+histg[i]+histb[i])/3.f;
         }
+        endT("Equalization Part 1");
+        startT();
         if(basePipeline.mSettings.DebugData) {
-            GenerateCurveBitm(histParser.histr,histParser.histg,histParser.histb);
+            GenerateCurveBitm(histr,histg,histb);
         }
         float max = 0.f;
-        float WL = findWL(histParser.histr,histParser.histg,histParser.histb);
-        float BL = findBL(histParser.histr,histParser.histg,histParser.histb);
+        float WL = findWL(histr,histg,histb);
+        float BL = findBL(histr,histg,histb);
         float[] blwl = new float[]{BL,WL};
         double compensation = averageCurve.length/WL;
-        histParser.hist = bilateralSmoothCurve(histParser.hist,blwl);
+        if(useOldEqualization){
+            hist = bSpline(hist,blwl);
+        } else
+        hist = bilateralSmoothCurve(hist,blwl);
 
 
-        float[] WB = new float[]{1.0f,1.0f,1.0f};// = getWB(histParser.histr,histParser.histg,histParser.hist,blwl);
+        float[] WB = new float[]{1.0f,1.0f,1.0f};// = getWB(histr,histg,hist,blwl);
 
         //Use kx+b prediction for curve start
         //Depurple Degreen
@@ -624,20 +636,22 @@ public class Equalization extends Node {
         int cnt = 0;
         for(int i =5; i<maxshift;i++){
             float x = (float)(i)/histSize;
-            BLPredict[0]+= histParser.histr[i]/x;
-            BLPredict[1]+= histParser.histg[i]/x;
-            BLPredict[2]+= histParser.histb[i]/x;
+            BLPredict[0]+= histr[i]/x;
+            BLPredict[1]+= histg[i]/x;
+            BLPredict[2]+= histb[i]/x;
             cnt++;
         }
         BLPredict[0]/=cnt;
         BLPredict[1]/=cnt;
         BLPredict[2]/=cnt;
+        ((PostPipeline)basePipeline).totalGain *=Math.max(BLPredict[0],Math.max(BLPredict[1],BLPredict[2]));
+        Log.d(Name,"TotalGain:"+((PostPipeline)basePipeline).totalGain);
         cnt = 0;
         for(int i =5; i<maxshift;i++){
             float x = (float)(i)/histSize;
-            BLPredictShift[0]+=histParser.histr[i]-x*BLPredict[0];
-            BLPredictShift[1]+=histParser.histg[i]-x*BLPredict[1];
-            BLPredictShift[2]+=histParser.histb[i]-x*BLPredict[2];
+            BLPredictShift[0]+=histr[i]-x*BLPredict[0];
+            BLPredictShift[1]+=histg[i]-x*BLPredict[1];
+            BLPredictShift[2]+=histb[i]-x*BLPredict[2];
             cnt++;
         }
         BLPredictShift[0]/=cnt;
@@ -673,100 +687,70 @@ public class Equalization extends Node {
         BLPredictShift[1]*=blackLevelSensitivity*length2;
         BLPredictShift[2]*=blackLevelSensitivity*length2;
 
-
-
-        /*float[] smoothArr = bilateralSmoothCurve(averageCurve,BL,WL);
-        for(int i =0; i<smoothArr.length;i++){
-            float t = ((float)i)/smoothArr.length;
-            float shadow = (float)i*4.f/smoothArr.length;
-            shadow = Math.min(shadow,1.f);
-            float high = (((float)i/smoothArr.length)-0.6f)*0.8f;
-            high = Math.max(high,0.f);
-            float prev = histParser.hist[i];
-            averageCurve[i] = Math.min(mix(averageCurve[i],smoothArr[i],shadow),smoothArr[i]);
-            averageCurve[i] = Math.max(mix(averageCurve[i],prev,high),averageCurve[i]);
-            averageCurve[i] = mix(prev,averageCurve[i],Math.min(t*1.3f,0.4f) + 0.6f);
-            averageCurve[i] = Math.min(averageCurve[i],1.f);
-            if(max < averageCurve[i]) max = averageCurve[i];
-        }
-        for(int i =0; i<histParser.hist.length;i++){
-            if(i<smoothArr.length){
-                //histParser.hist[i] = bezierArr[i];
-                histParser.hist[i] = averageCurve[i]*(1.f/max);
-            } else
-            histParser.hist[i] = 1.f;
-        }*/
         Log.d(Name,"PredictedBLShift:"+Arrays.toString(BLPredictShift));
         Log.d(Name,"PredictedWBKoeff:"+Arrays.toString(WB));
-        if(basePipeline.mSettings.DebugData)GenerateCurveBitm(histParser.histInr,histParser.histIng,histParser.histInb);
+        if(basePipeline.mSettings.DebugData)GenerateCurveBitm(histParser.outputArr[1],histParser.outputArr[2],histParser.outputArr[3]);
 
-
-        /*float[] equalizingCurve = new float[histParser.hist.length];
-        for(int i =0; i<histParser.hist.length;i++){
-            equalizingCurve[i] = (float)(Math.pow(((double)i)/histParser.hist.length,eq));
-        }
-        if(basePipeline.mSettings.DebugData) GenerateCurveBitm(equalizingCurve);
-        GLTexture equalizing = new GLTexture(histParser.hist.length,1,new GLFormat(GLFormat.DataType.FLOAT_16),
-                FloatBuffer.wrap(equalizingCurve), GL_LINEAR, GL_CLAMP_TO_EDGE);
-        Log.d(Name,"Equalizing:"+Arrays.toString(equalizingCurve));*/
-        /*float[] shadowCurve = new float[histParser.histr.length*3];
-        for(int i =0; i<shadowCurve.length;i+=3){
-            shadowCurve[i] = (histParser.histr[i/3]);
-            shadowCurve[i+1] = (histParser.histg[i/3]);
-            shadowCurve[i+2] = (histParser.histb[i/3]);
-        }*/
         double shadowW = (basePipeline.mSettings.shadows);
+        Log.d(Name,"ShadowW:"+shadowW);
         double avrbr = 0.0;
 
-        for(int i =0; i<histParser.hist.length;i++){
-            float line = i/(histParser.hist.length-1.f);
+        for(int i =0; i<hist.length;i++){
+            float line = i/(hist.length-1.f);
             double linepi = line*Math.PI - Math.PI/2.0;
             double contrastCurve = (Math.sin(linepi) + 1.0)/2.0;
-            if(removeUnderexpose) histParser.hist[i] = Math.max(histParser.hist[i],line);
+            if(removeUnderexpose) hist[i] = Math.max(hist[i],line);
             if(shadowW != 0.f) {
                 if(shadowW > 0.f)
-                histParser.hist[i] = (float)mix(histParser.hist[i],Math.sqrt(histParser.hist[i]),(shadowW)*shadowsSensitivity);
-                else histParser.hist[i] = (float)mix(histParser.hist[i],(histParser.hist[i])*(histParser.hist[i]),-(shadowW)*shadowsSensitivity);
+                hist[i] = (float)mix(hist[i],Math.sqrt(hist[i]),(shadowW)*shadowsSensitivity);
+                else hist[i] = (float)mix(hist[i],(hist[i])*(hist[i]),-(shadowW)*shadowsSensitivity);
             }
 
-            histParser.hist[i] = mix(histParser.hist[i],line,line*line*highlightCompress);
-            histParser.hist[i] = (float) mix(histParser.hist[i],histParser.hist[i]*contrastCurve,contrast);
-            avrbr+=histParser.hist[i];
+            hist[i] = mix(hist[i],line,line*line*highlightCompress);
+            hist[i] = (float) mix(hist[i],hist[i]*contrastCurve,contrast);
+            avrbr+=hist[i];
         }
-        avrbr/=histParser.hist.length;
+        avrbr/=hist.length;
         float desaturate = 0.5f/(float)avrbr;
         desaturate = Math.max(1.f,desaturate);
-        desaturate*=1.0;
-        desaturate-=1.0;
-        if(basePipeline.mSettings.DebugData) GenerateCurveBitmWB(histParser.hist,BLPredictShift,new float[]{WL,WL,WL});
-        GLTexture histogram = new GLTexture(histParser.hist.length,1,new GLFormat(GLFormat.DataType.FLOAT_16),
-                FloatBuffer.wrap(histParser.hist), GL_LINEAR, GL_CLAMP_TO_EDGE);
-        //GLTexture shadows = new GLTexture(histParser.hist.length,1,new GLFormat(GLFormat.DataType.FLOAT_16,3),
+        desaturate*=1.0f;
+        desaturate-=1.0f;
+        if(basePipeline.mSettings.DebugData) GenerateCurveBitmWB(hist,BLPredictShift,new float[]{WL,WL,WL});
+        GLTexture histogram = new GLTexture(hist.length,1,new GLFormat(GLFormat.DataType.FLOAT_16),
+                BufferUtils.getFrom(hist), GL_LINEAR, GL_CLAMP_TO_EDGE);
+        //GLTexture shadows = new GLTexture(hist.length,1,new GLFormat(GLFormat.DataType.FLOAT_16,3),
         //        FloatBuffer.wrap(shadowCurve), GL_LINEAR, GL_CLAMP_TO_EDGE);
-        glProg.setDefine("BL2",BLPredictShift);
+        //glProg.setDefine("BL2",BLPredictShift);
         glProg.setDefine("BR",(float)(shadowW)*shadowsSensitivity);
-        File customlut = new File(FileManager.sPHOTON_TUNING_DIR,"lut.png");
+        /*File customlut = new File(FileManager.sPHOTON_TUNING_DIR,"lut.png");
         glProg.setDefine("TONEMAP",enableTonemap);
-        glProg.setDefine("DESAT",desaturate);
+        //glProg.setDefine("DESAT",desaturate);
         if(customlut.exists()){
-            lutbm = BitmapFactory.decodeFile(customlut.getAbsolutePath());
+            lutbm = new GLImage(customlut);
             lut = new GLTexture(lutbm,GL_LINEAR,GL_CLAMP_TO_EDGE,0);
             glProg.setDefine("LUT",true);
-        }
-        glProg.useProgram(R.raw.equalize);
+            int lutBase = (int)(0.1f+Math.pow(lutbm.size.x,1.0/3.0));
+            Log.d(Name,"LutBase:"+lutBase);
+            glProg.setDefine("LUTSIZETILES", (float) lutBase);
+            glProg.setDefine("LUTSIZE", (float) (lutBase*lutBase));
+        }*/
+        endT("Equalization Part 2");
+        startT();
+        glProg.useAssetProgram("Equalization/equalize");
         if(lut != null) glProg.setTexture("LookupTable",lut);
         glProg.setTexture("Histogram",histogram);
         //glProg.setTexture("Shadows",shadows);
         GLTexture TonemapCoeffs = new GLTexture(new Point(256, 1),
-                new GLFormat(GLFormat.DataType.FLOAT_16,1),FloatBuffer.wrap(basePipeline.mSettings.toneMap),GL_LINEAR,GL_CLAMP_TO_EDGE);
+                new GLFormat(GLFormat.DataType.FLOAT_16,1),BufferUtils.getFrom(basePipeline.mSettings.toneMap),GL_LINEAR,GL_CLAMP_TO_EDGE);
         glProg.setTexture("TonemapTex",TonemapCoeffs);
         glProg.setVar("toneMapCoeffs", tonemapCoeffs);
         glProg.setTexture("InputBuffer",previousNode.WorkingTexture);
         glProg.drawBlocks(WorkingTexture);
         histogram.close();
-        if(lutbm != null) lutbm.recycle();
+        if(lutbm != null) lutbm.close();
         if(lut != null) lut.close();
         TonemapCoeffs.close();
         glProg.closed = true;
+        endT("Equalization Part 3");
     }
 }

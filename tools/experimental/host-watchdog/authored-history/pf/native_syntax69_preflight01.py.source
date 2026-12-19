@@ -1,0 +1,163 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import shutil
+import sysconfig
+import sys
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-syntax69-preflight01/"
+FIRST = F + "native-syntax69-FIRST01/FIRST69.json"
+os.mkdir(D, 0o700)
+
+
+def key(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        assert stat.S_ISREG(before.st_mode) and before.st_size <= 16777216
+        raw = b""
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            raw += chunk
+            assert len(raw) <= 16777216
+        assert key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+        assert len(raw) == before.st_size
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "Root_FD9": key(before)}
+    if expected is not None:
+        for field in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if field in expected:
+                assert pin[field] == expected[field], (path, field)
+    return raw, pin
+
+
+def proc_text(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        raw = os.read(fd, 65536)
+        assert len(raw) < 65536
+    finally:
+        os.close(fd)
+    return raw.decode("ascii", "strict")
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2, allow_nan=False) + "\n").encode()
+    assert len(raw) <= 16777216
+    path = D + name
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        done = 0
+        while done < len(raw):
+            count = os.write(fd, raw[done:])
+            assert count > 0
+            done += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+first_raw, first_pin = read(FIRST, {
+    "sha256": "e64fc59d55ea539d1c88db2d034049f5c5deb84fa64d9bf848e7ab391545f106",
+    "bytes": 17197, "mode": "0400"})
+first = json.loads(first_raw)
+assert len(first["pairs"]) == 11
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+uid = os.getuid()
+pid = os.getpid()
+procstat = proc_text("/proc/self/stat")
+start = int(procstat[procstat.rfind(")") + 2:].split()[19])
+boot = proc_text("/proc/sys/kernel/random/boot_id").strip()
+cgroup = proc_text("/proc/self/cgroup")
+status = proc_text("/proc/self/status")
+affinity = sorted(os.sched_getaffinity(0))
+bus = "/run/user/" + str(uid) + "/bus"
+bus_observation = {"path": bus}
+try:
+    bus_stat = os.lstat(bus)
+except FileNotFoundError:
+    bus_observation.update(state="ABSENT", errno=2)
+else:
+    bus_observation.update(state="PRESENT", stat=key(bus_stat),
+                           is_socket=stat.S_ISSOCK(bus_stat.st_mode), owned=bus_stat.st_uid == uid)
+tools = {}
+for name in ("systemd-run", "systemctl", "cc", "gcc", "clang"):
+    route = shutil.which(name, path="/usr/bin:/bin")
+    if route is None:
+        tools[name] = {"state": "NOT_FOUND_IN_FIXED_PATH"}
+    else:
+        real = os.path.realpath(route)
+        tools[name] = {"state": "FOUND_NOT_EXECUTED", "route": route, "realpath": real,
+                       "route_lstat": key(os.lstat(route)), "real_lstat": key(os.lstat(real))}
+include_paths = {name: sysconfig.get_path(name) for name in ("include", "platinclude")}
+headers = {}
+for name, directory in include_paths.items():
+    if type(directory) is not str or not os.path.isabs(directory):
+        headers[name] = {"state": "UNQUALIFIED_INCLUDE_PATH", "value": directory}
+        continue
+    path = directory + "/Python.h"
+    try:
+        header_stat = os.lstat(path)
+    except FileNotFoundError:
+        headers[name] = {"state": "ABSENT", "path": path, "errno": 2}
+    else:
+        headers[name] = {"state": "PRESENT_NOT_COMPILED", "path": path, "stat": key(header_stat)}
+reasons = []
+if bus_observation["state"] != "PRESENT":
+    reasons.append("NO_USER_SYSTEMD_BUS_SOCKET_FOR_OWNED_DELEGATED_UNIT")
+elif not bus_observation["is_socket"] or not bus_observation["owned"]:
+    reasons.append("USER_BUS_NOT_OWNED_SOCKET")
+if any(tools[name]["state"] != "FOUND_NOT_EXECUTED" for name in ("systemd-run", "systemctl")):
+    reasons.append("REQUIRED_USER_SYSTEMD_TOOLS_UNAVAILABLE")
+if not any(tools[name]["state"] == "FOUND_NOT_EXECUTED" for name in ("cc", "gcc", "clang")):
+    reasons.append("NO_EXISTING_HOST_COMPILER_IN_FIXED_PATH")
+if any(header["state"] != "PRESENT_NOT_COMPILED" for header in headers.values()):
+    reasons.append("HOST_PYTHON_HEADERS_UNAVAILABLE")
+endstat = proc_text("/proc/self/stat")
+assert int(endstat[endstat.rfind(")") + 2:].split()[19]) == start
+assert proc_text("/proc/sys/kernel/random/boot_id").strip() == boot
+source_stability = []
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+    source_stability.append(pair["original"])
+os.chmod(__file__, 0o400)
+report = {
+    "state": "HONEST_PREFLIGHT_REFUSAL" if reasons else "PREFLIGHT_DISCOVERY_ONLY_NEEDS_EFFECTIVE_UNIT_GATES",
+    "reasons": reasons, "FIRST": first_pin, "scope_issuer": first["pairs"][0]["original"],
+    "operator": read(__file__)[1],
+    "own_helper": {"pid": pid, "start_ticks": start, "boot_id": boot, "uid": uid,
+                   "stat_before": procstat, "stat_after": endstat, "status": status,
+                   "cgroup": cgroup, "affinity": affinity,
+                   "delegated_unit": None, "effective_required_unit_caps_verified": False,
+                   "self_AS": list(resource.getrlimit(resource.RLIMIT_AS)),
+                   "file_limit": list(resource.getrlimit(resource.RLIMIT_FSIZE)),
+                   "isolated": sys.flags.isolated, "no_site": sys.flags.no_site},
+    "user_bus": bus_observation, "tools": tools, "Python_include_paths": include_paths,
+    "Python_headers": headers, "required_caps": scope["resource_limits"],
+    "source_current_after": source_stability, "compiler_attempts": 0,
+    "compiler_argv": None, "compiler_environment": None, "compiler_version": None,
+    "compiler_stdout": None, "compiler_stderr": None, "compiler_exit": None,
+    "no_uncontrolled_fallback": True, "no_global_UID_NPROC": True,
+    "unit_created": False, "binary_outputs": 0,
+    "fresh_helper_only_not_original_clock_reset": True,
+    "readback69_read": False, "Sourcecopy": "HELD", "actual_after": None,
+    "runtime_native_provider_ABI_current_canonical_device_qualification": "UNISSUED"}
+pin = emit("preflight69.json", report)
+print(json.dumps({"report": pin, "state": report["state"], "reasons": reasons}, indent=2))

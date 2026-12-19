@@ -19,19 +19,36 @@ public class ManualModeModel extends Observable {
     private String exposureText;
     private String isoText;
     private String evText;
+    private String wbText;
     private View.OnClickListener focusTextClicked;
     private View.OnClickListener exposureTextClicked;
     private View.OnClickListener evTextClicked;
     private View.OnClickListener isoTextClicked;
+    private View.OnClickListener wbTextClicked;
     private boolean manualPanelVisible;
     private int selectedTextViewId;
+    private int secondaryTextViewId = -1;
 
     public int getSelectedTextViewId() {
         return selectedTextViewId;
     }
 
+    /** View id of the remembered control shown as the inner ruler, or -1. */
+    public int getSecondaryTextViewId() {
+        return secondaryTextViewId;
+    }
+
     public void setCheckedTextViewId(int selectedTextViewId) {
+        setCheckedTextViewIds(selectedTextViewId, -1);
+    }
+
+    /**
+     * Selected renders the filled selection pill; secondary (the remembered
+     * control riding the inner ruler) renders the same pill as a thin ring.
+     */
+    public void setCheckedTextViewIds(int selectedTextViewId, int secondaryTextViewId) {
         this.selectedTextViewId = selectedTextViewId;
+        this.secondaryTextViewId = secondaryTextViewId;
         notifyObservers(ManualModelFields.SELECTED_TV);
     }
 
@@ -80,6 +97,15 @@ public class ManualModeModel extends Observable {
         notifyObservers(ManualModelFields.ISO_LISTENER);
     }
 
+    public View.OnClickListener getWbTextClicked() {
+        return wbTextClicked;
+    }
+
+    public void setWbTextClicked(View.OnClickListener wbTextClicked) {
+        this.wbTextClicked = wbTextClicked;
+        notifyObservers(ManualModelFields.WB_LISTENER);
+    }
+
     public String getFocusText() {
         return focusText;
     }
@@ -117,6 +143,15 @@ public class ManualModeModel extends Observable {
         notifyObservers(ManualModelFields.EV_TEXT);
     }
 
+    public String getWbText() {
+        return wbText;
+    }
+
+    public void setWbText(String wbText) {
+        this.wbText = wbText;
+        notifyObservers(ManualModelFields.WB_TEXT);
+    }
+
     @Override
     public void notifyObservers(Object arg) {
         setChanged();
@@ -124,6 +159,6 @@ public class ManualModeModel extends Observable {
     }
 
     public enum ManualModelFields {
-        FOCUS_TEXT, EXP_TEXT, ISO_TEXT, EV_TEXT, PANEL_VISIBILITY, SELECTED_TV, FOCUS_LISTENER, EXP_LISTENER, EV_LISTENER, ISO_LISTENER
+        FOCUS_TEXT, EXP_TEXT, ISO_TEXT, EV_TEXT, WB_TEXT, PANEL_VISIBILITY, SELECTED_TV, FOCUS_LISTENER, EXP_LISTENER, EV_LISTENER, ISO_LISTENER, WB_LISTENER
     }
 }

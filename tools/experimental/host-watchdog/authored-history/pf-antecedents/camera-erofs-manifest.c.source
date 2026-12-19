@@ -1,0 +1,220 @@
+#define _GNU_SOURCE
+#include <config.h>
+#include "erofs/config.h"
+#include "erofs/dir.h"
+#include "erofs/io.h"
+#include <fcntl.h>
+#include <openssl/evp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+static unsigned visited;
+static char buffer[1048576];
+
+static void hex(const void *data, size_t length)
+{
+    const unsigned char *p = data;
+    for (size_t i = 0; i < length; ++i)
+        printf("%02x", p[i]);
+}
+
+static int report(struct erofs_inode *inode, const char *path)
+{
+    unsigned char hash[EVP_MAX_MD_SIZE];
+    unsigned hash_length;
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    int result = -EIO;
+    char *names = NULL, *value = NULL;
+    int size;
+    if (!ctx || !EVP_DigestInit_ex(ctx, EVP_sha256(), NULL))
+        goto out;
+    if (S_ISREG(inode->i_mode) || S_ISLNK(inode->i_mode)) {
+        for (u64 offset = 0; offset < inode->i_size;) {
+            size_t take = inode->i_size - offset;
+            if (take > sizeof(buffer))
+                take = sizeof(buffer);
+            result = erofs_pread(inode, buffer, take, offset);
+            if (result)
+                goto out;
+            if (!EVP_DigestUpdate(ctx, buffer, take)) {
+                result = -EIO;
+                goto out;
+            }
+            offset += take;
+        }
+    }
+    if (!EVP_DigestFinal_ex(ctx, hash, &hash_length)) {
+        result = -EIO;
+        goto out;
+    }
+    printf("inode\t");
+    hex(path, strlen(path));
+    printf("\t%llu\t%o\t%u\t%u\t%llu\t%u\t%u\t%llu\t",
+           (unsigned long long)inode->nid, inode->i_mode, inode->i_uid,
+           inode->i_gid, (unsigned long long)inode->i_mtime,
+           inode->i_mtime_nsec, inode->i_nlink, (unsigned long long)inode->i_size);
+    hex(hash, hash_length);
+    printf("\n");
+    size = erofs_listxattr(inode, NULL, 0);
+    if (size < 0 || size > 1048576) {
+        result = size < 0 ? size : -EFBIG;
+        goto out;
+    }
+    if (!size) {
+        result = 0;
+        goto out;
+    }
+    names = malloc(size);
+    if (!names) {
+        result = -ENOMEM;
+        goto out;
+    }
+    result = erofs_listxattr(inode, names, size);
+    if (result != size) {
+        result = result < 0 ? result : -EIO;
+        goto out;
+    }
+    for (char *name = names; name < names + size;) {
+        size_t length = strnlen(name, names + size - name);
+        if (length == (size_t)(names + size - name)) {
+            result = -EINVAL;
+            goto out;
+        }
+        int count = erofs_getxattr(inode, name, NULL, 0);
+        if (count < 0 || count > 1048576) {
+            result = count < 0 ? count : -EFBIG;
+            goto out;
+        }
+        value = malloc(count ? count : 1);
+        if (!value) {
+            result = -ENOMEM;
+            goto out;
+        }
+        result = erofs_getxattr(inode, name, value, count);
+        if (result != count) {
+            result = result < 0 ? result : -EIO;
+            goto out;
+        }
+        printf("xattr\t");
+        hex(path, strlen(path));
+        printf("\t");
+        hex(name, length);
+        printf("\t");
+        hex(value, count);
+        printf("\n");
+        free(value);
+        value = NULL;
+        name += length + 1;
+    }
+    result = 0;
+out:
+    free(value);
+    free(names);
+    EVP_MD_CTX_free(ctx);
+    return result;
+}
+
+struct walk_context {
+    struct erofs_dir_context context;
+    const char *path;
+    unsigned depth;
+};
+
+static int walk(struct erofs_inode *inode, const char *path, unsigned depth);
+
+static int entry(struct erofs_dir_context *context)
+{
+    struct walk_context *parent = (void *)context;
+    struct erofs_inode inode = {.sbi = context->dir->sbi, .nid = context->de_nid};
+    char *path = NULL;
+    int result;
+    if (context->dot_dotdot)
+        return 0;
+    if (!context->de_namelen ||
+        memchr(context->dname, '/', context->de_namelen) ||
+        memchr(context->dname, '\0', context->de_namelen))
+        return -EINVAL;
+    result = erofs_read_inode_from_disk(&inode);
+    if (result)
+        return result;
+    if (asprintf(&path, "%s%s%.*s", parent->path,
+                 !strcmp(parent->path, "/") ? "" : "/",
+                 context->de_namelen, context->dname) < 0)
+        return -ENOMEM;
+    result = walk(&inode, path, parent->depth + 1);
+    free(path);
+    return result;
+}
+
+static int walk(struct erofs_inode *inode, const char *path, unsigned depth)
+{
+    int result;
+    if (depth > 64 || ++visited > 10000)
+        return -E2BIG;
+    result = report(inode, path);
+    if (!result && S_ISDIR(inode->i_mode)) {
+        struct walk_context context = {
+            .context = {.dir = inode, .cb = entry}, .path = path, .depth = depth
+        };
+        result = erofs_iterate_dir(&context.context, true);
+    }
+    return result;
+}
+
+int main(int argc, char **argv)
+{
+    struct stat input;
+    struct erofs_sb_info sbi = {0};
+    struct erofs_inode inode = {.sbi = &sbi};
+    int result, opened = 0, super = 0;
+    bool cat = argc == 4 && !strcmp(argv[2], "--cat");
+    const char *path = cat ? argv[3] : argc == 3 ? argv[2] : NULL;
+    if (!path || path[0] != '/' || lstat(argv[1], &input) ||
+        !S_ISREG(input.st_mode))
+        return 2;
+    erofs_init_configure();
+    result = erofs_dev_open(&sbi, argv[1], O_RDONLY);
+    if (result)
+        goto out;
+    opened = 1;
+    result = erofs_read_superblock(&sbi);
+    if (result)
+        goto out;
+    super = 1;
+    result = erofs_ilookup(path, &inode);
+    if (!result && cat) {
+        if (!S_ISREG(inode.i_mode)) {
+            result = -EINVAL;
+        } else {
+            for (u64 offset = 0; offset < inode.i_size;) {
+                size_t take = inode.i_size - offset;
+                if (take > sizeof(buffer))
+                    take = sizeof(buffer);
+                result = erofs_pread(&inode, buffer, take, offset);
+                if (result)
+                    break;
+                if (fwrite(buffer, 1, take, stdout) != take) {
+                    result = -EIO;
+                    break;
+                }
+                offset += take;
+            }
+        }
+    } else if (!result) {
+        result = walk(&inode, path, 0);
+    }
+    if (!result && fflush(stdout))
+        result = -EIO;
+out:
+    if (result)
+        fprintf(stderr, "Read-only camera manifest failed (%d)\n", result);
+    if (super)
+        erofs_put_super(&sbi);
+    if (opened)
+        erofs_dev_close(&sbi);
+    erofs_blob_closeall(&sbi);
+    erofs_exit_configure();
+    return result ? 1 : 0;
+}

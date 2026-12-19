@@ -11,7 +11,7 @@ import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 
 
 public class HotPixelRemoval extends GLOneScript {
-    public HotPixelRemoval(Point size, int rid, String name) {
+    public HotPixelRemoval(Point size, String rid, String name) {
         super(size, new GLCoreBlockProcessing(size,new GLFormat(GLFormat.DataType.UNSIGNED_16)), rid, name);
     }
     @Override
@@ -20,7 +20,7 @@ public class HotPixelRemoval extends GLOneScript {
         GLProg glProg = glOne.glProgram;
         GLTexture input1 = new GLTexture(size,new GLFormat(GLFormat.DataType.UNSIGNED_16),scriptParams.input);
         glProg.setTexture("InputBuffer",input1);
-        glProg.setVar("CfaPattern",PhotonCamera.getParameters().cfaPattern);
+        glProg.setVar("CfaPattern", PhotonCamera.getSettings().cfaPattern);
         WorkingTexture = new GLTexture(input1);
     }
 }

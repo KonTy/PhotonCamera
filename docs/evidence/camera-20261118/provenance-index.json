@@ -1,0 +1,525 @@
+{
+  "scope": "EXACT_SELECTED_ORIGINAL_RECORDS_NOT_NEW_ACCEPTANCE",
+  "files": [
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-controller-255.json",
+      "canonical": "docs/evidence/camera-20261118/records/apv-helper-controller-255.json",
+      "bytes": 1206052,
+      "sha256": "7e2b949da1955c7ac52ff277f22ecc2149d37d9dc3cf7ddcd8de101790465e5e"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-controller-261.json",
+      "canonical": "docs/evidence/camera-20261118/records/apv-helper-controller-261.json",
+      "bytes": 998374,
+      "sha256": "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-controller-262.json",
+      "canonical": "docs/evidence/camera-20261118/records/apv-helper-controller-262.json",
+      "bytes": 1005995,
+      "sha256": "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-apv547-full-source-muxer-model.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-apv547-full-source-muxer-model.json",
+      "bytes": 2429,
+      "sha256": "e80b26c5648463418b3be87fcf955abee2fb208307599250cb061016a8136211"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-apv549-retained-wall-timing.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-apv549-retained-wall-timing.json",
+      "bytes": 6228,
+      "sha256": "8bb277b76c995786bebcc4d9204f68b09ae53086b837767d8fca769149b870a2"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/01-0.6x-hlg10-50M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/01-0.6x-hlg10-50M/report.json",
+      "bytes": 5687,
+      "sha256": "ff6bf31f7d3dede8abe18ae9d6600a3c99950dbb2b043ec7c84a50aa0bd06408"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/02-3x-hlg10-50M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/02-3x-hlg10-50M/report.json",
+      "bytes": 5676,
+      "sha256": "ee4fb411503e8fdb2c5084051ad3030e43b0f5a1a8907a0a51aaebe4040efbe9"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/03-9.8x-hlg10-50M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/03-9.8x-hlg10-50M/report.json",
+      "bytes": 5690,
+      "sha256": "957882ca9fdc00a29bd1bc668f23ecbf0a203588635eda682d2267a2e33c4c90"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/04-1x-hdr10-50M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/04-1x-hdr10-50M/report.json",
+      "bytes": 5689,
+      "sha256": "53e9307d2632f39f904a60f3b48b1b2ec98613c709d0fdaa82405a3eb6603f9a"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/05-0.6x-hdr10-50M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/05-0.6x-hdr10-50M/report.json",
+      "bytes": 5696,
+      "sha256": "4f3afc34d90beb483cf52899410b0919332dedfc39fab755aac343d32f1c7250"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/06-3x-hdr10-50M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/06-3x-hdr10-50M/report.json",
+      "bytes": 5686,
+      "sha256": "1ec90d93e2b071b723d8d4b739a24b6de96b24fdda7e060c49dae93c770dda68"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/07-9.8x-hdr10-50M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/07-9.8x-hdr10-50M/report.json",
+      "bytes": 5691,
+      "sha256": "00f2b885edaf150311b75516ca5c9db05af978e1a8e9f1b9359fe48e9bcd3908"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/08-1x-hlg10-200M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/08-1x-hlg10-200M/report.json",
+      "bytes": 5733,
+      "sha256": "b71731d1545cc32dc839a10edcc5f0ea3d51f5913d10950f76042697d5715863"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/09-0.6x-hlg10-200M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/09-0.6x-hlg10-200M/report.json",
+      "bytes": 5746,
+      "sha256": "7dc530c4ae78070e31e20d236fc8d6f93c6b824365e43f8746e11543cd73f362"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/10-3x-hlg10-200M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/10-3x-hlg10-200M/report.json",
+      "bytes": 5736,
+      "sha256": "32333dbd50135fb4a1f27d67a1b88401e9456132e0e51836462f521d87eecc57"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/11-9.8x-hlg10-200M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/11-9.8x-hlg10-200M/report.json",
+      "bytes": 5745,
+      "sha256": "2a83c114261dc7a791a3d247d4befc7b58b4bab05fac7d6465721816d6f22c5c"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/12-1x-hdr10-200M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/12-1x-hdr10-200M/report.json",
+      "bytes": 5745,
+      "sha256": "6990cac6f31783fd3fc610704a23d83256dcffb925e7632f855afad8f94ce2fe"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/13-0.6x-hdr10-200M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/13-0.6x-hdr10-200M/report.json",
+      "bytes": 5714,
+      "sha256": "f8a53f2dbd6ca9f831fd9cc78ff8518acb4fd6ce4b6b571b4f4487fba4900b65"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/14-3x-hdr10-200M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/14-3x-hdr10-200M/report.json",
+      "bytes": 5747,
+      "sha256": "0822aa7a5360ad048a78ca031d9ef373d787d75be55d20446fffd3209048e6ba"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/15-9.8x-hdr10-200M/report.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/15-9.8x-hdr10-200M/report.json",
+      "bytes": 5755,
+      "sha256": "45005b58f31bc9dbe8fbe1aa0aca7544a6a00c086226777f4b41dd05b219582e"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/summary.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-bitrate570-retained-hdr-controls/summary.json",
+      "bytes": 14624,
+      "sha256": "42f69c297e8366e1d99979de047300cab40fff2b82b978164f40da7722178464"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-boundary255-full-driver.stderr",
+      "canonical": "docs/evidence/camera-20261118/records/camera-boundary255-full-driver.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-boundary255-full-driver.stdout",
+      "canonical": "docs/evidence/camera-20261118/records/camera-boundary255-full-driver.stdout",
+      "bytes": 13801,
+      "sha256": "c857b8d35f875c48120bfed90014d082941addd12b439b40508bdee25d200a46"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-boundary255-independent-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-boundary255-independent-handback.json",
+      "bytes": 173114,
+      "sha256": "3d0822c0e81dde5399b95ba72e0a662031b8b20f2658f60a3031ddb36a73fd62"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-boundary255-original-anchor.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-boundary255-original-anchor.json",
+      "bytes": 392,
+      "sha256": "58bb411a7c8522cb3d9767f4ca42c2237fed6c5dd21957d1244d6bb6f16e4a9d"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-boundary255-owner-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-boundary255-owner-handback.json",
+      "bytes": 62660,
+      "sha256": "d900cf607fc4ff985d5089785d1f2a2ace00bd3f0a6c7a4cdced9da1824e8274"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-boundary255-post-return.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-boundary255-post-return.json",
+      "bytes": 50271,
+      "sha256": "97f8c839a5585632009cdaa24683abc4b0df4b55993c8a91c6aed302443e2e9e"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-boundary255-result.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-boundary255-result.json",
+      "bytes": 12417,
+      "sha256": "449a62bb48d95278741ab6f97fb3e25280f6ebc5b09119f71a8c8b8909d210b5"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-boundary255-source-proof.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-boundary255-source-proof.json",
+      "bytes": 262534,
+      "sha256": "31f88572f6fb87e3c563b221971186ec340cc86a8a41211339f96bbacfa6b6f3"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-compile250-compiled-output.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-compile250-compiled-output.json",
+      "bytes": 17595,
+      "sha256": "4ccd1da1d33d7a5624a03b1a68af04d27af2d0e907a4fc968163091cd8fb3cfb"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-compile250-full-driver.stderr",
+      "canonical": "docs/evidence/camera-20261118/records/camera-compile250-full-driver.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-compile250-full-driver.stdout",
+      "canonical": "docs/evidence/camera-20261118/records/camera-compile250-full-driver.stdout",
+      "bytes": 19089,
+      "sha256": "69aa356077806cc0acf7622eb38f1bb931351528eda26e3f856abc5a8bb665f6"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-compile250-independent-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-compile250-independent-handback.json",
+      "bytes": 70270,
+      "sha256": "72cd77e1b507075084fd72af418a58f3f7fcc50200d4a4b961be4c8e49f7181e"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-compile250-original-anchor.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-compile250-original-anchor.json",
+      "bytes": 392,
+      "sha256": "3b0a722d8ce3c937aa23ef72254af283d8ac3ac4de9c9da294571f01ae1582c3"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-compile250-owner-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-compile250-owner-handback.json",
+      "bytes": 70539,
+      "sha256": "50dcf2e13f268ac63b056b977ccea5fb004ac109e17c15e129fd0edd6162a59b"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-compile250-post-return.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-compile250-post-return.json",
+      "bytes": 57508,
+      "sha256": "9be2fafc623d6cad90e71e08e08ecd8763b364f548b2f62bb1b32bb0fc0614c3"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-compile250-source-proof.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-compile250-source-proof.json",
+      "bytes": 236713,
+      "sha256": "4db63d5f3b5279ab404c917933a6d8eff1df299361a237870f2a2776d5ce6589"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance544-continuous-and-preservation.log",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance544-continuous-and-preservation.log",
+      "bytes": 3251,
+      "sha256": "31af6c2a79c11f207a378bcb14912bd3dcfe624a673cc516de03039a93f89b8f"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance563-preservation-reconciliation.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance563-preservation-reconciliation.json",
+      "bytes": 2409,
+      "sha256": "b0a8d4c606ce6d09453f8c2e35cdbd5d0a382d2bca5ffd8b5469ace083a4f7fa"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance564-cli-negative-gates.log",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance564-cli-negative-gates.log",
+      "bytes": 685,
+      "sha256": "37cde4548f7f4df96b76195d294f775576434df9aad67258b061c953029feda9"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance564-reconciliation-tests.log",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance564-reconciliation-tests.log",
+      "bytes": 113,
+      "sha256": "6e2504fb74c7732684a421019b844a6cf58ac66e39fff6c6dbdcacd30b61b18a"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance565-continuous-reconciliation.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance565-continuous-reconciliation.json",
+      "bytes": 34102,
+      "sha256": "6e0dad87f0ad9333fb6a9c05c6d44dbb38c8a3f198bfdd437bd10ea2e0cdff76"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance566-standard-hdr532-reconciliation.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance566-standard-hdr532-reconciliation.json",
+      "bytes": 14050,
+      "sha256": "d73701523ee3bd820e880d9ef067312eb67536b60f71858331cf6c63c323f9a9"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance566-standard-sdr529-reconciliation.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance566-standard-sdr529-reconciliation.json",
+      "bytes": 5552,
+      "sha256": "768cda4cb0fd178af92447a6e7b83a9ad386f04bc767c4248a79e44be387ae65"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance567-native-content-proof.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance567-native-content-proof.json",
+      "bytes": 971,
+      "sha256": "5016dd97cd7240437489e4918fb31c0be67da5affc8e043d7899179e16b7956b"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance568-phone-cleanup-journal.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance568-phone-cleanup-journal.json",
+      "bytes": 624,
+      "sha256": "925199508b808de401f8138c9e08c161cc540ea90710e87d36966e10a666b9fd"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance568-phone-cleanup-plan.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance568-phone-cleanup-plan.json",
+      "bytes": 63050,
+      "sha256": "7b56dde8ec01f894ab0b7e5c6c6711bf682a9a9e08bed5592d77a51fe8bf1558"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance569-post-cleanup-preservation.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-endurance569-post-cleanup-preservation.json",
+      "bytes": 999,
+      "sha256": "a89d788d612eac0ccf05325de548293f279ec95d9d8158243f342931b6f068f9"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr540-baseline.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-hdr540-baseline.json",
+      "bytes": 1021,
+      "sha256": "9ea0669fef647799bac850b48ce1254022d5e4bd362678616f944c6a0d8df21c"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-host559-strict-evidence-green.log",
+      "canonical": "docs/evidence/camera-20261118/records/camera-host559-strict-evidence-green.log",
+      "bytes": 185,
+      "sha256": "8ffd1d6db7e936d6bc64b1c27c715b54ad0ab366658891b9a47d1118d9af50d9"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-host560-real-bitrate-evidence-regression.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-host560-real-bitrate-evidence-regression.json",
+      "bytes": 3434,
+      "sha256": "f7ae09058415032a57c61ae13af660c9549808da82da64a96132ac2497db1946"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-host561-final-cli-tests.log",
+      "canonical": "docs/evidence/camera-20261118/records/camera-host561-final-cli-tests.log",
+      "bytes": 101,
+      "sha256": "97bf7d29d9a694f7fe6fcb048c97907ccdfc10d548e870f71fe73acaa02a5a5b"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector261-actual-failure-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector261-actual-failure-handback.json",
+      "bytes": 6408,
+      "sha256": "265b49157b91e4a8775257122631e4c3d1eb872fab1cd2ea9153192414b4d4b4"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector261-confirmed-export-environment-failure.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector261-confirmed-export-environment-failure.json",
+      "bytes": 1191,
+      "sha256": "f1fb73b23dd90f1e9123ba2e66728e637208b07401f39f7a7c4c551db5677cac"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector261-full-driver.stderr",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector261-full-driver.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector261-full-driver.stdout",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector261-full-driver.stdout",
+      "bytes": 1039,
+      "sha256": "1a9d16b2340c4742ec2559c61dd85cba5cbb457632004fbb3fff18994ebcd60b"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector261-independent-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector261-independent-handback.json",
+      "bytes": 167609,
+      "sha256": "45312f2887c802dbd8311ad44eb763fdd987927c1e21994515373ac48f674f81"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector261-original-anchor.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector261-original-anchor.json",
+      "bytes": 391,
+      "sha256": "11215b99c2911b71057a30db447e8fef5d613f09cd8457962527afd1ff587dd7"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector261-owner-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector261-owner-handback.json",
+      "bytes": 64247,
+      "sha256": "b83f3213ed61a7543f82808500af5963f11707f5045217dfa9829a569b710d4d"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector261-post-return.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector261-post-return.json",
+      "bytes": 49170,
+      "sha256": "30985823582febebb952a0e47205620e77690bb3b75075d0aa09f708655ee9e9"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector261-source-proof.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector261-source-proof.json",
+      "bytes": 284030,
+      "sha256": "7c5fc3a4c774c5f1ea391a1d0cc13534e49ab5b7c37cac6bd37bd687bda4e92c"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector262-actual-success-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector262-actual-success-handback.json",
+      "bytes": 8820,
+      "sha256": "9943a25b0f64654307857a5f8a290f91fe2ea129d406bdf03ddb1733c79e0c6a"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector262-full-driver.stderr",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector262-full-driver.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector262-full-driver.stdout",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector262-full-driver.stdout",
+      "bytes": 7951,
+      "sha256": "ebc68a93e264bc6e938398f05035c432d990042b1a17ec9fd92f3343aa81cfdf"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector262-independent-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector262-independent-handback.json",
+      "bytes": 177683,
+      "sha256": "9e19bbae0b587dfcacd14aca7572be32bbff32a133516be9ae3b43f3dc826ac0"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector262-inspection.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector262-inspection.json",
+      "bytes": 6676,
+      "sha256": "e7585d0ebfcfb2cbf53d0f9c2069fdc6ad7daca6252d476bb876ca26e0f20cf9"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector262-original-anchor.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector262-original-anchor.json",
+      "bytes": 392,
+      "sha256": "62ea2c5e21bd1db94147f12803ae2b0a295f6619ab2dfbc5cd488f4fa9904a6a"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector262-owner-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector262-owner-handback.json",
+      "bytes": 65472,
+      "sha256": "b6772c48d9577200bcfe60484ec0feb4fc79e4893e624150a7388ac1c9c2669e"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector262-post-return.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector262-post-return.json",
+      "bytes": 50752,
+      "sha256": "9048af148ae725cfabab35e40cef604b242f90b59cfe191a0fabff2a4d17b9dd"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-inspector262-source-proof.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-inspector262-source-proof.json",
+      "bytes": 287766,
+      "sha256": "8a9e692cb7496c25cb28cf3fc950203eea8d506dd55cb39d1d5925ef8aedcc46"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-package257-full-driver.stderr",
+      "canonical": "docs/evidence/camera-20261118/records/camera-package257-full-driver.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-package257-full-driver.stdout",
+      "canonical": "docs/evidence/camera-20261118/records/camera-package257-full-driver.stdout",
+      "bytes": 2203,
+      "sha256": "a5ef370113d91a7f02335442485f7dd6b4dfbda8cc39bfc160134bfaf08ae7a1"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-package257-independent-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-package257-independent-handback.json",
+      "bytes": 168401,
+      "sha256": "cd572fc88fdb9b3861d44854b3290606c458eeca031ff56d8ce446063624e17a"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-package257-original-anchor.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-package257-original-anchor.json",
+      "bytes": 392,
+      "sha256": "0a1d59a0a869ac7ab685d9e71b346d45ade64d506c05c3a69de913b042f5d0c4"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-package257-owner-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-package257-owner-handback.json",
+      "bytes": 63849,
+      "sha256": "51d6b30978bfb75199b9a89889525109a2f5cee3c922720df795e2f47b685fb3"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-package257-packaged-output.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-package257-packaged-output.json",
+      "bytes": 1123,
+      "sha256": "8d84c4d69718b3246a49d9497a63a04b1110b7a56737d06c840b1a5e36228f76"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-package257-post-return.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-package257-post-return.json",
+      "bytes": 50438,
+      "sha256": "7f6e49fbdcedfb62f3a0a658d5d0f30bcdc0a680eb32fee765219aa68260cca4"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-package257-source-proof.json",
+      "canonical": "docs/evidence/camera-20261118/records/camera-package257-source-proof.json",
+      "bytes": 275979,
+      "sha256": "6238cb48cb45e18dcf17a642d453d45da3106efb19135fdfeb78bd6c66f3ef90"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-70-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/native-build-70-handback.json",
+      "bytes": 81889,
+      "sha256": "feb63151aac2251a1a7ed872e2eb25810f9b05db0bc4d592b795076d21a3318b"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-70.json",
+      "canonical": "docs/evidence/camera-20261118/records/native-build-70.json",
+      "bytes": 289783,
+      "sha256": "2ce056411289d609dec74425fc44706b9da782e0ade682710dd3b44370f6569a"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-77-handback.json",
+      "canonical": "docs/evidence/camera-20261118/records/native-build-77-handback.json",
+      "bytes": 193348,
+      "sha256": "cb9346bc01450e48998327036cd0f618a70a26dd0d11abd985915f541175dcc7"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-77.completion.json",
+      "canonical": "docs/evidence/camera-20261118/records/native-build-77.completion.json",
+      "bytes": 438,
+      "sha256": "d6732666e9cf3f2b113b19ce8b78d73d53c4ee0644bec5ec1fef099e25d3e44e"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-77.json",
+      "canonical": "docs/evidence/camera-20261118/records/native-build-77.json",
+      "bytes": 290895,
+      "sha256": "e6dd93fd33ce537bd3eb44db296ced0dfaaa4e78654da667db93026eda6f8698"
+    }
+  ],
+  "missingSelected": [],
+  "deferredLargeInputs": [],
+  "historicalOutcomes": {
+    "250": "ACCEPTED_SPENT_COMPILE_ONLY",
+    "255": "ACCEPTED_SPENT_171_JVM_TESTS_ONLY",
+    "257": "ACCEPTED_SPENT_PACKAGE_ONLY",
+    "261": "FAILED_SPENT_NOT_PROMOTED",
+    "262": "ACCEPTED_SPENT_INSPECTION_ONLY",
+    "27290": "HISTORICAL_INSTALLED_SCOPE_NOT_FRESH_DEVICE_OBSERVATION",
+    "544": "ORIGINAL_STRICT_PATH_EQUALITY_FAILURE_PRESERVED",
+    "563": "EXACT_SAVED_DIAGNOSTIC_CONTENT_EXCEPTION_NOT_FULL_PATH_EQUALITY",
+    "565": "BOUNDED_52_MINUTE_USB_POWERED_ENDURANCE_NOT_HANDSET_MAXIMUM",
+    "569": "EXACT_AUTHORIZED_ONE_VIDEO_REMOVAL_482_RETAINED_RECORDS",
+    "570": "15_RETAINED_HDR_CONTROLS_ORIGINAL_3_TIMING_FAILURES_UNCHANGED"
+  },
+  "limits": [
+    "Raw exact records retain original absolute paths and hashes.",
+    "Index is a relocation map, not repaired execution bindings.",
+    "Referenced unselected raw telemetry/metadata may still be session-only.",
+    "No binary, SDK, classpath, whole-session or source-freeze dump copied.",
+    "Deletion remains gated on remaining referenced evidence and media accounting."
+  ]
+}

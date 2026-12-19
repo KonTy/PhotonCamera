@@ -1,0 +1,164 @@
+"""Distinct one-use PHASE07 static property metadata; no JVM, work-action Code or graph."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import struct
+import sys
+import zipfile
+
+F = Path(__file__).resolve().parent
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+OUT = F / "producer-fulljar-static-task-provider07"
+AUTH = PF / "camera-fulljar-static-agp-task-provider-authorization07.json"
+REQUEST = F / "producer-fulljar-static-zip-creationaction06/task-provider-request07.json"
+MEMBERS = [
+    "com/android/build/gradle/tasks/ZipMergingTask.class",
+    "com/android/build/gradle/tasks/ZipMergingTask$CreationAction$handleProvider$1.class",
+]
+pres_raw = (F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+helper_pin = next(row for row in json.loads(pres_raw)["records"]
+                  if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(helper_pin["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == helper_pin["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+assert len(nodes) == 3
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+old_raw = read(F / "producer-fulljar-static-members02/final-readback02.json")[0]
+assert hashlib.sha256(old_raw).hexdigest() == "2b103b64d4c2cacf9b5f712030bd8a624b5120e3fafe4ee62eb82fd2d8f92a6f"
+parser_path = F / "inspect_fulljar_static_members02.py"
+parser_pin = next(row for row in json.loads(old_raw)["direct_pins"] if row["path"] == str(parser_path))
+parser_raw, actual_parser_pin = read(parser_path)
+assert actual_parser_pin == parser_pin
+tree = ast.parse(parser_raw.decode())
+parser_nodes = [node for node in tree.body if
+                isinstance(node, ast.ClassDef) and node.name == "Reader" or
+                isinstance(node, ast.FunctionDef) and node.name in ("class_metadata", "hash_stream")]
+assert len(parser_nodes) == 3
+selectors = [node for node in ast.walk(next(node for node in parser_nodes if node.name == "class_metadata"))
+             if isinstance(node, ast.Compare) and ast.dump(node.left) == ast.dump(ast.Name(id="name", ctx=ast.Load()))
+             and len(node.ops) == 1 and isinstance(node.ops[0], ast.In) and
+             isinstance(node.comparators[0], ast.Tuple) and
+             ast.literal_eval(node.comparators[0]) == (
+                 "<init>", "getName", "getType", "configure", "handleProvider", "invoke")]
+assert len(selectors) == 1 and ast.literal_eval(selectors[0].comparators[0]) == (
+    "<init>", "getName", "getType", "configure", "handleProvider", "invoke")
+selectors[0].comparators[0] = ast.Name(id="ALLOWED_CODE_NAMES", ctx=ast.Load())
+exec(compile(ast.fix_missing_locations(ast.Module(body=parser_nodes, type_ignores=[])),
+             "retained-static-parser-exact-phase07-selector", "exec"), globals())
+ALLOWED_CODE_NAMES = frozenset()
+
+
+def main():
+    global ALLOWED_CODE_NAMES
+    auth_raw, auth_pin = read(AUTH)
+    request_raw, request_pin = read(REQUEST)
+    assert auth_pin["sha256"] == "55595ad5a8707eb1471ec888e097f44aaef3991b2f04f3af72bf0eb7cd5eafca"
+    assert (auth_pin["bytes"], auth_pin["mode"]) == (2183, "0400")
+    assert request_pin["sha256"] == "3da4acc40a2e8aa268093c4e524659ff037a53223465858adf0235cf76ca18fe"
+    assert (request_pin["bytes"], request_pin["mode"]) == (2003, "0400")
+    auth, request = json.loads(auth_raw), json.loads(request_raw)
+    assert auth["exact_members"] == request["exact_members"] == MEMBERS
+    assert auth["request_sha256"] == request_pin["sha256"]
+    assert auth["static_exact_property_metadata_authority"] is True
+    assert auth["other_body_action_classloading_JVM_SDK_task_execution_graph_input_source_adoption_runtime_capacity_resource_clock_device_authority"] is False
+    assert auth["per_member_uncompressed_limit_bytes"] == request["per_member_uncompressed_limit_bytes"] == 262144
+    assert auth["aggregate_uncompressed_limit_bytes"] == request["aggregate_uncompressed_limit_bytes"] == 524288
+    assert read(Path(request["basis"]["path"]))[1] == request["basis"]
+    assert auth["prior_receipt_sha256"] == request["basis"]["sha256"]
+    assert auth["archive_sha256"] == request["archive_sha256"]
+    assert auth["archive_bytes"] == request["archive_bytes"] == 12970910
+    archive = Path(auth["archive_path"])
+    expected = request["archive_full9stats"]
+    assert expected[:2] == auth["archive_device_inode"]
+    OUT.mkdir(mode=0o700)
+    publish(OUT / "authorization07-retained.json", auth_raw)
+    publish(OUT / "request07-retained.json", request_raw)
+    publish(OUT / "consumed07.json", (json.dumps({
+        "state": "CONSUMED_EXACT_TASK_PROVIDER07_BEFORE_ARCHIVE_ACCESS_NO_RETRY",
+        "authorization": auth_pin, "request": request_pin, "exact_members": MEMBERS,
+        "inspector": read(Path(__file__).resolve())[1], "parser_SOURCE": parser_pin,
+        "task_Code_selector": [], "provider_Code_selector": ["<init>", "get"],
+        "archive_access_started": False,
+    }, indent=2) + "\n").encode())
+    observation = {
+        "state": "FAIL_CONSUMED_TASK_PROVIDER07_STATIC_METADATA",
+        "authorization": auth_pin, "request": request_pin, "consumed": read(OUT / "consumed07.json")[1],
+        "members": [], "other_member_body_reads": 0, "member_binary_persisted": False,
+        "graph_input_execution_adoption_runtime_capacity_authority": False,
+    }
+
+    def denial(event, args):
+        if event.startswith(("subprocess.", "socket.", "os.spawn", "os.exec")) or event in (
+                "os.system", "os.kill", "os.killpg", "os.fork", "os.forkpty", "os.posix_spawn", "ctypes.dlopen"):
+            raise AssertionError("STATIC_ONLY_EXTERNAL_ACTION_DENIED")
+        if event == "open" and isinstance(args[0], (str, bytes)):
+            name = os.fsdecode(args[0])
+            if name.startswith(("/proc/", "/sys/")) or (
+                    name.startswith("__PRIVATE_HOST_SCRATCH__/") and name != str(archive)):
+                raise AssertionError("STATIC_ONLY_OTHER_PAYLOAD_OR_KERNEL_OPEN_DENIED")
+    sys.addaudithook(denial)
+    try:
+        assert archive.resolve(strict=True) == archive and all(not parent.is_symlink() for parent in archive.parents)
+        before = identity(archive.lstat())
+        assert before == expected and stat.S_ISREG(before[2]) and before[8] == 1
+        with os.fdopen(os.open(archive, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+            assert before == identity(os.fstat(stream.fileno())) == identity(archive.lstat())
+            before_sha, before_count = hash_stream(stream)
+            assert before_sha == auth["archive_sha256"] and before_count == auth["archive_bytes"]
+            observation["archive_before_sha256"] = before_sha
+            observation["archive_before_bytes_read"] = before_count
+            with zipfile.ZipFile(stream) as jar:
+                chosen = []
+                for member in MEMBERS:
+                    entries = [entry for entry in jar.infolist() if entry.filename == member]
+                    assert len(entries) == 1
+                    entry = entries[0]
+                    assert not entry.is_dir() and 0 < entry.file_size <= 262144
+                    chosen.append(entry)
+                assert sum(entry.file_size for entry in chosen) <= 524288
+                for index, entry in enumerate(chosen):
+                    ALLOWED_CODE_NAMES = frozenset() if index == 0 else frozenset(("<init>", "get"))
+                    with jar.open(entry, "r") as member_stream:
+                        buffer = member_stream.read(262145)
+                        assert member_stream.read(1) == b""
+                    assert len(buffer) == entry.file_size <= 262144
+                    metadata = class_metadata(buffer)
+                    assert metadata["class"]["value"] + ".class" == MEMBERS[index]
+                    selected = [row for row in metadata["methods"] if "selected_static_code" in row]
+                    assert all(row["name"] in ALLOWED_CODE_NAMES for row in selected)
+                    if index == 0:
+                        assert selected == []
+                    else:
+                        assert any(row["name"] == "get" for row in selected)
+                    observation["members"].append({
+                        "name": entry.filename, "sha256": hashlib.sha256(buffer).hexdigest(),
+                        "bytes_read": len(buffer), "declared_uncompressed_size": entry.file_size,
+                        "compressed_size": entry.compress_size, "CRC32": entry.CRC,
+                        "selected_Code_names": sorted(ALLOWED_CODE_NAMES), "static_metadata": metadata,
+                    })
+                    del buffer
+            after_sha, after_count = hash_stream(stream)
+            assert before_sha == after_sha and before_count == after_count
+            assert before == identity(os.fstat(stream.fileno())) == identity(archive.lstat())
+            observation["archive_after_sha256"] = after_sha
+            observation["archive_after_bytes_read"] = after_count
+            observation["full_before_after_FD_path9stats"] = before
+        assert before == identity(archive.lstat()) and read(AUTH)[1] == auth_pin and read(REQUEST)[1] == request_pin
+        observation["state"] = "PASS_EXACT_TASK_PROVIDER07_STATIC_METADATA_NOT_CONFIGURED_GRAPH"
+    except Exception as error:
+        observation["error"] = {"type": type(error).__name__, "message": str(error)}
+        publish(OUT / "failure07.json", (json.dumps(observation, indent=2) + "\n").encode())
+        raise
+    publish(OUT / "task-provider-receipt07.json", (json.dumps(observation, indent=2, ensure_ascii=True) + "\n").encode())
+    print(json.dumps({"receipt": read(OUT / "task-provider-receipt07.json")[1],
+                      "members": [{key: row[key] for key in ("name", "sha256", "bytes_read")}
+                                  for row in observation["members"]]}))
+
+
+if __name__ == "__main__":
+    main()

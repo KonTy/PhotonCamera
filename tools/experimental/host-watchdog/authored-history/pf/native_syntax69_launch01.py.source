@@ -1,0 +1,71 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+import os
+import json
+import subprocess
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-syntax69-unit01/"
+UNIT = "photon-native-syntax69-p251ba4b5-01.service"
+ENV = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+       "XDG_RUNTIME_DIR": "/run/user/1000", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"}
+os.mkdir(D, 0o700)
+for script in ("native_syntax69_unit01.py", "native_syntax69_launch01.py"):
+    os.chmod(F + script, 0o400)
+
+
+def run(name, argv, timeout):
+    out = os.open(D + name + ".stdout", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    err = os.open(D + name + ".stderr", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    try:
+        try:
+            completed = subprocess.run(argv, env=ENV, cwd=D, stdin=subprocess.DEVNULL,
+                                       stdout=out, stderr=err, close_fds=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            result = {"argv": argv, "exit": None, "error": str(exc)}
+        else:
+            result = {"argv": argv, "exit": completed.returncode}
+        os.fsync(out)
+        os.fsync(err)
+    finally:
+        os.close(out)
+        os.close(err)
+    result.update(stdout=D + name + ".stdout", stderr=D + name + ".stderr", environment=ENV)
+    return result
+
+
+existing = run("unit-before", ["/usr/bin/systemctl", "--user", "--no-pager", "show", UNIT,
+               "--property=LoadState"], 8)
+with open(existing["stdout"], "rb") as handle:
+    before = handle.read(65536).decode()
+assert before.strip() == "LoadState=not-found", (before, existing)
+argv = ["/usr/bin/systemd-run", "--user", "--wait", "--pipe", "--unit=" + UNIT,
+        "--property=Type=exec", "--property=Delegate=yes", "--property=MemoryMax=536870912",
+        "--property=MemorySwapMax=0", "--property=TasksMax=32", "--property=AllowedCPUs=0,1",
+        "--property=CPUAffinity=0,1", "--property=Nice=19", "--property=RuntimeMaxSec=60",
+        "--property=UMask=0077", "--property=LimitCORE=0", "--property=LimitFSIZE=16777216",
+        "--property=WorkingDirectory=" + D,
+        "/usr/bin/env", "-i", "PATH=/usr/bin:/bin", "LANG=C", "LC_ALL=C",
+        "XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+        "/usr/bin/python3", "-I", "-S", "-B", F + "native_syntax69_unit01.py"]
+invocation = run("systemd-run", argv, 80)
+after = run("unit-after", ["/usr/bin/systemctl", "--user", "--no-pager", "show", UNIT,
+            "--property=Id,MainPID,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,ControlGroup,InvocationID"],
+            8)
+with open(after["stdout"], "rb") as handle:
+    properties = dict(line.split("=", 1) for line in handle.read(65536).decode().splitlines())
+assert properties.get("MainPID") == "0" and properties.get("ActiveState") in ("inactive", "failed"), properties
+report = {"state": "ONE_UNIT_INVOCATION_RETIRED", "unit": UNIT, "before": existing,
+          "invocation": invocation, "after": after, "retirement_properties": properties,
+          "compiler_retry": False, "Sourcecopy": "HELD", "actual_after": None}
+fd = os.open(D + "launch-retirement69.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+try:
+    raw = (json.dumps(report, indent=2) + "\n").encode()
+    count = os.write(fd, raw)
+    assert count == len(raw)
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps(report, indent=2))

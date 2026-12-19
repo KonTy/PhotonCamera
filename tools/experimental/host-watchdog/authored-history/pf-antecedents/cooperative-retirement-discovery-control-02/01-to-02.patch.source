@@ -1,0 +1,127 @@
+--- discovery01/discovery.init.gradle
++++ discovery02/discovery.init.gradle
+@@ -22,6 +22,12 @@
+         !(start.taskNames in [[policy.selected_task], exactRequest])) {
+     throw new GradleException('DISCOVERY_INVOCATION_NOT_OFFLINE_EXACT_DRYRUN')
+ }
++gradle.beforeProject { project ->
++    project.tasks.withType(Test).configureEach {
++        maxParallelForks = 1
++        maxHeapSize = '512m'
++    }
++}
+ def writeReport = { String name, Object value ->
+     def destination = new File("${work}/reports/${name}")
+     def temporary = new File("${work}/reports/${name}.pending")
+@@ -29,12 +35,6 @@
+     new FileOutputStream(temporary).withCloseable { stream ->
+         stream.write((JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n').getBytes('UTF-8'))
+         stream.fd.sync()
+-    }
+-    gradle.beforeProject { project ->
+-        project.tasks.withType(Test).configureEach {
+-            maxParallelForks = 1
+-            maxHeapSize = '512m'
+-        }
+     }
+     Files.move(temporary.toPath(), destination.toPath(),
+             StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+--- discovery01/test_pure_controls.py
++++ discovery02/test_pure_controls.py
+@@ -12,6 +12,56 @@
+ import job
+ 
+ BASE = Path(__file__).resolve().parent
++
++
++def groovy_brace_depth(text, end):
++    """Source-nesting check, not a Groovy parser or lifecycle execution."""
++    depth, index, state = 0, 0, None
++    while index < end:
++        char = text[index]
++        pair = text[index:index + 2]
++        if state == "line":
++            if char == "\n":
++                state = None
++        elif state == "block":
++            if pair == "*/":
++                state = None
++                index += 1
++        elif state in ("'", '"'):
++            if char == "\\":
++                index += 1
++            elif char == state:
++                state = None
++        elif pair == "//":
++            state = "line"
++            index += 1
++        elif pair == "/*":
++            state = "block"
++            index += 1
++        elif char in ("'", '"'):
++            state = char
++        elif char == "{":
++            depth += 1
++        elif char == "}":
++            depth -= 1
++            assert depth >= 0
++        index += 1
++    return depth
++
++
++def assert_test_bounds_at_init_scope(text):
++    callback = text.index("gradle.beforeProject")
++    report = text.index("def writeReport")
++    before_task = text.index("gradle.taskGraph.beforeTask")
++    graph = text.index("gradle.taskGraph.whenReady")
++    assert text.count("gradle.beforeProject") == 1
++    assert callback < report < before_task < graph
++    assert all(groovy_brace_depth(text, position) == 0
++               for position in (callback, report, before_task, graph))
++    for bound in ("maxParallelForks = 1", "maxHeapSize = '512m'"):
++        position = text.index(bound)
++        assert callback < position < report
++        assert groovy_brace_depth(text, position) == 2
+ 
+ 
+ class ReleaseFixtures(unittest.TestCase):
+@@ -138,6 +188,18 @@
+         self.assertNotIn("task.execute", text)
+         self.assertIn("id instanceof ModuleComponentIdentifier", text)
+         self.assertIn("REQUIRED_BUT_UNBUILT_UNRESOLVED", text)
++
++    def test_test_bounds_listener_is_init_scope_before_configuration_not_in_report_writer(self):
++        actual = (BASE / "discovery.init.gradle").read_text()
++        assert_test_bounds_at_init_scope(actual)
++        original = (BASE.parent / "cooperative-retirement-discovery-control-01/discovery.init.gradle").read_text()
++        with self.assertRaises(AssertionError):
++            assert_test_bounds_at_init_scope(original)
++        nested = actual.replace("gradle.beforeProject { project ->",
++                                "def accidentalWriter = {\ngradle.beforeProject { project ->", 1)
++        nested = nested.replace("def writeReport =", "}\ndef writeReport =", 1)
++        with self.assertRaises(AssertionError):
++            assert_test_bounds_at_init_scope(nested)
+ 
+ 
+ class ObservationFixtures(unittest.TestCase):
+--- discovery01/plan.json
++++ discovery02/plan.json
+@@ -18,7 +18,7 @@
+     "-Pandroid.builder.sdkDownload=false",
+     "-Porg.gradle.java.installations.auto-download=false",
+     "-I",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-01/discovery.init.gradle",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-02/discovery.init.gradle",
+     "-PcameraStartupTiming=true",
+     "-PcameraShutterGeometryCache=false",
+     "-PcameraInitialVideoRequestBatch=false",
+--- discovery01/scope.json
++++ discovery02/scope.json
+@@ -1,6 +1,7 @@
+ {
+   "state": "SOURCE_ONLY_NO_DISCOVERY_RELEASE_NO_BUDGET_NO_RUNTIME_ACCEPTANCE",
+   "purpose": "Separately releasable offline Gradle configuration/selected-task-graph/original-external-artifact observation, not a bypass of host02's complete-input gate.",
++  "source02_correction": "Preserve01. Register beforeProject/Test512MiB+onefork at init scope before project configuration, outside writeReport; pure nesting/order regression rejects actual01. No Gradle lifecycle/runtime acceptance inferred.",
+   "preserved": [
+     "host-control02 and its complete-input gate",
+     "SOURCE7/tests03, all71 Java methods UNRUN and50 future requirements UNRUN",

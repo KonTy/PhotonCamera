@@ -1,0 +1,181 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+with open(C + "watchdog05-reader.py") as stream:
+    own_reader = stream.read(65536)
+exec(compile(ast.parse(own_reader), "<RETAINED_OWN_READER_DEFINITIONS>", "exec", dont_inherit=True), globals())
+scope_pin = {"path": R + "cooperative-concrete-allocator-loader-source-scope91.json",
+             "sha256": "27b4fbc8b780f60c55dd56f9fcd61de9e4d178cfc0e86c0070a63d4742e8730d", "bytes": 10627, "mode": "0400"}
+first_pin = {"path": C + "native91-FIRST.json", "sha256": "a73060b2720a12fa4d0fbcb153e9348cfd8b734cf6f5a145f5c9ce5f40246aba", "bytes": 14320, "mode": "0400"}
+decl_pin = {"path": C + "native91-declarations.json", "sha256": "dd15ff94dcab3d7d9d8fb3d3fcf815c996cf6a5dacd820d36dc1360329e7ebf9", "bytes": 7608, "mode": "0400"}
+prep_pin = {"path": C + "native91-witness-preparation.json", "sha256": "1b95863c7bcf219bab5f9f66b0d9ce07868377c5b3fb56724d13c67734643db1", "bytes": 65986, "mode": "0400"}
+names = ["native91-runtime.h", "native91-admission.c", "native91-allocator.c", "native91-loader.c",
+         "native91-launcher.c", "native91-witnesses.c"]
+tools = ["preserve-native91-FIRST.py", "acquire-native91-declarations.py", "prepare-native91-witnesses.py",
+         "review-native91-source.py"]
+frozen = []
+for name in names + tools:
+    path = C + name
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    before = os.fstat(fd)
+    assert stat.S_ISREG(before.st_mode) and before.st_uid == os.geteuid() and before.st_nlink == 1 and before.st_size <= 131072
+    raw = os.read(fd, 131073)
+    assert len(raw) == before.st_size and os.read(fd, 1) == b""
+    if stat.S_IMODE(before.st_mode) != 0o400:
+        os.fchmod(fd, 0o400)
+    frozen.append({"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                   "mode": "0400", "Root_FD9": stamp(os.fstat(fd)),
+                   "actual_before_freeze_Root_FD9": stamp(before)})
+    os.close(fd)
+allowed = {row["path"] for row in frozen + [scope_pin, first_pin, decl_pin, prep_pin]}
+out = os.open(C + "native91-source-manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+receipt = os.open(C + "native91-source-readback.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+sys.addaudithook(deny)
+scope, scope_observed = load_scope()
+raw, first_stat = acquire(first_pin)
+first = json.loads(raw)
+assert len(first["pairs"]) == 11 and first["Source_preparation_before_preservation"] == 0
+assert [pair["original"] for pair in first["pairs"]] == scope["FIRST_metadata_reads"] + [scope_pin]
+admit([row for pair in first["pairs"] for row in (pair["original"], pair["archive"])])
+for pair in first["pairs"]:
+    original, before = acquire(pair["original"])
+    archive, _ = acquire(pair["archive"])
+    assert original == archive and before == pair["original_Root_FD9"]
+raw, decl_stat = acquire(decl_pin)
+declarations = json.loads(raw)
+assert declarations["metadata_all_eight_before_any_body"] is True
+assert [row["path"] for row in declarations["rows"]] == scope["bounded_installed_declaration_preflight"]["candidate_routes_metadata_first"]
+assert len(declarations["rows"]) == 8 and declarations["acquired_total_bytes"] == 118434
+admit([row["carrier"] for row in declarations["rows"] if row["body_read"]])
+header_bodies = {}
+for row in declarations["rows"]:
+    assert row["body_read"] is True and row["Root_FD9"][2:6] == [33188, 0, 0, 1]
+    body, _ = acquire(row["carrier"])
+    header_bodies[row["path"]] = body.decode()
+assert "PyMemAllocatorEx" in header_bodies["/usr/include/python3.14/cpython/pymem.h"]
+assert "PyPreConfig_InitIsolatedConfig" in header_bodies["/usr/include/python3.14/cpython/initconfig.h"]
+assert "PyGC_Collect" in header_bodies["/usr/include/python3.14/objimpl.h"]
+raw, prep_stat = acquire(prep_pin)
+prep = json.loads(raw)
+admit([prep["new_witness_Source"]["pin"]])
+assert prep["actual_candidate_materialization"] == 0 and prep["source_only_nodes_plus_row_frames"] == 154
+assert len(prep["nodes"]) == 117 and len(prep["row_declarations"]) == 37
+matrix_raw, _ = acquire(scope["FIRST_metadata_reads"][7])
+matrix = json.loads(matrix_raw)
+old_raw, _ = acquire(scope["FIRST_metadata_reads"][0])
+old_tree = ast.parse(old_raw.decode(), filename="<FROZEN86_LITERAL_CONTRACTS_ONLY>")
+contracts = next(ast.literal_eval(node.value) for node in old_tree.body if isinstance(node, ast.Assign) and
+                 isinstance(node.targets[0], ast.Name) and node.targets[0].id == "_ROW_CONTRACTS")
+for index, (row, declaration, witness, contract) in enumerate(zip(matrix["vectors"], prep["row_declarations"], prep["witnesses"], contracts)):
+    assert declaration[0] == witness["id"] == row["id"] == contract[0] == "N79-" + format(index+1, "02d")
+    assert contract == (row["id"], row["export"], row["dispatch"], row["arity"], row["expected_exception_class"])
+    assert row["Source"] == scope["FIRST_metadata_reads"][9]
+    digest = hashlib.sha256(json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+    assert digest == declaration[1] == witness["whole_row_canonical_sha256"]
+    assert witness["typed_ARGUMENT_DATA"] == row["arguments"] and declaration[3:5] == [row["arity"], row["dispatch"]]
+    assert row["dispatch"] != "METH_NOARGS"
+texts, function_evidence = {}, []
+pattern = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
+for pin in frozen[:len(names)]:
+    raw, _ = acquire(pin)
+    text = raw.decode("ascii")
+    texts[pin["path"].split("/")[-1]] = text
+    clean = pattern.sub(lambda match: "".join("\n" if character == "\n" else " " for character in match.group()), text)
+    stack = []
+    for character in clean:
+        if character in "{[(": stack.append(character)
+        elif character in "}])":
+            assert stack and stack.pop() == {"}":"{", "]":"[", ")":"("}[character]
+    assert not stack
+    for match in re.finditer(r"(?m)^[A-Za-z_][^\n;{}=]*?\b([A-Za-z_]\w*)\s*\([^;{}]*?\)\s*\{", clean):
+        start = match.start()
+        position, depth = match.end(), 1
+        while depth:
+            assert position < len(clean)
+            depth += (clean[position] == "{") - (clean[position] == "}")
+            position += 1
+        function_evidence.append({"Source": pin, "function": match.group(1),
+                                  "lines": [text.count("\n",0,start)+1, text.count("\n",0,position)+1],
+                                  "sha256_literal_function": hashlib.sha256(text[start:position].encode()).hexdigest()})
+allocator, loader, launcher = (texts["native91-"+leaf+".c"] for leaf in ("allocator", "loader", "launcher"))
+assert "const struct N91Admission n91_admission = {0};" in texts["native91-admission.c"]
+assert allocator.index("span > N91_LIMIT - state.cumulative") < allocator.index("offsets[(*count)++]")
+assert "state.cumulative += span;" in allocator and "state.cumulative -=" not in allocator
+assert "sizeof(union N91Header) + body" in allocator and "state.epoch_started" in allocator
+assert allocator.index("void *result = allocate_locked(ctx->domain, size, 0);") < allocator.index("release_locked(ctx->domain, pointer);")
+assert "while (atomic_flag_test_and_set_explicit" in allocator and "if (entered)" in allocator
+assert "PyMem_SetupDebugHooks();" in allocator and "Py_IsInitialized()" in allocator
+assert "state.live_blocks == 0 && state.live_bytes == 0" in allocator
+assert loader.index("F_ADD_SEALS") < loader.index("dlopen(descriptor_path, RTLD_NOW | RTLD_LOCAL)")
+assert loader.count("n91_sha256(native_bytes, offset, digest)") == 1
+assert 'dlsym(native_handle, "PyInit_camera_watchdog_native")' in loader and "dlclose(" not in loader
+assert launcher.index("Py_PreInitialize(&preconfig)") < launcher.index("n91_install_preinitialized()") < launcher.index("Py_InitializeFromConfig(&config)")
+assert launcher.index("if (argc != 1 || !n91_admission_present())") < launcher.index("n91_validate_authority()")
+assert "expected_errors[i] = error;" in launcher and "(PyObject *)Py_TYPE(error) != expected" in launcher
+assert "row_frames[index] = argument_frame;" in launcher and "owned_nodes[index] = value;" in launcher
+assert "quarantine[slot] = error;" in launcher and "quarantine[slot+1] = traceback;" in launcher
+assert launcher.index("quarantine[slot] = error;") < launcher.index("PyException_GetTraceback(error)")
+assert "quarantine[8] = PyErr_GetRaisedException();" in launcher and "quarantine[10] = PyErr_GetRaisedException();" in launcher
+assert "depth > N91_MAX_DEPTH" in launcher and "node->children[i] >= index" in launcher
+assert "ppoll(&control,1,&timeout,NULL)" in launcher and "for (;;) pause()" not in launcher
+assert "SIGPIPE" in launcher and "O_NONBLOCK" in launcher and "unsigned char frame[304]" in launcher
+assert "Py_FinalizeEx();" in launcher
+held = next(item for item in function_evidence if item["function"] == "n91_wait_for_retirement")
+held_text = "\n".join(launcher.splitlines()[held["lines"][0]-1:held["lines"][1]])
+assert all(forbidden not in held_text for forbidden in ("Py_CLEAR(", "Py_DECREF(", "Py_FinalizeEx(", "PyMem_SetAllocator(", "dlclose(", "munmap("))
+evidence = {
+    "allocator": "Owned fixed block layout: header plus max_align_t-rounded body committed under lock; all committed spans nonrefunded, including allocate-copy-free realloc. RAW/MEM/OBJ install in documented preinit window plus executable C malloc family. Atomic global epoch and actual counters, no caller measurement callback.",
+    "loader": "Fixed absolute original full FD9/SHA acquisition, owned immutable sealed memfd bytes with readback SHA before sole fixed PyInit symbol; FD/handle/module/partial bindings retained. DSO dependency/linker/proc transport closure is NOT qualified by file byte immutability.",
+    "lifetime": "117 decoded nodes,37 argument frames and37 expected exceptions stay strongly owned until the end of the entry epoch; failures hold partial nodes/frame/error/traceback/module/functions/state. No Root disposal conclusion from Py_CLEAR; finalization remains charged and must have zero candidate live blocks plus success.",
+    "bounded_failure_retirement": "Fixed qualified nonblocking report/control FD identities; exact opaque token, original absolute Root deadline <=60s, native helper clock/ppoll and <=4 EINTR retries. Token/deadline/protocol/clock-fault retirement requires PRIOR separately qualified host authority. This is fail-stop process retirement, not successful GC/disposal/PASS.",
+    "report": "304-byte explicit big-endian numeric fields, no struct padding/addresses/string representation; measurements_valid and epoch_started separate unknown state from measured counters.",
+    "entry": "37 unchanged witness data and exact classes, no NOARGS entry, exact builtin method/self/flags prebinding, unaryMETH_O and VARARGS, preparation/return/type/budget/finalization fail-stop. No arbitrary runtime row/module/path/callback input.",
+}
+limits = [
+    "No native/compiler/preprocessor/model/allocator/helper/candidate execution; all37 declarations remain NOT_EXECUTED, not runtime cases.",
+    "C API and standard/POSIX declarations outside the eight acquired header bodies remain unqualified; lexical balance is NOT compilation/type/ABI validation.",
+    "Exact ELF executable/linkage, global malloc symbol interposition including bootstrap/TLS, hidden libc/Python allocation aliases, C++ aligned/foreign allocators, direct mmap and third-party arenas are UNQUALIFIED. Unsupported alignment and unknown pointers explicitly refuse; a pin/admission flag alone cannot prove coverage.",
+    "These are committed owned allocator block/layout bytes, not system RSS, page commitment, arena reservation, request size, final sizeof or independent observation. Existing allocator-object/free-list/cache handoff semantics and all temporaries must be independently qualified; API hooks cannot alone prove all logical object constructions.",
+    "The mandatory live authority must independently qualify library/ABI/configuration/allocator/interposition/cached-object/foreign allocation and actual end-to-end limit before issuance; current all-zero admission refuses before input/native loading. No full foreign-closure enforcement/retirement acceptance is asserted from this Source.",
+    "Global locks cover routed operations from all threads and GC/finalizers; signal/reentry/TLS/scheduling/callback/environment and hook-tamper handoff are not actual certified closure. Free-threaded/limited API configurations refuse at build.",
+    "Owned startup initialization is distinct from the candidate epoch; loader/stdlib startup closure fixed but unissued. C-entry avoids196586B JSON parsing during epoch without claiming86/90 empirically exceeds1MiB.",
+    "Host Root original deadline, mandatory external watchdog, actual helper native clock/ppoll/report/retirement channels and allowed fault retirement policy remain separately UNISSUED. Source cannot guarantee scheduler/kernel response.",
+    "No sealed86/90 modification or integration: supplemental94 permission unused, additional endpoints unread. Source06/current/canonical/device/Sourcecopy unchanged.",
+]
+for pin in frozen:
+    acquire(pin, False)
+manifest = {
+    "state": "NEW91_CONCRETE_OWNED_ALLOCATOR_FIXED_LOADER_AND_ENTRY_SOURCE_STATIC_ONLY",
+    "scope": scope_observed, "FIRST": {"pin": first_pin, "Root_FD9": first_stat, "pairs": first["pairs"]},
+    "declarations": {"pin": decl_pin, "Root_FD9": decl_stat, "rows": declarations["rows"]},
+    "witness_preparation": {"pin": prep_pin, "Root_FD9": prep_stat},
+    "Sources": frozen[:len(names)], "own_operator_Sources": frozen[len(names):],
+    "function_line_evidence": function_evidence, "static_interface_ownership_findings": evidence,
+    "official_documentation": {
+        "url": "https://docs.python.org/3.14/c-api/memory.html",
+        "initialization_contract": "After Py_PreInitialize and before Py_InitializeFromConfig custom substitution is supported; after initialization the new allocator must wrap existing. Non-hooks require PyMem_SetupDebugHooks; all domains require thread safety.",
+        "domain_facts": "RAW/MEM/OBJ distinct free domains; zero request distinct nonnull; realloc failure preserves old; direct C allocations escape Python APIs; pymalloc/mimalloc pools are not per-block measurement.",
+        "installed_behavior_credit": "NONE"},
+    "static_row_declarations": 37, "actual_cases_or_candidate_materializations": 0,
+    "execution": "NOT_EXECUTED", "actual_result": None, "pass_credit": "NONE",
+    "limitations_and_unissued_prerequisites": limits, "genuine_own_failures": [],
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False}
+pin = emit(out, C + "native91-source-manifest.json", manifest)
+admit([pin])
+sealed, manifest_stat = acquire(pin)
+assert json.loads(sealed) == manifest
+rb = emit(receipt, C + "native91-source-readback.json", {
+    "scope": scope_observed, "manifest": {"pin": pin, "Root_FD9": manifest_stat},
+    "Sources": manifest["Sources"], "FIRST_pairs": 11, "actual_cases": 0,
+    "execution": "NOT_EXECUTED", "pass_credit": "NONE", "genuine_own_failures": [],
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+os.close(out)
+os.close(receipt)
+print(json.dumps({"manifest": pin, "readback": rb}, sort_keys=True))

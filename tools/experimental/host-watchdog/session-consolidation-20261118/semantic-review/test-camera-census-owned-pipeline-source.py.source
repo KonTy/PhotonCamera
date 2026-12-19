@@ -1,0 +1,231 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+import subprocess
+import types
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+owner_path = OUT / "run-camera-census-complete.py"
+helper_path = OUT / "camera-census-handback-checks.py"
+owner_tree = ast.parse(owner_path.read_bytes())
+assert isinstance(owner_tree.body[-1], ast.If)
+main, = [node for node in owner_tree.body if isinstance(node, ast.FunctionDef) and node.name == "main"]
+launch, = [index for index, node in enumerate(main.body) if isinstance(node, ast.If)
+           and any(isinstance(item, ast.Call) and isinstance(item.func, ast.Subscript)
+                   and isinstance(item.func.value, ast.Name) and item.func.value.id == "helper"
+                   and isinstance(item.func.slice, ast.Constant)
+                   and item.func.slice.value == "run_owned_census" for item in ast.walk(node))]
+definitions = {node.name: index for index, node in enumerate(main.body) if isinstance(node, ast.FunctionDef)}
+assert all(definitions[name] < launch for name in (
+    "read_receipt", "remaining", "command", "state", "inputs", "native", "classpath",
+    "owned_reader", "processes", "cgroup", "foreign_proc", "metadata", "qualify", "save",
+))
+owner = {"__file__": str(owner_path), "__name__": "__census_owner_definitions_only__"}
+exec(compile(ast.Module(body=owner_tree.body[:-1], type_ignores=[]),
+             "<actual-census-owner-definitions-no-main>", "exec"), owner)
+helper = {}
+exec(compile(helper_path.read_bytes(), "<actual-pure-census-owner-tail-functions>", "exec"), helper)
+reader_source = (OUT / "exercise-camera-apv.py").read_bytes()
+assert hashlib.sha256(reader_source).hexdigest() == "afa275f65d00b43a9d4c6b303db19860cdf0b2591bd0a415367a2b677127336d"
+if (OUT / "apv-helper-controller-261.json").is_file():
+    frozen = json.loads((OUT / "apv-helper-controller-261.json").read_bytes())["frozenInputs"]["plan"]["sourceFreeze"]
+    assert all(str(OUT / name) not in frozen for name in (
+        owner_path.name, helper_path.name, pathlib.Path(__file__).name,
+        "test-camera-census-handback-checks-source.py",
+    ))
+cases = (
+    "success", "nonzero", "timeout", "kill", "overflow", "spawn-failure",
+    "close-failure", "stdout-persistence-failure", "observer-persistence-failure",
+    "extra-observation", "return-capture-mismatch",
+)
+results = []
+for case in cases:
+    record_attempts, stream_attempts, process_calls = [], [], []
+
+    class Clock:
+        value = 10.0
+
+        def monotonic(self):
+            self.value += .001
+            return self.value
+
+    clock = Clock()
+
+    class Stream:
+        def __init__(self, fd):
+            self.fd, self.closed = fd, False
+
+        def fileno(self):
+            return self.fd
+
+        def close(self):
+            if case == "close-failure" and self.fd == 7:
+                raise OSError("Synthetic pipe close failure")
+            self.closed = True
+
+    buffers = {7: b"x" * (4 * 1024**2 + 1) if case == "overflow" else b"synthetic stdout\n",
+               8: b"synthetic stderr\n"}
+
+    class Process:
+        def __init__(self, argv, **kwargs):
+            process_calls.append((argv, kwargs))
+            if case == "spawn-failure":
+                raise OSError("Synthetic Popen failure")
+            self.pid, self.returncode = 12345, None
+            self.stdout, self.stderr = Stream(7), Stream(8)
+            self.terminated, self.killed = False, False
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout):
+            if case == "kill" and self.terminated and not self.killed:
+                raise subprocess.TimeoutExpired(["synthetic"], timeout)
+            self.returncode = -9 if self.killed else -15 if self.terminated else 1 if case == "nonzero" else 0
+            return self.returncode
+
+        def terminate(self):
+            self.terminated = True
+
+        def kill(self):
+            self.killed = True
+
+    class Selector:
+        def __init__(self):
+            self.mapping, self.calls = {}, 0
+
+        def register(self, stream, event, name):
+            self.mapping[stream.fd] = types.SimpleNamespace(fd=stream.fd, fileobj=stream, data=name)
+
+        def unregister(self, stream):
+            del self.mapping[stream.fd]
+
+        def get_map(self):
+            return self.mapping
+
+        def select(self, timeout):
+            self.calls += 1
+            if case in ("timeout", "kill") and self.calls == 2:
+                raise subprocess.TimeoutExpired(["synthetic"], timeout)
+            return [(next(iter(self.mapping.values())), 1)]
+
+        def close(self):
+            self.mapping.clear()
+
+    def read(fd, count):
+        data, buffers[fd] = buffers[fd][:count], buffers[fd][count:]
+        return data
+
+    reader = owner["build_capped_reader"](reader_source)
+    reader.__globals__.update(
+        time=clock, os=types.SimpleNamespace(set_blocking=lambda fd, value: None, read=read),
+        selectors=types.SimpleNamespace(DefaultSelector=Selector, EVENT_READ=1),
+        subprocess=types.SimpleNamespace(
+            Popen=Process, DEVNULL=-3, PIPE=-1,
+            TimeoutExpired=subprocess.TimeoutExpired, CalledProcessError=subprocess.CalledProcessError),
+    )
+    actual_reader = reader
+    if case == "extra-observation":
+        def reader(argv, timeout, cap, observations, streams):
+            streams.update(stdout=b"available", stderr=b"")
+            observations.extend([{"returncode": 0}, {"returncode": 0}])
+            return streams["stdout"], streams["stderr"]
+    elif case == "return-capture-mismatch":
+        def reader(*args):
+            stdout, stderr = actual_reader(*args)
+            return stdout + b"mismatch", stderr
+
+    def save_stream(name, data):
+        stream_attempts.append((name, data))
+        if case == "stdout-persistence-failure" and name == "stdout":
+            raise OSError("Synthetic stdout persist failure")
+
+    def save_observation(value):
+        record_attempts.append(copy.deepcopy(value))
+        if case == "observer-persistence-failure":
+            raise OSError("Synthetic observer persist failure")
+
+    actual_exit, observation = helper["run_owned_census"](
+        ["synthetic", "census"], reader, save_stream, save_observation, clock.monotonic, 240)
+    assert [name for name, data in stream_attempts] == ["stdout", "stderr"]
+    assert len(record_attempts) == 1
+    assert observation["launchedMonotonic"] < observation["returnedMonotonic"]
+    assert len(process_calls) == (0 if case == "extra-observation" else 1)
+    json.dumps(observation)
+    if case == "success":
+        assert actual_exit == 0 and observation["readerFailure"] is None
+        assert observation["reaped"] is True and observation["pipesClosed"] is True
+        assert observation["observedReaderCount"] == 1
+        assert observation["terminateSent"] is observation["killSent"] is False
+        assert observation["streamPersistenceFailures"] == []
+        assert observation["retainedBytes"] == sum(len(data) for name, data in stream_attempts)
+    elif case == "extra-observation":
+        assert actual_exit is None and observation["observedReaderCount"] == 2
+        assert len(observation["unexpectedReaderObservations"]) == 2
+    elif case == "stdout-persistence-failure":
+        assert actual_exit == 0 and len(observation["streamPersistenceFailures"]) == 1
+    elif case == "observer-persistence-failure":
+        assert actual_exit == 0 and observation["observationPersistenceFailure"]["type"] == "OSError"
+    else:
+        assert observation["readerFailure"] is not None, case
+        if case not in ("spawn-failure",):
+            assert stream_attempts[0][1], case
+        if case in ("timeout", "kill", "overflow"):
+            assert observation["reaped"] is True and observation["pipesClosed"] is True
+            assert observation["terminateSent"] is True
+        if case == "kill":
+            assert observation["killSent"] is True and actual_exit == -9
+        elif case == "nonzero":
+            assert actual_exit == 1
+        elif case in ("spawn-failure", "close-failure"):
+            assert actual_exit is None
+    results.append({"case": case, "actualExit": actual_exit,
+                    "bothStreamsAttemptedAndFailureBytesPreserved": True,
+                    "actualMaintainedReaderAndActualOwnedCallerPipeline": True})
+
+scan_cases = (
+    "clear", "owned-command", "same-uid-unreadable-cmdline", "other-uid-unreadable-cmdline",
+    "unreadable-exe-readable-owned-argv", "unreadable-exe-unrelated-argv", "raced", "excluded",
+)
+for case in scan_cases:
+    record = {"pid": 123, "uid": 1000, "exe": "/synthetic/python", "argv": ["unrelated"]}
+    if case in ("owned-command", "unreadable-exe-readable-owned-argv"):
+        record["argv"] = ["python", "/synthetic/owned-census.py"]
+    if case in ("same-uid-unreadable-cmdline", "other-uid-unreadable-cmdline"):
+        record["argv"] = None
+        record["uid"] = 1001 if case == "other-uid-unreadable-cmdline" else 1000
+    if case.startswith("unreadable-exe"):
+        record["exe"] = None
+    if case == "raced":
+        record["raced"] = True
+    denied = False
+    try:
+        result = helper["audit_scoped_commands"](
+            ["123"], lambda pid: record, {123} if case == "excluded" else set(),
+            1000, ("/synthetic/owned-census.py",))
+        assert result["notGlobalProcessClearance"] is True
+        if case == "other-uid-unreadable-cmdline":
+            assert result["unreadableCmdlineVisibilityLimitations"] == [record]
+        if case == "unreadable-exe-unrelated-argv":
+            assert result["unreadableExecutablePidsLimitation"] == [123]
+        if case == "raced":
+            assert result["racedProcessReads"] == [123]
+    except ValueError:
+        denied = True
+    assert denied == (case in ("owned-command", "same-uid-unreadable-cmdline",
+                               "unreadable-exe-readable-owned-argv")), case
+
+print(json.dumps({
+    "sourceOnly": True, "cases": results, "passed": len(results),
+    "scopedCommandScanCases": len(scan_cases),
+    "allProcessesSelectorsIoClocksAndPersistenceSynthetic": True,
+    "allActualCommonFinalizationAndPersistenceCallbacksDefinedBeforeSoleCallerLaunch": True,
+    "ownerMainUnitSDKSocketPhoneInvocations": 0,
+    "ownerSha256": hashlib.sha256(owner_path.read_bytes()).hexdigest(),
+    "helperSha256": hashlib.sha256(helper_path.read_bytes()).hexdigest(),
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "notCensusOrCompleteOwnerRuntimeAcceptance": True,
+}))

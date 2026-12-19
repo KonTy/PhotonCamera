@@ -1,0 +1,320 @@
+--- PRESERVED37/bind_sources.py
++++ MAINTAINED_B8/bind_sources.py
+@@ -12,6 +12,8 @@
+ TESTS = ROOT.parent / "cooperative-retirement-host-tests-03"
+ QUALIFIED = "app/src/main/java/qualified/retirement/"
+ BINDING = "app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java"
++sys.path.insert(0, str(ROOT))
++from authoring_io import open_authoring_target, validate_authoring_target
+ 
+ def sha(path):
+     return hashlib.sha256(path.read_bytes()).hexdigest()
+@@ -19,9 +21,8 @@
+ def save(name, value):
+     if name not in AUTHORING_OUTPUTS:
+         raise RuntimeError("UNREVIEWED_BINDING_AUTHORING_OUTPUT:" + name)
+-    with (ROOT / name).open("w") as stream:
+-        json.dump(value, stream, indent=2, sort_keys=True)
+-        stream.write("\n")
++    with open_authoring_target(ROOT / name) as stream:
++        stream.write((json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+         stream.flush()
+         os.fsync(stream.fileno())
+ 
+@@ -53,6 +54,7 @@
+ assert sha(PRESERVATION) == PRESERVATION_SHA
+ original = {row["path"]: row for row in preserved["records"]}
+ for name in AUTHORING_OUTPUTS | {"future-tests.json"}:
++    validate_authoring_target(ROOT / name)
+     assert sha(ROOT / name) == original[name]["sha256"], "UNPRESERVED_OUTPUT_PREIMAGE:" + name
+ for row in preserved["records"]:
+     assert sha(Path(row["origin"])) == row["sha256"]
+@@ -84,11 +86,18 @@
+             assert adoption["imports"][name]["sha256"] != row["sha256"], "MISSING_REVIEWED_CORE_CORRECTION"
+ shared_names = {"ScopedRetirementTracker.java", "RetirementFileStorage.java",
+                 "RetirementPublication.java", "RetirementProcessIdentity.java"}
++validate_authoring_target(ROOT / "source-overlay" / BINDING)
++for name in shared_names:
++    validate_authoring_target(ROOT / "source-overlay" / QUALIFIED / name,
++                              not CORRECTION and name in ("RetirementPublication.java",
++                                                          "RetirementProcessIdentity.java"))
+ BRIDGE = "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java"
+ expected_overlay = {"README.md", BINDING, BRIDGE} | {QUALIFIED + name for name in shared_names}
+ existing_overlay = {str(path.relative_to(ROOT / "source-overlay"))
+                     for path in (ROOT / "source-overlay").rglob("*") if path.is_file()}
+ assert existing_overlay <= expected_overlay, "UNREVIEWED_OVERLAY_BEFORE_IMPORT"
++for name in existing_overlay:
++    validate_authoring_target(ROOT / "source-overlay" / name)
+ assert {"README.md", BINDING, BRIDGE} <= existing_overlay
+ assert sha(ROOT / "source-overlay" / BINDING) == original["source-overlay/" + BINDING]["sha256"]
+ bridge_text = (ROOT / "source-overlay" / BRIDGE).read_text()
+@@ -128,7 +137,12 @@
+     destination = ROOT / "source-overlay" / QUALIFIED / name
+     origin = Path(row["path"])
+     before = origin.stat()
+-    shutil.copyfile(row["path"], destination)
++    with origin.open("rb") as incoming, open_authoring_target(
++            destination, not CORRECTION and name in (
++                "RetirementPublication.java", "RetirementProcessIdentity.java")) as outgoing:
++        shutil.copyfileobj(incoming, outgoing)
++        outgoing.flush()
++        os.fsync(outgoing.fileno())
+     if CORRECTION:
+         destination.chmod(int(row["mode"], 8))
+     assert sha(destination) == row["sha256"]
+@@ -192,8 +206,8 @@
+                          lambda match: match.group(1) + sha(ROOT / filename) + match.group(2), text)
+     assert count == 1
+ assert hashlib.sha256(normalize(text).encode()).hexdigest() == code[BINDING]
+-with origins[BINDING].open("w") as stream:
+-    stream.write(text)
++with open_authoring_target(origins[BINDING]) as stream:
++    stream.write(text.encode())
+     stream.flush()
+     os.fsync(stream.fileno())
+ current[BINDING] = sha(origins[BINDING])
+--- PRESERVED37/seal_sources.py
++++ MAINTAINED_B8/seal_sources.py
+@@ -11,8 +11,10 @@
+ F = ROOT.parent
+ OLD = F / "cooperative-retirement-bridge-7"
+ TESTS = F / "cooperative-retirement-host-tests-03"
+-assert sys.argv[1:] in ([], ["--correct-core"]), "UNREVIEWED_SOURCE_SEAL_MODE"
+-CORRECTION = sys.argv[1:] == ["--correct-core"]
++assert sys.argv[1:] in ([], ["--correct-core"], ["--authoring-guard-only"], ["--authoring-guard-final"]), "UNREVIEWED_SOURCE_SEAL_MODE"
++GUARD_FINAL = sys.argv[1:] == ["--authoring-guard-final"]
++GUARD_ONLY = GUARD_FINAL or sys.argv[1:] == ["--authoring-guard-only"]
++CORRECTION = GUARD_ONLY or sys.argv[1:] == ["--correct-core"]
+ PRESERVATION = F / (
+     "bridge8-first-shared-adoption-provenance/reconstruction-index.json" if CORRECTION else
+     "bridge8-before-shared-adoption-provenance/reconstruction-index.json")
+@@ -25,6 +27,18 @@
+ LOG_NAME = "shared-correction-fixtures.log" if CORRECTION else "shared-source-fixtures.log"
+ COMPLETION = ROOT / ("shared-correction-source-completion.json" if CORRECTION else
+                      "shared-adoption-source-completion.json")
++GUARD_INDEX = F / "shared-authoring-guard-before-correction/reconstruction-index.json"
++GUARD_SHA = "2e16b7454206f36864586f4a98d792ba60a16c171ace258d9958744c47aafd75"
++if GUARD_ONLY:
++    COMPLETION = ROOT / "shared-authoring-guard-source-completion.json"
++    PATCH_NAME = "shared-authoring-guard.patch"
++    LOG_NAME = "shared-authoring-guard-fixtures.log"
++if GUARD_FINAL:
++    COMPLETION = ROOT / "shared-authoring-guard-final-source-completion.json"
++    PATCH_NAME = "shared-authoring-guard-final.patch"
++    LOG_NAME = "shared-authoring-guard-final-fixtures.log"
++sys.path.insert(0, str(ROOT))
++from authoring_io import open_authoring_target, validate_authoring_target
+ sys.path.insert(0, "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-source-06/python-parser-deps")
+ import javalang
+ 
+@@ -34,14 +48,32 @@
+ 
+ 
+ def save(name, value):
+-    with (ROOT / name).open("w") as stream:
+-        json.dump(value, stream, indent=2, sort_keys=True)
+-        stream.write("\n")
++    with open_authoring_target(ROOT / name, name in {
++            "shared-adoption.patch", "shared-correction.patch", "shared-authoring-guard.patch", "shared-authoring-guard-final.patch",
++            "shared-correction-fixture-provenance.json", "shared-authoring-guard-fixture-provenance.json"}) as stream:
++        stream.write((json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+         stream.flush()
+         os.fsync(stream.fileno())
+ 
+ 
+ assert not COMPLETION.exists(), "SHARED_SOURCE_SEAL_ALREADY_PUBLISHED"
++if GUARD_ONLY:
++    assert sha(GUARD_INDEX) == GUARD_SHA
++    guard_history = {str(Path(row["original_path"]).relative_to(ROOT)): row
++                     for row in json.loads(GUARD_INDEX.read_text())["records"] if row["scope"] == "B8"}
++    for row in guard_history.values():
++        assert sha(Path(row["origin"])) == row["sha256"]
++    for name in ("binding.json", "code-inputs.json", "coverage-inputs.json", "coverage.json",
++                 "source-manifest.json", "source-origins.json", "paired-test-inputs.json",
++                 "integration-limits.json", "shared-correction-binding-completion.json"):
++        assert sha(ROOT / name) == guard_history[name]["sha256"], "GUARD_ONLY_BINDING_CHANGED:" + name
++    for name in ("control.json", "control-manifest.json", "grammar.json", "source-fixtures.json"):
++        validate_authoring_target(ROOT / name)
++    if GUARD_FINAL:
++        intermediate_index = F / "shared-authoring-guard-intermediate42/reconstruction-index.json"
++        assert sha(intermediate_index) == "080db4f3f714aa2f1d4bb27c0801eaa1ab809838f9ba43ba1f4d13ded6b33dce"
++        for row in json.loads(intermediate_index.read_text())["records"]:
++            assert sha(Path(row["origin"])) == row["sha256"]
+ assert sha(PRESERVATION) == PRESERVATION_SHA
+ preserved = json.loads(PRESERVATION.read_text())
+ history = {row["path"]: row for row in preserved["records"]}
+@@ -64,6 +96,9 @@
+ for name, row in origins.items():
+     assert sha(Path(row["path"])) == manifest[name] == row["sha256"]
+     assert Path(row["path"]).stat().st_size == row["bytes"]
++    if GUARD_ONLY and row["path"].startswith(str(ROOT) + "/"):
++        relative = str(Path(row["path"]).relative_to(ROOT))
++        assert sha(Path(row["path"])) == guard_history[relative]["sha256"], "GUARD_ONLY_CORE_REIMPORT"
+ for name, row in adoption["imports"].items():
+     assert sha(Path(row["path"])) == row["sha256"]
+     assert manifest["app/src/main/java/qualified/retirement/" + name] == row["sha256"]
+@@ -89,8 +124,14 @@
+         before = Path(old["path"]).read_text()
+     delta.extend(difflib.unified_diff(before.splitlines(True), Path(row["path"]).read_text().splitlines(True),
+                                     fromfile="PRESERVED_B8/" + name, tofile="MAINTAINED_B8/" + name))
+-with (ROOT / PATCH_NAME).open("w") as stream:
+-    stream.writelines(delta)
++if GUARD_ONLY:
++    delta = []
++    for name in ("bind_sources.py", "seal_sources.py", "test_shared_binding.py", "authoring_io.py"):
++        before = Path(guard_history[name]["origin"]).read_text() if name in guard_history else ""
++        delta.extend(difflib.unified_diff(before.splitlines(True), (ROOT / name).read_text().splitlines(True),
++                                        fromfile="PRESERVED37/" + name, tofile="MAINTAINED_B8/" + name))
++with open_authoring_target(ROOT / PATCH_NAME, True) as stream:
++    stream.write("".join(delta).encode())
+     stream.flush()
+     os.fsync(stream.fileno())
+ grammar = {}
+@@ -112,10 +153,11 @@
+ assert len(methods) == len(set(methods)) == 71
+ assert sha(ROOT / "future-tests.json") == history["future-tests.json"]["sha256"]
+ fixture_log = (ROOT / LOG_NAME).read_text()
+-assert "Ran 14 tests" in fixture_log and fixture_log.rstrip().endswith("OK")
++fixture_count = 15 if GUARD_ONLY else 14
++assert f"Ran {fixture_count} tests" in fixture_log and fixture_log.rstrip().endswith("OK")
+ save("grammar.json", {"scope": "SOURCE_GRAMMAR_NOT_JAVA_COMPILER_OR_PLATFORM",
+                       "changed_java": grammar, "original71_methods": "BYTE_EXACT_UNRUN"})
+-save("source-fixtures.json", {"state": "SOURCE_PURE_ONLY_PASS", "python_tests": 14,
++save("source-fixtures.json", {"state": "SOURCE_PURE_ONLY_PASS", "python_tests": fixture_count,
+                               "log_sha256": sha(ROOT / LOG_NAME),
+                               "original71": "UNRUN", "Android": "UNRUN", "requirements50": "UNRUN"})
+ if CORRECTION:
+@@ -135,7 +177,9 @@
+             previous_methods = {(owner.name, node.name): ast.get_source_segment(previous, node)
+                                 for owner in ast.parse(previous).body if isinstance(owner, ast.ClassDef)
+                                 for node in owner.body if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+-            assert previous_methods.keys() == current_methods.keys()
++            assert previous_methods.keys() <= current_methods.keys()
++            assert set(current_methods) - set(previous_methods) <= {
++                ("SharedBindingFixtures", "test_actual_authoring_guard_refuses_matching_hash_symlink_before_any_write")}
+             for identity, before in previous_methods.items():
+                 after = current_methods[identity]
+                 fixture_provenance.append({"predecessor": label, "file": filename,
+@@ -143,7 +187,7 @@
+                     "before_body_sha256": hashlib.sha256(before.encode()).hexdigest(),
+                     "after_body_sha256": hashlib.sha256(after.encode()).hexdigest(),
+                     "changed": before != after})
+-    save("shared-correction-fixture-provenance.json", {
++    save("shared-authoring-guard-fixture-provenance.json" if GUARD_ONLY else "shared-correction-fixture-provenance.json", {
+         "scope": "EXACT_SOURCE_FIXTURE_BODY_PROVENANCE_NOT_ORIGINAL71_EXECUTION",
+         "original_B8_index_sha256": sha(original_index), "withdrawn_index_sha256": sha(PRESERVATION),
+         "comparisons": fixture_provenance})
+@@ -159,9 +203,15 @@
+ save("control.json", {
+     "status": "SOURCE_ADOPTION_ONLY_PENDING_PARENT_REVIEW",
+     "preserved_original_B8_sha256": sha(PRESERVATION), "original_C11": "IMMUTABLE",
+-    "authoring_mode": "EXPLICIT_CORE_CORRECTION" if CORRECTION else "FIRST_SHARED_IMPORT",
++    "authoring_mode": "AUTHORING_GUARD_ONLY" if GUARD_ONLY else (
++        "EXPLICIT_CORE_CORRECTION" if CORRECTION else "FIRST_SHARED_IMPORT"),
+     "supersedes_E_handoff": preserved.get("original_E_handoff") if CORRECTION else None,
+     "withdrawn_B8_completion_sha256": preserved.get("completion_sha256") if CORRECTION else None,
++    "authoring_guard_only": GUARD_ONLY,
++    "authoring_guard_preservation_sha256": GUARD_SHA if GUARD_ONLY else None,
++    "preserved37_control_sha256": guard_history["control.json"]["sha256"] if GUARD_ONLY else None,
++    "preserved37_completion_sha256": guard_history["shared-correction-source-completion.json"]["sha256"] if GUARD_ONLY else None,
++    "intermediate42_preservation_sha256": sha(intermediate_index) if GUARD_FINAL else None,
+     "source_files": 1220, "source_overlay_files": 7,
+     "source_binding": binding["source_sha256"], "coverage_binding": binding["coverage_sha256"],
+     "imports": adoption["imports"], "authority_pins": adoption["authority_pins"],
+--- PRESERVED37/test_shared_binding.py
++++ MAINTAINED_B8/test_shared_binding.py
+@@ -7,6 +7,8 @@
+ import runpy
+ import subprocess
+ import sys
++import stat
++import tempfile
+ import unittest
+ from unittest.mock import patch
+ 
+@@ -97,6 +99,46 @@
+         self.assertLess(text.index("MISSING_REVIEWED_CORE_CORRECTION"), text.index("shutil.copyfile"))
+         self.assertLess(text.index('adoption["supersedes_E_handoff"]'), text.index("shutil.copyfile"))
+ 
++    def test_actual_authoring_guard_refuses_matching_hash_symlink_before_any_write(self):
++        tree = ast.parse((ROOT / "authoring_io.py").read_text())
++        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
++                     and node.name in ("validate_authoring_target", "open_authoring_target")]
++        namespace = {"os": __import__("os"), "stat": stat}
++        exec(compile(ast.Module(body=functions, type_ignores=[]), "actual-authoring-guard", "exec"), namespace)
++        with tempfile.TemporaryDirectory(dir=ROOT.parent) as directory:
++            folder = Path(directory)
++            original = folder / "immutable-original"
++            original.write_bytes(b"exact matching preimage")
++            def identity(path):
++                value = path.stat()
++                return path.read_bytes(), value.st_dev, value.st_ino, value.st_mtime_ns, value.st_ctime_ns
++            before = identity(original)
++            parent = folder / "redirect"
++            parent.symlink_to(folder, target_is_directory=True)
++            with patch.object(namespace["os"], "open", side_effect=AssertionError("NO_OPEN")) as opening, \
++                    patch.object(namespace["os"], "ftruncate", side_effect=AssertionError("NO_TRUNCATE")) as truncating, \
++                    patch("shutil.copyfileobj", side_effect=AssertionError("NO_COPY")) as copying:
++                for surface in ("core.java", "GeneratedRetirementBindings.java", "metadata.json"):
++                    alias = folder / surface
++                    alias.symlink_to(original)
++                    alias_before = alias.lstat()
++                    self.assertEqual(sha(alias), sha(original))
++                    with self.assertRaisesRegex(AssertionError, "AUTHORING_TARGET_NOT_REGULAR"):
++                        namespace["open_authoring_target"](alias)
++                    with self.assertRaisesRegex(AssertionError, "AUTHORING_PARENT_REDIRECT"):
++                        namespace["open_authoring_target"](parent / surface)
++                    alias_after = alias.lstat()
++                    self.assertEqual((alias_before.st_ino, alias_before.st_mtime_ns, alias_before.st_ctime_ns),
++                                     (alias_after.st_ino, alias_after.st_mtime_ns, alias_after.st_ctime_ns))
++                    self.assertEqual(before, identity(original))
++                    self.assertTrue(alias.is_symlink())
++                with self.assertRaisesRegex(AssertionError, "UNREVIEWED_MISSING_AUTHORING_TARGET"):
++                    namespace["open_authoring_target"](folder / "missing")
++                opening.assert_not_called()
++                truncating.assert_not_called()
++                copying.assert_not_called()
++            self.assertEqual(before, identity(original))
++
+ 
+ if __name__ == "__main__":
+     unittest.main(verbosity=2)
+--- PRESERVED37/authoring_io.py
++++ MAINTAINED_B8/authoring_io.py
+@@ -0,0 +1,36 @@
++"""Regular, nonredirected targets for explicitly approved SOURCE authoring only."""
++import os
++import stat
++
++
++def validate_authoring_target(path, allow_missing=False):
++    assert path.parent.resolve(strict=True) == path.parent, "AUTHORING_PARENT_REDIRECT"
++    try:
++        value = path.lstat()
++    except FileNotFoundError:
++        assert allow_missing, "UNREVIEWED_MISSING_AUTHORING_TARGET"
++        return None
++    assert stat.S_ISREG(value.st_mode), "AUTHORING_TARGET_NOT_REGULAR"
++    assert path.resolve(strict=True) == path, "AUTHORING_TARGET_REDIRECT"
++    return value
++
++
++def open_authoring_target(path, allow_missing=False):
++    before = validate_authoring_target(path, allow_missing)
++    flags = os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
++    if before is None:
++        flags |= os.O_CREAT | os.O_EXCL
++    descriptor = os.open(path, flags, 0o600)
++    try:
++        value = os.fstat(descriptor)
++        assert stat.S_ISREG(value.st_mode), "AUTHORING_DESCRIPTOR_NOT_REGULAR"
++        current = validate_authoring_target(path)
++        assert (current.st_dev, current.st_ino) == (value.st_dev, value.st_ino), "AUTHORING_TARGET_REPLACED"
++        if before is not None:
++            assert (before.st_dev, before.st_ino) == (value.st_dev, value.st_ino), "AUTHORING_PREIMAGE_REPLACED"
++        os.ftruncate(descriptor, 0)
++        stream = os.fdopen(descriptor, "wb")
++    except BaseException:
++        os.close(descriptor)
++        raise
++    return stream

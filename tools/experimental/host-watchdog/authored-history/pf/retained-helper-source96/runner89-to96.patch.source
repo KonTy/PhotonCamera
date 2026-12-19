@@ -1,0 +1,178 @@
+--- Source89/runner.py
++++ Source96/runner.py
+@@ -97,6 +97,44 @@
+                 "boot_before_after": worker["boot"]}
+ 
+ 
++class CaptureWriter:
++    def __init__(self, name, fd):
++        self.name = name
++        self.original_fd = fd
++        self.fd = fd
++        self.state = "OPEN"
++        self.close_attempted = False
++        self.error = None
++
++    def close_once(self):
++        if self.state != "OPEN":
++            return
++        fd = self.fd
++        try:
++            require(type(fd) is int and 3 <= fd <= 2147483647, "exact owned outer capture descriptor")
++        except Exception as error:
++            self.fd = None
++            self.state = "OWNERSHIP_AMBIGUOUS"
++            self.error = failure(error)
++            raise
++        self.fd = None
++        self.state = "CLOSE_ATTEMPTED"
++        self.close_attempted = True
++        try:
++            os.close(fd)
++        except Exception as error:
++            self.state = "CLOSE_AMBIGUOUS"
++            self.error = failure(error)
++            raise
++        else:
++            self.state = "CLOSED"
++
++    def record(self):
++        return {"role": "OUTER_OWNED_WRITABLE_CAPTURE", "name": self.name,
++                "original_fd_provenance_only": self.original_fd, "live_fd": self.fd,
++                "state": self.state, "close_attempted": self.close_attempted, "error": self.error}
++
++
+ class Gate:
+     def __init__(self, providers, bus):
+         import socket
+@@ -109,6 +147,10 @@
+         self.release_attempted = False
+         self.closed = False
+         self.handles = []
++        self.launch_parent = None
++        self.launch_pid = None
++        self.launch_wait_exit = None
++        self.launch_retirement = None
+         self.worker = None
+         self.directory = str(providers.sink.directory)
+         try:
+@@ -120,8 +162,8 @@
+                 "boot": providers.qualification["boot"], "directory": self.directory})
+             grant = providers.grant
+             for name in ("launch.stdout", "launch.stderr", "controller.stdout", "controller.stderr"):
+-                self.handles.append(os.open(self.directory + "/" + name,
+-                                           os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
++                self.handles.append(CaptureWriter(name, os.open(
++                    self.directory + "/" + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)))
+             argv = [
+                 grant["systemd_run_executable"]["path"], "--user", "--no-block", "--unit=" + grant["new_unit"],
+                 "--property=Type=exec", "--property=Delegate=yes", "--property=MemoryMax=536870912",
+@@ -139,9 +181,12 @@
+                    "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{providers.qualification['uid']}/bus"}
+             providers.sink.write("actual-launch-arguments.json", {"argv": argv, "environment": env})
+             providers.budget.seconds()
++            self.launch_parent = identity(os.getpid())
+             self.launch = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL,
+-                                           stdout=self.handles[0], stderr=self.handles[1], close_fds=True)
++                                           stdout=self.handles[0].fd, stderr=self.handles[1].fd, close_fds=True)
++            self.launch_pid = self.launch.pid
+             code = self.launch.wait(timeout=providers.budget.seconds())
++            self.launch_wait_exit = code
+             providers.sink.write("actual-launch-exit.json", {"exit": code})
+             require(code == 0, "actual systemd-run launch failure")
+             providers.budget.wait(readers=(self.listener,))
+@@ -175,6 +220,14 @@
+                 self.close_owned()
+             except Exception as error:
+                 errors.append(error)
++            try:
++                providers.sink.write("actual-gate-acquisition-cleanup.json", {
++                    "outer_capture_writers": [handle.record() for handle in self.handles],
++                    "launch_wait_exit": self.launch_wait_exit,
++                    "launcher_retirement": self.launch_retirement,
++                    "unit_writer_retirement": "NOT_QUALIFIED_ON_ACQUISITION_FAILURE"})
++            except Exception as error:
++                errors.append(error)
+             raise ExceptionGroup("held-worker acquisition/owned cleanup; no foreign signal", errors)
+ 
+     def release(self):
+@@ -187,6 +240,37 @@
+         require(not self.release_attempted, "never abort a released/ambiguous payload writer")
+         if self.channel is not None:
+             send_frame(self.channel, {"decision": "ABORT"}, self.providers.budget)
++
++    def close_capture_writers(self):
++        errors = []
++        for handle in self.handles:
++            if handle.state == "OPEN":
++                try:
++                    handle.close_once()
++                except Exception as error:
++                    errors.append(error)
++        unresolved = [handle.record() for handle in self.handles if handle.state != "CLOSED"]
++        if unresolved:
++            errors.append(Refusal("unresolved outer capture writers: " + json.dumps(unresolved)))
++        if errors:
++            raise ExceptionGroup("outer capture writer retirement unresolved; no numeric FD retry", errors)
++
++    def retire_capture_writers(self):
++        self.providers.budget.seconds()
++        require(self.launch is not None and type(self.launch_pid) is int and
++                self.launch.pid == self.launch_pid and type(self.launch_wait_exit) is int and
++                self.launch.returncode == self.launch_wait_exit == self.launch.poll() and
++                identity(os.getpid()) == self.launch_parent, "actual owned launcher wait/reap retirement")
++        self.launch_retirement = {
++            "state": "EXACT_OWN_POPEN_CHILD_WAIT_RETURNED_AND_REAPED",
++            "pid": self.launch_pid, "wait_exit": self.launch_wait_exit, "parent": self.launch_parent,
++            "child_start_ticks": "NOT_OBSERVED_NOT_INFERRED",
++            "proof_kind": "owned child creation plus actual wait/reap, not unit or PID-absence inference"}
++        self.close_capture_writers()
++        require(len(self.handles) == 4 and all(handle.state == "CLOSED" and handle.fd is None
++                for handle in self.handles), "all four outer write capabilities retired before sealing")
++        return {"outer_capture_writers": [handle.record() for handle in self.handles],
++                "launcher_retirement": self.launch_retirement}
+ 
+     def close_owned(self):
+         require(not self.closed, "one owned gate close")
+@@ -198,11 +282,10 @@
+                     obj.close()
+                 except Exception as error:
+                     errors.append(error)
+-        for fd in self.handles:
+-            try:
+-                os.close(fd)
+-            except Exception as error:
+-                errors.append(error)
++        try:
++            self.close_capture_writers()
++        except Exception as error:
++            errors.append(error)
+         if errors:
+             raise ExceptionGroup("own gate descriptor cleanup", errors)
+ 
+@@ -284,6 +367,8 @@
+                 v["ActiveState"] == "inactive" and v["SubState"] == "dead" and
+                 v["MainPID"] == v["ControlPID"] == 0, "same InvocationID/path inactive/dead MainPID0 ControlPID0")
+         absence = providers.retirement(before, gate.worker)
++        phase = "outer_capture_writer_and_launcher_retirement"
++        writer_retirement = gate.retire_capture_writers()
+         result_path = str(directory / "worker-result.json")
+         s = os.lstat(result_path)
+         require(s.st_size <= 16777216 and stat.S_IMODE(s.st_mode) == 0o400, "sealed actual worker result")
+@@ -312,6 +397,7 @@
+         report["retirement_record"] = sink.write("retirement-while-ref-held.json", {
+             "before": before, "after": after, "independent_absence": absence, "worker": gate.worker,
+             "outcomes": outcomes, "actual_controller_launch_captures": actual_captures,
++            "outer_writer_and_launcher_retirement": writer_retirement,
+             "outer": bus.outer, "client": bus.client, "manager": bus.owner})
+         bus.check()
+         report["observer"] = "RETIREMENT_CAPTURED"
+@@ -342,6 +428,8 @@
+                 report["secondary"].append({"phase": "close_own_bus_once", **failure(error)})
+         report["reference_pending"] = ref_pending
+         report["payload_release_attempted"] = gate.release_attempted if gate is not None else None
++        report["outer_capture_writers"] = [handle.record() for handle in gate.handles] if gate is not None else None
++        report["launcher_retirement"] = gate.launch_retirement if gate is not None else None
+         if report["primary"] or report["secondary"] or ref_pending:
+             report["observer"] = "REFUSED_OR_FAILED"
+         sink.write("observer-result.json", report)

@@ -1,0 +1,340 @@
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+OUT = pathlib.Path(__file__).parent
+SERIAL = "3B164H00N0900000"
+PACKAGE = "com.particlesdevs.photoncamera"
+ADB = ["adb", "-s", SERIAL]
+APK = pathlib.Path("@PHOTON_CAMERA_ROOT@/app/build/outputs/apk/debug/PhotonCamera-0.9727235-debug.apk")
+EXPECTED = "057e29ad6567c19cdfcdc9b08eb097b41e0f90c5f42463d0f81152010182ffa4"
+BACKUP = pathlib.Path("@PRESERVED_ROOT@/PhotonCamera/device-data-27235-preinstall/manifest.json")
+revision = sys.argv[1] if len(sys.argv) == 2 else ""
+assert len(sys.argv) in (1, 2) and revision in {"", "lifecycle01", "lifecycle02", "candidate01", "clock01", "clock02", "fd01", "p21001", "p21002", "p21003"}
+overlap_revision = revision == "p21003"
+pbo_revision = revision in {"p21002", "p21003"}
+p210_revision = revision in {"p21001", "p21002", "p21003"}
+fd_revision = revision in {"fd01", "p21001", "p21002", "p21003"}
+saf_revision = revision in {"clock02", "fd01", "p21001", "p21002", "p21003"}
+clock_revision = revision in {"clock01", "clock02", "fd01", "p21001", "p21002", "p21003"}
+candidate_revision = revision in {"candidate01", "clock01", "clock02", "fd01", "p21001", "p21002", "p21003"}
+second_revision = revision in {"lifecycle02", "candidate01", "clock01", "clock02", "fd01", "p21001", "p21002", "p21003"}
+prefix = "camera-27235" + ("-" + revision if revision else "")
+inspection_path = OUT / (prefix + "-apk-inspection.json")
+if revision:
+    EXPECTED = json.loads(inspection_path.read_bytes())["sha256"]
+    assert re.fullmatch(r"[a-f0-9]{64}", EXPECTED)
+    assert EXPECTED != "057e29ad6567c19cdfcdc9b08eb097b41e0f90c5f42463d0f81152010182ffa4"
+    BACKUP = pathlib.Path("@PRESERVED_ROOT@/PhotonCamera") / (
+        "device-data-27235-p21002-handback" if overlap_revision
+        else "device-data-27235-p21001-handback" if pbo_revision
+        else "device-data-27235-fd01-handback" if p210_revision
+        else "device-data-27235-clock02-handback" if fd_revision
+        else "device-data-27235-clock01-failednormal-handback" if saf_revision
+        else "device-data-27235-postprofile01" if clock_revision
+        else "device-data-20261110-retire01-postimport" if second_revision
+        else "device-data-27235-postapv") / "manifest.json"
+    if second_revision:
+        assert EXPECTED != "52e337a3d73dd833164edb0ceef0a21d1d0d26edad5256a08f6ff9c1d58854e6"
+
+
+def run(*args, timeout=30):
+    return subprocess.check_output(ADB + list(args), timeout=timeout).decode("utf-8", "strict")
+
+
+def identity():
+    text = run("shell", "dumpsys", "package", PACKAGE)
+    uid = re.findall(r"^\s*appId=(\d+)\s*$", text, re.M)
+    version = re.findall(r"\bversionCode=(\d+)", text)
+    assert len(uid) == len(version) == 1
+    package_uids = re.findall(
+        r"^package:" + re.escape(PACKAGE) + r" uid:(\d+)$",
+        run("shell", "cmd", "package", "list", "packages", "-U", PACKAGE), re.M)
+    assert package_uids == uid
+    grants = sorted(re.findall(
+        r"^\s+(android\.permission\.[\w.]+): granted=(true|false), flags=\[([^\]]*)\]",
+        text, re.M))
+    assert len(grants) == 6
+    return {"uid": int(uid[0]), "version": int(version[0]), "grants": grants}
+
+
+def idle():
+    assert run("shell", "getprop", "ro.serialno").strip() == SERIAL
+    assert run("shell", "getprop", "ro.product.model").strip() == "PMA110"
+    camera = run("shell", "dumpsys", "media.camera").split("== Camera service events log")[0]
+    assert "Active Camera Clients:\n[]" in camera
+    audio = run("shell", "dumpsys", "media.audio_policy")
+    assert re.search(r"^\s*Inputs \(0\):\s*$", audio, re.M)
+    calls = re.findall(r"mCallState=(\d+)", run("shell", "dumpsys", "telephony.registry"))
+    assert calls and set(calls) == {"0"}
+    processes = run("shell", "ps", "-A", "-o", "PID,NAME,ARGS")
+    writers = [line for line in processes.splitlines()
+               if any(word in line.lower()
+                      for word in ("photoncamera", "photon", "screenrecord", "ffmpeg"))]
+    assert not writers, writers
+    return {"cameraEmpty": True, "audioInputs": 0, "calls": calls, "writerProcesses": writers}
+
+
+def installed():
+    return json.loads(subprocess.check_output(
+        [sys.executable, str(OUT / "inspect-camera.py"), PACKAGE, "--signer-only"], timeout=120))
+
+
+def save(name, value):
+    with (OUT / name).open("x") as stream:
+        json.dump(value, stream, indent=2)
+        stream.write("\n")
+
+
+assert hashlib.sha256(APK.read_bytes()).hexdigest() == EXPECTED
+assert json.loads(inspection_path.read_bytes())["sha256"] == EXPECTED
+backup = json.loads(BACKUP.read_bytes())
+assert len(backup["records"]) == (442 if overlap_revision else 430 if pbo_revision else 418 if p210_revision else 410 if fd_revision else 402 if saf_revision else 399 if clock_revision else 390 if second_revision else 373 if revision else 364)
+assert backup["readback_and_device_bookends_verified"]
+inspection_stage = "64" if overlap_revision else "60" if pbo_revision else "57" if p210_revision else "53" if fd_revision else "51" if saf_revision else "50" if clock_revision else "46" if candidate_revision else "43" if second_revision else "41" if revision else "38"
+inspection_handback = json.loads((OUT / ("apv-helper-compile-" + inspection_stage + "-handback.json")).read_bytes())
+assert inspection_handback["qualified"] and inspection_handback["fullOwnedRetirementConfirmed"]
+assert all(inspection_handback["inputSourceHashMatches"].values())
+if revision:
+    package_stage, test_stage, test_count = ("42", "42", 990) if second_revision else ("36", "40", 988)
+    if candidate_revision:
+        package_stage = "44"
+    upstream_stems = ("native-build-57", "native-build-56", "apv-helper-compile-63") if overlap_revision else ("native-build-55", "native-build-54") if pbo_revision else ("native-build-52",) if p210_revision else ("native-build-50", "native-build-49") if fd_revision else (
+        ("native-build-48", "native-build-47") if saf_revision else (
+        ("native-build-46", "native-build-45") if clock_revision else (
+        ("native-build-44", "native-build-43") if candidate_revision else (
+        "native-build-" + package_stage, "apv-helper-compile-" + test_stage)
+    )))
+    for stem in upstream_stems:
+        handback = json.loads((OUT / (stem + "-handback.json")).read_bytes())
+        assert handback["qualified"] and handback["fullOwnedRetirementConfirmed"]
+        assert all(handback["inputSourceHashMatches"].values())
+    if clock_revision:
+        pins = {
+            "apv-helper-controller-215.json": "920880841f4794a3ba469a09f6bea38db149a59804e8af2254450d55fb4424e8",
+            "native-build-controller-214.json": "daeb40ecf98e077ee47758f8dba0b83668cddd43c0bdb530ca44b412caa3b3c6",
+            "native-build-controller-213.json": "9c3f98526bbcd0afacd0aff89938841f7068584bf4b9986aa4397bdc8949cc1c",
+            "native-build-46-handback.json": "47ea8ce937472b2bc2a2bf11e599051436ca5aede14f2440ff84c039be2b9b78",
+            "native-build-45-handback.json": "73de193fa8eaa39c87f8c9d8a5514b4963f5e336293d732ab50c550fabc4cc06",
+            "camera-package214-independent-handback.json": "a6d420282a07d847d0dd0c601634e40b6aa86abf00e5c0caed1be5534737d2c8",
+            "camera-package214-native-metadata-reconciliation.json": "1f2b50f1cdb707beb4ae62e5c2ea6d5d8cd57039f9336b244821458da9e3363e",
+            "camera-inspector215-independent-handback.json": "d08645712cdc7f41eb0848cb585c3d590c150761d0f431ee5414dc68f7adf8e0",
+        }
+        if saf_revision:
+            pins = {
+                "native-build-controller-217.json": "a69c50d2c739cc742cf2c0565d6937c8f9bdddeded353d45ea153546d9111f5d",
+                "native-build-controller-216.json": "f8c4f9e990d861c9cc1f3a1d49b775a4187c99ad02e9bd6f3bdb493c6e284fe6",
+                "native-build-48-handback.json": "73e21e220ce075567ce68518d6118ea49282c15a8a3e572bc7c84e6f5491233c",
+                "native-build-47-handback.json": "5d22a0ad182cd87574f288b52085ce4a4e3459cb9ce331749efc29fe93f829d7",
+                "camera-package217-independent-handback.json": "e922ef23448ae573b797daf57de700fa7962bdbbe79c9de7d1d9b08ce1fd245b",
+                "camera-package214-independent-handback.json": "a6d420282a07d847d0dd0c601634e40b6aa86abf00e5c0caed1be5534737d2c8",
+                "camera-package214-native-metadata-reconciliation.json": "1f2b50f1cdb707beb4ae62e5c2ea6d5d8cd57039f9336b244821458da9e3363e",
+            }
+        if fd_revision:
+            pins = {
+                "native-build-controller-221.json": "4fb9a58cc3337778375d161420e2983d57d847d670c4dc20d314f4446ae10ed8",
+                "native-build-controller-220.json": "1e328e7ce80c200f44bb73eb9d3d537b6725ab9c97a47feb6aafc58ee6f23d89",
+                "native-build-50-handback.json": "abe90b9f561bcd601e2e344a0a792ac293119ed208c1142b8ba1cf72be4034df",
+                "native-build-49-handback.json": "f2dd58be558b0ae3389469c8bd162a126dbbc8f8602bc043547fe225a3dd3d17",
+                "camera-package221-independent-handback.json": "932b3474be85469d88a9fc0f2320763cf910dbf193bf2e46a7efae824003cd12",
+                "camera-package214-independent-handback.json": "a6d420282a07d847d0dd0c601634e40b6aa86abf00e5c0caed1be5534737d2c8",
+                "camera-package214-native-metadata-reconciliation.json": "1f2b50f1cdb707beb4ae62e5c2ea6d5d8cd57039f9336b244821458da9e3363e",
+            }
+        if p210_revision:
+            pins.update({
+                "apv-helper-controller-228.json": "796c6440f74c466168ffe102d2ad29ebeba0791bad8853f12ee2ec691da86260",
+                "apv-helper-compile-57-handback.json": "8f1bbbadddfd3806791301b94592e8c85c3025149cd4511a457e9658112cdbfe",
+                "camera-inspector228-independent-handback.json": "6af97ab3d05dca7829af0ce1065744bd9e2def152d6beb0f1e92f14a986f00dc",
+                "camera-27235-p21001-apk-inspection.json": "6e3852d97bd4423bb8c5267a3b104aea366f1deae8ecb6270449a88cd114020b",
+                "native-build-controller-226.json": "bd3909864312b9a93a0b8d76dcb5955dc41bf680ff758ec4a65df1c24645a7e6",
+                "native-build-52-handback.json": "acafcd2d199f3ba8821c285f4bdfe011f7de80368a8bdeb2fac6580733f3bafe",
+                "camera-package226-independent-handback.json": "a4b95162926310fc70d39ebaf52bf9c76463ea9b5daf2884c7a0d99b59f5306c",
+                "native-build-controller-225.json": "e931d6c41ade8e62d0a20a5b1d0e17f1e225acbeaeafde56d9f8e4cbdf827910",
+                "native-build-51.json": "4bd5b681c8bb53874494506e8b14a985d66821e7d1479462bf1245e074a7985b",
+                "native-build-51.completion.json": "0f9e2d9ea1907e7778fdf13ebc09e47536b054fa5ff9b64a6553227f657aa592",
+                "native-build-51.actual.stdout": "febbafdc484e10dc46013bb6a6ba0518db89e45501883a08826d8da396e881ba",
+                "native-build-51-handback.json": "3c194f71613a3856b970894142b7f93cf26892afae83e2495fe78b18b8c016d9",
+                "camera-compile225-independent-handback.json": "98a7981552c4a9bbf0a65b37905083102b9080dc060eb57ad771d948b16324b2",
+                "camera-compile225-finalization-line-reconciliation.json": "c5dac9f49db3a691ce21f20a020446d072da4a7e2796165c4db563deab3ea8d1"})
+        if pbo_revision:
+            pins.update({
+                "apv-helper-controller-236.json": "f00d6bf4de56f25ec995dc039ea27bf35327cd288ddd341a6690f11ef7c686e9",
+                "apv-helper-compile-60-handback.json": "6bb734dc5f500e27fb31e5646fe7b8a4218327742258f68ad2e8852a33e25c44",
+                "camera-inspector236-independent-handback.json": "49176182847a5b11fa97c5fa5607baed12af3e1bd5897c5468302b871a0eb63e",
+                "camera-27235-p21002-apk-inspection.json": "80f5b5b1a1462cd50d8711f6a76941f79bb9af599cbe00df63af74a4bfcec08d",
+                "native-build-controller-234.json": "1a3d914311f5b3306774829c28b4e5ed01a24e1587858a6e5ce160e4c73c0578",
+                "native-build-55-handback.json": "4abdc1e6e382469f873be4f00170657cd9300849614462fbc72a618b7431e2d0",
+                "camera-package234-independent-handback.json": "7f2be2692401c2b6991eca3159315f0c53c631496095b96b1d1670df41e8c6c0",
+                "native-build-controller-232.json": "573ecc54bb17591ddd66778a4423ec6ba770b824a68d35886467aef94e66620e",
+                "native-build-54-handback.json": "55a3fb9207cb0d5f5e00ead37b7e702b8c93c8402df7810393ceb481170fae8b",
+                "camera-compile232-independent-handback.json": "20b3ee89836f662f8192a5c825e4d06099c5de0e0b4eefffd1cdeb36f5fe5556"})
+        if overlap_revision:
+            pins.update({
+                "apv-helper-controller-244.json": "426cfe1f1d1cc0a136394007eec4d30cb9292427abf5ac194c04e595f2e3fd9a",
+                "apv-helper-compile-64-handback.json": "4077f6c1fb8f74d97883b9f1d98c2abfacd66e0431468e4429325d1879456146",
+                "camera-inspector244-independent-handback.json": "5e58b92954b747a4f6f9ad62e11a8b0d07eab2a7147bff592bd15f4690be1564",
+                "camera-27235-p21003-apk-inspection.json": "fae5cc0c6fe7806ef9b1654d0baa83ed6d2dd5042fc0659c9018db02f8beda4a",
+                "native-build-controller-243.json": "3fe9a99672c7e8b17f286385edc5ebd623d15ec8a77f36c256f185067a2b8d0f",
+                "native-build-57-handback.json": "3b2489b37483c77b88312d4c70248926f2e4dda9c6f64c37c2b0a6bc1e274d86",
+                "camera-package243-independent-handback.json": "b2ed7a4ed9e8b2b4c9cc8fdd9dfb119555c4ca51051f81a2366375205d4d06a8",
+                "native-build-controller-241.json": "a4b004da8a6f4cea04f04be57fa3aaee615c9cf9f823e3a0246c1989bf553922",
+                "native-build-56-handback.json": "353dd11abe053718e7f9a5637be0d515b25558ff3224b5595e63d0b75aaef6bb",
+                "camera-compile241-independent-handback.json": "12013ffd882eb51be0e79fca49e1410ba25ed57a3a33e0092618606d0478d750",
+                "apv-helper-controller-242.json": "0e9223fae67872e6a4f000a13b06591d4070f028d3d70b5397e28ccb6ced66d2",
+                "apv-helper-compile-63-handback.json": "9abd37c5bb5ed5fa81f237c14d4e9ea78f23ef29805fe59c3badcc58051d7e4c",
+                "camera-boundary242-independent-handback.json": "d23467ceed881cfe933d4b00466c166e09b606bb67ffd2e085e263029e7a314b",
+                "camera-boundary242-result.json": "3f2a17e46266fb9fa2717e6580a2b8ce9f0d797a740cde8d3be10355575c80f2",
+                "apv-helper-compile-63/junit.txt": "6751c5649ae40c172498c6cff0bd5b674fef424022f14250454882fd19875d49",
+                "camera-p21002-handback01.json": "eac586c9a18d64687e0a9e1dd9addd5080db0de780df74e3c33d0561176c168b"})
+        for name, digest in pins.items():
+            assert hashlib.sha256((OUT / name).read_bytes()).hexdigest() == digest, name
+        assert EXPECTED == (
+            "4ac23c8d90dcaa5b9b2d148e3a0f2c3faed536ed4d616e3249d1208a7617da4c" if overlap_revision else
+            "323ff5c4f18537df980978baad3a15386e8e26562804c4ed6ce7d334539dd40d" if pbo_revision else
+            "f7b9034845a926582f66fea6b17443ffcc05a5450ed2f35fb2abacda98bf08b0" if p210_revision else
+            "0123232789d9af7ae036f3a86d197c8a36559e543b2b62eb480acf63afb91e0a" if fd_revision else
+            "6460e088d1a4afd4954d941eb7fe9d931944f4c49b5df4c97ae27cdf6032b7c8" if saf_revision
+            else "b387b55bd39a455776b6a48708740512f26a83bd298e3de9e94eb426c38cb135")
+        assert hashlib.sha256(BACKUP.read_bytes()).hexdigest() == (
+            "ca4dac385e36d057a4fd1ce0efb2bee13a05d71c465d8e5d8f8e9cad00bb01db" if overlap_revision else
+            "84f37163221c681f4e3bc0609dd3a3ac329570a749ac56408b87587559a4ef89" if pbo_revision else
+            "a146170b01926f43b9b2d582fa1c53425de152debb19ebd7e336c5773d98d0e8" if p210_revision else
+            "bd11c924002b5c31aabe837854820d249f3fa89af743293313c5335826c2198e" if fd_revision else
+            "b0806c5b71745d2489e02af91010c4d53010b0bc63c9a502925cd846640b826d" if saf_revision
+            else "4bcbbba2e46ab52a7b68ed804794b23eba822165773d8ee3584457f1ff37d469")
+        for name in ("camera-package214-independent-handback.json",
+                     "camera-package214-native-metadata-reconciliation.json"):
+            assert json.loads((OUT / name).read_bytes())["qualified"] is False
+        inspector_name = "apv-helper-controller-244.json" if overlap_revision else "apv-helper-controller-236.json" if pbo_revision else "apv-helper-controller-228.json" if p210_revision else "apv-helper-controller-222.json" if fd_revision else "apv-helper-controller-218.json" if saf_revision else "apv-helper-controller-215.json"
+        inspector_raw = (OUT / inspector_name).read_bytes()
+        independent = json.loads((OUT / (
+            "camera-inspector244-independent-handback.json" if overlap_revision else
+            "camera-inspector236-independent-handback.json" if pbo_revision else
+            "camera-inspector228-independent-handback.json" if p210_revision else
+            "camera-inspector222-independent-handback.json" if fd_revision else
+            "camera-inspector218-independent-handback.json" if saf_revision
+            else "camera-inspector215-independent-handback.json")).read_bytes())
+        assert independent["qualified"] and independent["fullOwnedRetirementConfirmed"]
+        if p210_revision:
+            assert independent["completeInspectionQualified"] is True
+            assert json.loads((OUT / "native-build-51-handback.json").read_bytes())["qualified"] is False
+            assert json.loads((OUT / "camera-compile225-independent-handback.json").read_bytes())["runtimeQualified"] is False
+            reconciliation = json.loads((OUT / "camera-compile225-finalization-line-reconciliation.json").read_bytes())
+            assert reconciliation["existingFrozenVerifierWithActualOriginalEmittedLineQualified"] is True
+            assert reconciliation["overallQualificationNotPromoted"] is True
+            disposition = json.loads((OUT / "native-build-controller-226.json").read_bytes())[
+                "frozenInputs"]["plan"]["compileInputDisposition"]
+            assert disposition["acceptedForFutureCompileInputOnly"] is True
+            assert disposition["originalStrictQualified"] is False
+            assert disposition["originalIndependentQualified"] is False
+        if pbo_revision:
+            report = json.loads(inspection_path.read_bytes())
+            assert (report["revision"], report["qualifiedPackage"], report["acceptedCompileInput"]) == (
+                ("p21003", "native-build-57", "native-build-56") if overlap_revision
+                else ("p21002", "native-build-55", "native-build-54"))
+            for name in ("camera-package234-independent-handback.json",
+                         "camera-compile232-independent-handback.json"):
+                assert json.loads((OUT / name).read_bytes())["qualified"] is True
+        if overlap_revision:
+            assert report["qualifiedBoundaryTests"] == "apv-helper-compile-63"
+            for name, field in (
+                    ("camera-compile241-independent-handback.json", "completeCompileQualified"),
+                    ("camera-package243-independent-handback.json", "completePackageQualified"),
+                    ("camera-boundary242-independent-handback.json", "completeBoundaryTestsQualified")):
+                assert json.loads((OUT / name).read_bytes())[field] is True
+            boundary = json.loads((OUT / "camera-boundary242-result.json").read_bytes())
+            assert boundary["completedTestCount"] == boundary["expectedTestCount"] == 82
+        inspector = json.loads(inspector_raw)
+        assert inspection_handback["controllerArtifactSha256"] == hashlib.sha256(inspector_raw).hexdigest()
+        assert independent["controllerArtifactSha256"] == inspection_handback["controllerArtifactSha256"]
+        assert inspector["frozenInputs"]["plan"]["sourceFreeze"][str(APK)] == EXPECTED
+        assert inspector["candidateOnly"] is True and inspector["functionalAcceptanceQualified"] is False
+        root = pathlib.Path("@PHOTON_CAMERA_ROOT@")
+        product_inputs = {
+            **inspector["frozenInputs"]["plan"]["sourceFreeze"],
+            **inspector["frozenInputs"]["plan"]["dirtySourceBookends"],
+        }
+        for name, digest in product_inputs.items():
+            path = root / name
+            if path.is_relative_to(root) and path not in {
+                    root / "README.md", root / "docs/CAMERA_HANDOFF.md", root / "docs/CAMERA_BACKLOG.md"}:
+                assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, name
+        assert json.loads(inspection_path.read_bytes())["zipCRC"] is True
+        assert json.loads(inspection_path.read_bytes())["nativeSourceMergedStrippedProofs"] == 15
+    elif candidate_revision:
+        candidate_raw = (OUT / "native-build-controller-207.json").read_bytes()
+        candidate = json.loads(candidate_raw)
+        candidate_handback = json.loads((OUT / "native-build-44-handback.json").read_bytes())
+        assert candidate_handback["controllerArtifactSha256"] == hashlib.sha256(candidate_raw).hexdigest()
+        inspector_raw = (OUT / "apv-helper-controller-208.json").read_bytes()
+        inspector = json.loads(inspector_raw)
+        assert inspection_handback["controllerArtifactSha256"] == hashlib.sha256(inspector_raw).hexdigest()
+        assert inspector["frozenInputs"]["plan"]["sourceFreeze"][str(APK)] == EXPECTED
+        assert inspector["frozenInputs"]["plan"]["sourceFreeze"][str(OUT / "native-build-controller-207.json")] == (
+            hashlib.sha256(candidate_raw).hexdigest())
+        assert candidate["candidateOnly"] is True and candidate["functionalAcceptanceQualified"] is False
+        assert candidate["frozenInputs"]["plan"]["candidateOnly"] is True
+        assert candidate["frozenInputs"]["plan"]["functionalAcceptanceQualified"] is False
+        assert hashlib.sha256((OUT / "native-build-43-handback.json").read_bytes()).hexdigest() == (
+            "83fd02bd646dad4eccdf2f6b06633527307412de1d839da73d47431c0a4c35d2")
+        for path in (pathlib.Path(__file__), OUT / "exercise-camera-apv.py"):
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == (
+                candidate["frozenInputs"]["plan"]["sourceFreeze"][str(path)])
+    else:
+        assert re.search(r"^OK \(" + str(test_count) + r" tests\)$",
+                         (OUT / ("apv-helper-compile-" + test_stage) / "junit.txt").read_text(), re.M)
+assert not (OUT / (prefix + "-install-raw.json")).exists(), "Install already attempted; inspect retained evidence"
+initial = identity()
+assert initial["uid"] == 10194 and initial["version"] == (27235 if revision else 27234)
+pre = idle()
+old = installed()
+assert old["installed_apk_sha256"] == (
+    "323ff5c4f18537df980978baad3a15386e8e26562804c4ed6ce7d334539dd40d" if overlap_revision else
+    "f7b9034845a926582f66fea6b17443ffcc05a5450ed2f35fb2abacda98bf08b0" if pbo_revision else
+    "0123232789d9af7ae036f3a86d197c8a36559e543b2b62eb480acf63afb91e0a" if p210_revision else
+    "6460e088d1a4afd4954d941eb7fe9d931944f4c49b5df4c97ae27cdf6032b7c8" if fd_revision else
+    "b387b55bd39a455776b6a48708740512f26a83bd298e3de9e94eb426c38cb135" if saf_revision else
+    "b3ad62616ce801cdf4723117d822a02b954950a3624bf773ac157f2f50959a5b" if clock_revision else
+    "52e337a3d73dd833164edb0ceef0a21d1d0d26edad5256a08f6ff9c1d58854e6" if second_revision else
+    "057e29ad6567c19cdfcdc9b08eb097b41e0f90c5f42463d0f81152010182ffa4" if revision
+    else "4b5b51fa0dff555679443b3c828bc076ca39e90bf935a67166842aa781ab65e8")
+assert old["installed_signer_sha256"] == [
+    "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956"]
+save(prefix + "-preinstall-identity.json", {
+    "identity": initial, "installedSha256": old["installed_apk_sha256"],
+    "idle": pre, "preservedManifest": str(BACKUP),
+    "deliverySourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "exerciseSourceSha256": hashlib.sha256((OUT / "exercise-camera-apv.py").read_bytes()).hexdigest()})
+idle()
+if revision:
+    subprocess.run([sys.executable, str(OUT / "preserve-camera-data.py"), "--verify",
+                    "--destination", str(BACKUP.parent)], check=True, timeout=180)
+command = ADB + ["install", "-r", str(APK)]
+result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+record = {"serial": SERIAL, "package": PACKAGE, "command": command,
+          "actualExit": result.returncode, "stdout": result.stdout, "stderr": result.stderr,
+          "dataReset": False}
+if candidate_revision:
+    record.update(candidateOnly=True, functionalAcceptanceQualified=False,
+                  realDeviceQualificationPending=True)
+save(prefix + "-install-raw.json", record)
+assert result.returncode == 0 and re.search(r"^Success\s*$", result.stdout, re.M), record
+final = identity()
+assert final["version"] == 27235 and final["uid"] == initial["uid"]
+assert final["grants"] == initial["grants"]
+readback = installed()
+assert readback["installed_apk_sha256"] == EXPECTED
+assert readback["installed_signer_sha256"] == old["installed_signer_sha256"]
+record.update(identityBefore=initial, identityAfter=final, installedSha256=EXPECTED,
+              signerUnchanged=True, idleAfter=idle(), launched=False,
+              dataHashesPostinstallPending=True)
+if revision:
+    subprocess.run([sys.executable, str(OUT / "preserve-camera-data.py"), "--verify",
+                    "--destination", str(BACKUP.parent)], check=True, timeout=180)
+    record.update(dataHashesPostinstallPending=False, dataHashesPostinstallVerified=True,
+                  revision=revision)
+save(prefix + "-install.json", record)
+print("Installed " + prefix + " in place; exact APK readback, original signer, UID10194 and grants unchanged.")

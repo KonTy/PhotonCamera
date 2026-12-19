@@ -1,0 +1,83 @@
+--- frozen-startup01/control.py
++++ private-startup02/control.py
+@@ -419,10 +419,10 @@
+                    "-p", "AllowedCPUs=0,1", "-p", "CPUAffinity=0 1", "-p", "Nice=19",
+                    "-p", "TasksMax=256", "-p", "RuntimeMaxSec=" + str(int(remaining(work, 60))),
+                    "-p", "TimeoutStopSec=15", "-p", "SendSIGKILL=yes"]
+-        for name, value in startup_bootstrap.environment({}, "supervise", startup_parent).items():
++        for name, value in startup_bootstrap.environment({}, "supervise", str(startup_parent)).items():
+             command.append("--setenv=" + name + "=" + value)
+         command.extend(["/usr/bin/taskset", "-c", "0,1",
+-                        *startup_bootstrap.command("supervise", startup_parent, [str(work), ACTIVE_BUDGET_SHA])])
++                        *startup_bootstrap.command("supervise", str(startup_parent), [str(work), ACTIVE_BUDGET_SHA])])
+         write(work / "launch-command.json", {"argv": command, "description": description})
+         with (work / "controller.log").open("xb") as log:
+             pre_popen(work, 60)
+--- frozen-startup01/job.py
++++ private-startup02/job.py
+@@ -188,7 +188,7 @@
+     return ["/usr/bin/bwrap", "--die-with-parent", "--ro-bind", "/", "/",
+             "--bind", str(work), str(work), "--ro-bind", str(work / "source"),
+             str(work / "source"), "--dev", "/dev", "--chdir", str(work / "source"), "--",
+-            *startup_bootstrap.command("nested_launch", work / "python-startup",
++            *startup_bootstrap.command("nested_launch", str(work / "python-startup"),
+                                        [str(work), "--", *argv,
+                                         "--project-cache-dir", str(work / "project-cache")])]
+ 
+@@ -341,7 +341,7 @@
+         "PHOTON_DISCOVERY_WORK": str(work), "PHOTON_DISCOVERY_PACKET": str(control.BASE),
+         "PHOTON_DISCOVERY_TOKEN": owner["budget_sha256"],
+     }
+-    environment = startup_bootstrap.environment(environment, "nested_launch", work / "python-startup")
++    environment = startup_bootstrap.environment(environment, "nested_launch", str(work / "python-startup"))
+     command = gradle_command(work, plan)
+     write(work / "exact-gradle-command.json", {"argv": command, "environment": environment})
+     write(work / "pre-gradle-mounts.json", {"mountinfo": Path("/proc/self/mountinfo").read_text(),
+--- frozen-startup01/startup_bootstrap.py
++++ private-startup02/startup_bootstrap.py
+@@ -104,6 +104,8 @@
+ 
+ 
+ def validate_prefix(context):
++    require(type(sys.pycache_prefix) is str and type(context["prefix"]) is str,
++            "STARTUP_CURRENT_AND_CONFIGURED_PREFIX_MUST_BE_EXACT_STR")
+     require(sys.flags.no_site == 1 and sys.flags.isolated == 1 and sys.flags.ignore_environment == 1 and
+             sys.dont_write_bytecode is True and
+             sys.pycache_prefix == context["prefix"] and
+@@ -122,7 +124,7 @@
+     context = sys._photon_startup_isolation
+     validate_prefix(context)
+     result = dict(environment)
+-    result.update(PYTHONPYCACHEPREFIX=absolute_path(str(parent)) + "/" + role,
++    result.update(PYTHONPYCACHEPREFIX=absolute_path(parent) + "/" + role,
+                   PYTHONDONTWRITEBYTECODE="1",
+                   PHOTON_STARTUP_MANIFEST_SHA256=context["manifest_sha256"])
+     return result
+@@ -131,9 +133,9 @@
+ def command(role, parent, argv):
+     require(role in ROLES, "STARTUP_UNKNOWN_CHILD_ROLE")
+     base = __file__.rsplit("/", 1)[0]
+-    return ["/usr/bin/python3", "-I", "-S", "-B", "-X", "pycache_prefix=" + absolute_path(str(parent)) + "/" + role,
++    return ["/usr/bin/python3", "-I", "-S", "-B", "-X", "pycache_prefix=" + absolute_path(parent) + "/" + role,
+             base + "/startup_bootstrap.py",
+-            role, absolute_path(str(parent)), str(posix.getuid()), "--", *argv]
++            role, absolute_path(parent), str(posix.getuid()), "--", *argv]
+ 
+ 
+ def captured_file(path, maximum):
+--- frozen-startup01/supervise.py
++++ private-startup02/supervise.py
+@@ -175,11 +175,11 @@
+         command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--clearenv"])
+         startup_parent = work / "python-startup"
+         environment = startup_bootstrap.environment(
+-            {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, "job", startup_parent)
++            {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, "job", str(startup_parent))
+         for name, value in environment.items():
+             command.extend(["--setenv", name, value])
+         command.extend(["--chdir", str(work),
+-                        *startup_bootstrap.command("job", startup_parent, [release["mode"], str(work)])])
++                        *startup_bootstrap.command("job", str(startup_parent), [release["mode"], str(work)])])
+         write(work / "inner-cage-command.json", {"argv": command, "filesystem_root_bound_readonly": True})
+         with (work / "cage.log").open("xb") as log, (work / "resource-samples.jsonl").open("x") as samples:
+             control.pre_popen(work, 120)

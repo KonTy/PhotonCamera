@@ -1,0 +1,112 @@
+"""Add independently scoped frozen CONTENT provenance, never original filesystem/log qualification."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-current-discovery-source09"
+STAGE = OUT / "stage"
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+CF = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+hp = next(row for row in json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+
+
+def deny(event, args):
+    if event.startswith(("subprocess.", "socket.", "os.spawn", "os.exec")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.forkpty", "os.posix_spawn", "ctypes.dlopen"):
+        raise AssertionError("CONTENT_SOURCE_ACTION_DENIED")
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        name = os.fsdecode(args[0])
+        if name.startswith(("/proc/", "/sys/", "__PRIVATE_HOST_SCRATCH__/", "__PRIVATE_HOME__/Android/Sdk/")) or name.endswith(
+                (".jar", ".class", ".zip", ".apk", ".png", ".jpg", ".jpeg", ".mp4", "events.jsonl")):
+            raise AssertionError("CONTENT_SOURCE_KERNEL_PAYLOAD_OR_LIVE_LOG_DENIED")
+
+
+sys.addaudithook(deny)
+receipt_path = PF / "camera-bridge08-original-control-recovery-01/recovery-receipt01.json"
+review_path = CF / "bridge08-original-control-recovery-source01-review.json"
+receipt_raw, receipt_pin = read(receipt_path)
+review_raw, review_pin = read(review_path)
+assert receipt_pin["sha256"] == "95c56c7673ab42eedf67e16031653eca67817b880e4cf9a4684ad475fcd3b843"
+assert review_pin["sha256"] == "43b7bc2b8963c82f6ff02c75bc69ade7ea7ab7214a625d5c55976b6fc366e3ea"
+receipt, review = json.loads(receipt_raw), json.loads(review_raw)
+assert review["result"] == "PASS_NO_REMAINING_SCOPED_FOUR_RECORD_CONTENT_FINDINGS"
+assert review["recovery_receipt"]["sha256"] == receipt_pin["sha256"]
+source_bytes, recovered_pin = read(Path(receipt["original_control"]["path"]))
+assert recovered_pin == receipt["original_control"] == review["recovered_content"]
+matches = []
+
+
+def find_content(value, path=()):
+    if isinstance(value, str):
+        data = value.encode("utf-8")
+        if len(data) == 7512 and hashlib.sha256(data).hexdigest() == recovered_pin["sha256"]:
+            matches.append(path)
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            if key not in ("detailedContent", "diff"):
+                find_content(child, (*path, key))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            find_content(child, (*path, index))
+
+
+request_raw, request_pin = read(Path(receipt["origin_request"]["path"]))
+result_raw, result_pin = read(Path(receipt["origin_result"]["path"]))
+assert request_pin == receipt["origin_request"] == review["origin_request"]
+assert result_pin == receipt["origin_result"] == review["origin_result"]
+find_content(json.loads(result_raw))
+assert len(matches) == 1, "EXACT_UTF8_CONTENT_ORIGIN_NOT_UNIQUE"
+directory = OUT / "content-provenance-preimages"
+directory.mkdir(mode=0o700)
+records = []
+for index, path in enumerate((receipt_path, review_path, Path(request_pin["path"]), Path(result_pin["path"]), Path(__file__).resolve())):
+    raw, pin = read(path)
+    archive = directory / f"{index:02d}-{path.name}.retained"
+    publish(archive, raw)
+    records.append({**pin, "archive": read(archive)[1]})
+publish(OUT / "content-preservation09.json", (json.dumps({
+    "state": "ADDITIVE_FROZEN_CONTENT_RECORDS_PRESERVED_BEFORE_SUCCESSOR_PROVENANCE_SUPPLEMENT",
+    "records": records, "original_live_log_or_original_filesystem_history_opened": False,
+}, indent=2) + "\n").encode())
+facts = {
+    "state": "EXACT_RETAINED_UTF8_CONTENT_ONLY_NOT_ORIGINAL_FILESYSTEM_OR_LIVE_LOG_QUALIFICATION",
+    "Root_recovery_receipt": receipt_pin, "C_content_review": review_pin,
+    "frozen_request": request_pin, "frozen_result": result_pin,
+    "recovered_current_file": recovered_pin, "UTF8_content_match_path": list(matches[0]),
+    "original_control_filesystem_nine_stats": "UNKNOWN_NOT_RECOVERED",
+    "current_recovery_file_and_retained_copy_nine_stats": "KNOWN_CURRENT_SOURCE_ARTIFACTS_ONLY",
+    "original_live_log_or_ranges_opened_by_P": False,
+    "C_original_live_log_or_ranges_opened": False,
+    "Root_live_log_range_acquisition": "REPORTED_BY_ROOT_NOT_INDEPENDENTLY_REPERFORMED",
+    "scope_of_historical_antecedents_complete": "EXPECTED_SOURCE_CONTENT_SHA_BYTES_ONLY",
+    "source_adoption_input_graph_clock_runtime_capacity_authority": False,
+}
+publish(STAGE / "recovery-content-provenance09.json", (json.dumps(facts, indent=2) + "\n").encode())
+for name in ("predecessor.json", "current-graph-source-contract.json", "recovered-antecedent-source09.json"):
+    path = STAGE / name
+    value = json.loads(read(path)[0])
+    value["recovered_CONTENT_provenance"] = read(STAGE / "recovery-content-provenance09.json")[1]
+    value["original_control_filesystem_nine_stats"] = "UNKNOWN_NOT_RECOVERED"
+    value["historical_antecedents_complete_scope"] = "EXPECTED_SOURCE_CONTENT_SHA_BYTES_ONLY"
+    os.chmod(path, 0o600)
+    with path.open("wb") as stream:
+        stream.write((json.dumps(value, indent=2) + "\n").encode())
+        stream.flush()
+        os.fchmod(stream.fileno(), 0o400)
+        os.fsync(stream.fileno())
+for row in records:
+    assert read(Path(row["path"]))[1] == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+    assert read(Path(row["archive"]["path"]))[1] == row["archive"]
+print(json.dumps({"content_preservation": read(OUT / "content-preservation09.json")[1],
+                  "content_facts": read(STAGE / "recovery-content-provenance09.json")[1]}))

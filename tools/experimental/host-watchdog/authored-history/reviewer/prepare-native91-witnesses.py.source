@@ -1,0 +1,133 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import stat
+import sys
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+with open(C + "watchdog05-reader.py") as stream:
+    own_reader = stream.read(65536)
+exec(compile(ast.parse(own_reader), "<RETAINED_OWN_READER_DEFINITIONS>", "exec", dont_inherit=True), globals())
+scope_pin = {"path": R + "cooperative-concrete-allocator-loader-source-scope91.json",
+             "sha256": "27b4fbc8b780f60c55dd56f9fcd61de9e4d178cfc0e86c0070a63d4742e8730d",
+             "bytes": 10627, "mode": "0400"}
+first_pin = {"path": C + "native91-FIRST.json",
+             "sha256": "a73060b2720a12fa4d0fbcb153e9348cfd8b734cf6f5a145f5c9ce5f40246aba",
+             "bytes": 14320, "mode": "0400"}
+allowed = {scope_pin["path"], first_pin["path"]}
+source_path = C + "native91-witnesses.c"
+source_fd = os.open(source_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+out = os.open(C + "native91-witness-preparation.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+sys.addaudithook(deny)
+scope, scope_observed = load_scope()
+raw, first_stat = acquire(first_pin)
+first = json.loads(raw)
+assert len(first["pairs"]) == 11 and first["Source_preparation_before_preservation"] == 0
+admit([row for pair in first["pairs"] for row in (pair["original"], pair["archive"])])
+for pair in first["pairs"]:
+    original, before = acquire(pair["original"])
+    archive, _ = acquire(pair["archive"])
+    assert original == archive and before == pair["original_Root_FD9"]
+matrix_pin = scope["FIRST_metadata_reads"][7]
+raw, matrix_stat = acquire(matrix_pin)
+matrix = json.loads(raw)
+old, _ = acquire(scope["FIRST_metadata_reads"][0])
+old_tree = ast.parse(old.decode(), filename="<FROZEN86_METADATA_AST_ONLY>")
+contracts = next(ast.literal_eval(node.value) for node in old_tree.body if isinstance(node, ast.Assign) and
+                 isinstance(node.targets[0], ast.Name) and node.targets[0].id == "_ROW_CONTRACTS")
+exports = ("monotonic_ns", "open_self_thread_pidfd", "get_parent_death_signal", "ns_type",
+           "fstatfs_magic", "pidfd_sigkill", "poll_fds", "socket_pair", "clone_exec_pdeath",
+           "send_packet", "receive_packet")
+dispatches = ("METH_NOARGS", "METH_O", "METH_NOARGS", "METH_O", "METH_O", "METH_O",
+              "METH_VARARGS", "METH_O", "METH_VARARGS", "METH_VARARGS", "METH_VARARGS")
+nodes, rows, witnesses = [], [], []
+tags = {"NoneType": "N91_NONE", "bool": "N91_BOOL", "int": "N91_INT", "float": "N91_FLOAT",
+        "str": "N91_UNICODE", "bytes": "N91_BYTES", "bytearray": "N91_BYTEARRAY",
+        "list": "N91_LIST", "tuple": "N91_TUPLE"}
+def declaration(node, depth):
+    assert type(node) is dict and 0 <= depth <= 8
+    tag = node["builtin"]
+    assert tag in tags
+    value, length, children = 0, 0, []
+    if tag == "NoneType":
+        assert set(node) == {"builtin"}
+    elif tag == "bool":
+        assert set(node) == {"builtin", "value"} and type(node["value"]) is bool
+        value = 1 if node["value"] else 0
+    elif tag == "int":
+        assert set(node) == {"builtin", "decimal"} and node["decimal"] in ("-1", "0", "1", "2", "3", "4", "5")
+        value = {"-1": -1, "0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5}[node["decimal"]]
+    elif tag == "float":
+        assert node == {"builtin": "float", "decimal": "0.0"}
+    elif tag == "str":
+        assert set(node) == {"builtin", "codepoints"} and type(node["codepoints"]) is list and len(node["codepoints"]) <= 1
+        length = len(node["codepoints"])
+        if length:
+            value = node["codepoints"][0]
+            assert type(value) is int and 0 <= value <= 1114111 and not 55296 <= value <= 57343
+    elif tag in ("bytes", "bytearray"):
+        assert set(node) == {"builtin", "hex"} and type(node["hex"]) is str
+        assert len(node["hex"]) <= 194 and len(node["hex"]) % 2 == 0
+        length = len(node["hex"]) // 2
+        assert node["hex"] == "00" * length
+    else:
+        assert set(node) == {"builtin", "items"} and type(node["items"]) is list and len(node["items"]) <= 3
+        children = [declaration(child, depth + 1) for child in node["items"]]
+        length = len(children)
+    index = len(nodes)
+    nodes.append((tags[tag], value, length, children + [0] * (3 - len(children))))
+    return index
+assert len(matrix["vectors"]) == len(contracts) == 37
+for row, contract in zip(matrix["vectors"], contracts):
+    assert contract == (row["id"], row["export"], row["dispatch"], row["arity"], row["expected_exception_class"])
+    assert row["execution"] == "NOT_EXECUTED" and row["actual_result"] is None and row["pass_credit"] == "NONE"
+    assert row["Source"] == scope["FIRST_metadata_reads"][9]
+    assert len(row["arguments"]) == row["arity"] and row["arity"] <= 8
+    assert row["dispatch"] == dispatches[exports.index(row["export"])] and row["dispatch"] != "METH_NOARGS"
+    argument_indices = [declaration(argument, 0) for argument in row["arguments"]]
+    digest = hashlib.sha256(json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                                       allow_nan=False).encode("ascii")).hexdigest()
+    rows.append((row["id"], digest, exports.index(row["export"]), row["arity"], row["dispatch"],
+                 1 if row["expected_exception_class"] == "ValueError" else 0,
+                 argument_indices + [0] * (8 - len(argument_indices))))
+    witnesses.append({"id": row["id"], "whole_row_canonical_sha256": digest,
+                      "argument_indices": argument_indices, "typed_ARGUMENT_DATA": row["arguments"],
+                      "Source": row["Source"], "actual_result": None, "execution": "NOT_EXECUTED"})
+assert len(nodes) + len(rows) == 154
+lines = ['#include "native91-runtime.h"', '',
+         'const char *const n91_exports[11] = {' + ', '.join('"' + name + '"' for name in exports) + '};',
+         'const int n91_dispatch[11] = {' + ', '.join(dispatches) + '};',
+         'const struct N91Node n91_nodes[] = {']
+for tag, value, length, children in nodes:
+    lines.append('    {' + tag + ', ' + str(value) + ', ' + str(length) + ', {' +
+                 ', '.join(str(child) for child in children) + '}},')
+lines += ['};', 'const size_t n91_node_count = sizeof(n91_nodes)/sizeof(n91_nodes[0]);',
+          'const struct N91Row n91_rows[N91_ROWS] = {']
+for identity, digest, export, arity, dispatch, error, arguments in rows:
+    lines.append('    {"' + identity + '", "' + digest + '", ' + str(export) + ', ' + str(arity) +
+                 ', ' + dispatch + ', ' + str(error) + ', {' + ', '.join(str(value) for value in arguments) + '}},')
+lines += ['};', '']
+source = "\n".join(lines).encode("ascii")
+offset = 0
+while offset < len(source):
+    count = os.write(source_fd, source[offset:])
+    assert count > 0
+    offset += count
+os.fsync(source_fd)
+os.close(source_fd)
+source_pin = {"path": source_path, "sha256": hashlib.sha256(source).hexdigest(), "bytes": len(source), "mode": "0400"}
+admit([source_pin])
+current, source_stat = acquire(source_pin)
+assert current == source
+pin = emit(out, C + "native91-witness-preparation.json", {
+    "scope": scope_observed, "FIRST": {"pin": first_pin, "Root_FD9": first_stat},
+    "matrix": {"pin": matrix_pin, "Root_FD9": matrix_stat},
+    "new_witness_Source": {"pin": source_pin, "Root_FD9": source_stat},
+    "nodes": nodes, "row_declarations": rows, "witnesses": witnesses,
+    "unchanged_exact37_metadata_contracts": True, "source_only_nodes_plus_row_frames": 154,
+    "actual_candidate_materialization": 0, "execution": "NOT_EXECUTED", "pass_credit": "NONE",
+    "Source90_or_supplement94_body_read": 0, "reference_expansion": 0})
+os.close(out)
+print(json.dumps(pin, sort_keys=True))

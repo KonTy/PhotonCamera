@@ -1,0 +1,54 @@
+import ast
+import copy
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+ACCEPTED = OUT / "run-camera-inspector261-terminal-operator.py"
+ARTIFACT_SHA = "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c"
+PROOF_SHA = "8a9e692cb7496c25cb28cf3fc950203eea8d506dd55cb39d1d5925ef8aedcc46"
+source = ACCEPTED.read_bytes()
+if hashlib.sha256(source).hexdigest() != "ebfd11092d0840c4e8af704cccdc2179a1ccbba628394c6845eea25a3369608b":
+    raise ValueError("Accepted261 terminal operator changed")
+accepted_source_tree = ast.parse(source)
+assert isinstance(accepted_source_tree.body[-1], ast.If)
+accepted = {"__file__": str(ACCEPTED), "__name__": "__accepted261_terminal_operator_definitions_only__"}
+exec(compile(ast.Module(body=accepted_source_tree.body[:-1], type_ignores=[]),
+             "<accepted261-terminal-support-definitions-only>", "exec"), accepted)
+ADAPTER = accepted["ADAPTER"]
+build_retained_reader = accepted["build_retained_reader"]
+durable_operator_bytes = accepted["durable_operator_bytes"]
+
+
+def bind_candidate_tree(tree):
+    class Bind262(ast.NodeTransformer):
+        def visit_Constant(self, node):
+            names = {
+                "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8": ARTIFACT_SHA,
+                "7c5fc3a4c774c5f1ea391a1d0cc13534e49ab5b7c37cac6bd37bd687bda4e92c": PROOF_SHA,
+            }
+            if isinstance(node.value, str):
+                node.value = names.get(node.value, node.value)
+                for old, new in (
+                    ("apv-helper-controller-261.json", "apv-helper-controller-262.json"),
+                    ("camera-inspector261", "camera-inspector262"),
+                    ("photon-apv-compile-ca36eff3-81.service", "photon-apv-compile-ca36eff3-82.service"),
+                    ("apv-helper-compile-81", "apv-helper-compile-82"),
+                    ("actualCompleteInspection261OperatorResult", "actualCompleteInspection262OperatorResult"),
+                    ("__inspection261", "__inspection262"),
+                ):
+                    node.value = node.value.replace(old, new)
+            return node
+
+    return ast.fix_missing_locations(Bind262().visit(copy.deepcopy(tree)))
+
+
+def build_terminal_operator_tree():
+    tree, expected_cgroup = accepted["build_terminal_operator_tree"]()
+    return bind_candidate_tree(tree), expected_cgroup
+
+
+if __name__ == "__main__":
+    tree, expected_cgroup = build_terminal_operator_tree()
+    exec(compile(tree, "<same-reviewed-terminal-contract-bound-to-distinct262-only>", "exec"), globals())

@@ -1,0 +1,88 @@
+--- source6/README.md
++++ source7/README.md
+@@ -30,6 +30,18 @@
+ owner never becomes a successful retirement because accounting returned.
+ The separately pinned host-test sources are unrun and are not owner audit,
+ publisher/Android runtime qualification, or transport acceptance.
++
++SOURCE7 preserves active ImageSaver interval/input primaries when actual image
++close or its retirement publication fails. Distinct secondary failures are
++suppressed, never substituted; confirmation is not retried. Continuous
++RuntimeException handling still calls the existing failure consumer exactly
++once, including after a close/publication fault. A consumer failure is suppressed
++on the original exception and that original is rethrown. Fatal Error retains
++its identity after best-effort close and is not wrapped for the RuntimeException
++consumer. The new actual-caller regression sources are UNRUN.
++The unchanged shared SOURCE06 core has confirmed public-SDK36 compile blockers
++(O_DIRECTORY and Os.unlink); this successor does not repair or qualify it.
++All 17 owners remain unaudited, UNSEALED/UNKNOWN; default remains OFF.
+ 
+ SOURCE6 additionally preserves the original exact-JDK AbortPolicy rejection
+ when either never-accepted work or submission confirmation fails publication.
+--- source6/app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java
++++ source7/app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java
+@@ -476,7 +476,7 @@
+         }
+     }
+ 
+-    private static void preservePrimary(Throwable primary, Runnable accounting) {
++    public static void preservePrimary(Throwable primary, Runnable accounting) {
+         try {
+             accounting.run();
+         } catch (RuntimeException | Error secondary) {
+--- source6/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
++++ source7/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
+@@ -1,8 +1,8 @@
+ package com.particlesdevs.photoncamera.capture;
+ 
+ final class GeneratedRetirementBindings {
+-    static final String SOURCE_SHA256 = "199d27b28e1e7f7aa2688800f7213382b7a1feb89f903b65f8d14f772f7bc97a";
+-    static final String COVERAGE_SHA256 = "5873e0d32c6df52b8582f87df846c22cdcbc3c8abbcf7e7d472a131f933411b7";
++    static final String SOURCE_SHA256 = "2f0a37b0259dc897e3418bf38630dbf35940cc81fc1a1fbfae0f85496fee2c1b";
++    static final String COVERAGE_SHA256 = "7abab521d768586a38cab59e3eec65cc6b3cc1ec060dbeb7ca1e12d085f9d353";
+ 
+     private GeneratedRetirementBindings() {}
+ }
+--- source6/app/src/main/java/com/particlesdevs/photoncamera/processing/ImageSaver.java
++++ source7/app/src/main/java/com/particlesdevs/photoncamera/processing/ImageSaver.java
+@@ -94,7 +94,8 @@
+             implementation.addImage(image);
+             frameCounter++;
+         } catch (RuntimeException | Error error) {
+-            com.particlesdevs.photoncamera.capture.CameraRetirementBridge.closeImage(image);
++            com.particlesdevs.photoncamera.capture.CameraRetirementBridge.preservePrimary(error,
++                    () -> com.particlesdevs.photoncamera.capture.CameraRetirementBridge.closeImage(image));
+             throw error;
+         }
+     }
+@@ -121,7 +122,8 @@
+                 return;
+             }
+         } catch (RuntimeException | Error error) {
+-            com.particlesdevs.photoncamera.capture.CameraRetirementBridge.closeImage(image);
++            com.particlesdevs.photoncamera.capture.CameraRetirementBridge.preservePrimary(error,
++                    () -> com.particlesdevs.photoncamera.capture.CameraRetirementBridge.closeImage(image));
+             throw error;
+         }
+         deliverIntervalImage(image);
+@@ -235,8 +237,18 @@
+                 implementation.addImage(mImage);
+             } catch (RuntimeException error) {
+                 if (continuousFailure == null) throw error;
+-                com.particlesdevs.photoncamera.capture.CameraRetirementBridge.closeImage(mImage);
+-                continuousFailure.accept(error);
++                com.particlesdevs.photoncamera.capture.CameraRetirementBridge.preservePrimary(error,
++                        () -> com.particlesdevs.photoncamera.capture.CameraRetirementBridge.closeImage(mImage));
++                try {
++                    continuousFailure.accept(error);
++                } catch (RuntimeException | Error secondary) {
++                    if (secondary != error) error.addSuppressed(secondary);
++                    throw error;
++                }
++            } catch (Error error) {
++                com.particlesdevs.photoncamera.capture.CameraRetirementBridge.preservePrimary(error,
++                        () -> com.particlesdevs.photoncamera.capture.CameraRetirementBridge.closeImage(mImage));
++                throw error;
+             }
+         } else {
+             Image mImage;

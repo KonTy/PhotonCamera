@@ -1,0 +1,105 @@
+import ast
+import hashlib
+import json
+import pathlib
+import types
+
+
+OUT = pathlib.Path(__file__).parent
+source = OUT / "run-camera-phone-census.py"
+tree = ast.parse(source.read_bytes())
+compile(tree, str(source), "exec")
+functions = [
+    node for node in tree.body
+    if isinstance(node, ast.FunctionDef) and node.name in {"exact", "raw_protocol"}
+]
+assert len(functions) == 2
+checks = []
+for label, payload, expected, late, changed in (
+    ("complete-bounded-reply", b"OKAY00040029", None, False, False),
+    ("rejected-status", b"FAIL00040029", AssertionError, False, False),
+    ("oversized-reply", b"OKAY00110029", AssertionError, False, False),
+    ("zero-reply", b"OKAY00000029", AssertionError, False, False),
+    ("truncated-reply", b"OKAY000400", EOFError, False, False),
+    ("unexpected-protocol", b"OKAY00040028", AssertionError, False, False),
+    ("late-final-receive", b"OKAY00040029", TimeoutError, True, False),
+    ("foreign-server-changed", b"OKAY00040029", AssertionError, False, True),
+):
+    clock = [0.]
+    calls = []
+    identities = []
+
+    class FakeStream:
+        def __init__(self):
+            self.value = payload
+            self.sent = []
+            self.timeouts = []
+            self.closed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            self.closed = True
+
+        def sendall(self, value):
+            self.sent.append(value)
+
+        def settimeout(self, value):
+            assert 0 < value <= 3
+            self.timeouts.append(value)
+
+        def recv(self, count):
+            value = self.value[:min(count, 1)]
+            self.value = self.value[len(value):]
+            clock[0] += .01
+            if late and not self.value:
+                clock[0] = 3.01
+            return value
+
+    stream = FakeStream()
+
+    def connect(address, timeout):
+        assert address == ("127.0.0.1", 5037) and timeout == 3
+        calls.append({"fakeAddress": list(address), "notARealSocket": True})
+        return stream
+
+    def identity():
+        value = {"pid": 1654954, "exe": "source-fixture-only", "starttime": "26816064",
+                 "listenerInode": "changed" if changed and identities else "35118016"}
+        identities.append(value)
+        return value
+
+    namespace = {"time": types.SimpleNamespace(monotonic=lambda: clock[0]),
+                 "socket": types.SimpleNamespace(create_connection=connect),
+                 "server_identity": identity}
+    exec(compile(ast.Module(body=functions, type_ignores=[]), str(source), "exec"), namespace)
+    failure = None
+    try:
+        answer = namespace["raw_protocol"]()
+        assert answer["protocol"] == 41
+    except (AssertionError, EOFError, TimeoutError) as error:
+        failure = error
+    assert (failure is None) is (expected is None), label
+    if expected is not None:
+        assert isinstance(failure, expected), (label, failure)
+    assert stream.closed and stream.sent == [b"000chost:version"]
+    assert len(calls) == 1
+    assert all(
+        later <= earlier for earlier, later in zip(stream.timeouts, stream.timeouts[1:]))
+    checks.append({"name": label, "passed": True, "fakeReceiveElapsedSeconds": clock[0],
+                   "failureType": type(failure).__name__ if failure else None})
+result = {
+    "sourceOnly": True, "realNetworkSdkPhoneUnitSubprocessInvocations": 0,
+    "onlyTwoAstExtractedPureFunctionsWithFakeClockSocketAndIdentity": True,
+    "callerSha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "checks": checks,
+    "notIntegratedCallerRuntimeResourceOrPhoneQualification": True,
+}
+target = OUT / "camera-hlg-census-protocol-source-fixtures04.json"
+with target.open("x") as handle:
+    json.dump(result, handle, indent=2)
+    handle.write("\n")
+print(json.dumps({"checksPassed": len(checks), "proof": str(target),
+                  "sha256": hashlib.sha256(target.read_bytes()).hexdigest()}))

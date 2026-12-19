@@ -1,0 +1,114 @@
+"""Seal PHASE04 static manager facts and request only two observed uninspected registration methods."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-static-library-manager04"
+helper_raw = (F / "prepare_producer02_collector_correction03.py").read_bytes()
+pres_raw = (F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+expected_helper = next(row for row in json.loads(pres_raw)["records"]
+                       if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+assert hashlib.sha256(helper_raw).hexdigest() == expected_helper["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+raw, receipt_pin = read(OUT / "static-manager-receipt04.json")
+assert receipt_pin["sha256"] == "2a578fc9591ae4e34a944a56911326a46b3ead24eab60ab6497ea608dbae025e"
+receipt = json.loads(raw)
+assert receipt["state"] == "PASS_EXACT_STATIC_MANAGER_REGISTRATION_NOT_GRAPH_QUALIFICATION"
+member = receipt["member"]
+metadata = member["static_metadata"]
+assert member["bytes_read"] == 29165 and member["sha256"] == "be1fa56e29bddd0a2079b4a17e91363e24fcdf53e040bed47d4364fa8f2284d6"
+inspected = [method for method in metadata["methods"] if "selected_static_code" in method]
+assert len(inspected) == 1 and inspected[0]["name"] == "createBundleTask"
+refs = inspected[0]["selected_static_code"]["constant_and_member_references_in_instruction_order"]
+new_classes = [row["reference"]["value"] for row in refs if row["opcode"] == "new"]
+assert "com/android/build/gradle/tasks/BundleAar$LibraryCreationAction" in new_classes
+assert not any("createFullJar" in json.dumps(row) or "FULL_JAR" in json.dumps(row) for row in refs)
+selected_next = [
+    {"name": "doCreateTasksForVariant", "descriptor": "(Lcom/android/build/gradle/internal/variant/ComponentInfo;)V"},
+    {"name": "postJavacCreation", "descriptor": "(Lcom/android/build/gradle/internal/component/ComponentCreationConfig;)V"},
+]
+for selector in selected_next:
+    observed = [method for method in metadata["methods"] if method["name"] == selector["name"] and
+                method["descriptor"] == selector["descriptor"]]
+    assert len(observed) == 1 and observed[0]["uninspected_method_body"] is True
+request = {
+    "state": "REQUEST_ONLY_NEW_EXACT_MANAGER_REGISTRATION_METHOD_SCOPE_NOT_AUTHORIZED",
+    "prior_receipt": receipt_pin, "prior_consumed": receipt["consumed"],
+    "exact_members": [member["name"]], "known_member_sha256": member["sha256"],
+    "known_member_uncompressed_bytes": 29165,
+    "per_member_uncompressed_limit_bytes": 262144, "aggregate_uncompressed_limit_bytes": 262144,
+    "exact_selected_registration_methods": selected_next,
+    "scope": "Same exact manager member under a NEW one-use authority, static descriptors/annotations and "
+             "registration/provider reference instruction metadata ONLY for the two observed exact method "
+             "descriptors above. No original createBundleTask body replay, lambda body or arbitrary class read.",
+    "reason": "Authorized createBundleTask static references establish AAR/source/Javadoc publishing/assemble "
+              "wiring, not createFullJar/FULL_JAR. Actual manager metadata identifies doCreateTasksForVariant "
+              "and postJavacCreation as exact still-uninspected variant/compiler registration surfaces. "
+              "Inspect these two known descriptor bodies rather than guess an unobserved creator class or "
+              "open unrelated publication lambdas. No claim these methods actually register missing FullJar.",
+    "archive_identity": {
+        "sha256": receipt["archive_before_sha256"],
+        "bytes": receipt["archive_before_bytes_read"],
+        "full9stats": receipt["full_before_after_FD_path9stats"],
+    },
+    "requirements": "Separate Root decision consumed BEFORE any archive access; original a0fe22 full "
+                    "compressed-stream hash/full9 FD-path before-after, unique exact member/size/SHA. "
+                    "Transient buffer only; no backups; missing/duplicate/oversize/changed input refuses without "
+                    "retry/broadening. Any referenced inner/CreationAction class requires new exact authority.",
+    "spent_operations01_02_03_04": "CONSUMED_NONREPLAYABLE",
+    "actual_graph_input_adoption_JVM_SDK_task_runtime_capacity_clock_resource_device_authority": False,
+}
+publish(OUT / "manager-registration-methods-request05.json", (json.dumps(request, indent=2) + "\n").encode())
+report = {
+    "state": "PASS_AUTHORIZED_STATIC_CREATEBUNDLE_REGISTRATION_FACTS_MISSING_FULLJAR_UNKNOWN",
+    "receipt": receipt_pin, "authorization": receipt["authorization"], "consumed": receipt["consumed"],
+    "exact_member": {key: member[key] for key in ("name", "sha256", "bytes_read",
+                      "declared_uncompressed_size", "compressed_size", "CRC32")},
+    "stream_hash_identity": {
+        "before_sha256": receipt["archive_before_sha256"], "after_sha256": receipt["archive_after_sha256"],
+        "before_bytes": receipt["archive_before_bytes_read"], "after_bytes": receipt["archive_after_bytes_read"],
+        "full9FD_pathstat": receipt["full_before_after_FD_path9stats"],
+    },
+    "exact_observed_method": {"name": inspected[0]["name"], "descriptor": inspected[0]["descriptor"],
+                            "code_metadata": inspected[0]["selected_static_code"]},
+    "facts": [
+        "Exact LibraryTaskManager.class superclass VariantTaskManager; observed createBundleTask descriptor "
+        "(LibraryCreationConfig)V. Only that method's static registration instruction references inspected.",
+        "createBundleTask starts with taskFactory.register(BundleAar.LibraryCreationAction), then configures "
+        "assembleTask through createBundleTask$1 and a Function1/Action adapter.",
+        "Later publishing branches reference createBundleTask$2/$3 as predicates, SourceJarTask.CreationAction, "
+        "Dokka service RegistrationAction and JavaDocGenerationTask/JavaDocJarTask CreationActions. "
+        "All are static references only; no manager/service/task/action execution or referenced member bodies read.",
+        "No createFullJar or FULL_JAR reference occurs in the inspected createBundleTask instruction metadata. "
+        "This does NOT establish absence from the manager's other methods or AGP.",
+        "Exact doCreateTasksForVariant(ComponentInfo)V and postJavacCreation(ComponentCreationConfig)V descriptors "
+        "are present but bodies UNINSPECTED. Missing task registration/type/provider/dependency graph still UNKNOWN.",
+    ],
+    "followup_request": read(OUT / "manager-registration-methods-request05.json")[1],
+    "limits": "The raw exact member was transient only. No other class/lambda/task/work-action body inspection, "
+              "JVM/javap/Gradle/SDK/graph/currentinput/sourceadoption/runtime/clock/resource/device authority. "
+              "No missing-output substitution or expanded59 contract. Separate source-pathguard C acceptance "
+              "does not qualify manager APIs or actual graph.",
+}
+publish(OUT / "static-manager-facts04.json", (json.dumps(report, indent=2) + "\n").encode())
+pins = [read(OUT / name)[1] for name in (
+    "authorization04-retained.json", "request04-retained.json", "consumed04.json",
+    "static-manager-receipt04.json", "manager-registration-methods-request05.json", "static-manager-facts04.json")]
+pins += [read(F / "inspect_fulljar_library_manager04.py")[1], read(Path(__file__).resolve())[1]]
+for pin in pins:
+    assert read(Path(pin["path"]))[1] == pin
+publish(OUT / "final-readback04.json", (json.dumps({
+    "state": "PASS_STATIC_METADATA_FACTS_CURRENT_DIRECT_READBACK_NO_ARCHIVE_REOPEN",
+    "pins": pins, "member_binaries_retained": False, "genuine_graph_and_input": "UNKNOWN_UNRUN",
+    "runtime_authority": False,
+}, indent=2) + "\n").encode())
+print(json.dumps({"facts": read(OUT / "static-manager-facts04.json")[1],
+                  "request": read(OUT / "manager-registration-methods-request05.json")[1],
+                  "readback": read(OUT / "final-readback04.json")[1]}))

@@ -1,0 +1,40 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source03/"
+tool = F + "prepare_camera_guard07.py"
+raw = open(tool, "rb").read(16777217)
+assert len(raw) <= 16777216
+nodes = [node for node in ast.parse(raw).body if isinstance(node, ast.FunctionDef) and node.name in ("read", "emit")]
+scope = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+exec(compile(ast.Module(body=nodes, type_ignores=[]), tool + ":METADATA_ONLY", "exec"), scope)
+read, emit = scope["read"], scope["emit"]
+directory = H + "model-failure03/"
+os.mkdir(directory, 0o700)
+paths = [H + "source/" + name for name in (
+    "deadline_watchdog.py", "linux_watchdog_platform.py", "watchdog_native.c", "watchdog_entry_protocol.py")]
+paths.extend([F + "watchdog03-selected-models.py", H + "models03.json",
+              H + "models03.stdout.log", H + "models03.stderr.log"])
+pairs = []
+for index, path in enumerate(paths):
+    raw, pin = read(path)
+    archive = emit(directory + "%02d-%s.retained" % (index, path.rsplit("/", 1)[1]), raw, True)
+    assert read(archive["path"], archive)[0] == raw
+    pairs.append({"preimage": pin, "archive": archive})
+report = json.loads(read(H + "models03.json")[0])
+assert report["cases"] == 185 and report["passed"] == 184
+record = emit(directory + "failure-preservation03.json", {
+    "state": "GENUINE_WATCHDOG_SOURCE03_184_OF_185_FAILURE_PRESERVED_BEFORE_REPAIR",
+    "pairs": pairs, "cases": 185, "passed": 184,
+    "failed": [row for row in report["results"] if not row["pass"]],
+    "raw_logs": "ACTUALLY_CAPTURED_EXACT_BYTES_NOT_RECONSTRUCTED",
+    "cause": "Original deadline expires during poll; subsequent source/cap recheck raises elapsed deadline through generic error path instead of explicit deadline termination result.",
+    "repair": "Dedicated original-deadline exception routed once to qualified owned-pidfd termination; no timer renewal or cap bypass.",
+    "native_or_runtime": "NOT_EXECUTED", "actual_after": None, "Sourcecopy": "HELD"})
+print(json.dumps(record))

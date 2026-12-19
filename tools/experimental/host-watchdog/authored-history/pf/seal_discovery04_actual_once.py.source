@@ -1,0 +1,139 @@
+"""Read-only exact-attempt retirement/receipt sealing; never reruns workload."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+
+F = Path(__file__).parent
+BASE = F / "cooperative-retirement-discovery-control-04"
+WORK = BASE / "work/discovery04-observe-01"
+RELEASE = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-discovery04-parent-release-01.json")
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def read(name):
+    return json.loads((WORK / name).read_text())
+
+assert sha(RELEASE) == "f9cbd964c13b7ba2593e19e7e669a5ffd3da8c08e3ef4a964c4fda318b47b24a"
+assert sha(BASE / "discovery-control.json") == "bb138b755c80c9da2c988a9598c265bfe21e6231f6253e2efa9f7f6c5b7f1b7f"
+control = json.loads((BASE / "discovery-control.json").read_text())
+for name, value in control["pins"].items():
+    assert sha(BASE / name) == value
+manifest = json.loads((BASE / "control-manifest.json").read_text())["files"]
+for row in manifest:
+    assert sha(BASE / row["path"]) == row["sha256"]
+budget, owner = read("attempt-budget.json"), read("unit-binding.json")
+assert budget["deadline_monotonic"] == 856167.611320068
+assert owner["budget_sha256"] == sha(WORK / "attempt-budget.json")
+unit = budget["unit"]
+group = Path(owner["exact_cgroup_path"])
+assert unit == "photon-retirement-discovery01-discovery04-observe-01.service"
+assert str(group) == "/sys/fs/cgroup" + owner["actual_unit"]["ControlGroup"]
+keys = ("LoadState", "ActiveState", "SubState", "InvocationID", "ControlGroup", "ExecMainPID",
+        "ExecMainStartTimestampMonotonic", "Description")
+query = subprocess.run(["systemctl", "--user", "show", unit, "--no-pager",
+                        *[part for key in keys for part in ("-p", key)]],
+                       text=True, capture_output=True, timeout=5)
+live = dict(line.split("=", 1) for line in query.stdout.splitlines() if "=" in line)
+assert live["LoadState"] == "not-found" and live["ActiveState"] == "inactive" and live["SubState"] == "dead"
+assert not live["InvocationID"] and not live["ControlGroup"] and live["ExecMainPID"] == "0"
+assert not group.exists()
+samples = [json.loads(line) for line in (WORK / "resource-samples.jsonl").read_text().splitlines()]
+pids = {int(owner["actual_unit"]["ExecMainPID"])}
+for sample in samples:
+    pids.update(sample["descendant_cgroup_pids"])
+absent = {str(pid): not (Path("/proc") / str(pid)).exists() for pid in sorted(pids)}
+assert all(absent.values())
+parent = group.parent
+assert parent.stat().st_dev == 29 and parent.stat().st_ino == 3867
+now = time.monotonic()
+assert now < budget["deadline_monotonic"]
+finals = {label: read("actual-final-" + label + ".json") for label in ("before-rehash", "after-rehash")}
+for value in finals.values():
+    assert value["state"] == "CAPTURED_BOUND_COUNTERS"
+    assert value["binding_sha256"] == sha(WORK / "unit-binding.json")
+    assert (value["kernel_cgroup_device"], value["kernel_cgroup_inode"]) == (29, 89083)
+    actual = value["actual"]
+    assert actual["path"] == str(group) and actual["memory.max"] == "4294967296"
+    assert int(actual["memory.peak"]) <= 4294967296
+    assert actual["memory.swap.current"] == actual["memory.swap.max"] == "0"
+    assert all(int(line.split()[1]) == 0 for line in actual["memory.events"].splitlines())
+    assert actual["cpuset.cpus.effective"] == "0-1" and actual["affinity"] == [0, 1] and actual["nice"] == 19
+    assert actual["pids.max"] == "256" and actual["pids.current"] == "1"
+controller, supervisor = read("controller-final.json"), read("supervisor-final.json")
+assert controller["state"] == supervisor["state"] == "FAIL"
+assert controller["final_evidence"]["state"] == "CAPTURED_BOUND_FINAL_PAIR"
+assert supervisor["source_control_offline_rehash"] == "PASS"
+assert supervisor["descendants"]["state"] == "CONFIRMED_NO_NEW_OWNED_DESCENDANTS"
+log = (WORK / "gradle.log").read_text()
+assert log.strip().endswith("bin/gradle: line 90: /dev/null: Permission denied")
+assert not (WORK / "reports/discovery-observation.json").exists()
+command = read("exact-gradle-command.json")["argv"]
+assert "--dry-run" in command and "--offline" in command
+source = json.loads((BASE / "source-manifest.json").read_text())["files"]
+cache = json.loads((BASE / "cache-copy-inputs.json").read_text())["files"]
+source_stats = [(WORK / "source" / row["path"]).stat().st_size == row["bytes"] for row in source]
+cache_stats = [(WORK / row["destination"]).stat().st_size == row["bytes"] for row in cache]
+assert all(source_stats) and all(cache_stats)
+raw = {str(path): sha(path) for path in sorted(WORK.iterdir()) if path.is_file()}
+for path in sorted((WORK / "reports").iterdir()):
+    assert path.is_file()
+    raw[str(path)] = sha(path)
+receipt = {
+    "state": "ONE_ATTEMPT_FAIL_EXACT_RETIRED_NO_RETRY",
+    "issuer_session": "251ba4b5-bb5d-48f9-9db9-61acd279dc14",
+    "release": {"path": str(RELEASE), "sha256": sha(RELEASE)},
+    "source04": {"control": sha(BASE / "discovery-control.json"),
+                 "manifest": sha(BASE / "control-manifest.json"), "all23_control_records_unchanged": True},
+    "original_clock": budget, "independent_retirement_monotonic": now,
+    "same_deadline_retirement": True, "actual_unit": owner["actual_unit"],
+    "kernel_bound_cgroup": {"path": str(group), "device": 29, "inode": 89083, "absent": True},
+    "live_exact_unit": live, "systemctl_exit": query.returncode,
+    "original_leader_and_all_sampled_descendants_absent": absent,
+    "actual_parent": {"path": str(parent), "device": parent.stat().st_dev, "inode": parent.stat().st_ino},
+    "actual_result": {
+        "controller": controller, "supervisor": supervisor,
+        "failure": "Gradle shell launcher line90 redirects APP_HOME cd stdout to /dev/null: Permission denied.",
+        "gradle_launcher_exit": 1, "JVM": "NOT_REACHED_BY_LAUNCHER_LINE90_EXIT_BEFORE_JAVA_EXEC",
+        "graph_external_artifacts_unbuilt_outputs": "UNKNOWN_NO_OBSERVATION_REPORT",
+        "tests_executed": 0, "project_compile_test_native_package_actions": "NOT_REACHED",
+        "unit_resource_assertions": "PASS_BOUND_FINAL_COUNTERS_ATTEMPT_OVERALL_FAIL",
+        "peak_bytes": int(finals["after-rehash"]["actual"]["memory.peak"]),
+        "swap_bytes": 0, "memory_events": finals["after-rehash"]["actual"]["memory.events"],
+        "sample_count": len(samples),
+        "minimum_sampled_MemAvailable": min(value["MemAvailable"] for value in samples),
+        "raw_finals": finals,
+    },
+    "setup": {
+        "source_files": len(source), "source_bytes": sum(row["bytes"] for row in source),
+        "cache_files": len(cache), "cache_bytes": sum(row["bytes"] for row in cache),
+        "all_expected_destination_sizes_present": True,
+        "copy_validation_advice_and_closes": "All loops returned before exact-gradle-command/Popen; each copy path requires successful guarded hash/fsync/readback/advice/closes. NO per-file advice syscall trace retained; not independently syscall-qualified.",
+        "advisory_eviction_guarantee": False,
+        "post_copy_independent_hashing": "NOT_REPEATED_OUTSIDE_UNIT; size census only; inside copy guards plus supervisor origin/control rehash retained.",
+    },
+    "mounts": {
+        "outer_and_nested_commands": "RETAINED_EXACT_RAW_COMMANDS",
+        "outer_pre_gradle_mountinfo": str(WORK / "pre-gradle-mounts.json"),
+        "actual_nested_jvm_mounts": "UNKNOWN_NO_GROOVY_REPORT",
+        "dev_null_failure_cause_beyond_launcher": "NOT_REPAIRED_NOT_PROBED_BY_SECOND_ATTEMPT",
+    },
+    "raw_pins": raw, "raw_pin_count": len(raw), "sealer_sha256": sha(Path(__file__)),
+    "limits": {"Java71": "UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+               "dynamic_closure_complete": False, "original156": "UNCHANGED_PRIOR_ONLY",
+               "no_retry_or_new_authority": True},
+}
+target = BASE / "actual04-attempt-and-retirement.json"
+with target.open("x") as stream:
+    json.dump(receipt, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+assert all(sha(Path(path)) == value for path, value in raw.items())
+print(json.dumps({"receipt": str(target), "sha256": sha(target), "raw_pins": len(raw),
+                  "retired_before_deadline": now, "deadline": budget["deadline_monotonic"],
+                  "peak": receipt["actual_result"]["peak_bytes"], "pids_absent": absent,
+                  "overall": receipt["state"]}, sort_keys=True))

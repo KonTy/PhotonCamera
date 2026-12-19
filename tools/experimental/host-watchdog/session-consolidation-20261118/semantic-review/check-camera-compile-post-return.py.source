@@ -1,0 +1,119 @@
+import argparse
+import ast
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+import time
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path("@PHOTON_CAMERA_ROOT@")
+parser = argparse.ArgumentParser()
+parser.add_argument("--artifact", required=True)
+parser.add_argument("--artifact-sha256", required=True)
+parser.add_argument("--proof", required=True)
+parser.add_argument("--proof-sha256", required=True)
+parser.add_argument("--owner-handback-sha256", required=True)
+parser.add_argument("--actual-owner-exit", type=int, choices=(0, 1), required=True)
+args = parser.parse_args()
+for name in (args.artifact, args.proof):
+    assert pathlib.Path(name).name == name
+artifact_path = OUT / args.artifact
+artifact_bytes = artifact_path.read_bytes()
+assert hashlib.sha256(artifact_bytes).hexdigest() == args.artifact_sha256
+proof_bytes = (OUT / args.proof).read_bytes()
+assert hashlib.sha256(proof_bytes).hexdigest() == args.proof_sha256
+artifact, proof = json.loads(artifact_bytes), json.loads(proof_bytes)
+label = "camera-compile" + artifact_path.stem.rsplit("-", 1)[1]
+owner_path = OUT / (label + "-owner-handback.json")
+owner_bytes = owner_path.read_bytes()
+assert hashlib.sha256(owner_bytes).hexdigest() == args.owner_handback_sha256
+owner = json.loads(owner_bytes)
+anchor = owner["originalWindowStartMonotonic"]
+plan, spec = artifact["frozenInputs"]["plan"], artifact["frozenInputs"]["plan"]["completeCompile"]
+unit, = [value.removeprefix("--unit=") for value in artifact["exactCommand"] if value.startswith("--unit=")]
+stem = artifact["durablePaths"]["receipt"].removesuffix(".json")
+args.entry_sha256 = artifact["entrypointSha256"]
+source_path = OUT / "run-camera-compile-complete.py"
+source = source_path.read_bytes()
+assert hashlib.sha256(source).hexdigest() == owner["ownerProgramSha256"]
+names = {"sha", "persist", "remaining", "command", "state", "foreign", "check_inputs",
+         "check_native", "check_classes", "check_processes", "check_success"}
+functions = [node for node in ast.parse(source).body
+             if isinstance(node, ast.FunctionDef) and node.name in names]
+assert {node.name for node in functions} == names
+exec(compile(ast.Module(body=functions, type_ignores=[]),
+             "<maintained-compile-owner-read-only-comparators-only>", "exec"), globals())
+remaining()
+assert owner["artifactSha256"] == args.artifact_sha256
+assert owner["actualDriverExit"] == args.actual_owner_exit
+assert owner["entrypointSha256"] == artifact["entrypointSha256"]
+assert owner["fullDriverSha256"] == artifact["completeOuterDriverSha256"]
+assert owner["candidateCompleteCompileQualified"] is (args.actual_owner_exit == 0)
+assert not pathlib.Path("/proc", str(owner["ownerPid"])).exists()
+raw_bytes = (OUT / (stem + ".json")).read_bytes()
+completion_bytes = (OUT / (stem + ".completion.json")).read_bytes()
+raw = json.loads(raw_bytes)
+driver = json.loads((OUT / (label + "-independent-handback.json")).read_bytes())
+observed, = owner["driverObservations"]
+checks, failures = {}, []
+for name, run in (
+        ("unitBefore", state), ("currentInputs", check_inputs), ("native", check_native),
+        ("classes", check_classes), ("currentProcesses", lambda: check_processes(raw, observed)),
+        ("unitAfter", state), ("foreignADBProcOnly", foreign)):
+    try:
+        checks[name] = run()
+    except Exception as error:
+        failures.append({"check": name, "type": type(error).__name__, "message": str(error)})
+assert not failures, failures
+assert checks["unitBefore"] == checks["unitAfter"] == owner["actualUnitBookends"][-1]
+assert checks["classes"] == owner["commonChecks"]["classes"]
+assert checks["native"] == owner["commonChecks"]["native"] == raw["finalRetiredOutputBaseline"]
+assert checks["foreignADBProcOnly"] == owner["foreignADBProcOnly"]
+assert not pathlib.Path(driver["exactCgroup"]).exists()
+successful = None
+if args.actual_owner_exit == 0:
+    finalizer = {}
+    exec(compile(artifact["entrypointSource"], "<frozen-finalizer-definitions-only>", "exec"), finalizer)
+    successful = check_success(
+        raw, raw_bytes, completion_bytes, driver, checks["native"], checks["classes"],
+        (OUT / (label + "-full-driver.stdout")).read_bytes())
+    assert successful == owner["successfulCompileEvidence"]
+evidence_names = {
+    args.artifact, args.proof, owner_path.name, source_path.name, pathlib.Path(__file__).name,
+    label + "-original-anchor.json", label + "-independent-handback.json",
+    label + "-full-driver.stdout", label + "-full-driver.stderr",
+    stem + ".json", stem + ".completion.json", stem + ".actual.stdout",
+    stem + ".actual.stderr", stem + ".log",
+}
+evidence_names.update(driver.get("evidenceSha256", {}))
+if successful is not None:
+    evidence_names.update((spec["output"], stem + "-handback.json"))
+evidence = {}
+for name in sorted(evidence_names):
+    remaining()
+    data = (OUT / name).read_bytes()
+    evidence[name] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+result = {
+    "originalWindowStartMonotonic": anchor,
+    "actualOwnerExitFromCompletedShell": args.actual_owner_exit,
+    "actualOwnerPidAbsent": owner["ownerPid"],
+    "candidatePostReturnCompileQualified": successful is not None,
+    "pendingActualAuditExitAndIndependentDisposition": True,
+    "preservationAndRetirementVerified": True,
+    "sourceNativeClassesAndUnitPostReturnChecks": checks,
+    "commonFailures": failures, "exactCgroupAbsent": True,
+    "successfulCompileEvidence": successful, "evidence": evidence,
+    "elapsedBeforePersistence": time.monotonic() - anchor,
+    "scope": "Read-only same-original-anchor post-owner-return audit, not a workload retry",
+}
+remaining()
+digest = persist(label + "-post-return.json", result)
+remaining()
+print(json.dumps({"postReturnHandbackSha256": digest,
+                  "candidatePostReturnCompileQualified": successful is not None,
+                  "preservationAndRetirementVerified": True,
+                  "fullElapsedAfterPersistence": time.monotonic() - anchor}), flush=True)
+remaining()

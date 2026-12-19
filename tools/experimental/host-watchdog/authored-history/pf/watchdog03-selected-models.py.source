@@ -1,0 +1,510 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import sys
+import ast
+import json
+import hashlib
+from types import SimpleNamespace
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source03/"
+BASE = F + "watchdog02-selected-models.py"
+fd = os.open(BASE, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    before = os.fstat(fd)
+    base = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        base += block
+        assert len(base) <= 262144
+    assert len(base) == before.st_size
+finally:
+    os.close(fd)
+tree = ast.parse(base)
+kept = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "report" for target in node.targets):
+        break
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        continue
+    kept.append(node)
+module = ast.Module(body=kept, type_ignores=[])
+for node in ast.walk(module):
+    if isinstance(node, ast.Constant) and node.value == "camera-observer-deadline-watchdog-source02/":
+        node.value = "camera-observer-deadline-watchdog-source03/"
+    elif isinstance(node, ast.Constant) and node.value == "models01.json":
+        node.value = "models05.json"
+protocol = ast.parse('PROTOCOL = H + "source/watchdog_entry_protocol.py"\n').body[0]
+allowed_index = next(i for i, node in enumerate(module.body) if isinstance(node, ast.Assign) and
+                     any(isinstance(target, ast.Name) and target.id == "ALLOWED" for target in node.targets))
+module.body.insert(allowed_index, protocol)
+module.body[allowed_index + 1].value.elts.append(ast.Name(id="PROTOCOL", ctx=ast.Load()))
+loops = [node for node in module.body if isinstance(node, ast.For) and isinstance(node.iter, ast.Tuple) and
+         [item.id for item in node.iter.elts if isinstance(item, ast.Name)] == ["ENGINE", "PLATFORM"]]
+assert len(loops) == 1
+loops[0].iter.elts.append(ast.Name(id="PROTOCOL", ctx=ast.Load()))
+ast.fix_missing_locations(module)
+n = {"__builtins__": __builtins__, "resource": resource, "os": os, "sys": sys, "ast": ast,
+     "json": json, "hashlib": hashlib, "SimpleNamespace": SimpleNamespace}
+exec(compile(module, BASE + ":EXACT_FIXTURE_SOURCE_DERIVATION", "exec"), n)
+test, definitions, request = n["test"], n["scope"], n["request"]
+
+
+class GraphOS:
+    O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC = 0, 1, 2, 4
+
+    def __init__(self, current=101):
+        self.current = current
+        self.processes = {101: {"parent": 1, "start": "1010", "uid": 1000, "gid": 1000},
+                          102: {"parent": 101, "start": "1020", "uid": 1000, "gid": 1000},
+                          103: {"parent": 102, "start": "1030", "uid": 1000, "gid": 1000}}
+        self.fds = {8: ("proc",), 9: ("fdinfo",), 10: ("boot",), 12: ("exec",),
+                    13: ("pidfd", 101)}
+        self.next_fd = 40
+        self.offsets = {}
+        self.operations = []
+        self.closed = []
+        self.close_error = None
+        self.boot = "synthetic-boot-not-physical"
+        self.namespace = [7, 88, 0x20000000]
+        self.pidfd_dead = set()
+        self.changed_start = None
+
+    def getpid(self):
+        return self.current
+
+    def getppid(self):
+        return self.processes[self.current]["parent"]
+
+    def stat_values(self, fd):
+        kind = self.fds[fd]
+        ino = fd
+        mode = 0o100400
+        if kind[0] == "pidfd":
+            ino, mode = 20000 + kind[1], 0o600
+        elif kind[0] == "dir":
+            ino, mode = 30000 + kind[1], 0o40700
+        elif kind[0] == "ns":
+            ino, mode = self.namespace[1], 0o100444
+        return [7, ino, mode, 1000, 1000, 1, 0, 1, 1]
+
+    def fstat(self, fd):
+        self.operations.append(("fstat", fd))
+        fields = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_nlink",
+                  "st_size", "st_mtime_ns", "st_ctime_ns")
+        return SimpleNamespace(**dict(zip(fields, self.stat_values(fd))))
+
+    def open(self, name, flags, *, dir_fd):
+        self.operations.append(("open", name, dir_fd))
+        parent = self.fds[dir_fd]
+        if parent[0] == "proc":
+            node = ("dir", int(name))
+        elif parent[0] == "fdinfo":
+            fd = int(name)
+            pid = self.fds[fd][1] if self.fds[fd][0] == "pidfd" and fd not in self.pidfd_dead else -1
+            node = ("bytes", ("Pid:\t" + str(pid) + "\n").encode())
+        elif parent[0] == "boot":
+            node = ("bytes", (self.boot + "\n").encode())
+        elif parent[0] == "dir":
+            pid, row = parent[1], self.processes[parent[1]]
+            if name == "stat":
+                start = self.changed_start if self.changed_start is not None else row["start"]
+                node = ("bytes", (str(pid) + " (synthetic comm) S " + str(row["parent"]) +
+                                  " 0" * 17 + " " + start + "\n").encode())
+            elif name == "status":
+                node = ("bytes", ("Pid:\t%d\nPPid:\t%d\nUid:\t%d %d %d %d\nGid:\t%d %d %d %d\nNSpid:\t%d\n" %
+                                   (pid, row["parent"], *([row["uid"]] * 4), *([row["gid"]] * 4), pid)).encode())
+            elif name == "ns/pid":
+                node = ("ns", pid)
+            else:
+                raise ValueError("UNDECLARED_SYNTHETIC_PROC_LEAF")
+        else:
+            raise ValueError("UNDECLARED_SYNTHETIC_PARENT")
+        self.next_fd += 1
+        fd = self.next_fd
+        self.fds[fd] = node
+        self.offsets[fd] = 0
+        return fd
+
+    def read(self, fd, size):
+        self.operations.append(("read", fd, size))
+        raw = self.fds[fd][1]
+        offset = self.offsets[fd]
+        result = raw[offset:offset + min(size, 7)]
+        self.offsets[fd] += len(result)
+        return result
+
+    def close(self, fd):
+        self.operations.append(("close", fd))
+        self.closed.append(fd)
+        if self.close_error:
+            raise OSError(self.close_error, "SYNTHETIC_GRAPH_CLOSE")
+        del self.fds[fd]
+
+    def proof(self, pid, fd):
+        row = self.processes[pid]
+        return {"host_pid": pid, "host_parent_pid": row["parent"], "start_ticks": row["start"],
+                "uid": row["uid"], "gid": row["gid"], "raw_uid_fields": [row["uid"]] * 4,
+                "raw_gid_fields": [row["gid"]] * 4, "boot_id": self.boot,
+                "pid_namespace_identity": list(self.namespace), "pidfd_stat": self.stat_values(fd),
+                "proc_directory_stat": [7, 30000 + pid, 0o40700, 1000, 1000, 1, 0, 1, 1]}
+
+
+class CoreQualifications(n["FakeQualifications"]):
+    METHODS = n["FakeQualifications"].METHODS | {
+        "require_independent_original_deadline_launcher_containment",
+        "require_exact_new_launcher_parent_lifetime_authority",
+        "require_exact_fd_exec_source_argv_env_and_unchanged_credentials",
+        "require_actual_creator_thread_pidfd_lifetime", "require_same_creator_thread_bookends",
+        "require_exact_acquired_preexec_postexec_startup_lifetime_receipt",
+        "require_bound_actual_self_monitor_pidfd_and_bootstrap",
+        "require_new_exact_root_gate_source_budget_parent_namespace_target",
+        "require_original_owned_pidfd_termination_authority", "require_acquired_exited_original_pidfd",
+        "require_original_bootstrap_and_lifetime_still_bound",
+        "require_new_role_context_bootstrap_source_and_parent_lifetime",
+        "require_bound_root_gate_source_budget_target_monitor_and_pidfds",
+        "bind_new_observer_original_deadline_watchdog_source_bridge",
+    }
+
+    def acquire_new_exact_root_watchdog_observer_gate(self, req, monitor, target, bindings):
+        if self.missing == "acquire_new_exact_root_watchdog_observer_gate":
+            raise ValueError("SYNTHETIC_NEW_ROOT_GATE_UNISSUED")
+        return {"state": "SYNTHETIC_GATE_NOT_AUTHORITY", "budget": req["original_budget"]["sha256"]}
+
+    def acquire_actual_self_postexec_startup_receipt(self, *args):
+        return {"state": "SYNTHETIC_STARTUP_RECEIPT_NOT_PHYSICAL"}
+
+
+class CoreNative:
+    def __init__(self, graph, mode):
+        self.graph, self.mode = graph, mode
+        self.now = 1000000000
+        self.operations = []
+        self.receives = 0
+        self.death_signal = 9
+        self.packet_mutate = None
+        self.monitor_crashed = False
+        self.fail_clone = None
+        self.root_hup = False
+        self.target_exit = False
+        self.req = None
+        self.clock_step = 0
+        self.creator_tid_override = None
+        self.child_preexec_failure = None
+
+    def monotonic_ns(self):
+        self.now += self.clock_step
+        return self.now
+
+    def socket_pair(self, box):
+        self.graph.fds[20], self.graph.fds[21] = ("socket",), ("socket",)
+        self.box(box, [20, 21])
+        self.operations.append("FAKE_SOCKETPAIR")
+        return 20, 21, 0
+
+    def box(self, box, fds, pid=0):
+        box[:4] = len(fds).to_bytes(4, "little")
+        box[4:8] = pid.to_bytes(4, "little", signed=True)
+        for index, fd in enumerate(fds):
+            box[16 + index * 4:20 + index * 4] = fd.to_bytes(4, "little", signed=True)
+
+    def open_self_thread_pidfd(self, box):
+        self.graph.fds[17] = ("pidfd", self.graph.current)
+        self.box(box, [17])
+        self.operations.append("FAKE_THREAD_PIDFD")
+        return self.creator_tid_override if self.creator_tid_override is not None else self.graph.current, 17
+
+    def clone_exec_pdeath(self, execfd, argv, env, keep, channel, parentfd, tid, box):
+        self.operations.append(("FAKE_ATOMIC_CLONE", list(argv), list(keep)))
+        if self.fail_clone:
+            raise OSError(self.fail_clone, "SYNTHETIC_UNSUPPORTED_CLONE")
+        pid = 102 if self.mode == "Root" else 103
+        self.graph.fds[18] = ("pidfd", pid)
+        self.box(box, [18], pid)
+        if self.child_preexec_failure is not None:
+            self.graph.pidfd_dead.add(18)
+            self.operations.append(("FAKE_CHILD_REFUSED_BEFORE_EXEC", self.child_preexec_failure))
+        return pid, 18
+
+    def fstatfs_magic(self, fd):
+        return 0x6e736673
+
+    def ns_type(self, fd):
+        return 0x20000000
+
+    def get_parent_death_signal(self):
+        return self.death_signal
+
+    def poll_fds(self, fds, timeout):
+        if len(fds) == 2:
+            self.now += 10000000000
+            return [1 if self.target_exit else 0, 16 if self.root_hup else 0]
+        return [1 if fd in self.graph.pidfd_dead else 0 for fd in fds]
+
+    def send_packet(self, channel, raw, fd):
+        packet = json.loads(raw)
+        self.operations.append(("FAKE_SEND", channel, packet.get("state"), fd))
+
+    def pidfd_sigkill(self, fd):
+        self.operations.append(("FAKE_PIDFD_SIGKILL", fd))
+        self.graph.pidfd_dead.add(fd)
+
+    def receive_packet(self, channel, timeout, box):
+        self.receives += 1
+        if self.mode == "Root":
+            self.graph.fds[22] = ("pidfd", 103)
+            monitor = self.graph.proof(102, 18)
+            target = self.graph.proof(103, 22)
+            packet = {"state": "ACQUIRED_OBSERVER_WAITING_ROOT_GATE", "target": target,
+                      "startup_receipt": {"state": "SYNTHETIC_ONLY"},
+                      "source_manifest": self.req["source_manifest"], "original_budget": self.req["original_budget"]}
+            received = [22] if self.receives == 1 else []
+            if self.receives > 1:
+                packet = {"state": "ACQUIRED_INDEPENDENT_MONITOR_ENFORCING_ORIGINAL_DEADLINE",
+                          "monitor": monitor, "target": target, "original_budget": self.req["original_budget"]}
+            credentials = [102, 1000, 1000]
+        else:
+            target = self.graph.proof(103, 18)
+            monitor = self.self_monitor
+            if self.receives == 1:
+                packet = {"state": "SYNTHETIC_STARTUP_ONLY"}
+                credentials = [103, 1000, 1000]
+            else:
+                packet = {"state": "ROOT_BOUND_OBSERVER_GATE" if self.receives == 2 else
+                          "ROOT_CONFIRM_LIVE_MONITOR_BEGIN_CAPTURE",
+                          "gate": {"state": "SYNTHETIC_GATE_ONLY"}, "monitor": monitor, "target": target,
+                          "original_budget": self.req["original_budget"]}
+                credentials = [101, 1000, 1000]
+            received = []
+        if self.packet_mutate:
+            self.packet_mutate(packet, credentials, received, self.receives)
+        self.box(box, received)
+        return json.dumps(packet).encode(), credentials, received, 0
+
+
+def core(mode="Root"):
+    graph = GraphOS(101 if mode == "Root" else 102)
+    native, qualifications = CoreNative(graph, mode), CoreQualifications()
+    functions = tuple(definitions[name] for name in ("require", "vector", "same_typed", "identity",
+                                                   "timeout_ms", "snapshot"))
+    bindings = {"host_proc_fd": 8, "self_fdinfo_fd": 9, "boot_parent_fd": 10,
+                "self_lifetime": {"creator_thread_fd": 13, "creator_host_pid": 101},
+                "launch_specs": {role: {"exec_fd": 12, "argv": ["synthetic", role], "environment": ["X=1"],
+                                       "inherited_fds": [8, 9, 10, 12, 13]}
+                                 for role in ("deadline_monitor", "physical_observer")}}
+    if mode == "Monitor":
+        graph.fds[19] = ("pidfd", 102)
+        bindings["self_monitor_identity"] = graph.proof(102, 19)
+        native.self_monitor = bindings["self_monitor_identity"]
+        graph.fds[24] = ("socket",)
+    p = definitions["LinuxWatchdogPlatform"](graph, native, SimpleNamespace(
+        encode_exact_json_bytes=lambda data: json.dumps(data).encode(),
+        decode_exact_json_bytes=lambda raw: json.loads(raw)), qualifications, bindings, functions)
+    req = request()
+    native.req = req
+    return p, req
+
+
+def root_start(mutate=None, stop=False):
+    p, req = core()
+    if mutate:
+        mutate(p, req)
+    session = definitions["WatchdogSession"](p, req, {8, 9, 10, 12, 13}).start()
+    commits = [op for op in p.native.operations if type(op) is tuple and op[0] == "FAKE_SEND" and
+               op[2] == "ROOT_CONFIRM_LIVE_MONITOR_BEGIN_CAPTURE"]
+    assert session.phase == "LIVE_INDEPENDENT_MONITOR_NOT_CAPTURE_ACCEPTANCE" and len(commits) == 1
+    if stop:
+        p.os.close_error = 4
+        try:
+            session.close()
+        except definitions["WatchdogRejected"] as error:
+            assert error.secondary and len(p.os.closed) == len(set(p.os.closed))
+    return {"phase": session.phase, "native": p.native.operations, "synthetic_only": True}
+
+
+test("integrated_Root_session_native_FD_proc_JSON_handshake_final_commit", root_start)
+test("integrated_explicit_stop_pidfd_only_compound_close_once", lambda: root_start(stop=True))
+for method in ("require_exact_watchdog_source_native_preimport_authority",
+               "require_original_root_caps_membership_and_task_headroom",
+               "require_independent_original_deadline_launcher_containment",
+               "require_exact_new_launcher_parent_lifetime_authority",
+               "require_actual_creator_thread_pidfd_lifetime",
+               "require_exact_acquired_preexec_postexec_startup_lifetime_receipt",
+               "acquire_new_exact_root_watchdog_observer_gate"):
+    test("integrated_unissued_" + method,
+         lambda method=method: root_start(lambda p, r: setattr(p.qualifications, "missing", method)), "REFUSE")
+for label, change in (
+        ("wrong_source", lambda packet, creds, fds, index: packet.update(source_manifest={
+            "path": "/synthetic/qualified", "sha256": "b" * 64, "bytes": 10, "mode": "0400"}) if index == 1 else None),
+        ("wrong_budget", lambda packet, creds, fds, index: packet.update(original_budget={
+            **packet["original_budget"], "deadline_monotonic": 120.0})),
+        ("wrong_peer", lambda packet, creds, fds, index: creds.__setitem__(0, 999)),
+        ("float_peer", lambda packet, creds, fds, index: creds.__setitem__(0, float(creds[0]))),
+        ("target_start_reuse", lambda packet, creds, fds, index: packet["target"].update(start_ticks="999")),
+        ("wrong_boot", lambda packet, creds, fds, index: packet["target"].update(boot_id="wrong")),
+        ("wrong_parent", lambda packet, creds, fds, index: packet["target"].update(host_parent_pid=999)),
+        ("float_target_stat", lambda packet, creds, fds, index: packet["target"]["pidfd_stat"].__setitem__(1, 20103.0)),
+        ("extra_ack_fd", lambda packet, creds, fds, index: fds.append(22) if index == 2 else None)):
+    test("integrated_packet_" + label,
+         lambda change=change: root_start(lambda p, r: setattr(p.native, "packet_mutate", change)), "REFUSE")
+for errno in (1, 22, 38, 95):
+    test("integrated_native_unsupported_errno_" + str(errno),
+         lambda errno=errno: root_start(lambda p, r: setattr(p.native, "fail_clone", errno)), "REFUSE")
+test("integrated_wrong_namespace_refused", lambda: root_start(
+    lambda p, r: setattr(p.os, "namespace", [7, 99, 0x20000000])), "REFUSE")
+test("integrated_arbitrary_creator_thread_refused_before_clone", lambda: root_start(
+    lambda p, r: setattr(p.native, "creator_tid_override", 999)), "REFUSE")
+for label in ("parent_death_between_create_and_arm", "creator_thread_exit_TGID_still_live",
+              "setuid_executable", "setgid_executable", "filecap_executable"):
+    test("integrated_child_preexec_" + label, lambda label=label: root_start(
+        lambda p, r: setattr(p.native, "child_preexec_failure", label)), "REFUSE")
+
+
+def monitor_run(mutate=None):
+    p, req = core("Monitor")
+    if mutate:
+        mutate(p, req)
+    result = definitions["DeadlineMonitor"](p, req, 24, {8, 9, 10, 12, 13, 19}).run()
+    assert result["state"] in ("DEADLINE_SIGKILL_REQUESTED_NOT_KERNEL_REAP_OR_CAPTURE_ACCEPTANCE",
+                               "TARGET_EXITED_NONADMITTING")
+    return {"result": result, "native": p.native.operations}
+
+
+test("integrated_independent_monitor_original_deadline_pidfd_SIGKILL", monitor_run)
+test("integrated_monitor_target_exit_no_PID_reuse_fallback",
+     lambda: monitor_run(lambda p, r: setattr(p.native, "target_exit", True)))
+test("integrated_monitor_Root_channel_loss_terminates_owned_target",
+     lambda: monitor_run(lambda p, r: setattr(p.native, "root_hup", True)), "REFUSE")
+test("integrated_monitor_postexec_deathsignal_cleared",
+     lambda: monitor_run(lambda p, r: setattr(p.native, "death_signal", 0)), "REFUSE")
+test("integrated_monitor_credential_lifetime_proof_missing",
+     lambda: monitor_run(lambda p, r: setattr(p.qualifications, "missing",
+        "require_preexec_postexec_unchanged_credentials_fd_exec_proof")), "REFUSE")
+test("integrated_monitor_wrong_commit",
+     lambda: monitor_run(lambda p, r: setattr(p.native, "packet_mutate",
+        lambda packet, creds, fds, index: packet.update(state="UNISSUED_COMMIT") if index == 3 else None)), "REFUSE")
+def exact_timeouts():
+    p, ledger, req = n["platform"]()
+    initial = definitions["timeout_ms"](p, req)
+    assert initial == 59000
+    p.native.now = 59999999999
+    final = definitions["timeout_ms"](p, req)
+    assert final == 0
+    return {"initial_ms": initial, "last_nanosecond_ms": final, "deadline_never_extended": True}
+
+
+test("exact_original_remaining_thresholds_and_floor", exact_timeouts)
+def static_native_lifetime_source():
+    native = n["native_raw"].decode()
+    child = native[native.index("if (!pid) {"):native.index('return Py_BuildValue("(li)", pid, pidfd);')]
+    assert child.index("PR_SET_PDEATHSIG") < child.index("SYS_execveat")
+    assert "poll(&parent_poll, 1, 0)" in child and "getppid() != parent" in child
+    assert "S_ISUID | S_ISGID" in child and 'fgetxattr(execfd, "security.capability"' in child
+    assert "PIDFD_THREAD" in native and "SYS_pidfd_send_signal" in native
+    assert "kill(" not in native and "pidfd_open, tid, PIDFD_THREAD" in native
+    return {"static_source_checks_only": True, "native_execution": False}
+
+
+test("native_lifetime_syscall_Source_static_no_execution", static_native_lifetime_source)
+def observer_bridge(mutate=None, budget_mutation=None):
+    p, req = core("Monitor")
+    p.os.current = 103
+    p.os.fds[13] = ("pidfd", 102)
+    p.os.fds[25] = ("pidfd", 103)
+    p.bindings["self_lifetime"]["creator_host_pid"] = 102
+    p.bind_original_request(req)
+    ledger = definitions["OwnedDescriptors"](p, {8, 9, 10, 12, 13})
+    bridge = definitions["ObserverDeadlineBridge"](
+        p, req, p.native.self_monitor, p.os.proof(103, 25), {"state": "SYNTHETIC_GATE"})
+    if mutate:
+        mutate(p)
+    budget = definitions["snapshot"](req["original_budget"])
+    if budget_mutation:
+        budget_mutation(budget)
+    bridge.require_live_original_deadline_watchdog(budget)
+    return {"actual_source_bridge": True, "synthetic_only": True}
+
+
+test("observer_guard_live_watchdog_bridge_actual_Source", observer_bridge)
+test("observer_bridge_budget_type_mutation", lambda: observer_bridge(
+    budget_mutation=lambda b: b.update(deadline_monotonic=60)), "REFUSE")
+test("observer_bridge_expired_original_deadline", lambda: observer_bridge(
+    mutate=lambda p: setattr(p.native, "now", 61000000000)), "REFUSE")
+test("observer_bridge_monitor_parent_changed", lambda: observer_bridge(
+    mutate=lambda p: p.os.processes[103].update(parent=999)), "REFUSE")
+test("observer_bridge_creator_thread_exit", lambda: observer_bridge(
+    mutate=lambda p: p.os.pidfd_dead.add(13)), "REFUSE")
+test("observer_bridge_exec_credential_signal_clear", lambda: observer_bridge(
+    mutate=lambda p: setattr(p.native, "death_signal", 0)), "REFUSE")
+test("observer_bridge_bound_gate_proof_withdrawn", lambda: observer_bridge(
+    mutate=lambda p: setattr(p.qualifications, "missing",
+        "require_bound_root_gate_source_budget_target_monitor_and_pidfds")), "REFUSE")
+
+
+def observer_dispatch(missing_binding=False):
+    p, req = core("Monitor")
+    p.os.current = 103
+    p.os.fds[13] = ("pidfd", 102)
+    p.os.fds[25] = ("pidfd", 103)
+    p.os.fds[24] = ("socket",)
+    p.bindings["self_lifetime"]["creator_host_pid"] = 102
+    p.bind_original_request(req)
+    ledger = definitions["OwnedDescriptors"](p, {8, 9, 10, 12, 13})
+    ledger.acquire(24, "exclusive")
+    monitor, target = p.native.self_monitor, p.os.proof(103, 25)
+    def observer_receive(channel, timeout, box):
+        packet = {"state": "ROOT_BOUND_OBSERVER_GATE", "gate": {"state": "SYNTHETIC_GATE"},
+                  "monitor": monitor, "target": target, "original_budget": req["original_budget"]}
+        return json.dumps(packet).encode(), [102, 1000, 1000], [], 0
+    p.native.receive_packet = observer_receive
+    if missing_binding:
+        p.qualifications.missing = "bind_new_observer_original_deadline_watchdog_source_bridge"
+    captures = []
+    def capture(req, gate):
+        captures.append((req, gate))
+        return {"dispatch": "SYNTHETIC_ONLY_NO_ACTOR"}
+    result = definitions["observer_wait_original_gate"](p, req, monitor, target, 24, capture)
+    assert len(captures) == 1
+    return result
+
+
+test("observer_actual_Source_dispatch_after_postexec_gate_and_bridge_binding", observer_dispatch)
+test("observer_missing_bridge_binding_refuses_before_capture",
+     lambda: observer_dispatch(True), "REFUSE")
+denials = []
+for name, probe in (("outside_open", lambda: open("/watchdog-denied", "rb")),
+                    ("integer_fd", lambda: open(0, "rb")),
+                    ("new_import", lambda: __import__("__watchdog_denied__"))):
+    try:
+        probe()
+    except PermissionError as error:
+        denials.append({"name": name, "pass": True, "error": str(error)})
+    else:
+        denials.append({"name": name, "pass": False})
+report = {"state": "WATCHDOG_SOURCE03_FRESH_REDERIVED_AND_INTEGRATED_FAKE_PLATFORM_SOURCE_MODELS",
+          "cases": len(n["results"]), "passed": sum(row["pass"] for row in n["results"]),
+          "results": n["results"], "source_pins": n["pins"], "audit_denials": denials,
+          "fixture_derivation": {"base": BASE, "sha256": hashlib.sha256(base).hexdigest(), "bytes": len(base),
+            "delta": "Only source directory/output rebind, append explicit protocol read/definition selection, truncate prior report/publication; regenerate156 cases then new core cases.",
+            "ast_sha256": hashlib.sha256(ast.dump(module, include_attributes=False).encode()).hexdigest()},
+          "all_prior156_C131_C161_P171_P104_other_suite_transfer": 0,
+          "physical_kernel_proc_native_pidfd_signal_clock_observer_device": "NOT_EXECUTED",
+          "native_source": "STATIC_ONLY_NO_BUILD_LOAD_EXECUTION",
+          "qualification_issuers": "SYNTHETIC_FINITE_FAKE_ONLY_NO_ROOT_PERMISSION"}
+fd = os.open(H + "models05.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    raw = (json.dumps(report, indent=2) + "\n").encode()
+    offset = 0
+    while offset < len(raw):
+        count = os.write(fd, raw[offset:])
+        assert count > 0
+        offset += count
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps({"cases": report["cases"], "passed": report["passed"],
+                  "failed": [row for row in report["results"] if not row["pass"]]}))
+assert report["cases"] == report["passed"] and all(row["pass"] for row in denials)

@@ -1,0 +1,393 @@
+import argparse
+import ast
+import hashlib
+import json
+import math
+import os
+import pathlib
+import re
+import selectors
+import subprocess
+import sys
+import time
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path("@CODE_ROOT@/sources/PhotonCamera")
+
+
+def verify_boundary(raw_bytes, completion_bytes, driver, stdout):
+    strict = json.loads((OUT / (stem + "-handback.json")).read_bytes())
+    summary = json.loads(stdout)
+    completion = json.loads(completion_bytes)
+    lines = [line for line in (OUT / (stem + ".actual.stdout")).read_text().splitlines()
+             if line.startswith("PHOTON_CONFIGURE_FINALIZATION=")]
+    assert len(lines) == 1 and json.loads(lines[0].split("=", 1)[1]) == completion
+    assert completion["receiptSha256"] == hashlib.sha256(raw_bytes).hexdigest()
+    assert completion["controllerSha256"] == artifact["entrypointSha256"] and completion["unit"] == unit
+    assert completion["actualCallerExitRequired"] == 0
+    assert lines == driver["actualOriginalFinalizationLines"] == strict["actualEmittedFinalizationLines"]
+    assert driver["actualCallerExitCode"] == strict["actualCallerExitCode"] == 0
+    assert driver["ordinaryVerifierExit"] == summary["strictVerifierExit"] == 0
+    assert driver["ordinaryVerifierQualifiedBoolean"] is summary["strictQualifiedBoolean"] is True
+    assert strict["qualified"] is True and driver["completeBoundaryTestsQualified"] is True
+    assert finalizer["verify_finalized_window"](
+        raw_bytes, completion_bytes, lines, 0, unit, artifact["entrypointSha256"])
+    raw = json.loads(raw_bytes)
+    assert raw["qualified"] is False and raw["status"] == "PENDING_FINALIZATION"
+    assert raw["finalRetiredOutputBaseline"] == strict["finalGeneratedBaseline"] == artifact["partialBaseline"]
+    assert driver["originalWindowStartMonotonic"] == anchor and summary["fullElapsedSeconds"] < 240
+    assert set(driver["evidenceSha256"]) == driver_evidence_names()
+    for name, digest in driver["evidenceSha256"].items():
+        assert sha(OUT / name) == digest
+    assert sha(OUT / (label + "-independent-handback.json")) == summary["independentHandbackSha256"]
+    boundary_path = OUT / spec["output"]
+    assert sha(boundary_path) == driver["actualBoundaryTestsSha256"]
+    boundary = json.loads(boundary_path.read_bytes())
+    assert boundary == driver["actualBoundaryTests"] == summary["actualBoundaryTests"]
+    assert boundary == boundary_checker["complete_boundary_tests"]()
+    stage = artifact["frozenInputs"]["configuration"]["helperStage"]
+    assert boundary["selectedTestClasses"] == stage["selectedTests"]
+    assert boundary["completedTestCount"] == boundary["expectedTestCount"] == spec["expectedTestCount"]
+    assert boundary["actualQualifiedCompileOutputs"] == spec["qualifiedCompileOutputs"]
+    assert boundary["boundaryTestExecutionQualified"] is True
+    return {"actualCallerExit": 0, "actualStrictCLIExit": 0, "strictTRUE": True,
+            "actualOriginalTuple": lines, "completedTestCount": spec["expectedTestCount"],
+            "actualBoundaryResultSha256": sha(boundary_path),
+            "functionalOrDeviceAcceptance": False}
+
+
+def check_boundary_inputs():
+    stage = artifact["frozenInputs"]["configuration"]["helperStage"]
+    for directory, expected in stage["classpathDirectories"].items():
+        remaining()
+        assert sorted(str(child) for child in pathlib.Path(directory).rglob("*") if child.is_file()) == expected
+    assert not any(pathlib.Path(name).exists() for name in stage["absentClasspath"])
+    current = {}
+    for name, record in spec["qualifiedCompileOutputs"].items():
+        remaining()
+        path = pathlib.Path(name)
+        assert path.is_file() and not path.is_symlink()
+        current[name] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+        assert current[name] == record, name
+    return {"currentQualifiedCompileOutputs": current,
+            "exactClasspathDirectoryInventoriesAndAbsentInputsMatch": True}
+
+
+def common_checks(raw, observed, driver):
+    checks, failures = {}, []
+    runs = [
+            ("unitBefore", state), ("currentInputs", check_inputs), ("native", check_native),
+            ("classpathAndClasses", check_boundary_inputs),
+            ("ownedReader", lambda: check_owned_reader(observed)),
+            ("currentProcesses", lambda: check_owned_processes(raw, observed)),
+            ("exactCgroup", lambda: check_exact_cgroup(driver)),
+            ("driverEvidenceLinks", lambda: validate_driver_evidence(driver["evidenceSha256"])),
+            ("unitAfter", state),
+            ("foreignADBProcOnly", foreign)]
+    if post:
+        runs.append(("originalOwnerEvidence", check_original_evidence))
+    for name, run in runs:
+        try:
+            checks[name] = run()
+        except Exception as error:
+            failures.append({"check": name, "type": type(error).__name__, "message": str(error)})
+    return checks, failures
+
+
+def check_owned_reader(observed):
+    assert observed["reaped"] and observed["pipesClosed"]
+    assert not pathlib.Path("/proc", str(observed["pid"])).exists()
+    assert 0 <= observed["retainedBytes"] <= observed["acquiredBytes"]
+    assert observed["retainedBytes"] == len(stdout) + len(stderr)
+    return {"reaped": True, "pipesClosed": True,
+            "acquiredBytes": observed["acquiredBytes"], "retainedBytes": observed["retainedBytes"],
+            "preservedStreamBytesMatch": True}
+
+
+def check_owned_processes(raw, observed):
+    pids = raw.get("observedPids") if isinstance(raw, dict) else None
+    if not isinstance(pids, list) or not all(
+            isinstance(pid, str) and pid.isascii() and pid.isdigit() and int(pid) > 0
+            for pid in pids):
+        known = check_processes({"observedPids": []}, observed)
+        raise ValueError("Raw unit-PID evidence missing or malformed; only known-driver/readable-command "
+                         "checks completed: " + json.dumps(known))
+    return check_processes(raw, observed)
+
+
+def check_exact_cgroup(driver):
+    if driver is None:
+        raise ValueError("Independent driver cgroup evidence unavailable")
+    path = pathlib.Path(driver["exactCgroup"])
+    assert str(path).startswith("/sys/fs/cgroup/") and path.name == unit
+    assert not path.exists()
+    return {"path": str(path), "absent": True}
+
+
+def read_input(name, role, decode=True):
+    try:
+        data = (OUT / name).read_bytes()
+        value = json.loads(data) if decode else None
+        if decode and not isinstance(value, dict):
+            raise ValueError("Required receipt is not a JSON object")
+        return data, value
+    except (OSError, ValueError) as error:
+        result["inputFailures"].append(
+            {"role": role, "path": name, "type": type(error).__name__, "message": str(error)})
+        return None, None
+
+
+def check_original_evidence():
+    current, errors = {}, []
+    records = validate_evidence(owner["evidence"], True)
+    if not isinstance(owner.get("commonChecks"), dict):
+        raise ValueError("Original owner common evidence checks unavailable")
+    links = validate_driver_evidence(owner["commonChecks"]["driverEvidenceLinks"])
+    if links != validate_driver_evidence(driver["evidenceSha256"]):
+        raise ValueError("Original and current driver evidence links differ")
+    required = expected_evidence(owner["candidateBoundaryTestsQualified"] is True, set(links))
+    if set(records) != required:
+        raise ValueError("Original owner evidence-name closure mismatch: " + json.dumps(
+            {"missing": sorted(required - set(records)), "unexpected": sorted(set(records) - required)}))
+    for name, expected in records.items():
+        try:
+            remaining()
+            path = OUT / name
+            current[name] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+            assert current[name] == expected, name
+        except (OSError, AssertionError) as error:
+            errors.append({"path": name, "type": type(error).__name__, "message": str(error)})
+    if errors:
+        raise ValueError("Original owner evidence changed or missing: " + json.dumps(errors))
+    return current
+
+
+def expected_evidence(qualified, link_names, include_owner=False):
+    names = {
+        args.artifact, args.proof, pathlib.Path(__file__).name,
+        label + "-original-anchor.json", label + "-independent-handback.json",
+        label + "-full-driver.stdout", label + "-full-driver.stderr",
+        stem + ".json", stem + ".completion.json", stem + ".actual.stdout", stem + ".actual.stderr",
+    }
+    if link_names is None:
+        assert not qualified, "Qualified run cannot omit driver evidence links"
+    else:
+        names.update(link_names)
+    if qualified:
+        names.update((spec["output"], stem + "-handback.json"))
+    if include_owner:
+        names.add(label + "-owner-handback.json")
+    return names
+
+
+def validate_evidence(value, metadata):
+    if not isinstance(value, dict):
+        raise ValueError("Required evidence map is not a JSON object")
+    for name, record in value.items():
+        if not isinstance(name, str) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) is None:
+            raise ValueError("Invalid evidence filename: " + repr(name))
+        if metadata:
+            if not isinstance(record, dict) or set(record) != {"bytes", "sha256"}:
+                raise ValueError("Invalid evidence metadata object: " + name)
+            if type(record["bytes"]) is not int or record["bytes"] < 0:
+                raise ValueError("Invalid evidence byte count: " + name)
+            digest = record["sha256"]
+        else:
+            digest = record
+        if not isinstance(digest, str) or re.fullmatch(r"[a-f0-9]{64}", digest) is None:
+            raise ValueError("Invalid evidence SHA256: " + name)
+    return value
+
+
+def driver_evidence_names():
+    return {stem + suffix for suffix in
+            (".json", ".completion.json", "-handback.json", ".actual.stdout", ".actual.stderr")}
+
+
+def validate_driver_evidence(value):
+    links = validate_evidence(value, False)
+    if not set(links) <= driver_evidence_names():
+        raise ValueError("Undeclared driver evidence filename")
+    return links
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--artifact", required=True)
+parser.add_argument("--artifact-sha256", required=True)
+parser.add_argument("--entry-sha256", required=True)
+parser.add_argument("--driver-sha256", required=True)
+parser.add_argument("--proof", required=True)
+parser.add_argument("--proof-sha256", required=True)
+parser.add_argument("--post-owner-exit", type=int, choices=(0, 1))
+parser.add_argument("--owner-handback-sha256")
+args = parser.parse_args()
+for name in (args.artifact, args.proof):
+    assert pathlib.Path(name).name == name
+owner_source = (OUT / "run-camera-compile-complete.py").read_bytes()
+assert hashlib.sha256(owner_source).hexdigest() == "89200e294d5422839014ac98b682b7f4dfbb7e0ff62d19785a1ea4dc480241fd"
+names = {"sha", "persist", "remaining", "command", "state", "foreign", "check_inputs", "check_native", "check_processes"}
+nodes = [node for node in ast.parse(owner_source).body if isinstance(node, ast.FunctionDef) and node.name in names]
+assert {node.name for node in nodes} == names
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "<maintained-common-read-only-comparators-only>", "exec"), globals())
+artifact_path = OUT / args.artifact
+assert sha(artifact_path) == args.artifact_sha256 and sha(OUT / args.proof) == args.proof_sha256
+artifact = json.loads(artifact_path.read_bytes())
+proof = json.loads((OUT / args.proof).read_bytes())
+assert artifact["canonicalBoundaryTests"] is True
+assert artifact["entrypointSha256"] == args.entry_sha256
+assert artifact["completeOuterDriverSha256"] == args.driver_sha256
+assert hashlib.sha256(artifact["entrypointSource"].encode()).hexdigest() == args.entry_sha256
+assert hashlib.sha256(artifact["completeOuterDriverSource"].encode()).hexdigest() == args.driver_sha256
+plan, spec = artifact["frozenInputs"]["plan"], artifact["frozenInputs"]["plan"]["completeBoundaryTests"]
+unit, = [value.removeprefix("--unit=") for value in artifact["exactCommand"] if value.startswith("--unit=")]
+stem = artifact["durablePaths"]["receipt"].removesuffix(".json")
+label = "camera-boundary" + artifact_path.stem.rsplit("-", 1)[1]
+for value in (artifact["entrypointSource"], artifact["completeOuterDriverSource"],
+              artifact["exactInvocationSource"], (OUT / "verify-configure-handback.py").read_text()):
+    compile(value, "<boundary-readiness-before-sole-original-anchor>", "exec")
+finalizer = {}
+exec(compile(artifact["entrypointSource"], "<frozen-finalizer-definitions-only>", "exec"), finalizer)
+checker, = [node for node in ast.parse(artifact["completeOuterDriverSource"]).body
+            if isinstance(node, ast.FunctionDef) and node.name == "complete_boundary_tests"]
+boundary_checker = {"artifact": artifact, "spec": spec, "sha": sha, "live": remaining,
+                    "pathlib": pathlib, "re": re, "hashlib": hashlib}
+exec(compile(ast.Module(body=[checker], type_ignores=[]),
+             "<frozen-junit-output-and-class-checker-definitions-only>", "exec"), boundary_checker)
+post = args.post_owner_exit is not None
+if post:
+    assert args.owner_handback_sha256
+    owner_path = OUT / (label + "-owner-handback.json")
+    assert sha(owner_path) == args.owner_handback_sha256
+    owner = json.loads(owner_path.read_bytes())
+    anchor = owner["originalWindowStartMonotonic"]
+    remaining()
+    assert owner["artifactSha256"] == args.artifact_sha256
+    assert owner["ownerProgramSha256"] == sha(pathlib.Path(__file__))
+    assert not pathlib.Path("/proc", str(owner["ownerPid"])).exists()
+    observed, = owner["driverObservations"]
+    driver_error = owner["driverError"]
+    stdout = stderr = None
+    result = {"actualOwnerExitFromCompletedShell": args.post_owner_exit,
+              "recordedActualDriverExit": owner["actualDriverExit"],
+              "originalOwnerBoundaryTestsQualified": owner["candidateBoundaryTestsQualified"],
+              "actualOwnerPidAbsent": owner["ownerPid"]}
+else:
+    assert args.owner_handback_sha256 is None
+    observer = (OUT / "exercise-camera-apv.py").read_text()
+    assert hashlib.sha256(observer.encode()).hexdigest() == "afa275f65d00b43a9d4c6b303db19860cdf0b2591bd0a415367a2b677127336d"
+    node, = [node for node in ast.parse(observer).body if isinstance(node, ast.FunctionDef) and node.name == "capped_output"]
+    original = ast.get_source_segment(observer, node)
+    old, new = 'return bytes(captured["stdout"])', 'return bytes(captured["stdout"]), bytes(captured["stderr"])'
+    assert original.count(old) == 1
+    helper = original.replace(old, new, 1)
+    assert helper.replace(new, old, 1) == original
+    exec(compile(helper, "<accepted-capped-reader-return-shape-only>", "exec"), globals())
+    argv = list(artifact["completeOuterDriverArgv"])
+    assert argv == ["/usr/bin/python3", "-B", "-c", artifact["completeOuterDriverSource"],
+                    str(artifact_path), "EXTERNALLY_REVIEWED_ARTIFACT_SHA256", args.driver_sha256]
+    argv[5] = args.artifact_sha256
+    for suffix in ("-owner-handback.json", "-full-driver.stdout", "-full-driver.stderr", "-post-return.json"):
+        assert not (OUT / (label + suffix)).exists()
+    owner_sha, foreign_before = sha(pathlib.Path(__file__)), foreign()
+    observations, driver_error = [], None
+    stdout, stderr = b"", b""
+    try:
+        stdout, stderr = capped_output(argv, 220, 8 * 1024**2, observations)
+    except subprocess.CalledProcessError as error:
+        driver_error = {"type": type(error).__name__, "actualExit": error.returncode}
+        stdout, stderr = error.output, error.stderr
+    except Exception as error:
+        driver_error = {"type": type(error).__name__, "message": str(error)}
+    persist(label + "-full-driver.stdout", stdout)
+    persist(label + "-full-driver.stderr", stderr)
+    anchor = json.loads((OUT / (label + "-original-anchor.json")).read_bytes())["originalWindowStartMonotonic"]
+    remaining()
+    observed, = observations
+    result = {"ownerPid": os.getpid(), "ownerProgramSha256": owner_sha,
+              "actualOwnerArgv": sys.argv, "driverObservations": observations,
+              "driverError": driver_error, "actualDriverExit": observed["returncode"],
+              "foreignADBProcOnlyBefore": foreign_before}
+result.update(artifactSha256=args.artifact_sha256, originalWindowStartMonotonic=anchor,
+              candidateBoundaryTestsQualified=False, preservationAndRetirementVerified=False,
+              pendingActualOwnerOrAuditExitAndIndependentDisposition=True,
+              noGradleCompilationPackageSDKPhoneDecoderOrCleanup=True)
+failure = None
+result["inputFailures"] = []
+raw_bytes, raw = read_input(stem + ".json", "raw receipt")
+completion_bytes, completion = read_input(stem + ".completion.json", "completion receipt")
+driver_bytes, driver = read_input(label + "-independent-handback.json", "independent driver")
+if post:
+    stdout, _ = read_input(label + "-full-driver.stdout", "preserved driver stdout", False)
+    stderr, _ = read_input(label + "-full-driver.stderr", "preserved driver stderr", False)
+checks, failures = common_checks(raw, observed, driver)
+result["commonChecks"], result["commonFailures"] = checks, failures
+result["exactCgroupAbsent"] = "exactCgroup" in checks and checks["exactCgroup"]["absent"]
+try:
+    assert not result["inputFailures"], result["inputFailures"]
+    assert not failures, failures
+    assert result["exactCgroupAbsent"] and checks["unitBefore"] == checks["unitAfter"]
+    assert checks["native"] == raw["finalRetiredOutputBaseline"]
+    assert checks["foreignADBProcOnly"] == (owner["commonChecks"]["foreignADBProcOnly"] if post else foreign_before)
+    assert sha(artifact_path) == args.artifact_sha256 and sha(OUT / args.proof) == args.proof_sha256
+    assert sha(pathlib.Path(__file__)) == (owner["ownerProgramSha256"] if post else owner_sha)
+    if post:
+        assert owner["actualDriverExit"] == observed["returncode"]
+    result["preservationAndRetirementVerified"] = True
+    if post:
+        if args.post_owner_exit != 0 or owner["candidateBoundaryTestsQualified"] is not True:
+            result["originalFailureNotPromoted"] = True
+            raise RuntimeError("Original owner failed or was unqualified; post-return audit cannot promote it")
+    if driver_error is not None:
+        raise RuntimeError("Frozen full boundary driver failed: " + json.dumps(driver_error))
+    assert observed["returncode"] == 0
+    assert observed["reaped"] and observed["pipesClosed"]
+    assert not stderr
+    assert observed["acquiredBytes"] == observed["retainedBytes"] == len(stdout)
+    result["successfulBoundaryEvidence"] = verify_boundary(raw_bytes, completion_bytes, driver, stdout)
+    result["candidateBoundaryTestsQualified"] = True
+except Exception as error:
+    failure = error
+    result["failure"] = {"type": type(error).__name__, "message": str(error)}
+if "driverEvidenceLinks" in checks:
+    link_names = set(checks["driverEvidenceLinks"])
+else:
+    link_names = None
+    result["driverEvidenceLinksUnavailable"] = True
+evidence_names = expected_evidence(result["candidateBoundaryTestsQualified"], link_names, post)
+result["evidence"] = {}
+result["evidenceFailures"] = []
+for name in sorted(evidence_names):
+    try:
+        remaining()
+        path = OUT / name
+        result["evidence"][name] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+    except (OSError, ValueError) as error:
+        result["evidenceFailures"].append(
+            {"path": name, "type": type(error).__name__, "message": str(error)})
+        if isinstance(error, FileNotFoundError):
+            result.setdefault("missingEvidence", []).append(name)
+if result["evidenceFailures"]:
+    result["candidateBoundaryTestsQualified"] = False
+    result["preservationAndRetirementVerified"] = False
+    if failure is None:
+        failure = RuntimeError("Required evidence collection failed")
+        result["failure"] = {"type": type(failure).__name__, "message": str(failure)}
+result["postReturnPreservationAuditQualified"] = bool(
+    post and result["preservationAndRetirementVerified"] and not result.get("missingEvidence")
+    and (result["candidateBoundaryTestsQualified"]
+         or (args.post_owner_exit != 0 and result.get("originalFailureNotPromoted") is True)))
+result["elapsedBeforePersistence"] = time.monotonic() - anchor
+remaining()
+digest = persist(label + ("-post-return.json" if post else "-owner-handback.json"), result)
+remaining()
+print(json.dumps({"candidateBoundaryTestsQualified": result["candidateBoundaryTestsQualified"],
+                  "preservationAndRetirementVerified": result["preservationAndRetirementVerified"],
+                  "postReturnPreservationAuditQualified": result["postReturnPreservationAuditQualified"],
+                  "handbackSha256": digest, "fullElapsedAfterPersistence": time.monotonic() - anchor,
+                  "failure": result.get("failure")}), flush=True)
+remaining()
+if post:
+    raise SystemExit(0 if result["postReturnPreservationAuditQualified"] else 1)
+if failure or not result["candidateBoundaryTestsQualified"]:
+    raise SystemExit(1)

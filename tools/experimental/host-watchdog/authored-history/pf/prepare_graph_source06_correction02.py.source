@@ -1,0 +1,54 @@
+"""Preserve the frozen corrected SOURCE01 before fixing empty/noncanonical task paths."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OLD = F / "producer-fulljar-graph-acquisition-source06-correction01"
+OUT = F / "producer-fulljar-graph-acquisition-source06-correction02"
+raw = (OLD / "source-correction01.json").read_bytes()
+assert hashlib.sha256(raw).hexdigest() == "9fae2148c18adc6417f74560dd7797cc59236c5c0ec1c5806e1c7d38bff6fb0c"
+packet = json.loads(raw)
+helper_raw = (F / "prepare_producer02_collector_correction03.py").read_bytes()
+helper_pin = next(row for row in packet["stable_direct_pins"]
+                  if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+assert hashlib.sha256(helper_raw).hexdigest() == helper_pin["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+expected = {row["path"]: row for row in packet["stable_direct_pins"]}
+assert len(expected) == 249
+readback_raw, readback_pin = read(OLD / "final-readback01.json")
+assert readback_pin["sha256"] == "1aeb4d1ffea6c4e2666da6a067460e3fd3e0f09fbc566d0a5ac957ef7800e51a"
+for record in json.loads(readback_raw)["supplemental_exact_C_nonacceptance_and_readback"]:
+    for pin in record.values():
+        expected[pin["path"]] = pin
+for path in (OLD / "source-correction01.json", OLD / "final-readback01.json",
+             F / "readback_graph_source06_correction01.py", Path(__file__).resolve()):
+    expected[str(path)] = read(path)[1]
+OUT.mkdir(mode=0o700)
+archives = OUT / "preimages"
+archives.mkdir(mode=0o700)
+records = []
+for index, (path, expected_pin) in enumerate(sorted(expected.items())):
+    raw, pin = read(Path(path))
+    assert pin == expected_pin
+    archive = archives / f"{index:03d}-{Path(path).name}.retained"
+    publish(archive, raw)
+    records.append({**pin, "archive": read(archive)[1]})
+for row in records:
+    assert read(Path(row["path"]))[1] == expected[row["path"]]
+publish(OUT / "preservation.json", (json.dumps({
+    "state": "FROZEN_CORRECTION01_BEFORE_EMPTY_AND_NONCANONICAL_TASK_PATH_SOURCE_FIX",
+    "predecessor": expected[str(OLD / "source-correction01.json")], "records": records,
+    "original249pins": "UNCHANGED", "review_feedback": "C tool917 confirmed blank '' or ':'/project':' "
+    "task rows accepted by063f after root normalization; validroot and typedTest fixes otherwise correct. "
+    "Feedback is not a sealed Source acceptance or actual graph evidence.",
+    "runtime_authority": False,
+}, indent=2) + "\n").encode())
+for name in ("discovery.init.gradle", "graph_metadata_validator.py", "test_graph_metadata_source.py"):
+    publish(OUT / name, read(OLD / name)[0], 0o644)
+print(json.dumps({"preservation": read(OUT / "preservation.json")[1], "records": len(records)}))

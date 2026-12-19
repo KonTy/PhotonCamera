@@ -1,0 +1,222 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import ast
+import hashlib
+import json
+import difflib
+from pathlib import Path
+
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+HERE = F / "camera-source11-composition-source03"
+OLD = F / "camera-source11-composition-source02"
+helper = F / "seal_camera_source11_composition01.py"
+fd = os.open(helper, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    before = os.fstat(fd)
+    body = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        body += block
+    key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                     s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    assert key(before) == key(os.fstat(fd)) == key(helper.stat())
+finally:
+    os.close(fd)
+tool = {"__name__": "metadata_only_no_main", "__file__": str(helper)}
+exec(compile(body, str(helper), "exec", dont_inherit=True), tool)
+read, emit, publish, require, core, methods = (tool[name] for name in
+                                            ("read", "emit", "publish", "require", "core", "methods"))
+preservation_raw, preservation_pin = read(HERE / "preservation03.json")
+preservation = json.loads(preservation_raw)
+pins = {pin["path"]: pin for pin in preservation["direct_pins"]}
+require(pins[str(helper)]["sha256"] == hashlib.sha256(body).hexdigest(), "captured metadata helper changed")
+
+
+def verify_history():
+    for pin in preservation["direct_pins"]:
+        read(pin["path"], pin)
+    for pair in preservation["pairs"] + preservation["inherited_Source02_pairs"]:
+        require(read(pair["original"]["path"], pair["original"])[0] ==
+                read(pair["archive"]["path"], pair["archive"])[0], "historical pair changed")
+    held = preservation["held_copy_preparer"]
+    require(read(held["original"]["path"], held["original"])[0] ==
+            read(held["archive"]["path"], held["archive"])[0], "held copy transaction changed")
+    tool["absent"]()
+
+
+verify_history()
+runner = F / "source11-composition03-selected-models.py"
+results_path = HERE / "models-selected-01.json"
+results_raw, results_pin = read(results_path, {
+    "sha256": "38c21f1431603e5b50da8e46339692dea671f426edb2331d193655aa58fc5dba",
+    "mode": "0400"})
+results = json.loads(results_raw)
+require(results["pass"] == 261 and results["fail"] == 0 and
+        results["new"]["sha256"] == hashlib.sha256(read(HERE / "stage/graph_contract.py")[0]).hexdigest(),
+        "selected model Source/results no longer exact")
+runtime_names = {
+    "control.py", "supervise.py", "job.py", "nested_launch.py", "delegation.py",
+    "graph_contract.py", "graph_metadata_validator.py", "retirement_provenance.py",
+    "v3_helpers.py", "startup_bootstrap.py", "root_startup_prelude.py",
+}
+changed_allowed = {"control.py", "job.py", "nested_launch.py", "graph_contract.py",
+                   "startup_bootstrap.py", "discovery.init.gradle"}
+delta_rows = []
+for path in sorted((HERE / "stage").iterdir()):
+    if path.name in ("startup-source-manifest.json", "control-manifest.json"):
+        continue
+    old_path = OLD / "stage" / path.name
+    original, original_pin = read(old_path, pins[str(old_path)])
+    proposed, _ = read(path)
+    if path.suffix == ".py":
+        compile(proposed, str(path), "exec", dont_inherit=True)
+    changed = proposed != original
+    require(not changed or path.name in changed_allowed, "unrelated stage change:" + path.name)
+    old_methods = methods(original) if path.suffix == ".py" else {}
+    new_methods = methods(proposed) if path.suffix == ".py" else {}
+    patch = None
+    if changed:
+        patch = publish(HERE / (path.name + ".source02-to-source03.patch"),
+                        "".join(difflib.unified_diff(original.decode().splitlines(True),
+                                                    proposed.decode().splitlines(True),
+                                                    fromfile=str(old_path), tofile=str(path))).encode())
+    delta_rows.append({
+        "path": str(path), "preimage": original_pin, "changed": changed, "patch": patch,
+        "methods": {name: {"old": old_methods.get(name), "new": new_methods.get(name),
+                           "unchanged": old_methods.get(name) == new_methods.get(name)}
+                    for name in sorted(old_methods.keys() | new_methods.keys())}})
+wrapper_path = HERE / "run-camera-source11-graph-once-01.py"
+old_wrapper_path = OLD / wrapper_path.name
+old_wrapper, old_wrapper_pin = read(old_wrapper_path, pins[str(old_wrapper_path)])
+wrapper_source, _ = read(wrapper_path)
+compile(wrapper_source, str(wrapper_path), "exec", dont_inherit=True)
+old_methods, new_methods = methods(old_wrapper), methods(wrapper_source)
+wrapper_changed = {name for name in old_methods.keys() | new_methods.keys()
+                   if old_methods.get(name) != new_methods.get(name)}
+require(wrapper_changed == {"validate_release_metadata", "independent_closure", "startup_evidence", "invocation"},
+        "unexpected Root wrapper method delta")
+for name in ("review_descriptor_core", "validate_wrapper_review", "load_contracts", "acquire",
+             "begin_deadline", "root_cap", "bound", "publish", "capture_owner"):
+    require(old_methods[name] == new_methods[name], "protected Source02 wrapper routine changed:" + name)
+wrapper_patch = publish(HERE / "wrapper-source02-to-source03.patch",
+                        "".join(difflib.unified_diff(old_wrapper.decode().splitlines(True),
+                                                    wrapper_source.decode().splitlines(True),
+                                                    fromfile=str(old_wrapper_path), tofile=str(wrapper_path))).encode())
+graph_old, _ = read(OLD / "stage/graph_contract.py", pins[str(OLD / "stage/graph_contract.py")])
+graph_new, _ = read(HERE / "stage/graph_contract.py")
+g_old, g_new = methods(graph_old), methods(graph_new)
+require(g_old["validate_parent_record"] == g_new["validate_parent_record"], "parent record gate changed")
+require(read(HERE / "stage/root_startup_prelude.py")[0] ==
+        read(OLD / "stage/root_startup_prelude.py", pins[str(OLD / "stage/root_startup_prelude.py")])[0],
+        "hash/consume-before-prefix prelude changed")
+require(read(HERE / "stage/plan.json")[0] ==
+        read(OLD / "stage/plan.json", pins[str(OLD / "stage/plan.json")])[0], "plan body or argv changed")
+# Copied generated metadata is retained rather than overwritten. Only new private paths move.
+snapshots = HERE / "metadata-before-regeneration"
+snapshots.mkdir(mode=0o700)
+metadata_before = []
+for path in (HERE / "stage/startup-source-manifest.json", HERE / "stage/control-manifest.json",
+             HERE / "discovery-control11.json"):
+    raw, before_pin = read(path)
+    target = snapshots / path.name
+    require(not target.exists(), "metadata preimage destination exists")
+    os.rename(path, target)
+    saved, after_pin = read(target)
+    require(saved == raw, "moved private metadata bytes changed")
+    metadata_before.append({"private_before": before_pin, "retained_after_move": after_pin})
+for path in [*sorted((HERE / "stage").iterdir()), wrapper_path,
+             HERE / "composition-contract03.json", runner, Path(__file__)]:
+    if path.stat().st_mode & 0o7777 != 0o400:
+        os.chmod(path, 0o400)
+wrapper_pin = read(wrapper_path)[1]
+old_startup = json.loads(read(OLD / "stage/startup-source-manifest.json",
+                             pins[str(OLD / "stage/startup-source-manifest.json")])[0])
+require({row["path"] for row in old_startup["files"]} == runtime_names, "startup11 census changed")
+startup = {**old_startup, "files": [core(read(HERE / "stage" / row["path"])[1], row["path"])
+                                   for row in old_startup["files"]],
+           "Root_wrapper": core(wrapper_pin, old_startup["Root_wrapper"]["path"])}
+startup_manifest = emit(HERE / "stage/startup-source-manifest.json", startup)
+stage = [read(path)[1] for path in sorted((HERE / "stage").iterdir())]
+control_manifest = emit(HERE / "stage/control-manifest.json", {
+    "state": "PRIVATE_SOURCE11_CONTROL_MANIFEST_NO_ADOPTION",
+    "files": [core(pin, Path(pin["path"]).name) for pin in stage]})
+descriptor_value = json.loads(read(snapshots / "discovery-control11.json")[0])
+descriptor_value["control_manifest"] = core(control_manifest, descriptor_value["control_manifest"]["path"])
+descriptor_value["current_input"] = "UNRUN_NEW_UNUSED_SOURCE03_BOUND_INPUT_REQUIRED"
+descriptor_value["canonical_manifest_FD9"] = None
+descriptor_value["actual_after"] = None
+descriptor_value["current_manifest_context"] = "UNISSUED_FRESH_REVIEWED_CAPTURE_NOT_PLAN_SELF_HASH"
+descriptor_pin = emit(HERE / "discovery-control11.json", descriptor_value)
+scope = emit(HERE / "composition-deltas03.json", {
+    "state": "SOURCE11_COMPOSITION03_COUPLED_C_REJECTION_FIXES_ONLY",
+    "predecessor": pins[str(OLD / "source-preparation02.json")],
+    "C_rejection_records": preservation["C_records"], "preservation": preservation_pin,
+    "stage_deltas": delta_rows, "wrapper_preimage": old_wrapper_pin, "wrapper_patch": wrapper_patch,
+    "wrapper_methods": {name: {"old": old_methods.get(name), "new": new_methods.get(name),
+                              "unchanged": old_methods.get(name) == new_methods.get(name)}
+                       for name in sorted(old_methods.keys() | new_methods.keys())},
+    "metadata_before_regeneration": metadata_before,
+    "selected_models": results_pin, "selected_runner": read(runner)[1],
+    "model_qualification": "261 finite selected Source-AST synthetic cases; 0 wholemodule/original66/child/runtime tests; C countermodels no transferred counts",
+    "parent_model_tool_closure": "Self512MiB before AST/ingestion; deny hook before declared Source reads/selected execution; ordinary pre-hook stdlib/prescript closure UNQUALIFIED",
+    "Path_adapter": "Pure generated lexical Path substitute, not actual pathlib bootstrap or live filesystem proof",
+    "Source_context_new_seams": [
+        "graph current_control_sha/exact_fd9/same_typed/status_numbers/mapped_identity/namespace_owner/receipt_source_census",
+        "graph plan/scope/report/job_final/parent_closure/parent_retired_closure context parameters",
+        "Root invocation constructs context after currentinput+parent-record gates; release_metadata and independent_closure forward",
+        "control check/capture_source11_context/work_source11_context/validate_release/validate_current_graph_final",
+        "job gradle_command/discovery_observation/final and nested execute context forwarding",
+        "existing Gradle init reads already declared work release metadata for current manifestSHA, no argv/task/action change",
+        "startup receipt visible_gid from builtin getgid for explicit UID/GID namespace mapping",
+        "private startup/control manifests and descriptor hashes regenerated after Source edits; future canonical FD9 unissued"],
+    "source_fixed_and_actual_FD9": "Private stagedFD9 remains private; new canonical FD9/metadata/adoptingSource/currentinput/release/observer facts UNISSUED",
+    "held_placement_transaction": preservation["held_copy_preparer"],
+    "unchanged_hash_qualification": "Exact6d43 embedded hash and whole prelude unchanged; Root vector receipt not P composition/runtime transfer",
+    "parents_outside_child_pid_namespace": "Deliberate refusal, missing explicitly acquired visibility proof; no parent0 inference or observer grant",
+    "actual_after": None, "Sourcecopy_input_runtime_or_admitting_authority": False})
+contract = read(HERE / "composition-contract03.json")[1]
+own = [read(Path(__file__))[1], read(F / "preserve_camera_source11_composition03.py")[1], read(runner)[1]]
+own.extend(read(path)[1] for path in sorted(HERE.rglob("*")) if path.is_file())
+manifest = emit(HERE / "source-manifest03.json", {
+    "state": "PRIVATE_SOURCE11_COMPOSITION03_FROZEN_FINITE_SOURCE_SCOPE",
+    "files": own, "direct_predecessor_pins": preservation["direct_pins"],
+    "predecessor_archive_pairs": preservation["pairs"], "inherited_Source02_pairs": preservation["inherited_Source02_pairs"],
+    "held_transaction": preservation["held_copy_preparer"]})
+verify_history()
+for pin in own:
+    read(pin["path"], pin)
+packet = emit(HERE / "source-preparation03.json", {
+    "state": "PRIVATE_CAMERA_SOURCE11_COMPOSITION_REQUIRES_REVIEW_NO_ADOPTION_OR_RUNTIME",
+    "Source03_scope_state": "THREE_C_SOURCE02_FINDINGS_CORRECTED_PENDING_FRESH_C",
+    "canonical_wrapper_destination": old_startup["Root_wrapper"]["path"],
+    "wrapper": wrapper_pin, "manifest": manifest, "preservation": preservation_pin, "contract": contract,
+    "scope": scope, "startup_manifest": startup_manifest, "control_manifest": control_manifest,
+    "private_binding_descriptor": descriptor_pin, "selected_models": results_pin,
+    "C_rejection_records": preservation["C_records"],
+    "direct_predecessor_pins": len(preservation["direct_pins"]),
+    "predecessor_archive_pairs": len(preservation["pairs"]),
+    "private_and_tool_members_before_packet": len(own) + 1,
+    "selected_Source_AST_models": {"cases": 261, "pass": 261, "fail": 0},
+    "whole_maintained_module_original66_or_children": "NOT_EXECUTED",
+    "actual_after": None, "intended_base": str(tool["BASE"]),
+    "destination_lstat": "ABSENT_NOT_CREATED", "future_C_review": None,
+    "Sourcecopy_currentinput_startup_owner_clock_runtime_or_admitting_authority": False})
+verify_history()
+for pin in [*own, manifest, packet]:
+    read(pin["path"], pin)
+readback = emit(HERE / "final-readback03.json", {
+    "state": "PRIVATE_SOURCE11_COMPOSITION03_POSTSEAL_STATIC_READBACK_NO_ACCEPTANCE",
+    "packet": packet, "manifest": manifest, "scope": scope, "contract": contract, "wrapper": wrapper_pin,
+    "direct_predecessor_pins": len(preservation["direct_pins"]),
+    "wholebyte_archive_pairs": len(preservation["pairs"]), "selected_models": results_pin,
+    "wholemodule_or_runtime_qualification": False, "actual_after": None,
+    "destination_lstat": "ABSENT_NOT_CREATED"})
+read(readback["path"], readback)
+print(json.dumps({"packet": packet, "readback": readback, "manifest": manifest,
+                  "preservation": preservation_pin, "scope": scope, "contract": contract,
+                  "wrapper": wrapper_pin, "startup_manifest": startup_manifest,
+                  "control_manifest": control_manifest, "descriptor": descriptor_pin,
+                  "models": results_pin}, indent=2))

@@ -1,0 +1,193 @@
+"""Seal maintained-route graph-only revision and static AGP metadata admission request."""
+import ast
+import contextlib
+import difflib
+import hashlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import unittest
+
+F = Path(__file__).resolve().parent
+P = F / "cooperative-retirement-producer-control-02"
+D = F / "cooperative-retirement-discovery-control-07"
+OUT = F / "producer-fulljar-graph-acquisition-source06"
+pres_path = OUT / "preservation.json"
+pres_raw = pres_path.read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+pres = json.loads(pres_raw)
+row = next(row for row in pres["records"] if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper = Path(row["archive"]["path"])
+raw = helper.read_bytes()
+assert hashlib.sha256(raw).hexdigest() == row["sha256"]
+nodes = [node for node in ast.parse(raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), str(helper), "exec"), globals())
+pins = {}
+
+
+def pin(path):
+    value = read(path)[1]
+    pins[str(path)] = value
+    return value
+
+
+assert len(pres["records"]) == 54
+pin(pres_path)
+for row in pres["records"]:
+    assert pin(Path(row["archive"]["path"])) == row["archive"]
+    assert pin(Path(row["path"])) == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+for path in (OUT / "discovery.init.gradle", OUT / "graph_metadata_validator.py",
+             OUT / "test_graph_metadata_source.py", Path(__file__).resolve()):
+    pin(path)
+def denial(event, args):
+    if event.startswith(("subprocess.", "socket.")) or event in ("os.system", "os.kill", "os.killpg"):
+        raise AssertionError("EXTERNAL_ACTION_DENIED")
+    if event == "open" and isinstance(args[0], (str, bytes)) and os.fsdecode(args[0]).startswith(
+            ("/proc/", "/sys/", "__PRIVATE_HOME__/Android/Sdk/")):
+        raise AssertionError("LIVE_PAYLOAD_DENIED")
+sys.addaudithook(denial)
+sys.path.insert(0, str(OUT))
+tests = importlib.import_module("test_graph_metadata_source")
+log = io.StringIO()
+with contextlib.redirect_stdout(log):
+    result = unittest.TextTestRunner(stream=log, verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromModule(tests))
+assert result.wasSuccessful() and result.testsRun == 7 and not result.skipped
+publish(OUT / "source-tests06.log", log.getvalue().encode())
+pin(OUT / "source-tests06.log")
+patch = "".join(difflib.unified_diff(read(D / "discovery.init.gradle")[0].decode().splitlines(True),
+    read(OUT / "discovery.init.gradle")[0].decode().splitlines(True),
+    fromfile="maintained-discovery07/discovery.init.gradle", tofile="private-graph06/discovery.init.gradle"))
+publish(OUT / "discovery-graph06.patch", patch.encode())
+pin(OUT / "discovery-graph06.patch")
+origins = json.loads(read(P / "implementation-origins.json")[0])
+original = next(row for row in origins["archives"] if row["origin"].endswith("/gradle-8.10.1.jar"))
+assert original["sha256"] == "a0fe22ce029c548335a75913f7ad517c827c567b8abb84047102034255ae1173"
+cache = json.loads(read(P / "cache-copy-inputs.json")[0])
+cache_row = next(row for row in cache["files"] if row["path"] == original["origin"])
+assert cache_row["sha256"] == original["sha256"]
+known_members = {
+    member: original["classes"][member] for member in (
+        "com/android/build/gradle/internal/feature/BundleAllClasses.class",
+        "com/android/build/gradle/internal/tasks/BundleLibraryClassesJar.class")}
+discovery_sources = {}
+for n in ("06", "07"):
+    root = F / ("cooperative-retirement-discovery-control-" + n)
+    discovery_sources[n] = {
+        "root": str(root), "entrypoint": str(root / "control.py"),
+        "future_argv_shape": ["python3", "-B", str(root / "control.py"), "discover",
+                              "--release", "EXACT_UNUSED_PARENT_RELEASE_PATH",
+                              "--release-sha256", "EXACT_NEW_RELEASE_SHA256"],
+        "pins": {name: pin(root / name) for name in (
+            "control.py", "job.py", "supervise.py", "nested_launch.py", "v3_helpers.py", "plan.json",
+            "task-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+            "profile.json", "parent-policy.json", "required-release-contract.json",
+            "control-manifest.json", "discovery-control.json", "predecessor.json",
+            "discovery.init.gradle", f"actual{n}-attempt-and-retirement.json")},
+        "history": "Consumed old Source7/1226 Test-selected discovery; not current source acceptance or an unused grant."}
+current = {name: pin(P / name) for name in (
+    "source-seal.json", "control-manifest.json", "source-manifest.json", "plan.json", "control.py",
+    "job.py", "required-release-contract.json", "implementation-origins.json", "cache-copy-inputs.json")}
+packet = {
+    "state": "PRIVATE_SOURCE_CURRENT_NO_ACTION_GRAPH_ACQUISITION_ROUTE_REVISION_PENDING_REVIEW",
+    "preservation": pins[str(pres_path)], "54preimages_stable": True,
+    "maintained_routes": discovery_sources, "current_P_pins": current,
+    "routing_decision": "Reuse SAME existing maintained discovery07 control.py/job.py/supervise.py/nested_launch.py "
+                        "route after explicit current-source revision and review. Do not create a new launcher/root/workload. "
+                        "Current P control.py is produce-only/discovery_authority=false and must not accept this request "
+                        "through produce59. Historical06/07 entrypoints are not invocable for current source unchanged.",
+    "concrete_current_incompatibilities": [
+        "D07 verify_source_inputs insists1226; source-manifest5d6389/plan old code2f0a+coverage7aba+Test selection are stale.",
+        "D07 selected_task=:app:testDebugUnitTest and --tests; new fullJar graph must explicitly select only "
+        ":circularbarlib:createFullJarDebug with empty selected_test_classes and forbid actual Test tasks.",
+        "D07 callback resolves all configuration external artifacts after graph observation; new acquisition must "
+        "be graph-metadata ONLY, no artifact views/transforms/input-file getters/selected hashing.",
+        "D07 reports only path/type, not actual deps/order/implementation/declared outputs; graph validator/job final "
+        "must enforce actual metadata with no guessed count/order/output existence.",
+        "P330 job validate_observation helper persists but no task-policy/discovery.init route/allowed discovery release. "
+        "It cannot provide an authorized graph via stale sources or produce59.",
+    ],
+    "minimal_private_SOURCE_revisions": {
+        "discovery.init.gradle": pins[str(OUT / "discovery.init.gradle")],
+        "existing_job_validate_observation_pure_replacement": pins[str(OUT / "graph_metadata_validator.py")],
+        "patch": pins[str(OUT / "discovery-graph06.patch")],
+        "not_installed": True, "not_launcher": True,
+        "behavior": "Original report publication and beforeTask unconditional refusal unchanged. Exact offline dry-run "
+                    "graph_metadata_only plan / selectedfullJar noTest flags required. Graph callback records observed "
+                    "actual count/order/deps/action declarations/implementation member+location/output declarations in "
+                    "actual owning ProjectInternal state, no input getter/artifact resolution. Stops before any actions. "
+                    "Failed/missing/foreign metadata throws; forbidden graph observed as REFUSED, never allowed. "
+                    "No preset60, no output file read/creation/existence claim.",
+    },
+    "coupled_changes_REQUIRED_BEFORE_ROUTE_CAN_BE_INVOKED": [
+        "D07 control.py source-count1227+current provenance/release graph-metadata contract/check; preserve existing "
+        "resource/remaining/owner/Popen guards. No current P produce control change.",
+        "D07 plan.json current per-origin1227/current codefbcc/coverage25b/init/policy bindings, graph_metadata_only "
+        "and empty Test classes; single selectedfullJar after unchanged non-task options.",
+        "D07 task-policy.json explicit selectedfullJar, preserve native/package/sign/install/assemble/bundle/Test "
+        "refusal classification; actual graph may be REFUSED_FORBIDDEN and that is useful metadata NOT execution.",
+        "D07 job.run imports pure graph validator, retains exact launcher_exit1/intentionalStop/rawLog/mount "
+        "checks/current rehash, omits hash_selected_artifacts for explicitly graph-only mode and asserts empty "
+        "configurations/unknown output fields. Final OBSERVATION_ONLY not inputs/readiness.",
+        "D07 source-manifest/control-manifest/discovery-control/predecessor/required-release-contract new current "
+        "Source composition. Old consumed06/07 artifacts immutable; preserve rebase proof explicitly.",
+        "Existing D07 supervisor/controller final predicates/parent independent discovery closure must bind exact "
+        "new observation schema/graph-only flags and original deadline/unit/group/PID retirement; no compiled "
+        "result acceptance or reused producer parent closure schema.",
+        "Parent source review/current bindings/input/provenance review and exclusive unused one-use decision BEFORE "
+        "any live preflight/basis. No envelope authored/grant issued by this packet.",
+    ],
+    "static_AGP_read_request_TO_ROOT_NOT_AUTHORIZED": {
+        "archive_metadata_ONLY_NOT_OPENED": cache_row,
+        "archive_implementation_pin": {"origin": original["origin"], "sha256": original["sha256"]},
+        "why_original_archive_only": "Exact existing pinned original AGP8.10.1 jar, no instrumented duplicate/SDK/JVM commands.",
+        "phaseA_names_only": "Root may separately authorize central-directory entry NAMES only under "
+                             "com/android/build/gradle/internal/{tasks,feature}/ for names containing FullJar "
+                             "or Classes or ending $CreationAction.class, bounded512names/no decompression. "
+                             "This is a bounded identification request, NOT guessed missing task signature.",
+        "already_pinned_class_members": known_members,
+        "source_backed_descriptor_candidate_names_NOT_hash_qualified": [
+            "com/android/build/gradle/internal/feature/BundleAllClasses$CreationAction.class",
+            "com/android/build/gradle/internal/tasks/BundleLibraryClassesJar$CreationAction.class"],
+        "source_findings": "Available BundleAllClasses.kt CreationAction names bundleClassesToCompileJar/"
+                           "bundleClassesToRuntimeJar; available BundleLibraryClasses.kt names bundleLib*. "
+                           "They do not prove createFullJarDebug; do not relabel these known classes as missing task. "
+                           "FULL_JAR enum alone likewise not task registration.",
+        "phaseB_body_read": "Only exact phaseA identified class/CreationAction members with Root approved member "
+                            "allowlist, byte limits and raw archive before-after identity/hash. Static class descriptors/"
+                            "annotations/registration/property wiring only, no class loading/JVM/javap/task execution "
+                            "or unrelated archive expansion. Request exact member names after identification.",
+        "missing_creator_and_transitive_deps": "UNKNOWN until bounded approved descriptor read and actual no-action graph; "
+                                             "source-only packet does not establish genuine graph60.",
+    },
+    "acquisition_flags": {
+        "discovery_authority": "REQUIRED_SEPARATE_PARENT_EXACT_RELEASE",
+        "private_cache_setup_authority": "REQUIRED_SEPARATE_CURRENT_INPUT_REVIEW",
+        "produce_compile_transform_test_native_package_device_authority": False,
+        "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED", "selected_tool_Test_closure": "UNKNOWN",
+        "observed_graph_count_order_dependencies": "ACTUAL_NOT_PREDETERMINED",
+        "readiness_capacity_runtime_authority": False,
+    },
+    "caps": "OriginalP1800/4GiB/swap0/CPU01/nice19/pids256/Gradle1024/worker1/fresh9+parent512/reserve5; "
+            "whole original deadline/fsynced independent exact owned retirement, no E transfer/retry/replacement clock.",
+    "tests": {"identities": 7, "failures": 0, "errors": 0, "skips": 0,
+              "scope": "Actual proposed pure validator synthetic shapes/count1,2,61 and changed-context/dependency/"
+                       "order/metadatafailure/forbiddengraph/output-success rejection; Groovy source guards only. "
+                       "No JVM/Gradle/graph/API/archive/clock/resources qualify.",
+              "log": pins[str(OUT / "source-tests06.log")]},
+    "canonical_raw03_stage04_stage05_changes": 0,
+    "archive_payload_JVM_process_proc_sys_resource_cache_clock_device_actions": 0,
+    "input_execution_runtime_authority": False,
+    "stable_direct_pins": list(pins.values()),
+}
+for value in list(pins.values()):
+    assert read(Path(value["path"]))[1] == value
+publish(OUT / "source-route-preparation06.json", (json.dumps(packet, indent=2) + "\n").encode())
+print(json.dumps({"packet": read(OUT / "source-route-preparation06.json")[1],
+                  "callback": pins[str(OUT / "discovery.init.gradle")],
+                  "validator": pins[str(OUT / "graph_metadata_validator.py")], "pins": len(pins), "tests": 7}))

@@ -1,0 +1,36 @@
+"""Regular, nonredirected targets for explicitly approved SOURCE authoring only."""
+import os
+import stat
+
+
+def validate_authoring_target(path, allow_missing=False):
+    assert path.parent.resolve(strict=True) == path.parent, "AUTHORING_PARENT_REDIRECT"
+    try:
+        value = path.lstat()
+    except FileNotFoundError:
+        assert allow_missing, "UNREVIEWED_MISSING_AUTHORING_TARGET"
+        return None
+    assert stat.S_ISREG(value.st_mode), "AUTHORING_TARGET_NOT_REGULAR"
+    assert path.resolve(strict=True) == path, "AUTHORING_TARGET_REDIRECT"
+    return value
+
+
+def open_authoring_target(path, allow_missing=False):
+    before = validate_authoring_target(path, allow_missing)
+    flags = os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    if before is None:
+        flags |= os.O_CREAT | os.O_EXCL
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        value = os.fstat(descriptor)
+        assert stat.S_ISREG(value.st_mode), "AUTHORING_DESCRIPTOR_NOT_REGULAR"
+        current = validate_authoring_target(path)
+        assert (current.st_dev, current.st_ino) == (value.st_dev, value.st_ino), "AUTHORING_TARGET_REPLACED"
+        if before is not None:
+            assert (before.st_dev, before.st_ino) == (value.st_dev, value.st_ino), "AUTHORING_PREIMAGE_REPLACED"
+        os.ftruncate(descriptor, 0)
+        stream = os.fdopen(descriptor, "wb")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return stream

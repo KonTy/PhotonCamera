@@ -1,0 +1,64 @@
+"""Preserve maintained D07/current P SOURCE and seed private fully-coupled graph discovery revisions."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+D = F / "cooperative-retirement-discovery-control-07"
+P = F / "cooperative-retirement-producer-control-02"
+Q = F / "producer-fulljar-graph-acquisition-source06-correction02"
+OUT = F / "producer-fulljar-current-discovery-source08"
+STAGE = OUT / "stage"
+old_manifest_raw = (D / "control-manifest.json").read_bytes()
+assert hashlib.sha256(old_manifest_raw).hexdigest() == "2438f43311a9e4d30a4f9dba08c02144cebaaef314c1779ceeec094439447f3d"
+declarations = json.loads(old_manifest_raw)["files"]
+assert len(declarations) == 29
+hp = next(row for row in json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+paths = {D / item["path"] for item in declarations}
+paths.update(D / name for name in ("control-manifest.json", "discovery-control.json", "actual07-attempt-and-retirement.json"))
+paths.update(P / name for name in ("source-manifest.json", "cache-copy-inputs.json", "source-seal.json",
+                                 "control-manifest.json", "plan.json", "implementation-origins.json"))
+paths.update(Q / name for name in ("source-correction02.json", "final-readback02.json",
+                                 "discovery.init.gradle", "graph_metadata_validator.py", "test_graph_metadata_source.py"))
+paths.update(F / "producer-fulljar-static-zip-creationaction06" / name for name in (
+    "zip-creationaction-receipt06.json", "fulljar-static-facts06.json", "final-readback06.json"))
+paths.add(Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/producer-source06-pathguard-correction02-review.json"))
+paths.add(Path(__file__).resolve())
+OUT.mkdir(mode=0o700)
+(OUT / "preimages").mkdir(mode=0o700)
+STAGE.mkdir(mode=0o700)
+records = []
+for index, path in enumerate(sorted(paths)):
+    raw, pin = read(path)
+    if path.parent == D and path.name not in ("control-manifest.json", "discovery-control.json", "actual07-attempt-and-retirement.json"):
+        item = next(item for item in declarations if item["path"] == path.name)
+        assert all(pin[key] == item[key] for key in ("sha256", "bytes", "mode"))
+    assert path.suffix not in (".jar", ".class", ".zip", ".png", ".jpg", ".mp4")
+    archive = OUT / "preimages" / f"{index:03d}-{path.name}.retained"
+    publish(archive, raw)
+    records.append({**pin, "archive": read(archive)[1]})
+for row in records:
+    assert read(Path(row["path"]))[1] == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+preservation = (json.dumps({"state": "SOURCE08_FULL_CURRENT_DISCOVERY_ROUTE_PRESERVED_BEFORE_REVISION",
+                           "records": records, "D07_original29": "EXACT_UNCHANGED",
+                           "currentP330_source1227": "SOURCE_METADATA_FROZEN_NO_ADOPTION",
+                           "runtime_authority": False}, indent=2) + "\n").encode()
+publish(OUT / "preservation.json", preservation)
+publish(STAGE / "preservation.json", preservation)
+for item in declarations:
+    publish(STAGE / item["path"], read(D / item["path"])[0], int(item["mode"], 8))
+for name in ("discovery.init.gradle", "graph_metadata_validator.py", "test_graph_metadata_source.py"):
+    if name == "discovery.init.gradle":
+        continue
+    publish(STAGE / name, read(Q / name)[0], 0o644)
+print(json.dumps({"preservation": read(OUT / "preservation.json")[1], "records": len(records),
+                  "stage": str(STAGE), "intended_maintained_root": str(D)}))

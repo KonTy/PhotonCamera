@@ -1,0 +1,157 @@
+"""Independent byte/mode/source-closure readback; never execute app or workload code."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+
+F = Path(__file__).parent
+P = F / "cooperative-retirement-producer-control-02"
+B8 = F / "cooperative-retirement-bridge-8"
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+E = Path("__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15")
+OUT = F / "producer02-shared-adoption-final-review.json"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def regular(path, expected, size=None, mode=None):
+    assert not path.is_symlink() and path.resolve(strict=True) == path
+    assert sha(path) == expected
+    if size is not None:
+        assert path.stat().st_size == size
+    if mode is not None:
+        assert f"{path.stat().st_mode & 0o7777:04o}" == mode
+
+
+def pin(path):
+    return {"path": str(path), "sha256": sha(path), "bytes": path.stat().st_size,
+            "mode": f"{path.stat().st_mode & 0o7777:04o}"}
+
+
+assert not OUT.exists(), "FINAL_READBACK_ALREADY_PUBLISHED"
+regular(P / "source-seal.json", "6c0c8f2d5f03d17eeed0e985a459869aa47066ed69967682ada5741b7b3ae0e0")
+regular(B8 / "control.json", "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915")
+counts = {}
+for label, root in (("P02", P), ("B8", B8)):
+    manifest = json.loads((root / "control-manifest.json").read_text())["files"]
+    for row in manifest:
+        regular(root / row["path"], row["sha256"], row["bytes"], row["mode"])
+    counts[label] = len(manifest)
+    if label == "P02":
+        counts["inert_P154_entries"] = sum(
+            row["path"].startswith("provenance/accepted154-before-shared-adoption/") for row in manifest)
+        counts["maintained_P02_entries"] = len(manifest) - counts["inert_P154_entries"]
+preservations = [
+    P / "provenance/accepted154-before-shared-adoption/reconstruction-index.json",
+    F / "bridge8-before-shared-adoption-provenance/reconstruction-index.json",
+    F / "bridge8-first-shared-adoption-provenance/reconstruction-index.json",
+    F / "shared-authoring-guard-before-correction/reconstruction-index.json",
+    F / "shared-authoring-guard-intermediate42/reconstruction-index.json",
+]
+for index in preservations:
+    value = json.loads(index.read_text())
+    for row in value.get("records", value.get("files", [])):
+        regular(Path(row["origin"]), row["sha256"], row["bytes"], "0400")
+c_index = C / "settings-retirement-shared-provenance/c11-6065/reconstruction-index.json"
+regular(c_index, "6e75ead4e6495bb909c89e508300d5db299884556315bcdf28ee868d19beb809")
+for row in json.loads(c_index.read_text())["records"]:
+    regular(Path(row["preserved_origin"]), row["original_sha256"], row["bytes"], "0400")
+    regular(Path(row["original_path"]), row["original_sha256"], row["bytes"], row["original_mode"])
+preservations.append(c_index)
+receipt = json.loads((E / "bootstrap-core-handoff-02.json").read_text())
+regular(E / "bootstrap-core-handoff-02.json", "8fd0f4a4b5be75a423f84a80484f8e8a4e7dc97412466eb89362b5e511b26325")
+for item in receipt["files"]:
+    row = item["installed"]
+    regular(Path(row["path"]), row["sha256"], row["bytes"], row["mode"])
+    regular(B8 / "source-overlay/app/src/main/java/qualified/retirement" / Path(item["relative"]).name,
+            row["sha256"], row["bytes"], row["mode"])
+source = json.loads((P / "source-manifest.json").read_text())["files"]
+assert len(source) == len({row["path"] for row in source}) == 1227
+for row in source:
+    regular(Path(row["origin"]), row["sha256"], row["bytes"], row["mode"])
+old_index = json.loads(preservations[0].read_text())
+old_records = {row["path"]: row for row in old_index["files"]}
+before = {row["path"]: row for row in json.loads(Path(old_records["source-manifest.json"]["origin"]).read_text())["files"]}
+after = {row["path"]: row for row in source}
+changed = {name for name in before if before[name] != after[name]}
+assert len(changed) == 7 and before.keys() == after.keys()
+for name in before.keys() - changed:
+    assert before[name] == after[name]
+plan = json.loads((P / "plan.json").read_text())
+old_plan = json.loads(Path(old_records["plan.json"]["origin"]).read_text())
+assert {key: value for key, value in plan.items() if key != "gradle_argv"} == {
+    key: value for key, value in old_plan.items() if key != "gradle_argv"}
+assert len(plan["gradle_argv"]) == len(old_plan["gradle_argv"])
+assert sum(left != right for left, right in zip(plan["gradle_argv"], old_plan["gradle_argv"])) == 2
+bindings = json.loads((B8 / "binding.json").read_text())
+assert bindings["source_sha256"] == sha(B8 / "code-inputs.json") == "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0"
+assert bindings["coverage_sha256"] == sha(B8 / "coverage-inputs.json") == "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956"
+for name, expected in json.loads((B8 / "code-inputs.json").read_text())["files"].items():
+    text = Path(after[name]["origin"]).read_text() if name.endswith("GeneratedRetirementBindings.java") else None
+    if text is not None:
+        for field in ("SOURCE_SHA256", "COVERAGE_SHA256"):
+            text, count = re.subn(r'(static final String ' + field + r' = ")[^"]*(";)',
+                                 r'\1<' + field + r'>\2', text)
+            assert count == 1
+        assert hashlib.sha256(text.encode()).hexdigest() == expected
+    else:
+        assert after[name]["sha256"] == expected
+for name, expected in json.loads((B8 / "coverage-inputs.json").read_text())["files"].items():
+    assert after[name]["sha256"] == expected
+guard_hashes = json.loads((P / "source-seal.json").read_text())["all_guard_hashes"]
+for name, expected in guard_hashes.items():
+    assert sha(P / name) == expected == old_records[name]["sha256"]
+delta = json.loads((P / "delta.json").read_text())
+assert len(delta["fixture_body_changes"]) == 3
+old_methods = new_methods = same = 0
+for name, row in old_records.items():
+    if not (name.startswith("test_") and name.endswith(".py")):
+        continue
+    def methods(text):
+        return {(kind.name, node.name): ast.get_source_segment(text, node)
+                for kind in ast.parse(text).body if isinstance(kind, ast.ClassDef)
+                for node in kind.body if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+    left, right = methods(Path(row["origin"]).read_text()), methods((P / name).read_text())
+    assert left.keys() == right.keys()
+    old_methods += len(left)
+    new_methods += len(right)
+    same += sum(left[key] == right[key] for key in left)
+assert old_methods == new_methods == 105 and same == 102
+base = F / "cooperative-retirement-bridge-7"
+for name, expected in json.loads((base / "source-manifest.json").read_text())["files"].items():
+    regular(base / "source" / name, expected)
+test_pins = json.loads((F / "cooperative-retirement-host-tests-03/test-sources.json").read_text())["files"]
+assert len(test_pins) == 7
+for name, expected in test_pins.items():
+    regular(F / "cooperative-retirement-host-tests-03/test-src" / name, expected)
+value = {
+    "state": "INDEPENDENT_SOURCE_BYTE_MODE_BINDING_READBACK_PASS_PENDING_REVIEW",
+    "counts": counts, "source_rows": 1227, "exact_unchanged_row_records": 1220,
+    "changed_production_rows": sorted(changed), "source_binding": bindings["source_sha256"],
+    "coverage_binding": bindings["coverage_sha256"], "original_test_files": 7,
+    "pure": {"B8": 15, "P02": 105, "P02_exact_original_bodies": 102, "P02_coupled_bodies": 3},
+    "preservations": [pin(path) for path in preservations],
+    "pins": [pin(path) for path in [
+        P / "source-seal.json", P / "control-manifest.json", P / "source-manifest.json",
+        P / "predecessor.json", P / "implementation-contract.json", P / "plan.json", P / "delta.json",
+        P / "delta.patch", P / "shared-authoring-guard-pure-final.log",
+        B8 / "control.json", B8 / "control-manifest.json", B8 / "source-origins.json",
+        B8 / "binding.json", B8 / "bind_sources.py", B8 / "authoring_io.py",
+        B8 / "shared-authoring-guard-final-source-completion.json",
+        F / "producer02-shared-authoring-guard-source-completion.json",
+        E / "bootstrap-core-handoff-02.json", E / "bootstrap-core-a521-preservation.json"]],
+    "defaultOFF_min26_71_UNRUN_50_UNRUN_17_UNSEALED_UNKNOWN": "UNCHANGED",
+    "runtime_authority": False, "full_Host02_SDK_seed_JVM_Gradle_Test_device_qualification": False,
+    "no_adversarial_parent_swap_anchoring_claim": True,
+}
+with OUT.open("x") as stream:
+    json.dump(value, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+OUT.chmod(0o400)
+print(json.dumps({"report": str(OUT), "sha256": sha(OUT), "counts": counts}, sort_keys=True))

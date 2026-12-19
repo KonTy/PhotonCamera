@@ -1,0 +1,177 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import stat
+import sys
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+with open(C + "watchdog05-reader.py") as stream:
+    own_reader = stream.read(65536)
+exec(compile(ast.parse(own_reader), "<RETAINED_OWN_READER_DEFINITIONS>", "exec", dont_inherit=True), globals())
+scope_pin = {"path": R + "cooperative-decoder-lifetime-source-scope90.json",
+             "sha256": "3be2f8ce69fd61d345141d9d4cdbd6a8519502681a38527ae1353b6b36a77a60",
+             "bytes": 8736, "mode": "0400"}
+first_pin = {"path": C + "native90-FIRST.json", "sha256": "a9e818a31b77e346e89f9d95dc0bd16dc1d0d58620cc55d418c5a8348f1020c4",
+             "bytes": 13053, "mode": "0400"}
+prep_pin = {"path": C + "native90-source-preparation.json", "sha256": "d5f0f090343fbbf32e46f45578dde345e5b4310ca54b206679b0c65314986127",
+            "bytes": 16463, "mode": "0400"}
+allowed = {row["path"] for row in (scope_pin, first_pin, prep_pin)}
+tools = []
+for name in ("review-native90-lifetime.py", "prepare-native90-source.py", "preserve-native90-FIRST.py"):
+    path = C + name
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    before = os.fstat(fd)
+    assert stat.S_ISREG(before.st_mode) and before.st_uid == os.geteuid() and before.st_nlink == 1
+    raw = os.read(fd, 65536)
+    assert len(raw) == before.st_size and os.read(fd, 1) == b""
+    os.fchmod(fd, 0o400)
+    tools.append({"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                  "mode": "0400", "Root_FD9": stamp(os.fstat(fd)),
+                  "binding": "CURRENT_POSTSEAL_NOT_RETROACTIVE_SOURCE_PREPARATION_STAT"})
+    os.close(fd)
+admit(tools)
+out = os.open(C + "native90-lifetime-manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+back = os.open(C + "native90-lifetime-readback.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+sys.addaudithook(deny)
+scope, scope_observed = load_scope()
+raw, first_stat = acquire(first_pin)
+first = json.loads(raw)
+assert first["scope"] == scope_observed and len(first["pairs"]) == 10
+assert first["Source_preparation_before_preservation"] == 0
+assert [pair["original"] for pair in first["pairs"]] == scope["FIRST_metadata_reads"] + [scope_pin]
+admit([row for pair in first["pairs"] for row in (pair["original"], pair["archive"])] + [scope["parent_proof"]])
+inputs = {}
+for pair in first["pairs"]:
+    original, before = acquire(pair["original"])
+    archive, _ = acquire(pair["archive"])
+    assert original == archive and before == pair["original_Root_FD9"]
+    inputs[pair["original"]["path"]] = original
+_, parent_stat = acquire(scope["parent_proof"], False)
+raw, prep_stat = acquire(prep_pin)
+prep = json.loads(raw)
+assert prep["scope"] == scope_observed
+assert prep["preimage"]["pin"] == scope["FIRST_metadata_reads"][0]
+admit([prep["preimage"]["pin"], prep["successor"]["pin"]])
+old, old_stat = acquire(prep["preimage"]["pin"])
+new, new_stat = acquire(prep["successor"]["pin"])
+assert old_stat == prep["preimage"]["Root_FD9"] and new_stat == prep["successor"]["Root_FD9"]
+delta = prep["delta"]
+prefix, old_run = old.decode().split("def run_from_fixed_inputs():\n", 1)
+assert delta["old_run"] == "def run_from_fixed_inputs():\n" + old_run
+expected = (prefix.replace(delta["old_quarantine"], delta["new_quarantine"])
+            .replace(delta["old_contract_tail"], delta["new_contract_tail"])
+            + delta["added_helpers"] + delta["new_run"]).encode()
+assert expected == new
+old_text, new_text = old.decode(), new.decode()
+old_tree, new_tree = ast.parse(old_text), ast.parse(new_text)
+old_functions = {node.name: node for node in old_tree.body if isinstance(node, ast.FunctionDef)}
+functions = {node.name: node for node in new_tree.body if isinstance(node, ast.FunctionDef)}
+assert set(functions) - set(old_functions) == {"_quarantine_failure", "_quarantine_return"}
+for name, node in old_functions.items():
+    if name != "run_from_fixed_inputs":
+        assert ast.get_source_segment(old_text, node) == ast.get_source_segment(new_text, functions[name])
+old_constants = {node.targets[0].id: node.value for node in old_tree.body if isinstance(node, ast.Assign)}
+constants = {node.targets[0].id: node.value for node in new_tree.body if isinstance(node, ast.Assign)}
+assert set(old_constants) == set(constants)
+for name in constants:
+    if name not in ("_QUARANTINE", "_ALLOCATION_CONTRACT"):
+        assert ast.dump(old_constants[name], include_attributes=False) == ast.dump(constants[name], include_attributes=False)
+assert ast.literal_eval(constants["_QUARANTINE"]) == [None] * 12
+contracts = ast.literal_eval(constants["_ROW_CONTRACTS"])
+matrix = json.loads(inputs[scope["FIRST_metadata_reads"][6]["path"]])
+assert len(contracts) == len(matrix["vectors"]) == 37
+for contract, row in zip(contracts, matrix["vectors"]):
+    assert contract == (row["id"], row["export"], row["dispatch"], row["arity"], row["expected_exception_class"])
+assert all(contract[2:4] == ("METH_O", 1) for contract in contracts[10:24])
+run = functions["run_from_fixed_inputs"]
+run_text = ast.get_source_segment(new_text, run)
+assert not run.args.args and not run.args.kwonlyargs
+assert "del arguments" not in run_text
+assert 'accounting_begin_attempted = True\n        session = _qualified_allocator_begin()' in run_text
+retainer = ast.get_source_segment(new_text, functions["_quarantine_failure"])
+assert '_QUARANTINE[slot] = error\n    _QUARANTINE[slot + 1] = BaseException.__traceback__.__get__(error)' in retainer
+assert "_QUARANTINE[11]" in retainer and "_QUARANTINE[1] = arguments" in retainer and "_QUARANTINE[10] = session" in retainer
+assert 'if finalization:\n        slot = 8' in retainer
+handlers = [node for node in ast.walk(run) if isinstance(node, ast.ExceptHandler)]
+assert len(handlers) == 5
+for handler in handlers:
+    segment = ast.get_source_segment(new_text, handler)
+    assert "_quarantine_failure(error, arguments, session" in segment
+final_try = next(node for node in run.body if isinstance(node, ast.Try) and node.finalbody)
+assert len(final_try.finalbody) == 1 and isinstance(final_try.finalbody[0], ast.Try)
+finalizer = final_try.finalbody[0]
+held_guard = finalizer.body[0]
+assert isinstance(held_guard, ast.If) and "_QUARANTINE[11]" in ast.get_source_segment(new_text, held_guard.test)
+assert not any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+               and node.func.id in ("_allocator_checkpoint", "_allocator_finish") for node in ast.walk(ast.Module(body=held_guard.body, type_ignores=[])))
+finish_calls = [node for node in ast.walk(held_guard) if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name) and node.func.id == "_allocator_finish"]
+assert len(finish_calls) == 1 and finish_calls[0] in list(ast.walk(ast.Module(body=held_guard.orelse, type_ignores=[])))
+final_handler = finalizer.handlers[0]
+assert "finalization=True" in ast.get_source_segment(new_text, final_handler)
+assert "FAILED_ALLOCATION_FINALIZATION_UNKNOWN_HELD" in run_text
+for name in ("_qualified_fixed_loader", "_qualified_allocator_begin", "_fixed_allocator_snapshot"):
+    assert ast.get_source_segment(new_text, functions[name]) == ast.get_source_segment(old_text, old_functions[name])
+    assert isinstance(functions[name].body[-1], ast.Raise)
+for name in ("_LOADER_ADMISSION", "_ALLOCATOR_ADMISSION"):
+    assert ast.literal_eval(constants[name]) == "UNISSUED"
+evidence = [{"function": name, "lines": [node.lineno, node.end_lineno],
+             "sha256_function_text": hashlib.sha256(ast.get_source_segment(new_text, node).encode()).hexdigest()}
+            for name, node in functions.items()]
+cases = [
+    "Unissued default: refuse before input IO/construction; no accounting or native entry.",
+    "Allocator begin attempted then raises, possibly before handle delivery: retain exception/traceback and any handle, mark unknown held; no rollback/finalization claim.",
+    "Partial row preparation failure: retain exception/traceback frames plus any completed argument frame and session before reporting; stop entries; no finalization on held branch.",
+    "Unexpected native exception: retain actual error and traceback, arguments and session; stop entries and leave accounting pending qualified retirement.",
+    "Unexpected native return: retain value and arguments/session without inspecting; held branch never snapshots/finalizes/retries.",
+    "Outer checkpoint or reporting failure: retain error/traceback and surviving roots; held state, no del-derived disposal proof.",
+    "Finish or final control-reporting failure: dedicated finalization error/traceback slots preserve primary failures, state unknown active/inactive/disposal; no retry/deactivation."
+]
+value = {
+    "state": "SEALED_NEW_SCOPE90_PRIVATE_SOURCE_LIFETIME_SUCCESSOR_STATIC_ONLY",
+    "scope": scope_observed, "FIRST": {"pin": first_pin, "Root_FD9": first_stat, "pairs": first["pairs"]},
+    "parent_proof": {"pin": scope["parent_proof"], "Root_FD9": parent_stat, "body_reference_expansion": 0},
+    "preparation": {"pin": prep_pin, "Root_FD9": prep_stat}, "preimage": prep["preimage"], "successor": prep["successor"],
+    "exact_delta_reconstruction": True,
+    "changed_surface": "Only preallocated quarantine size, coupled allocation lifetime/transaction contract text, two quarantine helpers and run failure/finally control flow. All decoder/binder/loader/allocator primitives and exact37 metadata contracts byteexact86.",
+    "function_line_evidence": evidence, "static_failure_path_cases": cases,
+    "static_review": "Fresh AST/path/lifetime examination and exact reconstruction; no runner/decoder/model/candidate execution or native/library/actor discovery.",
+    "quarantine": {
+        "preallocated_slots": 12, "returned_value": 0, "argument_frame": 1,
+        "nonfinal_exception_traceback_pairs": [[2, 3], [4, 5], [6, 7]],
+        "dedicated_final_exception_traceback_pair": [8, 9], "session": 10, "unknown_held_state": 11,
+        "bounded_use": "Single private fail-stop entry: preflight exits before loop, row-preparation/native failure mutually exclusive, plus at most one outer catch; final catch is separate. Not a general unbounded error store.",
+        "error_capture": "Store exception strongly before builtin BaseException traceback descriptor read; exception owns cause/context chains. No repr/custom attribute access/traceback traversal.",
+        "local_root_drop": "arguments=None is only a local reference drop, not disposal/GC completion proof."},
+    "limits": [
+        "Actual allocator start/snapshot/finalization implementations and hard cumulative enforcement remain UNISSUED; flags/receipts are not actual allocation proof.",
+        "Allocator begin/finalization can have effects before exception or handle/receipt delivery. Unknown/held is not verified active/inactive, rollback, disposal or retirement.",
+        "Normal finish remains dependent on separately qualified actual disposal/allocator proof; dropping local references or matching an expected exception does not establish it.",
+        "Builtin descriptor/list assignment/CAPI/GC/interpreter and emergency diagnostics/quarantine capacity require future qualification; no arbitrary memory-exhaustion/recursive-fault resilience claim.",
+        "Host/helper transport/retirement and after-validation/provider/native/ABI/dispatcher lifetime remain UNISSUED; no real process/signal/cleanup action."],
+    "Root_C86_finding": "Conditional unexecuted future lifetime gap preserved historically, not observed runtime/Source06 failure.",
+    "genuine_own_failures": [], "actual_candidate_materialization_or_runner_execution": 0,
+    "case_count_or_acceptance_transfer": 0, "own_tool_sources": tools,
+    "execution": "NOT_EXECUTED", "actual_result": None, "pass_credit": "NONE",
+    "C86_history": "All ten FIRST originals unchanged and independently wholebyte rechecked",
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False}
+pin = emit(out, C + "native90-lifetime-manifest.json", value)
+admit([pin])
+raw, manifest_stat = acquire(pin)
+assert json.loads(raw) == json.loads(json.dumps(value))
+for pair in first["pairs"]:
+    acquire(pair["original"], False)
+_, after = acquire(prep["successor"]["pin"], False)
+assert after == new_stat
+readback = emit(back, C + "native90-lifetime-readback.json", {
+    "state": "STATIC_SOURCE90_LIFETIME_MANIFEST_FD_PATH_READBACK",
+    "manifest": pin, "manifest_Root_FD9": manifest_stat,
+    "successor": prep["successor"], "preimage": prep["preimage"], "scope": scope_observed,
+    "FIRST_pairs": 10, "actual_candidate_or_runner_execution": 0,
+    "execution": "NOT_EXECUTED", "pass_credit": "NONE",
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+os.close(out)
+os.close(back)
+print(json.dumps({"manifest": pin, "readback": readback}, sort_keys=True))

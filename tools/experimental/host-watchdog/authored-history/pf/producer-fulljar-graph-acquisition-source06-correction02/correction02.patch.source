@@ -1,0 +1,36 @@
+--- frozen-correction01/graph_metadata_validator.py
++++ private-correction02/graph_metadata_validator.py
+@@ -24,7 +24,11 @@
+             "ACTUAL_GRAPH_ORDER_COUNT_OR_ROSTER_CHANGED")
+     blocked = []
+     for index, row in enumerate(rows):
+-        name = row["path"].rsplit(":", 1)[-1].lower()
++        leaf = row["path"].rsplit(":", 1)[-1]
++        require(leaf and row["path"] ==
++                (("" if row["project"] == ":" else row["project"]) + ":" + leaf),
++                "TASK_PATH_NOT_CANONICAL_OR_LEAF_EMPTY")
++        name = leaf.lower()
+         require(row["project"] in (":", ":app", ":circularbarlib") and
+                 (row["path"].rsplit(":", 1)[0] or ":") == row["project"] and
+                 row["observed_order"] == index and len(row["dependencies"]) == len(set(row["dependencies"])) and
+--- frozen-correction01/test_graph_metadata_source.py
++++ private-correction02/test_graph_metadata_source.py
+@@ -169,6 +169,18 @@
+         self.assertEqual(text.count("is_test_task: task instanceof Test"), 1)
+         self.assertIn("task instanceof Test ||", text)
+ 
++    def test_blank_project_only_and_noncanonical_task_paths_reject_without_losing_selected_root(self):
++        for path, owner in (("", ":"), (":", ":"), ("rootDependency", ":"), ("::rootDependency", ":"),
++                            (":app:", ":app"), (":circularbarlib:", ":circularbarlib")):
++            report = fixture(2)
++            row = report["tasks"][0]
++            row["path"], row["project"] = path, owner
++            report["observedTaskOrder"][0] = path
++            report["tasks"][1]["dependencies"] = [path]
++            self.assertEqual(report["tasks"][1]["path"], policy["selected_task"])
++            with self.subTest(path=path, owner=owner), self.assertRaises(ValueError):
++                validate(report)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

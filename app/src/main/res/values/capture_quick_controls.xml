@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_video_af_mode_key" translatable="false">pref_video_af_mode_key</string>
+    <string name="pref_af_region_policy_key" translatable="false">pref_af_region_policy_key</string>
+    <string name="pref_af_subject_key" translatable="false">pref_af_subject_key</string>
+    <string name="pref_photo_resolution_key" translatable="false">pref_photo_resolution_key</string>
+    <string name="quick_controls">Quick capture controls</string>
+    <string name="quick_fn" translatable="false">Fn</string>
+    <string name="quick_auto" translatable="false">A</string>
+    <string name="quick_auto_reset">Reset focus, exposure, ISO, compensation and white balance to Auto</string>
+    <string name="quick_auto_active">Auto controls active</string>
+    <string name="quick_close">Close quick controls</string>
+    <string name="quick_pipeline">Capture</string>
+    <string name="quick_pipeline_desc">Capture pipeline</string>
+    <string name="quick_encoded_video_desc">Capture pipeline: encoded video</string>
+    <string name="quick_raw_video_desc">Capture pipeline: RAW video</string>
+    <string name="raw_capture_saving">Saving RAW recording. New recording is unavailable until saving finishes.</string>
+    <string name="raw_capture_drain_unresolved">RAW saving did not finish. New recording remains unavailable.</string>
+    <string name="raw_capture_failed">RAW recording stopped after a backend failure. Queued frames are still being saved.</string>
+    <string name="video_recording_badge">%1$02d:%2$02d  %3$.2f/%4$.1f GiB</string>
+    <string name="video_recording_badge_description">Recording %1$02d:%2$02d. %3$.2f GiB recorded, %4$.1f GiB available.</string>
+    <string name="quick_resolution">Resolution</string>
+    <string name="photo_max_raw_title">Switch to maximum-resolution RAW?</string>
+    <string name="photo_max_raw_message">Output will switch to DNG only and the full 4:3 image. This uses a single exposure without the normal multi-frame processing and creates much larger files.</string>
+    <string name="photo_max_raw_skip_notice">Don’t show this again</string>
+    <string name="photo_max_jpeg_format">This maximum-resolution option saves JPEG only and uses the full 4:3 image.</string>
+    <string name="photo_max_format_exit">This format will switch the resolution back to the default.</string>
+    <string name="photo_max_capture_provider_failure">This lens can’t take photos at that resolution on this build. Use standard resolution instead?</string>
+    <string name="photo_use_standard_resolution">Use standard resolution</string>
+    <string name="quick_output">Format</string>
+    <string name="quick_color">Color</string>
+    <string name="quick_fps">Frame rate</string>
+    <string name="quick_aspect">Aspect</string>
+    <string name="quick_focus">Focus</string>
+    <string name="quick_af_area">AF area</string>
+    <string name="quick_metering">Metering</string>
+    <string name="quick_stabilization">Stabilization</string>
+    <string name="quick_bitrate">Bit rate</string>
+    <string name="quick_super_steady_preset">Super Steady preset</string>
+    <string name="super_steady_hike_run">Hike / run: 4K to 1080p30</string>
+    <string name="super_steady_preset_detail">Captures an exact 4K30 Camera2 stream, then fuses calibrated gyro, rotation and optical flow for a 1x 1080p30 result with a bounded dynamic crop and a 15-minute source limit. The identity source is retained. 8K-source output remains unavailable until an exact physical 8K producer is independently verified.</string>
+    <string name="quick_timelapse_movie">Movie output</string>
+    <string name="quick_timelapse_stills">Still sequence</string>
+    <string name="quick_timelapse_movie_on">Timelapse movie</string>
+    <string name="quick_timelapse_detail">Render the owned interval sequence into one timed movie using the configured video resolution, frame rate, codec and bitrate. Night uses the existing multi-exposure source.</string>
+    <string name="quick_screen_off_recording">Screen-off recording</string>
+    <string name="quick_screen_off_recording_off">Viewfinder video</string>
+    <string name="quick_screen_off_recording_on">Record without preview</string>
+    <string name="quick_screen_off_recording_detail">Uses no preview or RAW surface while recording. The visible notification owns Stop until the recorder closes; microphone permission and foreground type are used only when this recording includes audio.</string>
+    <string name="quick_bracket">Bracket</string>
+    <string name="quick_native">Native / automatic</string>
+    <string name="quick_auto_area">Automatic area</string>
+    <string name="quick_legacy_area">Existing area policy</string>
+    <string name="quick_center_area">Center</string>
+    <string name="quick_spot_area">Spot</string>
+    <string name="quick_zone_area">Zone</string>
+    <string name="quick_wide_area">Wide center zone</string>
+    <string name="quick_multi_area">Three regions</string>
+    <string name="quick_focus_detail">AF-S acquires and holds focus. AF-C photo continuously adjusts focus; AF-C video favors smooth transitions. The camera controls actual lens speed. Selecting a focus mode exits manual focus.</string>
+    <string name="quick_af_area_detail">The area guides automatic focus, exposure and supported white balance. Tap to move Zone. In Wide, Center or Spot, tap to override, then tap the box again to return.</string>
+    <string name="quick_settings_requested">Configured values, not measured output. Recording validates the complete camera/encoder configuration at the shutter.</string>
+    <string name="quick_unavailable">Unavailable on this lens or capture backend</string>
+    <string name="quick_stop_recording">Stop recording to change this setting.</string>
+    <string name="quick_busy">Capture configuration is unavailable while opening, switching, recording, saving, or paused.</string>
+    <string name="quick_apply_failed">Could not apply capture configuration. The previous setting was restored.</string>
+    <string name="quick_resolution_fallback">Saved photo resolution is unavailable on this lens. Using native automatic resolution without changing the saved setting.</string>
+    <string name="quick_area_fallback">Saved AF area is unavailable on this lens. Using automatic area without changing the saved setting.</string>
+    <string name="quick_olog_unavailable">O-Log2 is not implemented by this recording backend.</string>
+    <string name="quick_raw_color">RAW sensor data; no baked video color profile</string>
+    <string name="quick_photo_color">Photo color matrix; not a video log profile</string>
+    <string name="quick_video_native_aspect">This recording backend uses native 16:9 output.</string>
+    <string name="quick_preview_fps">Preview FPS; not a saved photo frame rate</string>
+    <string name="quick_cfg_hud">CFG %1$s · %2$s · %3$s</string>
+    <string name="quick_unknown">Unknown</string>
+    <string name="quick_requested_fps">%1$s fps requested</string>
+    <string name="quick_input_size">%1$s input</string>
+    <string name="quick_frames">Frames</string>
+    <string name="quick_frames_auto">Auto</string>
+    <string name="quick_frames_merge">Same-exposure merge</string>
+    <string name="quick_frames_bracket">EV bracket (HDR)</string>
+    <string name="quick_frames_detail">Fixed burst length for this mode and lens. Auto lets the scene choose. Same-exposure merge averages equal frames; EV bracket mixes exposures for HDR.</string>
+    <string name="quick_frames_over_cap">%1$d frames at %2$s is above the usual limit of %3$d. Capture and merging take longer and need more memory (estimated capture %4$s). Use %1$d frames?</string>
+    <string name="quick_steady_on">On (default)</string>
+    <string name="quick_steady_auto">Auto (off on tripod/unlimited)</string>
+    <string name="quick_steady_off">Off</string>
+    <string name="quick_steady_detail">Optical stabilization for this mode. Auto turns it off on a tripod and during continuous capture.</string>
+    <string name="quick_ultra_hdr">Ultra HDR</string>
+    <string name="quick_ultra_hdr_resolution">Ultra HDR is limited to %1$s: resolution switched to it</string>
+    <string name="quick_ultra_hdr_off">%1$s is larger than Ultra HDR allows: format switched to JPEG</string>
+</resources>

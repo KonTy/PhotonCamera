@@ -1,0 +1,35 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+
+os.umask(0o077)
+root = Path(__file__).parent
+prior = root / "cooperative-retirement-bridge-1"
+target = root / "cooperative-retirement-bridge-2"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+assert sha(prior / "control.json") == "d188d61764cf196d547417799725e8dd6c3a4d34a0f7de1b219643838ca82505"
+control = json.loads((prior / "control.json").read_text())
+for name, digest in control["pins"].items():
+    assert sha(prior / name) == digest
+manifest = json.loads((prior / "source-manifest.json").read_text())
+assert len(manifest["files"]) == 1206 and not target.exists()
+for name, digest in manifest["files"].items():
+    assert sha(prior / "source" / name) == digest, name
+(target / "source").mkdir(parents=True, mode=0o700)
+for name, digest in manifest["files"].items():
+    path = target / "source" / name
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    shutil.copy2(prior / "source" / name, path)
+    assert sha(path) == digest
+with (target / "predecessor.json").open("x") as stream:
+    json.dump({"control_sha256": sha(prior / "control.json"),
+               "source_manifest_sha256": sha(prior / "source-manifest.json"),
+               "source_only": True, "old_source_and_seals_untouched": True},
+              stream, indent=2, sort_keys=True)
+    stream.write("\n")
+print(target)

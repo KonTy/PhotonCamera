@@ -1,0 +1,37 @@
+{
+  "version": 27290,
+  "baseline": "/home/blin/PhotonCamera-user-data/device-data-20261116-hdr-minimum-test-video-cleanup-27290-postqa/manifest.json",
+  "cases": [
+    {
+      "lens": "1x",
+      "color": "sdr10",
+      "requestedBitrateMbps": 200,
+      "resolution": "7680x4320",
+      "requestedFps": 60,
+      "status": "CAPTURE_DECODE_REQUEST_PASS",
+      "matrix": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/matrix.json",
+      "exit": 0,
+      "outcomes": [
+        "DECODE_REQUEST_CADENCE_PASS"
+      ],
+      "enduranceStopReason": "TRANSFER_PRESERVATION_RESERVE",
+      "enduranceReachedSafetyBoundary": true
+    }
+  ],
+  "scope": "NORMAL_FN_MEASURED_REAR_8K_MAIN10_SDR_HIGHER_RATES",
+  "secondsRequestedPerCase": 3600,
+  "result": "ALL_ENDPOINTS_ATTEMPTED_WITH_ORIGINAL_OUTCOMES_RETAINED",
+  "sustainedEightK": true,
+  "continuousEnduranceSecondsCap": 3600,
+  "previewWarningUiOnly": false,
+  "frameLossPolicyQualified": false,
+  "explicitSubset": [
+    [
+      "1x",
+      "sdr10"
+    ]
+  ],
+  "restoreExit": 0,
+  "normalSettingsRestored": true,
+  "homeCameraAudioIdle": true
+}

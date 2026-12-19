@@ -1,0 +1,361 @@
+"""One-use parent-authorized exact SOURCE adoption and bounded current-composition seal."""
+import ast
+import contextlib
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import stat
+import sys
+import unittest
+from unittest.mock import patch
+
+F = Path(__file__).resolve().parent
+P = F / "cooperative-retirement-producer-control-02"
+S = F / "producer02-collector-publication-source-proposal03"
+A = F / "producer03-current-source-adoption"
+AUTH = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-producer03-parent-source-adoption-authorization.json")
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-producer02-collector-publication-source-review-03.json")
+FIRST = S / "preservation.json"
+AUTH_SHA = "2571e374377003d4b6c75c8fd52659c9c0099d697001b05722566bbd0b781723"
+C_SHA = "a444d870adb5060fd3edcd526d2c81b2d36051a555d36dfba9c095fdff38ffe9"
+FIRST_SHA = "c76b314b49a7160261830c2b3254a64bafb7c1fccba446c3665af66922940ccd"
+PREPARATION_SHA = "6a81483961109d7948526f3e6a514287ac8ff40e24ea069096da5986608c7410"
+MUTABLE = ("producer.init.gradle", "producer_proof.py", "job.py", "predecessor.json",
+           "implementation-contract.json", "canonical-state.json", "control-manifest.json", "source-seal.json")
+NEW = ("collector-publication03-adoption.json", "collector-publication03-source-fixtures.py",
+       "collector-publication03-source.log", "collector-publication03-source.patch",
+       "provenance/collector-publication03-parent-authorization.json",
+       "provenance/collector-publication03-C-source-review.json")
+PINS = {}
+
+
+def identity(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+
+
+def read(path):
+    before = identity(path.lstat())
+    assert path.resolve(strict=True) == path and stat.S_ISREG(before[2])
+    raw = path.read_bytes()
+    assert identity(path.lstat()) == before
+    pin = {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
+           "bytes": len(raw), "mode": f"{before[2] & 0o7777:04o}", "stat": before}
+    PINS[str(path)] = pin
+    return raw, pin
+
+
+def sha(path):
+    return read(Path(path))[1]["sha256"]
+
+
+def json_value(path):
+    return json.loads(read(path)[0])
+
+
+def exclusive(path, raw):
+    assert path.parent.resolve(strict=True) == path.parent
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(fd)
+        os.fchmod(fd, 0o400)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    assert read(path)[0] == raw
+    sync_directory(path.parent)
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def encoded(value):
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+
+
+def source_methods(raw):
+    text = raw.decode()
+    return {(cls.name, node.name): ast.get_source_segment(text, node)
+            for cls in ast.parse(text).body if isinstance(cls, ast.ClassDef)
+            for node in cls.body if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+
+
+def denial(event, args):
+    if event.startswith(("subprocess.", "socket.")) or event in ("os.kill", "os.killpg", "os.system"):
+        raise AssertionError("NO_EXTERNAL_ACTION:" + event)
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        path = os.fsdecode(args[0])
+        if path.startswith(("/proc/", "/sys/", "__PRIVATE_HOME__/Android/Sdk/")):
+            raise AssertionError("NO_LIVE_OR_PAYLOAD_READ:" + path)
+
+
+assert sys.argv[1:] in (["prepare"], ["apply"]), "EXACT_SOURCE_AUTHORING_PHASE_REQUIRED"
+assert sha(AUTH) == AUTH_SHA and sha(C) == C_SHA and sha(FIRST) == FIRST_SHA
+authorization, review = json_value(AUTH), json_value(C)
+assert authorization["state"] == "PARENT_SOURCE_ONLY_ADOPTION_AUTHORIZATION"
+assert authorization["source_adoption_authority"] is True
+assert all(authorization[key] is False for key in
+           ("input_admission_authority", "execution_authority", "runtime_authority", "device_authority"))
+assert review["state"] == "PRODUCER_COLLECTOR_PUBLICATION_SOURCE_CONFORMANCE_ONLY"
+assert review["result"] == "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS"
+assert sha(S / "source-preparation03.json") == PREPARATION_SHA
+original = {row["path"]: row for row in json_value(FIRST)["records"]}
+assert len(original) == 1731
+for row in original.values():
+    assert read(Path(row["archive"]["path"]))[1] == row["archive"]
+    assert read(Path(row["path"]))[1] == {
+        key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+for name, expected in authorization["reviewed_control_sha256"].items():
+    assert sha(S / name) == expected == review["staged"][name]["sha256"]
+for relative in NEW:
+    target = P / relative
+    assert target.parent.resolve(strict=True) == target.parent
+    assert not target.exists() and not target.is_symlink(), "NEW_SOURCE_TARGET_ALREADY_EXISTS"
+
+if sys.argv[1:] == ["prepare"]:
+    assert A.parent.resolve(strict=True) == A.parent
+    A.mkdir(mode=0o700)
+    targets = [P / name for name in MUTABLE] + [
+        AUTH, C, FIRST, S / "source-preparation03.json", S / "test_collector_publication_source.py",
+        S / "producer-control-source03.patch", Path(__file__).resolve(),
+        F / "seal_producer_collector.py", F / "cooperative-retirement-bridge-8/authoring_io.py"]
+    targets += [S / name for name in authorization["reviewed_control_sha256"]]
+    records = []
+    for target in targets:
+        raw, pin = read(target)
+        archive = A / f"{len(records):02d}-{target.name}.retained"
+        exclusive(archive, raw)
+        records.append({**pin, "archive": read(archive)[1]})
+    for row in records:
+        assert read(Path(row["path"]))[1] == {
+            key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+    exclusive(A / "preservation.json", encoded({
+        "state": "PARENT_AUTHORIZED_CURRENT_SOURCE_ADOPTION_PREIMAGES_ONLY",
+        "authorization_sha256": AUTH_SHA, "review_sha256": C_SHA,
+        "FIRST_sha256": FIRST_SHA, "records": records,
+        "mutable_existing": list(MUTABLE), "exact_new": list(NEW), "runtime_authority": False,
+    }))
+    print(json.dumps({"preservation": read(A / "preservation.json")[1], "records": len(records)}))
+    raise SystemExit(0)
+
+preservation = json_value(A / "preservation.json")
+before = {row["path"]: row for row in preservation["records"]}
+assert preservation["authorization_sha256"] == AUTH_SHA and preservation["review_sha256"] == C_SHA
+for row in before.values():
+    assert read(Path(row["archive"]["path"]))[1] == row["archive"]
+    assert read(Path(row["path"]))[1] == {
+        key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+
+# Reuse the maintained guarded authoring API and the existing collector manifest builder.
+spec = importlib.util.spec_from_file_location("producer03_authoring_io", F / "cooperative-retirement-bridge-8/authoring_io.py")
+authoring = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(authoring)
+builder = ast.parse(read(F / "seal_producer_collector.py")[0].decode())
+rows_function = next(node for node in builder.body if isinstance(node, ast.FunctionDef) and node.name == "rows_under")
+exec(compile(ast.Module(body=[rows_function], type_ignores=[]), "existing-collector-manifest-builder", "exec"), globals())
+
+
+def overwrite(name, raw):
+    target = P / name
+    assert name in MUTABLE and sha(target) == before[str(target)]["sha256"]
+    assert read(target)[1]["stat"] == before[str(target)]["stat"]
+    authoring.validate_authoring_target(target)
+    with authoring.open_authoring_target(target) as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+    assert read(target)[0] == raw and read(target)[1]["mode"] == before[str(target)]["mode"]
+    sync_directory(target.parent)
+
+
+for name in authorization["reviewed_control_sha256"]:
+    overwrite(name, read(S / name)[0])
+for target, origin in (
+        ("provenance/collector-publication03-parent-authorization.json", AUTH),
+        ("provenance/collector-publication03-C-source-review.json", C),
+        ("collector-publication03-source-fixtures.py", S / "test_collector_publication_source.py"),
+        ("collector-publication03-source.patch", S / "producer-control-source03.patch")):
+    exclusive(P / target, read(origin)[0])
+assert sha(P / "collector-publication03-source-fixtures.py") == \
+    "796865667a88f99581e66275f42a9eccba8d3a5da0b0524df21b1718eee3223d"
+sys.addaudithook(denial)
+
+# Keep the twenty reviewed method bodies exact. Only bootstrap wiring selects current canonical modules.
+for name in ("job", "producer_proof", "control", "v3_helpers"):
+    sys.modules.pop(name, None)
+sys.path.insert(0, str(P))
+import control
+import job
+import producer_proof
+assert Path(job.__file__).resolve() == P / "job.py"
+assert Path(producer_proof.__file__).resolve() == P / "producer_proof.py"
+assert control.BASE == P and job.control is producer_proof.control is control
+fixture_raw = read(P / "collector-publication03-source-fixtures.py")[0]
+fixture_tree = ast.parse(fixture_raw.decode())
+removed = []
+nodes = []
+for node in fixture_tree.body:
+    if isinstance(node, ast.Assert):
+        text = ast.get_source_segment(fixture_raw.decode(), node)
+        if text.startswith(("assert Path(job.__file__)", "assert Path(proof.__file__)")):
+            removed.append(text)
+            continue
+    nodes.append(node)
+assert len(removed) == 2
+fixture_module = type(sys)("producer03_current_composition_source_fixtures")
+fixture_module.__file__ = str(S / "test_collector_publication_source.py")
+exec(compile(ast.Module(body=nodes, type_ignores=[]), fixture_module.__file__, "exec"), fixture_module.__dict__)
+assert fixture_module.job is job and fixture_module.proof is producer_proof and fixture_module.control is control
+prior_text = {P / name: read(Path(before[str(P / name)]["archive"]["path"]))[0].decode()
+              for name in ("producer.init.gradle", "producer_proof.py", "job.py")}
+actual_read_text = Path.read_text
+
+
+def source_preimage_reads(path, *args, **kwargs):
+    if path in prior_text:
+        return prior_text[path]
+    return actual_read_text(path, *args, **kwargs)
+
+
+log = io.StringIO()
+with patch.object(Path, "read_text", source_preimage_reads), contextlib.redirect_stdout(log):
+    result = unittest.TextTestRunner(stream=log, verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromModule(fixture_module))
+assert result.testsRun == 20 and result.wasSuccessful() and not result.skipped
+exclusive(P / "collector-publication03-source.log", log.getvalue().encode())
+adoption = {
+    "state": "EXACT_REVIEWED_COLLECTOR_PUBLICATION03_SOURCE_ADOPTED_PENDING_COMPOSITION_REVIEW",
+    "parent_authorization": read(P / "provenance/collector-publication03-parent-authorization.json")[1],
+    "C_proposal_review": read(P / "provenance/collector-publication03-C-source-review.json")[1],
+    "proposal_sha256": PREPARATION_SHA, "FIRST_sha256": FIRST_SHA,
+    "additional_preservation": read(A / "preservation.json")[1],
+    "changed_code": {name: {"before": before[str(P / name)]["sha256"], "after": sha(P / name)}
+                     for name in authorization["reviewed_control_sha256"]},
+    "reviewed_fixture_sha256": sha(P / "collector-publication03-source-fixtures.py"),
+    "current20_source_mock_log_sha256": sha(P / "collector-publication03-source.log"),
+    "fixture_bootstrap_only": {
+        "unchanged20_method_bodies": True, "removed_staging_path_assertions": removed,
+        "replacement_assertions": "Actual imported job/proof files ==canonical P; same canonical control identity.",
+        "source_baseline_only": "Three exact canonical source read_text paths resolve FIRST preimages ONLY for "
+                                "unchanged-function/Groovy-source comparisons. Python modules execute current "
+                                "canonical files; no runtime/readiness success mocked.",
+    },
+    "historical": "Old324/6c0c/017e/P02/85a0/f103/8ba and consumed02 remain exact retained predecessor facts, "
+                  "not current source acceptance or replay authority.",
+    "source1227_fbcc25b_CORE_H41_B845_original71_50_17": "UNCHANGED",
+    "runtime_execution_input_capacity_authority": False,
+}
+exclusive(P / "collector-publication03-adoption.json", encoded(adoption))
+for name in ("predecessor.json", "implementation-contract.json", "canonical-state.json"):
+    value = json.loads(read(Path(before[str(P / name)]["archive"]["path"]))[0])
+    value["collector_publication03_source_adoption"] = {
+        "path": str(P / "collector-publication03-adoption.json"),
+        "sha256": sha(P / "collector-publication03-adoption.json"),
+        "status": "SOURCE_ONLY_CURRENT_COMPOSITION_PENDING_C_REVIEW_NO_INVOCATION"}
+    if name == "predecessor.json":
+        for path, expected in value["pins"].items():
+            assert sha(path) == expected
+        for target in ("collector-publication03-adoption.json", "collector-publication03-source-fixtures.py",
+                       "provenance/collector-publication03-parent-authorization.json",
+                       "provenance/collector-publication03-C-source-review.json"):
+            value["pins"][str(P / target)] = sha(P / target)
+    else:
+        key = "status" if name == "implementation-contract.json" else "state"
+        value[key] = "SOURCE_ONLY_COLLECTOR_PUBLICATION03_CURRENT_COMPOSITION_HOLD_PENDING_C_REVIEW"
+    overwrite(name, encoded(value))
+
+records = list(rows_under(P))
+assert len(records) == 330 and len({row["path"] for row in records}) == 330
+old_manifest = json.loads(read(Path(before[str(P / "control-manifest.json")]["archive"]["path"]))[0])
+old_rows = {row["path"]: row for row in old_manifest["files"]}
+new_rows = {row["path"]: row for row in records}
+assert set(new_rows) - set(old_rows) == set(NEW)
+changed_rows = {name for name in old_rows if old_rows[name] != new_rows[name]}
+assert changed_rows == set(MUTABLE) - {"control-manifest.json", "source-seal.json"}
+overwrite("control-manifest.json", encoded({
+    "state": "SOURCE_ONLY_COLLECTOR_PUBLICATION03_CURRENT_COMPOSITION_HOLD",
+    "files": records, "predecessor_manifest_sha256": before[str(P / "control-manifest.json")]["sha256"],
+}))
+stdout = io.StringIO()
+with patch.object(sys, "argv", [str(P / "control.py"), "check"]), contextlib.redirect_stdout(stdout), \
+        patch.dict(sys.modules):
+    sys.modules.pop("control", None)
+    try:
+        runpy.run_path(str(P / "control.py"), run_name="__main__")
+    except SystemExit as error:
+        assert error.code == 2
+hold = json.loads(stdout.getvalue())
+assert hold["state"] == "HOLD" and hold["heavy_commands"] == hold["device_commands"] == hold["tests_executed"] == 0
+old_seal = json.loads(read(Path(before[str(P / "source-seal.json")]["archive"]["path"]))[0])
+seal = {
+    "state": "SOURCE_ONLY_COLLECTOR_PUBLICATION03_CURRENT_COMPOSITION_HOLD_PENDING_C_REVIEW",
+    "controls": 330, "control_manifest_sha256": sha(P / "control-manifest.json"),
+    "source_manifest_sha256": sha(P / "source-manifest.json"), "source_refs": 1227,
+    "source_binding": old_seal["source_binding"], "coverage_binding": old_seal["coverage_binding"],
+    "parent_authorization_sha256": AUTH_SHA, "C_proposal_review_sha256": C_SHA,
+    "source_adoption_sha256": sha(P / "collector-publication03-adoption.json"),
+    "FIRST_sha256": FIRST_SHA, "additional_preservation_sha256": sha(A / "preservation.json"),
+    "historical_seal_sha256": before[str(P / "source-seal.json")]["sha256"],
+    "historical105_fixture_bodies": "UNCHANGED_NOT_RERUN_NOT_CREDITED_AS_CURRENT",
+    "current20_source_fixtures": 20, "pure_log_sha256": sha(P / "collector-publication03-source.log"),
+    "all_guard_hashes": {name: sha(P / name) for name in old_seal["all_guard_hashes"]},
+    "actual_default_CLI_check": hold, "defaultOFF_min26": "UNCHANGED",
+    "original71": "UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+    "full_dynamic_closure": False, "new_runtime_authority": False,
+    "Host02_full_inputs": "UNQUALIFIED_UNKNOWN",
+    "JVM_Groovy_Gradle_services_locks_transforms": "UNQUALIFIED_SOURCE_MOCK_ONLY",
+    "consumed_actual02": "FAIL_IMMUTABLE_NO_RETRY_OR_REPLACEMENT_CLOCK",
+    "historical_parent_85a0_f103_8ba": "STALE_CURRENT_SOURCE_BINDINGS_REFUSE_NO_REPLAY",
+}
+overwrite("source-seal.json", encoded(seal))
+for row in original.values():
+    if row["path"] not in {str(P / name) for name in MUTABLE}:
+        assert read(Path(row["path"]))[1] == {
+            key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+for row in records:
+    current = read(P / row["path"])[1]
+    assert all(current[key] == row[key] for key in ("sha256", "bytes", "mode"))
+for name in MUTABLE:
+    current = read(P / name)[1]
+    assert current["sha256"] != before[str(P / name)]["sha256"]
+completion = {
+    "state": "CURRENT_SOURCE_ADOPTION03_COMPLETE_PENDING_C_COMPOSITION_REVIEW",
+    "source_seal": read(P / "source-seal.json")[1],
+    "control_manifest": read(P / "control-manifest.json")[1],
+    "changed_existing": {name: {"before": before[str(P / name)], "after": read(P / name)[1]} for name in MUTABLE},
+    "added_exact": {name: read(P / name)[1] for name in NEW},
+    "parent_authorization": read(AUTH)[1], "C_proposal_review": read(C)[1],
+    "FIRST": read(FIRST)[1], "additional_preservation": read(A / "preservation.json")[1],
+    "controls": 330, "source1227": sha(P / "source-manifest.json"),
+    "code": seal["source_binding"], "coverage": seal["coverage_binding"],
+    "prior324_rows_318_unchanged_6_directly_coupled_changed": True,
+    "current_fixture_methods20_exact": True, "tests": 20, "default_check": hold,
+    "unchanged_original1731_except8_metadata_code_files": True,
+    "original105_source_method_count": sum(len(source_methods(read(P / row["path"])[0]))
+                                         for row in old_manifest["files"]
+                                         if row["path"].startswith("test_") and row["path"].endswith(".py")),
+    "fixture_wiring": adoption["fixture_bootstrap_only"],
+    "input_execution_runtime_authority": False,
+    "next": "C must review adopted composition before separately reviewed current parent bindings/unused invocation.",
+    "stable_direct_pins": list(PINS.values()),
+}
+assert completion["original105_source_method_count"] == 105
+for current in list(PINS.values()):
+    assert read(Path(current["path"]))[1] == current
+exclusive(A / "source-completion.json", encoded(completion))
+print(json.dumps({"completion": read(A / "source-completion.json")[1],
+                  "seal": completion["source_seal"], "manifest": completion["control_manifest"],
+                  "controls": 330, "source_mock_tests": 20}))

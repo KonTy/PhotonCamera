@@ -1,0 +1,145 @@
+import os
+from common import require, Refusal, identity, exact_text, fd9, read_pin
+
+UNIT_INTERFACE = "org.freedesktop.systemd1.Unit"
+
+SERVICE_INTERFACE = "org.freedesktop.systemd1.Service"
+
+PROPERTIES = {
+    "Id": (UNIT_INTERFACE, "s"), "InvocationID": (UNIT_INTERFACE, "ay"),
+    "ActiveState": (UNIT_INTERFACE, "s"), "SubState": (UNIT_INTERFACE, "s"),
+    "ControlGroup": (SERVICE_INTERFACE, "s"), "Delegate": (SERVICE_INTERFACE, "b"),
+    "MemoryMax": (SERVICE_INTERFACE, "t"), "MemorySwapMax": (SERVICE_INTERFACE, "t"),
+    "TasksMax": (SERVICE_INTERFACE, "t"), "AllowedCPUs": (SERVICE_INTERFACE, "ay"),
+    "MainPID": (SERVICE_INTERFACE, "u"), "ControlPID": (SERVICE_INTERFACE, "u"),
+    "RuntimeMaxUSec": (SERVICE_INTERFACE, "t"), "Nice": (SERVICE_INTERFACE, "i"),
+    "Result": (SERVICE_INTERFACE, "s"), "ExecMainCode": (SERVICE_INTERFACE, "i"),
+    "ExecMainStatus": (SERVICE_INTERFACE, "i"),
+}
+
+def failure(error):
+    row = {"kind": type(error).__name__, "message": str(error)[:512]}
+    if isinstance(error, BaseExceptionGroup):
+        row["compound"] = [failure(e) for e in error.exceptions]
+    return row
+
+class Providers:
+    def __init__(self, grant, qualification, library, budget, sink):
+        self.grant, self.qualification, self.library = grant, qualification, library
+        self.budget, self.sink = budget, sink
+
+    def open_exclusive_user_bus(self, budget):
+        require(budget is self.budget, "same original connector budget")
+        budget.seconds()
+        from bootstrap_bus import BootstrapBus
+        return BootstrapBus(self.library, self.grant, self.qualification, budget)
+
+    def snapshot(self, bus):
+        self.budget.seconds()
+        unit = self.grant["new_unit"]
+        path = bus.method("GetUnit", unit, "o")
+        require(type(path) is str and path.startswith("/org/freedesktop/systemd1/unit/"), "exact unit path")
+        before_pid = bus.property(path, SERVICE_INTERFACE, "MainPID", "u")
+        values = {name: bus.property(path, interface, name, signature)
+                  for name, (interface, signature) in PROPERTIES.items()}
+        require(before_pid == values["MainPID"] and bus.method("GetUnit", unit, "o") == path and
+                values["Id"] == unit and len(values["InvocationID"]) == 16 and any(values["InvocationID"]),
+                "snapshot unit/PID/InvocationID/path bookend")
+        return {"path": path, "values": values, "manager_owner": bus.owner, "client_unique_name": bus.client}
+
+    def require_new_unit(self, bus):
+        from raw_bus import BusError
+        try:
+            bus.method("GetUnit", self.grant["new_unit"], "o")
+        except BusError as error:
+            require(error.name == "org.freedesktop.systemd1.NoSuchUnit", "only explicit NoSuchUnit is new-unit admission")
+            self.sink.write("actual-new-unit-absence.json", failure(error))
+        else:
+            raise Refusal("exact proposed unit already exists; never recreate")
+
+    def retirement(self, before, worker):
+        require(exact_text("/proc/sys/kernel/random/boot_id").strip() == worker["boot"], "original boot bookend")
+        try:
+            current = identity(worker["pid"])
+        except FileNotFoundError:
+            process = {"state": "EXACT_PID_PATH_ABSENT", "original": worker}
+        else:
+            require(current["start_ticks"] != worker["start_ticks"], "exact worker identity still live")
+            process = {"state": "PID_REUSED_ORIGINAL_START_IDENTITY_ABSENT", "original": worker, "current": current}
+        group_path = before["values"]["ControlGroup"]
+        require(group_path.startswith("/") and ".." not in group_path.split("/") and
+                group_path.endswith("/" + self.grant["new_unit"]), "exact own retired group path")
+        group = "/sys/fs/cgroup" + group_path
+        try:
+            s = os.lstat(group)
+        except FileNotFoundError:
+            cgroup = {"state": "EXACT_OWN_CGROUP_PATH_ABSENT", "path": group}
+        else:
+            require(fd9(s)[:2] == worker["cgroup_FD9"][:2], "same owned cgroup identity, not a recreated path")
+            procs = exact_text(group + "/cgroup.procs").strip()
+            events = exact_text(group + "/cgroup.events").strip()
+            require(procs == "" and "populated 0" in events.splitlines(), "actual cgroup not retired")
+            require(fd9(os.lstat(group)) == fd9(s), "retirement cgroup identity bookend")
+            cgroup = {"state": "EXACT_OWN_CGROUP_EMPTY_UNPOPULATED", "path": group,
+                      "Root_FD9": fd9(s), "cgroup.procs": procs, "cgroup.events": events}
+        require(exact_text("/proc/sys/kernel/random/boot_id").strip() == worker["boot"], "retirement boot stable")
+        return {"owned_worker_absence": process, "cgroup_retirement": cgroup,
+                "boot_before_after": worker["boot"]}
+
+class CaptureWriter:
+    def __init__(self, name, fd):
+        self.name = name
+        self.original_fd = fd
+        self.fd = fd
+        self.state = "OPEN"
+        self.close_attempted = False
+        self.error = None
+
+    def close_once(self):
+        if self.state != "OPEN":
+            return
+        fd = self.fd
+        try:
+            require(type(fd) is int and 3 <= fd <= 2147483647, "exact owned outer capture descriptor")
+        except Exception as error:
+            self.fd = None
+            self.state = "OWNERSHIP_AMBIGUOUS"
+            self.error = failure(error)
+            raise
+        self.fd = None
+        self.state = "CLOSE_ATTEMPTED"
+        self.close_attempted = True
+        try:
+            os.close(fd)
+        except Exception as error:
+            self.state = "CLOSE_AMBIGUOUS"
+            self.error = failure(error)
+            raise
+        else:
+            self.state = "CLOSED"
+
+    def record(self):
+        return {"role": "OUTER_OWNED_WRITABLE_CAPTURE", "name": self.name,
+                "original_fd_provenance_only": self.original_fd, "live_fd": self.fd,
+                "state": self.state, "close_attempted": self.close_attempted, "error": self.error}
+
+def strict_worker(worker):
+    return type(worker) is dict and type(worker.get("pid")) is int and type(worker.get("start_ticks")) is int
+
+def verify_prework(before, worker, grant):
+    v = before["values"]
+    require(v["MainPID"] == worker["pid"] and v["ControlPID"] == 0 and v["ActiveState"] == "active" and
+            v["SubState"] == "running" and v["ControlGroup"] == worker["control_group"] and
+            worker["unit"] == grant["new_unit"], "actual held worker/unit identity")
+    require(v["Delegate"] is True and v["MemoryMax"] == 536870912 and v["MemorySwapMax"] == 0 and
+            v["TasksMax"] == 32 and v["Nice"] == 19 and v["RuntimeMaxUSec"] == 60000000 and
+            v["AllowedCPUs"] and v["AllowedCPUs"][0] == 3 and all(x == 0 for x in v["AllowedCPUs"][1:]),
+            "actual unit effective512/swap0/tasks32/CPU01/nice19/RuntimeMax60")
+    require(worker["caps"]["memory.max"] == "536870912" and worker["caps"]["memory.swap.max"] == "0" and
+            worker["caps"]["pids.max"] == "32" and worker["caps"]["cpuset.cpus.effective"] == "0-1" and
+            worker["affinity"] == [0, 1] and worker["nice"] == 19 and worker["isolated"] == worker["no_site"] == 1,
+            "actual independent worker cap admission")
+    require(worker["self_AS"] == [536870912, 536870912] and worker["file_limit"] == [16777216, 16777216] and
+            worker["core_limit"] == [0, 0] and all(type(x) is int for x in
+            worker["self_AS"] + worker["file_limit"] + worker["core_limit"] + worker["affinity"]),
+            "exact independent held worker isolation limits")

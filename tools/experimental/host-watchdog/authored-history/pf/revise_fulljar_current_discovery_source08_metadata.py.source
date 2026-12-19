@@ -1,0 +1,209 @@
+"""Generate current graph-only D07 metadata privately; preserve every new source input first."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-current-discovery-source08"
+STAGE = OUT / "stage"
+D = F / "cooperative-retirement-discovery-control-07"
+P = F / "cooperative-retirement-producer-control-02"
+Q = F / "producer-fulljar-graph-acquisition-source06-correction02"
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+pres_raw = (OUT / "preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a7860eee82b52dceaa0c1c9461293481b8b358380db721218eb97598be245226"
+pres = json.loads(pres_raw)
+hp = next(row for row in json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+sys.path.insert(0, str(STAGE))
+import graph_contract as graph
+
+
+def deny_external(event, args):
+    if event.startswith(("subprocess.", "socket.", "os.spawn", "os.exec")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.forkpty", "os.posix_spawn", "ctypes.dlopen"):
+        raise AssertionError("SOURCE_METADATA_EXTERNAL_ACTION_DENIED")
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        name = os.fsdecode(args[0])
+        if name.startswith(("/proc/", "/sys/", "__PRIVATE_HOST_SCRATCH__/", "__PRIVATE_HOME__/Android/Sdk/")) or name.endswith(
+                (".jar", ".class", ".zip", ".apk", ".png", ".jpg", ".jpeg", ".mp4")):
+            raise AssertionError("SOURCE_METADATA_KERNEL_PAYLOAD_MEDIA_OPEN_DENIED")
+
+
+sys.addaudithook(deny_external)
+
+
+def assert_preimages():
+    for row in pres["records"]:
+        assert read(Path(row["path"]))[1] == {k: row[k] for k in ("path", "sha256", "bytes", "mode", "stat")}
+        assert read(Path(row["archive"]["path"]))[1] == row["archive"]
+
+
+def replace_stage(name, raw):
+    target = STAGE / name
+    original = read(D / name)[0]
+    assert read(target)[0] == original
+    os.chmod(target, 0o600)
+    with target.open("wb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fchmod(stream.fileno(), 0o400)
+        os.fsync(stream.fileno())
+    assert read(target)[0] == raw
+
+
+def generated(name, value):
+    raw = (json.dumps(value, indent=2, ensure_ascii=True) + "\n").encode()
+    if (D / name).exists():
+        replace_stage(name, raw)
+    else:
+        publish(STAGE / name, raw)
+
+
+assert_preimages()
+supplement_paths = {Path(__file__).resolve(), P / "producer.init.gradle",
+                    PF / "camera-fulljar-static-agp-names-receipt01.json",
+                    PF / "camera-fulljar-static-agp-library-names-receipt03.json"}
+for directory in (
+    "producer-fulljar-static-members02", "producer-fulljar-static-library-manager04",
+    "producer-fulljar-static-manager-methods05", "producer-fulljar-static-zip-creationaction06",
+    "producer-fulljar-static-task-provider07",
+):
+    supplement_paths.update((F / directory).glob("*.json"))
+(OUT / "supplement-preimages").mkdir(mode=0o700)
+supplement = []
+for index, path in enumerate(sorted(supplement_paths)):
+    raw, pin = read(path)
+    archive = OUT / "supplement-preimages" / f"{index:03d}-{path.name}.retained"
+    publish(archive, raw)
+    supplement.append({**pin, "archive": read(archive)[1]})
+assert read(P / "producer.init.gradle")[1]["sha256"] == "5dbae4d7281499b3bd7bf76c1e0226204a68706e4bd69cb5ef7d7405acd13f1b"
+for row in supplement:
+    assert read(Path(row["path"]))[1] == {k: row[k] for k in ("path", "sha256", "bytes", "mode", "stat")}
+publish(OUT / "supplement-preservation.json", (json.dumps({
+    "state": "ADDITIVE_SOURCE_AND_ACTUAL_STATIC_METADATA_PRESERVED_BEFORE_COUPLED_METADATA_REVISION",
+    "records": supplement, "base_preservation": read(OUT / "preservation.json")[1],
+    "no_archive_member_or_payload_access": True, "runtime_authority": False,
+}, indent=2) + "\n").encode())
+
+replace_stage("source-manifest.json", read(P / "source-manifest.json")[0])
+replace_stage("cache-copy-inputs.json", read(P / "cache-copy-inputs.json")[0])
+callback_raw = read(Q / "discovery.init.gradle")[0]
+assert hashlib.sha256(callback_raw).hexdigest() == "8f4624c77602dafb948fea7fea9101c6a8938619204bf3484c9fad8e34d83a06"
+anchor = b"    project.tasks.withType(Test).configureEach {"
+assert callback_raw.count(anchor) == 1
+layout = b'    project.layout.buildDirectory.set(new File("${work}/build/${project.path == \':\' ? \'root\' : project.name}"))\n'
+assert layout.strip() in read(P / "producer.init.gradle")[0]
+replace_stage("discovery.init.gradle", callback_raw.replace(anchor, layout + anchor, 1))
+
+plan = json.loads(read(D / "plan.json")[0])
+task_index = plan["gradle_argv"].index(":app:testDebugUnitTest")
+plan["gradle_argv"] = plan["gradle_argv"][:task_index] + [graph.SELECTED_TASK]
+for index, arg in enumerate(plan["gradle_argv"]):
+    if arg.startswith("-PcameraRetirementSourceSha256="):
+        plan["gradle_argv"][index] = "-PcameraRetirementSourceSha256=" + graph.CODE_SHA
+    elif arg.startswith("-PcameraRetirementCoverageSha256="):
+        plan["gradle_argv"][index] = "-PcameraRetirementCoverageSha256=" + graph.COVERAGE_SHA
+plan.update({
+    "selected_test_classes": [], "source_inputs_count": 1227, "external_configurations": [],
+    "source_manifest_sha256": graph.SOURCE_SHA, "current_control_manifest_sha256": graph.P_CONTROL_SHA,
+    "graph_metadata_only": True, "graph_schema": graph.SCHEMA,
+    "inputs": "Current1227 source and retained cache declarations only; separately reviewed current input/provenance decision required.",
+    "observed_graph_count": "UNKNOWN_UNRUN_NOT_PREDETERMINED60",
+    "observed_graph_order_dependencies": "UNKNOWN_UNRUN",
+    "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+    "build_layout": "Prospective metadata-only work/build/root|app|circularbarlib, exact current P relocation prior art.",
+    "source_review_state": "PRIVATE_PROPOSED_UNADOPTED_REQUIRES_FRESH_C_REVIEW",
+    "actual_graph_authority": False,
+})
+generated("plan.json", plan)
+policy = json.loads(read(D / "task-policy.json")[0])
+policy.update({"selected_task": graph.SELECTED_TASK, "actual_Test_instances_refused": True})
+generated("task-policy.json", policy)
+graph.validate_plan(plan, policy, D)
+
+required = json.loads(read(D / "required-release-contract.json")[0])
+required["required_true"] += ["graph_metadata_only"]
+required["required_false"] += ["graph_task_execution_authority", "artifact_resolution_authority", "output_production_authority"]
+required["required_exact_pins"] += [
+    "current_P_control_manifest_sha256", "current_source_adoption_path", "current_source_adoption_sha256",
+    "current_input_provenance_path", "current_input_provenance_sha256",
+]
+required.update({
+    "graph_schema": graph.SCHEMA, "selected_task": graph.SELECTED_TASK, "source_inputs_count": 1227,
+    "current_source_manifest_sha256": graph.SOURCE_SHA, "current_P_control_manifest_sha256": graph.P_CONTROL_SHA,
+    "historical_references_are_not_current_acceptance": True,
+    "current_SOURCE_adoption_and_input_provenance": "ABSENT_SEPARATE_PARENT_DECISIONS_REQUIRED",
+    "current_SOURCE_C_review": "ABSENT_FRESH_REVIEW_REQUIRED",
+    "actual_graph_observation": "UNKNOWN_UNRUN",
+})
+generated("required-release-contract.json", required)
+predecessor = json.loads(read(D / "predecessor.json")[0])
+predecessor.update({
+    "state": "MAINTAINED_D07_ANTECEDENTS_PLUS_CURRENT_GRAPH_SOURCE_ONLY_NO_RUNTIME_AUTHORITY",
+    "historical_actual05_06": "Original records retained exactly as history, not current graph/count/input evidence.",
+    "current_static_creator": "Actual manager05/CreationAction06/task-provider07 metadata only; configured graph UNKNOWN.",
+})
+predecessor["pins"][str(P / "control-manifest.json")] = graph.P_CONTROL_SHA
+predecessor["pins"][str(P / "source-manifest.json")] = graph.SOURCE_SHA
+predecessor["pins"][str(OUT / "preservation.json")] = read(OUT / "preservation.json")[1]["sha256"]
+predecessor["pins"][str(OUT / "supplement-preservation.json")] = read(OUT / "supplement-preservation.json")[1]["sha256"]
+generated("predecessor.json", predecessor)
+generated("current-graph-source-contract.json", {
+    "state": "PRIVATE_SOURCE08_FULLY_COUPLED_MAINTAINED_CURRENT_ROUTE_NOT_ADOPTED",
+    "intended_route": str(D), "private_stage": str(STAGE), "no_new_launcher": True,
+    "current_source": graph.SOURCE_SHA, "current_P_control": graph.P_CONTROL_SHA,
+    "selected_task": graph.SELECTED_TASK, "selected_static_implementation": graph.SELECTED_IMPLEMENTATION,
+    "typed_callback_Test_marker": "is_test_task: actual instanceof Test",
+    "reviewed_pathguard_validator_sha256": read(STAGE / "graph_metadata_validator.py")[1]["sha256"],
+    "callback_delta": "Only current P work/build relocation added to reviewed8f callback; no output creation/existence claim.",
+    "graph_acquisition": "NOT_RUN_COUNT_ORDER_DEPS_UNKNOWN",
+    "output_production": "UNKNOWN_NO_ACTIONS_EXECUTED",
+    "execution_gate": "Private stage refuses at all four maintained actor entrypoints before clock/kernel/action.",
+    "coupled_surfaces": [
+        "control check/current1227 source/context/parent decision/release/outer final",
+        "job exact fullJar argv/no Test filters/no artifact hashing/observed callback truth/current final",
+        "nested current packet/argv/one-use owner token before exec",
+        "supervisor graph-final predicate plus unchanged caps/counters/ownership/retirement",
+        "shared graph_contract parent closure predicate; no readiness/capacity promotion",
+        "plan/task policy/current release contract/proof/scope/grammar/provenance/control manifest",
+    ],
+    "future_decisions": [
+        "Fresh exact SOURCE C review", "Parent SOURCE adoption",
+        "Current1227/currentcontrols retained-input/provenance review",
+        "New unused parent one-use no-action acquisition decision",
+        "Original1800s/4GiB/swap0/CPU0,1/nice19/pids256/fresh9GiB/reserve5GiB/retirement gates",
+    ],
+    "canonical_produce59_and_original9_outputs": "UNMODIFIED_NOT_EXPANDED",
+    "test_native_package_device_or_runtime_authority": False,
+})
+for name in ("grammar.json", "scope.json", "proof-shape.json", "pure-fixtures.json"):
+    old = json.loads(read(D / name)[0])
+    generated(name, {
+        "state": "CURRENT_GRAPH_SOURCE_PROPOSAL_NOT_RUNTIME_OR_OUTPUT_QUALIFICATION",
+        "graph_schema": graph.SCHEMA, "selected_task": graph.SELECTED_TASK,
+        "tasks_executed": False, "count_order_deps": "OBSERVED_ONLY_UNKNOWN_UNTIL_ACTUAL_ACQUISITION",
+        "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+        "parent_closure_entrypoint": "graph_contract.validate_parent_closure",
+        "current_contract": "current-graph-source-contract.json",
+        "historical_D07_metadata_not_current_evidence": old,
+    })
+assert_preimages()
+for row in supplement:
+    assert read(Path(row["path"]))[1] == {k: row[k] for k in ("path", "sha256", "bytes", "mode", "stat")}
+print(json.dumps({
+    "state": "PRIVATE_COUPLED_CURRENT_METADATA_GENERATED_NO_ADOPTION_OR_EXECUTION",
+    "supplement_preservation": read(OUT / "supplement-preservation.json")[1],
+    "source_manifest": read(STAGE / "source-manifest.json")[1],
+    "cache_manifest": read(STAGE / "cache-copy-inputs.json")[1],
+    "callback": read(STAGE / "discovery.init.gradle")[1],
+}))

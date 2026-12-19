@@ -1,0 +1,135 @@
+"""Preserve frozen SOURCE08 and separately bind recovered exact historical SOURCE; no adoption."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+F = Path(__file__).resolve().parent
+OLD = F / "producer-fulljar-current-discovery-source08"
+OUT = F / "producer-fulljar-current-discovery-source09"
+STAGE = OUT / "stage"
+RECOVERED = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-bridge08-original-control-recovery-01/original-control-f73f.json")
+REVIEW = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/producer-current-discovery-source08-review.json")
+EXPECTED = "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4"
+hp = next(row for row in json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+
+
+def deny(event, args):
+    if event.startswith(("subprocess.", "socket.", "os.spawn", "os.exec")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.forkpty", "os.posix_spawn", "ctypes.dlopen"):
+        raise AssertionError("SOURCE09_EXTERNAL_ACTION_DENIED")
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        name = os.fsdecode(args[0])
+        if name.startswith(("/proc/", "/sys/", "__PRIVATE_HOST_SCRATCH__/", "__PRIVATE_HOME__/Android/Sdk/")) or name.endswith(
+                (".jar", ".class", ".zip", ".apk", ".png", ".jpg", ".jpeg", ".mp4")):
+            raise AssertionError("SOURCE09_KERNEL_PAYLOAD_MEDIA_DENIED")
+
+
+sys.addaudithook(deny)
+packet_raw, packet_pin = read(OLD / "source-preparation08.json")
+assert packet_pin["sha256"] == "7e90ecc24f96be857912e4ba05d00ca3611d49ad6a8f28145348f2607861f754"
+packet = json.loads(packet_raw)
+readback_raw, readback_pin = read(OLD / "final-readback08.json")
+assert readback_pin["sha256"] == "981f2bb57590d637bf0e0c9a6a97f2b28a71aded792849336691e42d40e47d50"
+review_raw, review_pin = read(REVIEW)
+assert review_pin["sha256"] == "f532574c7a335d232f2516aa941fa59774013ec91223aad3ccbf30e00b21a6f9"
+assert json.loads(review_raw)["packet"]["sha256"] == packet_pin["sha256"]
+for pin in packet["direct_pins"]:
+    assert read(Path(pin["path"]))[1] == pin
+recovered_raw, recovered_pin = read(RECOVERED)
+assert (recovered_pin["sha256"], recovered_pin["bytes"], recovered_pin["mode"]) == (EXPECTED, 7512, "0400")
+assert recovered_pin["stat"][8] == 1
+assert json.loads(recovered_raw)["no_JVM_Gradle_compile_native_unit_cachecopy_budget_device_or_repo_change"] is True
+OUT.mkdir(mode=0o700)
+STAGE.mkdir(mode=0o700)
+(OUT / "new-preimages").mkdir(mode=0o700)
+new_pairs = []
+for index, path in enumerate((RECOVERED, REVIEW, Path(__file__).resolve())):
+    raw, pin = read(path)
+    archive = OUT / "new-preimages" / f"{index:02d}-{path.name}.retained"
+    publish(archive, raw)
+    new_pairs.append({**pin, "archive": read(archive)[1]})
+publish(OUT / "preservation09.json", (json.dumps({
+    "state": "SOURCE09_PRESERVED_FROZEN08_AND_EXACT_RECOVERED_SOURCE_BEFORE_SUCCESSOR",
+    "frozen_source08": packet_pin, "frozen_readback08": readback_pin,
+    "frozen_direct_pins": packet["direct_pins"], "new_original_archive_pairs": new_pairs,
+    "runtime_adoption_input_graph_authority": False,
+}, indent=2) + "\n").encode())
+# Original fixture preservation is retained byte-exact, not relabelled as SOURCE09 acquisition.
+publish(OUT / "preservation.json", read(OLD / "preservation.json")[0])
+manifest = json.loads(read(OLD / "stage/control-manifest.json")[0])
+for item in manifest["files"]:
+    raw, pin = read(OLD / "stage" / item["path"])
+    assert all(pin[key] == item[key] for key in ("sha256", "bytes", "mode"))
+    publish(STAGE / item["path"], raw, int(item["mode"], 8))
+predecessor = json.loads(read(OLD / "stage/predecessor.json")[0])
+missing = predecessor["missing_exact_historical_source"]
+assert len(missing) == 1 and missing[0]["expected_sha256"] == EXPECTED
+original_archive = new_pairs[0]["archive"]
+predecessor["pins"][original_archive["path"]] = EXPECTED
+predecessor["historical_antecedents_complete"] = True
+predecessor["missing_exact_historical_source"] = []
+predecessor["state"] = "SOURCE_RECOVERED_HISTORICAL_BYTES_NOT_ADOPTION_INPUT_OR_GRAPH_AUTHORITY"
+predecessor["historical_recovery"] = {
+    "original_declared_path": missing[0]["path"], "expected_sha256": EXPECTED,
+    "recovered_source": recovered_pin, "exact_retained_source": original_archive,
+    "current_changed_bytes": missing[0]["current_source"],
+    "scope": "Only the missing historical Source-byte antecedent; no legacy1220 inputs, old control members, closure or runtime qualification imported.",
+}
+predecessor["frozen_SOURCE08_rejection"] = {"packet": packet_pin, "review": review_pin}
+
+
+def replace_metadata(name, value):
+    path = STAGE / name
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    os.chmod(path, 0o600)
+    with path.open("wb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fchmod(stream.fileno(), 0o400)
+        os.fsync(stream.fileno())
+    assert read(path)[0] == raw
+
+
+replace_metadata("predecessor.json", predecessor)
+contract = json.loads(read(STAGE / "current-graph-source-contract.json")[0])
+contract.update({
+    "state": "PRIVATE_SOURCE09_EXACT_ANTECEDENT_RECOVERY_REQUIRES_FRESH_C_REVIEW",
+    "private_stage": str(STAGE), "historical_provenance_complete": True,
+    "missing_exact_historical_source": [],
+    "historical_rejection_gate": "Unchanged strict gate; now supplied genuine exact retained Source bytes. Private actor entrypoints remain refused.",
+    "SOURCE09_recovery": predecessor["historical_recovery"],
+    "frozen_SOURCE08_rejection": {"packet": packet_pin, "review": review_pin},
+    "SOURCE09_current_source_and_input_adoption": "ABSENT_NOT_INFERRED_FROM_RECOVERY",
+    "actual03_raw_retirement_gap": "PRESERVED_NOT_RETROFITTED",
+})
+replace_metadata("current-graph-source-contract.json", contract)
+for name in ("grammar.json", "scope.json", "proof-shape.json", "pure-fixtures.json", "required-release-contract.json"):
+    value = json.loads(read(STAGE / name)[0])
+    value["SOURCE09_exact_historical_source_recovery"] = original_archive
+    value["SOURCE09_current_review_adoption_input_oneuse_runtime_authority"] = False
+    replace_metadata(name, value)
+publish(STAGE / "recovered-antecedent-source09.json", (json.dumps({
+    "state": "EXACT_HISTORICAL_SOURCE_BYTES_ONLY_NO_TRANSITIVE_ADOPTION",
+    "original_sha256": EXPECTED, "original_bytes": 7512, "recovered_source": recovered_pin,
+    "retained_source": original_archive, "frozen08_packet": packet_pin, "C_source08_review": review_pin,
+    "current_changed_source": missing[0]["current_source"],
+    "current1227_P330_59_original9": "UNCHANGED",
+    "runtime_graph_input_adoption_or_clock_authority": False,
+}, indent=2) + "\n").encode())
+for pin in packet["direct_pins"]:
+    assert read(Path(pin["path"]))[1] == pin
+for row in new_pairs:
+    assert read(Path(row["path"]))[1] == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+    assert read(Path(row["archive"]["path"]))[1] == row["archive"]
+print(json.dumps({"state": "PRIVATE_SOURCE09_SEEDED_EXACT_SOURCE_RECOVERY_NO_ADOPTION",
+                  "preservation": read(OUT / "preservation09.json")[1], "recovered": recovered_pin}))

@@ -1,0 +1,277 @@
+"""Generate honest code/coverage bindings for a read-only-base source overlay."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+
+ROOT = Path(__file__).resolve().parent
+OLD = ROOT.parent / "cooperative-retirement-bridge-7"
+TESTS = ROOT.parent / "cooperative-retirement-host-tests-03"
+QUALIFIED = "app/src/main/java/qualified/retirement/"
+BINDING = "app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java"
+sys.path.insert(0, str(ROOT))
+from authoring_io import open_authoring_target, validate_authoring_target
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def save(name, value):
+    if name not in AUTHORING_OUTPUTS:
+        raise RuntimeError("UNREVIEWED_BINDING_AUTHORING_OUTPUT:" + name)
+    with open_authoring_target(ROOT / name) as stream:
+        stream.write((json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+        stream.flush()
+        os.fsync(stream.fileno())
+
+def normalize(text):
+    for field in ("SOURCE_SHA256", "COVERAGE_SHA256"):
+        text, count = re.subn(r'(static final String ' + field + r' = ")[^"]*(";)',
+                             r'\1<' + field + r'>\2', text)
+        assert count == 1
+    return text
+
+AUTHORING_OUTPUTS = {
+    "coverage.json", "coverage-inputs.json", "code-inputs.json", "binding.json",
+    "source-manifest.json", "source-origins.json", "paired-test-inputs.json", "integration-limits.json",
+}
+assert sys.argv[1:] in ([], ["--correct-core"]), "UNREVIEWED_SOURCE_AUTHORING_MODE"
+CORRECTION = sys.argv[1:] == ["--correct-core"]
+CORE_REVIEW = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-shared-ast-review-02.json")
+CORE_REVIEW_SHA = "32685c71c48f5a95c3291fc16461a0c2a5219a9261b454d4f0a69a677c3a8e46"
+PRESERVATION = ROOT.parent / (
+    "bridge8-first-shared-adoption-provenance/reconstruction-index.json" if CORRECTION else
+    "bridge8-before-shared-adoption-provenance/reconstruction-index.json")
+PRESERVATION_SHA = ("3d331f8df02cc87bbfe75567c1b323ebbac8bd9a7a7bce8f1ddf4a3b61176b07" if CORRECTION else
+                    "3ab9445767cc09dafe1d60e285f8d8b067b19db634376d9a67573330d3648dbc")
+ADOPTION = ROOT / ("shared-correction-inputs.json" if CORRECTION else "shared-adoption-inputs.json")
+COMPLETION = ROOT / ("shared-correction-binding-completion.json" if CORRECTION else
+                     "shared-adoption-binding-completion.json")
+assert not COMPLETION.exists(), "SHARED_ADOPTION_BINDING_ALREADY_CONSUMED"
+preserved = json.loads(PRESERVATION.read_text())
+assert sha(PRESERVATION) == PRESERVATION_SHA
+original = {row["path"]: row for row in preserved["records"]}
+for name in AUTHORING_OUTPUTS | {"future-tests.json"}:
+    validate_authoring_target(ROOT / name)
+    assert sha(ROOT / name) == original[name]["sha256"], "UNPRESERVED_OUTPUT_PREIMAGE:" + name
+for row in preserved["records"]:
+    assert sha(Path(row["origin"])) == row["sha256"]
+    assert f"{Path(row['origin']).stat().st_mode & 0o7777:04o}" == "0400"
+if CORRECTION:
+    assert sha(ADOPTION) == "a30c6b4b3598f31bacd18611f38f7a5a44eccb3c43b548e82bf84651d227cdb2"
+    assert sha(CORE_REVIEW) == CORE_REVIEW_SHA, "CORE02_SOURCE_CONFORMANCE_HOLD"
+adoption = json.loads(ADOPTION.read_text())
+if CORRECTION:
+    assert preserved["original_E_handoff"] == "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f"
+    assert adoption["supersedes_E_handoff"] == preserved["original_E_handoff"]
+    assert adoption["withdrawn_B8_index_sha256"] == PRESERVATION_SHA
+    assert adoption["authority_pins"][0]["sha256"] != preserved["original_E_handoff"]
+    assert sha(ROOT / "shared-adoption-binding-completion.json") == original[
+        "shared-adoption-binding-completion.json"]["sha256"]
+    assert sha(ROOT / "shared-adoption-source-completion.json") == preserved["completion_sha256"]
+    previous_inputs = json.loads(Path(original["shared-adoption-inputs.json"]["origin"]).read_text())
+    changed_core = {name for name, row in previous_inputs["imports"].items()
+                    if adoption["imports"][name]["sha256"] != row["sha256"]}
+    assert changed_core in (
+        {"ScopedRetirementTracker.java", "RetirementPublication.java"},
+        {"ScopedRetirementTracker.java", "RetirementPublication.java", "RetirementFileStorage.java"})
+    assert set(adoption["changed_core"]) == changed_core, "UNREVIEWED_CORE_CORRECTION_SET"
+    for name, row in previous_inputs["imports"].items():
+        assert sha(ROOT / "source-overlay" / QUALIFIED / name) == row["sha256"]
+        if name == "RetirementProcessIdentity.java":
+            assert adoption["imports"][name] == row, "UNREVIEWED_UNCHANGED_CORE_DELTA"
+        elif name in ("ScopedRetirementTracker.java", "RetirementPublication.java"):
+            assert adoption["imports"][name]["sha256"] != row["sha256"], "MISSING_REVIEWED_CORE_CORRECTION"
+shared_names = {"ScopedRetirementTracker.java", "RetirementFileStorage.java",
+                "RetirementPublication.java", "RetirementProcessIdentity.java"}
+validate_authoring_target(ROOT / "source-overlay" / BINDING)
+for name in shared_names:
+    validate_authoring_target(ROOT / "source-overlay" / QUALIFIED / name,
+                              not CORRECTION and name in ("RetirementPublication.java",
+                                                          "RetirementProcessIdentity.java"))
+BRIDGE = "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java"
+expected_overlay = {"README.md", BINDING, BRIDGE} | {QUALIFIED + name for name in shared_names}
+existing_overlay = {str(path.relative_to(ROOT / "source-overlay"))
+                    for path in (ROOT / "source-overlay").rglob("*") if path.is_file()}
+assert existing_overlay <= expected_overlay, "UNREVIEWED_OVERLAY_BEFORE_IMPORT"
+for name in existing_overlay:
+    validate_authoring_target(ROOT / "source-overlay" / name)
+assert {"README.md", BINDING, BRIDGE} <= existing_overlay
+assert sha(ROOT / "source-overlay" / BINDING) == original["source-overlay/" + BINDING]["sha256"]
+bridge_text = (ROOT / "source-overlay" / BRIDGE).read_text()
+assert bridge_text.count("        tracker.requireInitializedPublication();\n") == 1
+assert bridge_text.replace("        tracker.requireInitializedPublication();\n", "") == (
+    OLD / "source" / BRIDGE).read_text()
+assert set(adoption["imports"]) == shared_names
+assert adoption["scope"] == "PARENT_AUTHORIZED_SOURCE_ONLY_SHARED_DIAGNOSTIC_ADOPTION"
+assert adoption["runtime_authority"] is False
+for name, row in adoption["imports"].items():
+    origin = Path(row["path"])
+    assert origin.is_file() and not origin.is_symlink() and origin.resolve(strict=True) == origin
+    assert sha(origin) == row["sha256"]
+    assert origin.stat().st_size == row["bytes"]
+    assert f"{origin.stat().st_mode & 0o7777:04o}" == row["mode"]
+for pin in adoption["authority_pins"]:
+    assert sha(Path(pin["path"])) == pin["sha256"]
+    if CORRECTION:
+        assert Path(pin["path"]).stat().st_size == pin["bytes"]
+        assert f"{Path(pin['path']).stat().st_mode & 0o7777:04o}" == pin["mode"]
+handoff = json.loads(Path(adoption["authority_pins"][0]["path"]).read_text())
+if CORRECTION:
+    assert adoption["authority_pins"][0]["sha256"] == "8fd0f4a4b5be75a423f84a80484f8e8a4e7dc97412466eb89362b5e511b26325"
+    assert handoff["supersedes"]["sha256"] == preserved["original_E_handoff"]
+    assert handoff["superseded_source_preservation"]["sha256"] == "4c87b92f60e34c4961ec75b27db29eed36313fab522da8e87a555a33c2325195"
+assert handoff["state"] == adoption.get(
+    "handoff_state", "EXCLUSIVE_CORE_ONLY_SOURCE_HANDOFF_UNCOMPILED_NOT_INTEGRATED_ACCEPTANCE")
+assert {Path(row["relative"]).name: row["installed"] for row in handoff["files"]} == adoption["imports"]
+prior = json.loads((ROOT / "predecessor.json").read_text())
+for name, value in prior["pins"].items():
+    assert sha(Path(name)) == value
+manifest = json.loads((OLD / "source-manifest.json").read_text())["files"]
+assert len(manifest) == 1219
+for name, expected in manifest.items():
+    assert sha(OLD / "source" / name) == expected, "UNPRESERVED_BASE_ORIGIN:" + name
+for name, row in adoption["imports"].items():
+    destination = ROOT / "source-overlay" / QUALIFIED / name
+    origin = Path(row["path"])
+    before = origin.stat()
+    with origin.open("rb") as incoming, open_authoring_target(
+            destination, not CORRECTION and name in (
+                "RetirementPublication.java", "RetirementProcessIdentity.java")) as outgoing:
+        shutil.copyfileobj(incoming, outgoing)
+        outgoing.flush()
+        os.fsync(outgoing.fileno())
+    if CORRECTION:
+        destination.chmod(int(row["mode"], 8))
+    assert sha(destination) == row["sha256"]
+    assert sha(origin) == row["sha256"]
+    after = origin.stat()
+    assert (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) == (
+        after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+    with destination.open("rb") as stream:
+        os.fsync(stream.fileno())
+    if CORRECTION:
+        assert f"{destination.stat().st_mode & 0o7777:04o}" == row["mode"]
+origins = {name: OLD / "source" / name for name in manifest}
+overlay = {str(path.relative_to(ROOT / "source-overlay")): path
+           for path in (ROOT / "source-overlay").rglob("*") if path.is_file()}
+assert set(overlay) == expected_overlay
+origins.update(overlay)
+for name, path in origins.items():
+    assert path.is_file() and not path.is_symlink() and path.resolve(strict=True) == path
+    if name not in overlay:
+        assert sha(path) == manifest[name], name
+current = {name: sha(path) for name, path in sorted(origins.items())}
+coverage = json.loads((OLD / "coverage.json").read_text())
+coverage["shared_publisher"] = "EXACT_E_SHARED_DIAGNOSTIC_SOURCE_ADOPTION_CHECKED_INITIALIZATION_NOT_RUNTIME_ACCEPTANCE"
+coverage["source8_shared_storage"] = {
+    "tracker": adoption["imports"]["ScopedRetirementTracker.java"]["sha256"],
+    "adapter": adoption["imports"]["RetirementFileStorage.java"]["sha256"],
+    "inherited_source7_shared06_note": "Historical known SDK36 compile failure preserved, not current tracker implementation.",
+    "status": "SOURCE_ONLY_NO_ANDROID_OR_INTEGRATION_ACCEPTANCE",
+    "api26": "PUBLISHER_STORAGE_REFUSED_BEFORE_OPEN_MINSDK26_DEFAULT_OFF_UNCHANGED",
+    "all17": "UNAUDITED_UNSEALED_UNKNOWN", "cases71": "UNRUN", "requirements50": "UNRUN",
+}
+coverage["shared_diagnostic_adoption"] = {
+    "imports": adoption["imports"], "authority_pins": adoption["authority_pins"],
+    "bridge_sha256": current[BRIDGE], "source_only": True,
+    "original_C11": "IMMUTABLE_RECONSTRUCTIBLE_PREDECESSOR_NOT_NEW_SOURCE_ACCEPTANCE",
+    "ProcessIdentity": "PACKAGE_PRIVATE_FIXED_RAW_READ_SEAM_NEW_BYTES_PRODUCTION_VALIDATORS_PRESERVED",
+    "test_support": "DISTINCT_SOURCE_PURE_NOT_ORIGINAL71_OR_ANDROID_QUALIFICATION",
+}
+if CORRECTION:
+    coverage["shared_diagnostic_adoption"]["correction"] = {
+        "supersedes_E_handoff": preserved["original_E_handoff"],
+        "withdrawn_B8_preservation_sha256": sha(PRESERVATION),
+        "source_conformance_review": {"path": str(CORE_REVIEW), "sha256": CORE_REVIEW_SHA},
+        "runtime_conformance": "NOT_INFERRED",
+    }
+save("coverage.json", coverage)
+coverage_inputs = json.loads((OLD / "coverage-inputs.json").read_text())
+coverage_inputs["assessment_sha256"] = sha(ROOT / "coverage.json")
+for name in shared_names:
+    coverage_inputs["files"][QUALIFIED + name] = current[QUALIFIED + name]
+coverage_inputs["files"][BRIDGE] = current[BRIDGE]
+assert all(value == current[name] for name, value in coverage_inputs["files"].items())
+save("coverage-inputs.json", coverage_inputs)
+code = dict(current)
+code[BINDING] = hashlib.sha256(normalize(origins[BINDING].read_text()).encode()).hexdigest()
+old_code = json.loads((OLD / "code-inputs.json").read_text())
+save("code-inputs.json", {"files": code, "only_normalized_literals": old_code["only_normalized_literals"]})
+text = origins[BINDING].read_text()
+for field, filename in (("SOURCE_SHA256", "code-inputs.json"), ("COVERAGE_SHA256", "coverage-inputs.json")):
+    text, count = re.subn(r'(static final String ' + field + r' = ")[^"]*(";)',
+                         lambda match: match.group(1) + sha(ROOT / filename) + match.group(2), text)
+    assert count == 1
+assert hashlib.sha256(normalize(text).encode()).hexdigest() == code[BINDING]
+with open_authoring_target(origins[BINDING]) as stream:
+    stream.write(text.encode())
+    stream.flush()
+    os.fsync(stream.fileno())
+current[BINDING] = sha(origins[BINDING])
+save("binding.json", {
+    "source_sha256": sha(ROOT / "code-inputs.json"),
+    "coverage_sha256": sha(ROOT / "coverage-inputs.json"),
+    "generated_file_sha256": current[BINDING], "source_acceptance_or_enable_authority": False,
+})
+save("source-manifest.json", {"scope": "COMPOSED_IMMUTABLE_BRIDGE7_BASE_AND_SOURCE8_OVERLAY_NOT_MATERIALIZED",
+                               "files": current})
+save("source-origins.json", {
+    "files": {name: {"path": str(path), "sha256": current[name], "bytes": path.stat().st_size,
+                      "storage": "SOURCE8_OVERLAY" if name in overlay else "INHERITED_IMMUTABLE_BRIDGE7"}
+              for name, path in sorted(origins.items())},
+    "file_count": len(current), "base_file_count": len(manifest), "overlay_file_count": len(overlay),
+    "source_tree_copy_cache_work_setup": "NOT_PERFORMED",
+})
+assert sha(ROOT / "future-tests.json") == sha(OLD / "future-tests.json")
+test_pins = json.loads((TESTS / "test-sources.json").read_text())["files"]
+assert len(test_pins) == 7
+save("paired-test-inputs.json", {
+    "files": {name: {"path": str(TESTS / "test-src" / name), "sha256": value}
+              for name, value in test_pins.items()},
+    "case_inventory": {"path": str(TESTS / "case-inventory.json"), "sha256": sha(TESTS / "case-inventory.json")},
+    "methods": 71, "execution": "UNRUN", "test_source_copy": False,
+    "original_implementations": "ALL71_BYTE_EXACT_NO_METHOD_CHANGE",
+    "fixture_scope": "Controlled constructor-mocked tracker/ticket publication seams, not actual Android storage behavior.",
+    "source11_android_api36_rows269": "UNRUN_UNKNOWN_NOT_IMPORTED_OR_EXECUTED",
+    "shared_diagnostic_support": "SOURCE_PURE_ONLY_SEPARATE_FROM_ORIGINAL71",
+    "future_requirements": 50, "future_requirements_sha256": sha(ROOT / "future-tests.json"),
+})
+save("integration-limits.json", {
+    "source8_status": "PARTIAL_UNSEALED_UNKNOWN_NOT_CANONICAL_BUILD_OR_RELEASE",
+    "only_production_imports": sorted(shared_names),
+    "coupled_changes": ["Enabled-only Java Bridge checked initialization", "GeneratedRetirementBindings code/coverage literals"],
+    "base_surface": "SOURCE13 bridge7 and exact C11 originals remain immutable; seven small overlay files, no copied app tree/cache or work setup.",
+    "supported_api_surface": "Exact E diagnostic revision retains public SDK storage policy; immutable accepted C11 is predecessor provenance, not new-source qualification.",
+    "parent_reported_HOST05": prior["qualification"]["parent_reported_HOST05"],
+    "new_bridge8_compilation_runtime": "UNRUN_NOT_INFERRED_FROM_HISTORICAL_CORE_COMPILATION",
+    "api26": "minSdk26 unchanged; publisher descriptor policy refuses storage before open on API26; no source-only compatibility waiver.",
+    "close": "Checked Os.close attempted once, Java FD invalidation not assumed; original public cooperative-private-directory contract only.",
+    "not_proved": ["Android verifier/linkage/filesystem/fdsan or real kernel close/fsync/EINTR",
+                   "Atomic descriptor-relative ancestor anchoring/adversarial swaps",
+                   "All17 actual owner audits/liveACK/installed bootstrap/integration",
+                   "Selected compile/test dependency dynamic closure or accepted Gradle setup"],
+    "default_enabled": False, "owners_audited": [], "coverage_sealed": False, "terminal_sealed": False,
+    "source06_discovery": "SOURCE7_ONLY_OBSERVATION_OVERALL_FAIL_NEVER_BRIDGE8_QUALIFICATION",
+    "SOURCE05_pending": "PRESERVED_PARTIAL_UNACCEPTED_60_TASKS_SIX_FORBIDDEN",
+    "original156": "HISTORICAL_SOURCE13_HOST12_ACCEPTANCE_UNCHANGED_NOT_RERUN",
+    "future_enable": "Exact NEW code/coverage hashes are binding only, not permission; old/source7 pins must still mismatch and refuse.",
+    "host02_complete_input_gate": "UNCHANGED_NO_SETUP_OR_RELEASE_BYPASS",
+    "no_authority": ["JVM", "compiler", "Gradle", "native", "cachecopy", "mount", "unit", "budget", "device"],
+})
+with COMPLETION.open("x") as stream:
+    json.dump({"state": "SOURCE_ONLY_BINDING_AUTHORING_CONSUMED",
+               "authoring_mode": "EXPLICIT_CORE_CORRECTION" if CORRECTION else "FIRST_SHARED_IMPORT",
+               "supersedes_E_handoff": preserved.get("original_E_handoff") if CORRECTION else None,
+               "source_conformance_review_sha256": CORE_REVIEW_SHA if CORRECTION else None,
+               "adoption_inputs_sha256": sha(ADOPTION), "preservation_sha256": sha(PRESERVATION),
+               "pins": {name: sha(ROOT / name) for name in sorted(AUTHORING_OUTPUTS)},
+               "source_count": len(current), "runtime_authority": False}, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+print(json.dumps({"bound": len(current), "overlay": len(overlay),
+                  "source": sha(ROOT / "code-inputs.json"), "coverage": sha(ROOT / "coverage-inputs.json"),
+                  "cases_UNRUN": 71, "requirements_UNRUN": 50}, sort_keys=True))

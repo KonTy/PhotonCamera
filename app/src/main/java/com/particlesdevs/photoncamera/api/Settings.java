@@ -1,56 +1,72 @@
 package com.particlesdevs.photoncamera.api;
 
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.util.Allocator;
 
 import static android.hardware.camera2.CaptureRequest.NOISE_REDUCTION_MODE_OFF;
 
 public class Settings {
     private final String TAG = "Settings";
     //Preferences
-    public int noiseReduction = NOISE_REDUCTION_MODE_OFF;
+
     public int frameCount;
     public int lumenCount;
     public int chromaCount;
     public boolean enhancedProcess;
-    public boolean watermark;
     public boolean energySaving;
+    public boolean aspect169;
+    public boolean binning;
     public boolean DebugData;
     public boolean roundEdge;
     public boolean align;
     public boolean hdrx;
     public boolean hdrxNR;
+    public boolean ultraHdr;
     public double exposureCompensation;
     public double saturation;
     public double sharpness;
     public double contrastMpy = 1.0;
     public int contrastConst = 0;//TODO
     public double noiseRstr;
+    public double mergeStrength;
     public double compressor;
     public double gain;
     public double shadows;
-    public boolean rawSaver;
-    public boolean QuadBayer;
-    public int cfaPattern;
+    public int rawSaver;
+    public boolean heicSave;
+    public boolean QuadBayer;    public int cfaPattern;
     public int theme;
     public boolean remosaic;//TODO
     public boolean eisPhoto;
-    public boolean fpsPreview;
+    public int fpsMode;
     public int alignAlgorithm;
+
+    public int colorMethod;
+    public int focusPeak;
+    public int previewFormat;
     public String mCameraID;
-    public CameraMode selectedMode;
     public float[] toneMap;
     public float[] gamma;
+
+    //Camera direct related
+    public int noiseReduction = NOISE_REDUCTION_MODE_OFF;
+    public CameraMode selectedMode;
 
     public void loadCache() {
         noiseReduction = PreferenceKeys.isSystemNrOn();
         frameCount = PreferenceKeys.getFrameCountValue();
+        // The bracket flag is a cache of the saved FRAMES/BRACKET choice; restore it on every start.
+        com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector.HDR =
+                PreferenceKeys.getBracketingMode() > 0;
         align = PreferenceKeys.isDisableAligningOn();
         lumenCount = PreferenceKeys.getLumaNrValue();
         chromaCount = PreferenceKeys.getChromaNrValue();
         enhancedProcess = PreferenceKeys.isEnhancedProcessionOn();
-        watermark = PreferenceKeys.isShowWatermarkOn();
         energySaving = PreferenceKeys.getBool(PreferenceKeys.Key.KEY_ENERGY_SAVING);
-        DebugData = PreferenceKeys.isAfDataOn();
+        aspect169 = PreferenceKeys.getBool(PreferenceKeys.Key.KEY_WIDE169);
+        binning = PreferenceKeys.isBinningOn();
+        Allocator.binning = binning;
+        DebugData = PreferenceKeys.isFullDebugOn();
         roundEdge = PreferenceKeys.isRoundEdgeOn();
         sharpness = PreferenceKeys.getSharpnessValue();
         contrastMpy = PreferenceKeys.getContrastValue();//TODO recheck
@@ -60,17 +76,23 @@ public class Settings {
         exposureCompensation = PreferenceKeys.getFloat(PreferenceKeys.Key.KEY_EXPOCOMPENSATE_SEEKBAR);
         compressor = PreferenceKeys.getCompressorValue();
         noiseRstr = PreferenceKeys.getFloat(PreferenceKeys.Key.KEY_NOISESTR_SEEKBAR);
+        mergeStrength = PreferenceKeys.getFloat(PreferenceKeys.Key.KEY_MERGE_SEEKBAR);
         gain = PreferenceKeys.getGainValue();
         shadows = PreferenceKeys.getFloat(PreferenceKeys.Key.KEY_SHADOWS_SEEKBAR);
         hdrx = PreferenceKeys.isHdrxNrOn();
         cfaPattern = PreferenceKeys.getCFAValue();
-        rawSaver = PreferenceKeys.isSaveRawOn();
+        rawSaver = PreferenceKeys.isSaveRaw();
+        heicSave = PreferenceKeys.isHeicSave();
         remosaic = PreferenceKeys.isRemosaicOn();
         eisPhoto = PreferenceKeys.isEisPhotoOn();
         QuadBayer = PreferenceKeys.isQuadBayerOn();
-        fpsPreview = PreferenceKeys.isFpsPreviewOn();
+        fpsMode = PreferenceKeys.getFpsMode();
         hdrxNR = PreferenceKeys.isHdrxNrOn();
+        ultraHdr = PreferenceKeys.isUltraHdrOn();
         alignAlgorithm = PreferenceKeys.getAlignMethodValue();
+        colorMethod = PreferenceKeys.getColorMethodValue();
+        focusPeak = PreferenceKeys.getFocusPeakValue();
+        previewFormat = PreferenceKeys.getPreviewFormatValue();
         selectedMode = CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal());
         toneMap = parseToneMapArray();
         gamma = parseGammaArray();
@@ -80,6 +102,19 @@ public class Settings {
 
     public void saveID() {
         PreferenceKeys.setCameraID(mCameraID);
+    }
+
+    /** Save-format helpers — "Save" picks the JPEG/RAW variant, the Save HEIC toggle swaps JPEG for HEIC. */
+    public boolean isHeicSave() {
+        return heicSave;
+    }
+
+    public boolean isRawSave() {
+        return rawSaver == 1 || rawSaver == 2;
+    }
+
+    public boolean isRawOnly() {
+        return rawSaver == 2;
     }
 
     float[] parseToneMapArray() {

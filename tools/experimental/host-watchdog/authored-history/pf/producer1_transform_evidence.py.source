@@ -1,0 +1,66 @@
+import hashlib
+import io
+import json
+from pathlib import Path
+import urllib.request
+import zipfile
+
+B = Path(__file__).parent / "cooperative-retirement-producer-control-01"
+source = json.loads((B / "tool-source-evidence.json").read_text())
+item = next(row for row in source if "archive_sha256" in row)
+data = urllib.request.urlopen(item["url"], timeout=60).read()
+assert hashlib.sha256(data).hexdigest() == item["archive_sha256"]
+members = {}
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    for name in archive.namelist():
+        if name.endswith(".kt") and "Classpath" in name and ("Transform" in name or "Snapshot" in name):
+            raw = archive.read(name)
+            path = B / "tool-source/kotlin" / name
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+            members[str(path.relative_to(B))] = {
+                "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+agp = B / "agp-source/com/android/build/gradle/internal/dependency"
+sources = sorted(str(path.relative_to(B)) for path in agp.glob("*Transform*") if path.suffix in (".kt", ".java"))
+contract = {
+    "state": "SOURCE_ONLY_SELECTED_PLUGIN_TRANSFORM_SEMANTICS_NOT_EXECUTED_CHAIN",
+    "AGP": "8.10.1", "Gradle": "8.11.1", "Kotlin": "2.2.0",
+    "retained_archive_fingerprints": "implementation-origins.json",
+    "AGP_registration_source": "agp-source/com/android/build/gradle/internal/DependencyConfigurator.kt",
+    "AGP_transform_sources": sources,
+    "Kotlin_snapshot_sources": members,
+    "Kotlin_source_archive": {"url": item["url"], "sha256": item["archive_sha256"]},
+    "selected_semantics": [
+        {"action": "JetifyTransform", "input": "selected external jar/aar; android.enableJetifier=true",
+         "output": "processed-jar / processed or maybe-nonnamespaced AAR", "effect": "AndroidX bytecode/resource rewriting, no deployment"},
+        {"action": "IdentityTransform", "input": "selected compatible jar/directory", "output": "typed classes/java-resource view, possibly same file"},
+        {"action": "ExtractAarTransform", "input": "selected processed AAR", "output": "private exploded-aar cache directory"},
+        {"action": "AarTransform", "input": "selected exploded-aar",
+         "output": "classes/java-res/manifest/android-res/assets/symbols/AAR metadata/data-binding/navigation views needed by exact roster",
+         "not_authorized": "JNI/PREFAB/RenderScript/lint/deploy targets are not requested producer roots/views"},
+        {"action": "AarToClassTransform", "input": "selected processed AAR with java-api or java-runtime usage",
+         "output": "android-classes-jar (-api.jar with generated R for compile; -runtime.jar classes-only for runtime)"},
+        {"action": "ClassesDirToClassesTransform", "input": "selected project classes directory", "output": "android-classes view"},
+        {"action": "LibrarySymbolTableTransform/CollectResourceSymbolsTransform/PlatformAttrTransform",
+         "input": "selected library resources or SDK android.jar", "output": "resource/SDK symbol metadata"},
+        {"action": "AarResourcesCompilerTransform", "input": "selected exploded AAR resources when registered by pinned AGP option",
+         "output": "compiled dependency resources via AAPT2, not C/C++/GLSL or native app library"},
+        {"action": "MockableJarTransform", "input": "SDK android.jar with requested returnDefaultValues=true",
+         "output": "android-mockable-jar for future unit runtime; not an executed test"},
+        {"action": "JdkImageTransform", "input": "SDK core-for-system-modules.jar plus selected JDK",
+         "output": "_internal_android_jdk_image/jdkImage",
+         "tools": "host JDK javac/jmod/jlink; separately explicit future authority, not app native compilation"},
+        {"action": "Kotlin classpath-entry snapshot transforms", "input": "actual selected JVM compile classpath entries",
+         "output": "Kotlin incremental/build-tools classpath snapshots; see exact published2.2.0 source members"}
+    ],
+    "configuration_only_plugin_transforms": "Retained Gradle plugin instrumentation/loading as in07, not project native tasks.",
+    "execution_boundary": "Only immutable pinned plugins/scripts + exact59 task graph and explicitly selected views. No new transform registration or global widening. Public Gradle API has no general before-TransformAction allowlist; do not claim one.",
+    "runtime_proof": "Actual task class/archive hashes and output trees; public ResolvedArtifactResult component/variant/attributes/file; ordered task/Test classpaths; output hash/stat links to actual original occurrences or actual project producer. Exact executed transform chain remains UNKNOWN even if bytes match.",
+    "forbidden": ["Dexing", "R8/ProGuard", "APK/AAR/AAB deployment packaging", "sign/install",
+                  "CMake/Ninja/clang/ndk-build/glslc actions", "Test actions"],
+    "host02_gate": "UNCHANGED_COMPLETE_DYNAMIC_INPUT_GATE; selected bindings alone cannot pass it",
+    "dynamic_closure_complete": False,
+}
+(B / "transform-semantics.json").write_text(json.dumps(contract, sort_keys=True, indent=2) + "\n")
+print(json.dumps({"Kotlin_sources": list(members), "AGP_sources": len(sources)}))

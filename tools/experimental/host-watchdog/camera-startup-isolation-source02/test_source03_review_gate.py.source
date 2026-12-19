@@ -1,0 +1,173 @@
+"""Typed four-core review regressions using frozen Source02 packet content and denied orchestration."""
+import ast
+import copy
+import hashlib
+import json
+from pathlib import Path
+import types
+import unittest
+
+import test_graph_wrapper_source as models
+
+wrapper = models.wrapper
+HERE = Path(__file__).resolve().parent
+OLD = HERE.parent / "camera-source10-graph-wrapper-source02"
+CORE = ("path", "sha256", "bytes", "mode")
+
+
+def frozen_fixture():
+    preservation = json.loads((HERE / "preservation03.json").read_text())
+    row = next(row for row in preservation["records"]
+               if row["path"] == str(OLD / "source-preparation02.json"))
+    raw = Path(row["archive"]["path"]).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "56b65549d4566b38eff48cb7d24488a061a5c865ed52a24087c44949b0f3ece5"
+    assert len(raw) == 522604
+    packet = json.loads(raw)
+    pin = {key: row[key] for key in CORE}
+    review = {"state": wrapper.WRAPPER_REVIEW_STATE,
+              "result": "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS",
+              "wrapper": {key: packet["wrapper"][key] for key in CORE},
+              "packet": copy.deepcopy(pin)}
+    # Only the prospective state is rebound; the historical packet is never accepted or edited.
+    packet["state"] = wrapper.WRAPPER_PACKET_STATE
+    return review, packet, {"reviewed_wrapper_packet": pin}
+
+
+def frozen_wrapper():
+    module = types.ModuleType("frozen_source02_review_countermodel")
+    module.__file__ = str(OLD / wrapper.CANONICAL.name)
+    exec(compile((OLD / wrapper.CANONICAL.name).read_bytes(), module.__file__, "exec",
+                 dont_inherit=True), module.__dict__)
+    return module
+
+
+class Source03ReviewGateTests(unittest.TestCase):
+    def test_actual_frozen_packet_four_core_passes_without_requiring_stat(self):
+        review, packet, auth = frozen_fixture()
+        before = copy.deepcopy((review, packet, auth))
+        self.assertIn("stat", packet["wrapper"])
+        self.assertNotIn("stat", review["wrapper"])
+        wrapper.validate_wrapper_review(review, packet, auth, review["wrapper"]["sha256"])
+        self.assertEqual((review, packet, auth), before)
+        review["wrapper"]["stat"] = ["NOT_A_LIVE_STAT_AUTHORITY"]
+        wrapper.validate_wrapper_review(review, packet, auth, review["wrapper"]["sha256"])
+
+    def test_retained_old_real_length_float_and_four_field_countermodels(self):
+        old = frozen_wrapper()
+        review, packet, auth = frozen_fixture()
+        review["state"] = old.WRAPPER_REVIEW_STATE
+        packet["state"] = old.WRAPPER_PACKET_STATE
+        with self.assertRaises(old.Refused):
+            old.validate_wrapper_review(review, packet, auth, review["wrapper"]["sha256"])
+        review["wrapper"] = copy.deepcopy(packet["wrapper"])
+        review["packet"]["bytes"] = float(auth["reviewed_wrapper_packet"]["bytes"])
+        old.validate_wrapper_review(review, packet, auth, review["wrapper"]["sha256"])
+        review["state"] = wrapper.WRAPPER_REVIEW_STATE
+        packet["state"] = wrapper.WRAPPER_PACKET_STATE
+        with self.assertRaises(wrapper.Refused):
+            wrapper.validate_wrapper_review(review, packet, auth, review["wrapper"]["sha256"])
+
+    def test_every_packet_derived_descriptor_rejects_float_bool_nonpositive_bytes(self):
+        for target in ("review_wrapper", "review_packet", "packet_wrapper", "auth_packet"):
+            for value in (1.0, 522604.0, True, False, 0, -1, "522604", None):
+                review, packet, auth = frozen_fixture()
+                rows = {"review_wrapper": review["wrapper"], "review_packet": review["packet"],
+                        "packet_wrapper": packet["wrapper"], "auth_packet": auth["reviewed_wrapper_packet"]}
+                rows[target]["bytes"] = value
+                with self.subTest(target=target, value=value), self.assertRaises(wrapper.Refused):
+                    wrapper.validate_wrapper_review(review, packet, auth, review["wrapper"]["sha256"])
+
+    def test_equal_float_and_bool_descriptors_do_not_bypass_type_guards(self):
+        for value in (1.0, 522604.0, True):
+            review, packet, auth = frozen_fixture()
+            for row in (review["wrapper"], packet["wrapper"], review["packet"], auth["reviewed_wrapper_packet"]):
+                row["bytes"] = value
+            with self.subTest(value=value), self.assertRaises(wrapper.Refused):
+                wrapper.validate_wrapper_review(review, packet, auth, review["wrapper"]["sha256"])
+
+    def test_all_four_core_descriptors_reject_invalid_string_fields_and_missing_keys(self):
+        for target in ("review_wrapper", "review_packet", "packet_wrapper", "auth_packet"):
+            for key, value in (("path", None), ("path", 1), ("path", "relative.py"),
+                               ("path", "/synthetic/../wrong.py"), ("path", "/synthetic//wrong.py"),
+                               ("sha256", 1), ("sha256", "A" * 64), ("sha256", "a" * 63),
+                               ("mode", 400), ("mode", "0600"), ("bytes", "MISSING")):
+                review, packet, auth = frozen_fixture()
+                wrapper_sha = review["wrapper"]["sha256"]
+                rows = {"review_wrapper": review["wrapper"], "review_packet": review["packet"],
+                        "packet_wrapper": packet["wrapper"], "auth_packet": auth["reviewed_wrapper_packet"]}
+                if value == "MISSING":
+                    del rows[target][key]
+                else:
+                    rows[target][key] = value
+                with self.subTest(target=target, key=key, value=value), self.assertRaises(wrapper.Refused):
+                    wrapper.validate_wrapper_review(review, packet, auth, wrapper_sha)
+
+    def test_wrong_wrapper_packet_or_source_state_rejects_before_clocks_and_actors(self):
+        for mutation in ("review_float", "review_real_float", "wrapper_float", "packet_float", "packet_bool",
+                         "auth_bool", "wrapper_source", "wrapper_path", "packet_source",
+                         "packet_path", "review_state", "packet_state"):
+            rt = models.FakeRuntime()
+            review = rt.metadata[rt.auth["wrapper_review"]["path"]]
+            packet = rt.metadata[rt.auth["reviewed_wrapper_packet"]["path"]]
+            if mutation == "review_float":
+                review["packet"]["bytes"] = 1.0
+            elif mutation == "review_real_float":
+                rt.auth["reviewed_wrapper_packet"]["bytes"] = 522604
+                review["packet"]["bytes"] = 522604.0
+            elif mutation == "wrapper_float":
+                review["wrapper"]["bytes"] = 1.0
+            elif mutation == "packet_float":
+                packet["wrapper"]["bytes"] = 1.0
+            elif mutation == "packet_bool":
+                review["packet"]["bytes"] = True
+            elif mutation == "auth_bool":
+                rt.auth["reviewed_wrapper_packet"]["bytes"] = True
+            elif mutation == "wrapper_source":
+                review["wrapper"]["sha256"] = "b" * 64
+            elif mutation == "wrapper_path":
+                review["wrapper"] = dict(review["wrapper"], path="/different/" + wrapper.CANONICAL.name)
+            elif mutation == "packet_source":
+                review["packet"]["sha256"] = "b" * 64
+            elif mutation == "packet_path":
+                review["packet"]["path"] = "/different/packet.json"
+            elif mutation == "review_state":
+                review["state"] = "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE02_CONFORMANCE_ONLY"
+            else:
+                packet["state"] = "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE02_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY"
+            with self.subTest(mutation=mutation):
+                if mutation == "auth_bool":
+                    with self.assertRaises(wrapper.Refused):
+                        models.WrapperSourceTests().run_synthetic(rt)
+                    self.assertNotIn("begin_clock", rt.events)
+                    self.assertNotIn("current1270", rt.events)
+                    self.assertNotIn("acquire", rt.events)
+                    continue
+                result, code = models.WrapperSourceTests().run_synthetic(rt)
+                self.assertEqual(code, 1)
+                self.assertNotIn("begin_clock", rt.events)
+                self.assertNotIn("current1270", rt.events)
+                self.assertNotIn("acquire", rt.events)
+                self.assertFalse(result["input_or_runtime_readiness"])
+
+    def test_four_core_review_with_packet_stat_reaches_only_mocked_closure(self):
+        rt = models.FakeRuntime()
+        packet = rt.metadata[rt.auth["reviewed_wrapper_packet"]["path"]]
+        packet["wrapper"] = dict(packet["wrapper"], stat=["SOURCE_ONLY_EXTRA"])
+        result, code = models.WrapperSourceTests().run_synthetic(rt)
+        self.assertEqual(code, 0, result["errors"])
+        self.assertEqual(result["independent_closure"]["state"],
+                         "INDEPENDENT_NO_ACTION_GRAPH_AND_RETIRED_PARENT_CLOSURE_NOT_READINESS")
+        self.assertFalse(result["input_or_runtime_readiness"])
+
+    def test_original39_methods_and_all_non_review_runtime_functions_remain_exact(self):
+        def methods(text):
+            return {node.name: (ast.dump(node), ast.get_source_segment(text, node))
+                    for node in ast.walk(ast.parse(text)) if isinstance(node, ast.FunctionDef)}
+        for name, expected in (("test_graph_wrapper_source.py", 27), ("test_source02_corrections.py", 12)):
+            old_raw = (OLD / name).read_bytes()
+            self.assertEqual(old_raw, (HERE / name).read_bytes())
+            self.assertEqual(sum(key.startswith("test_") for key in methods(old_raw.decode())), expected)
+        old = methods((OLD / wrapper.CANONICAL.name).read_text())
+        new = methods((HERE / wrapper.CANONICAL.name).read_text())
+        self.assertEqual(set(new) - set(old), {"review_descriptor_core"})
+        self.assertEqual({name for name in old if old[name] != new[name]}, {"validate_wrapper_review"})

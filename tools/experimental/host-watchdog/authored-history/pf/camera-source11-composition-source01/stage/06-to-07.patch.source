@@ -1,0 +1,367 @@
+--- discovery06/job.py
++++ discovery07/job.py
+@@ -242,31 +242,69 @@
+ 
+ def hash_selected_artifacts(work, report):
+     records, unresolved = [], []
+-    seen = set()
+-    for configuration in report["configurations"]:
+-        for artifact in configuration["externalArtifacts"]:
++    seen, order, configuration_metadata = {}, [], []
++    for configuration_index, configuration in enumerate(report["configurations"]):
++        metadata = {name: value for name, value in configuration.items() if name != "externalArtifacts"}
++        configuration_metadata.append(metadata)
++        for artifact_index, artifact in enumerate(configuration["externalArtifacts"]):
+             control.remaining(work, 100)
+             path = Path(artifact["originalFile"])
+             key = (configuration["project"], configuration["name"], artifact["component"], str(path))
+-            control.require(key not in seen, "DUPLICATE_SELECTED_EXTERNAL_ARTIFACT")
+-            seen.add(key)
++            previous = seen.get(key)
++            if previous is not None:
++                control.require(previous["artifact"] == artifact and
++                                configuration_metadata[previous["configuration_index"]] == metadata,
++                                "REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT")
++            record = {
++                "project": configuration["project"], "configuration": configuration["name"],
++                "configuration_index": configuration_index, "artifact_index": artifact_index,
++                "artifact": artifact, "occurrence": len(order) + 1,
++                "first_occurrence": previous["first_occurrence"] if previous is not None else len(order) + 1,
++                "previous_occurrence": previous["occurrence"] if previous is not None else None,
++                "selection_occurrence": previous["selection_occurrence"] + 1 if previous is not None else 1,
++            }
+             if not path.is_absolute() or not path.is_relative_to(work / "gradle") or \
+                     not path.is_file() or path.resolve(strict=True) != path:
+-                unresolved.append({"artifact": artifact, "state": "MISSING_OR_OUTSIDE_PRIVATE_CACHE"})
++                control.require(previous is None or previous["state"] == "MISSING_OR_OUTSIDE_PRIVATE_CACHE",
++                                "REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT")
++                record.update({"state": "MISSING_OR_OUTSIDE_PRIVATE_CACHE",
++                               "repeat_consistency": "UNRESOLVED_STAT_HASH_UNKNOWN"})
++                order.append({"outcome": "unresolved", "index": len(unresolved)})
++                unresolved.append(record)
++                seen[key] = record
+                 continue
++            control.require(previous is None or previous["state"] == "HASHED_STABLE_ORIGINAL_ARTIFACT",
++                            "REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT")
+             before = path.stat()
+             value = control.digest(path)
+             after = path.stat()
+             control.require(stat_identity(before) == stat_identity(after),
+                             "SELECTED_ARTIFACT_CHANGED_WHILE_HASHING")
+-            records.append({
+-                "project": configuration["project"], "configuration": configuration["name"],
+-                "artifact": artifact, "sha256": value, "bytes": before.st_size,
++            if previous is not None:
++                control.require(previous["sha256"] == value and previous["bytes"] == before.st_size,
++                                "REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT")
++                control.require(previous["stat_before"] == list(stat_identity(before)) and
++                                previous["stat_after"] == list(stat_identity(after)),
++                                "REPEATED_SELECTED_ARTIFACT_STAT_CONFLICT")
++            record.update({
++                "state": "HASHED_STABLE_ORIGINAL_ARTIFACT", "sha256": value, "bytes": before.st_size,
+                 "stat_before": list(stat_identity(before)), "stat_after": list(stat_identity(after)),
+                 "symlink": False, "resolved_path": str(path),
++                "repeat_consistency": "MATCHED_PREVIOUS_METADATA_HASH_STAT" if previous is not None
++                                      else "FIRST_STABLE_OCCURRENCE",
+                 "claim": "OBSERVED_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED_CLASSPATH_OR_CLOSURE",
+             })
+-    return {"files": records, "unresolved": unresolved, "dynamic_closure_complete": False}
++            order.append({"outcome": "files", "index": len(records)})
++            records.append(record)
++            seen[key] = record
++    for record in records + unresolved:
++        key = (record["project"], record["configuration"], record["artifact"]["component"],
++               str(Path(record["artifact"]["originalFile"])))
++        record["selection_occurrence_count"] = seen[key]["selection_occurrence"]
++    return {"files": records, "unresolved": unresolved, "configuration_metadata": configuration_metadata,
++            "occurrence_order": order, "occurrence_count": len(order), "distinct_selection_keys": len(seen),
++            "repeated_occurrences": len(order) - len(seen), "proof_shape": "ALL_SELECTION_OCCURRENCES_V2",
++            "dynamic_closure_complete": False}
+ 
+ 
+ def run(work):
+--- discovery06/plan.json
++++ discovery07/plan.json
+@@ -19,7 +19,7 @@
+     "-Pandroid.builder.sdkDownload=false",
+     "-Porg.gradle.java.installations.auto-download=false",
+     "-I",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-06/discovery.init.gradle",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-07/discovery.init.gradle",
+     "-PcameraStartupTiming=true",
+     "-PcameraShutterGeometryCache=false",
+     "-PcameraInitialVideoRequestBatch=false",
+--- discovery06/scope.json
++++ discovery07/scope.json
+@@ -1,6 +1,7 @@
+ {
+   "state": "SOURCE_ONLY_NO_DISCOVERY_RELEASE_NO_BUDGET_NO_RUNTIME_ACCEPTANCE",
+   "purpose": "Separately releasable offline Gradle configuration/selected-task-graph/original-external-artifact observation, not a bypass of host02's complete-input gate.",
++  "source07_repeat_occurrences": "Preserve actual06 receipt/all21raw/published13-configuration/287-row/277-key/10-repeat observation unchanged. Repeated selection keys are not inherently corrupt. Preserve every artifact occurrence in original order with configuration/artifact index, first/previous occurrence link, ordinal/count and complete selection metadata. Hash every valid occurrence, including repeats, with unchanged before/after stability checks. Require repeated full artifact+configuration metadata, content hash/length and stat identity equal to previous occurrence; explicit conflict failure, no silently dropped differing selection. Missing/outside-private-cache handling remains unresolved, never stat/hash consistency acceptance; transitions between valid and unresolved repeated paths fail. Retain all configuration metadata once and occurrence-order references, not transformed/full closure. SOURCE7 discovery manifest/build pins unchanged; bridge8 remains a separate source-only overlay. No new runtime release/setup/JVM/cachecopy/mount/budget/device action.",
+   "source06_report_correction": "Preserve actual05 receipt and22 raw pins. Replace the sole stream.fd acronym property with explicit public stream.getFD().sync(); every other init byte unchanged. Exact retained Gradle8.11.1 CLI help registration, BooleanBuildOption documented no- spelling and disabled NoOp report-creator branch support --no-problems-report (experimental). Disable only its optional HTML problems report; retain raw diagnostics/discovery JSON. No buildDirectory or output-path reassignment, writable source/root, fabricated output, task exclusion, hidden/internal API call or additional tool. All job/controller/supervisor/nested helper/profile/clock/final/protocol bytes unchanged. The actual05 pending60-task/six-forbidden graph remains partial and unaccepted, empty configurations/project-output lists mean NOT_REACHED and NOT closure. P05 authority consumed; no06 setup/budget/Groovy/JVM/mount/cachecopy/device execution authorized.",
+   "source05_nested_launcher": "Preserve actual04 failure/retirement and all inputs. Nested cage adds private --dev /dev after root/work/source binds; no host-device bind, namespace/network/resource relaxation. Python nested preflight records actual mountinfo and null lstat/open-fstat/read/write/close, requires character1:3 plus access with NOFOLLOW and unchanged inode, writes fsynced owned evidence before execvpe unchanged Gradle argv/environment. No extra Popen. Failure writes explicit nested-launch-failure and missing graph report writes FAIL_NO_DISCOVERY_REPORT; neither readiness nor proven nodev diagnosis. Actual nested cause/mounts in04 remain UNKNOWN. All new checks SOURCE/mock-only until separately released.",
+   "source04_wrapper_ownership": "Built-in open(name,x+b,opener=exclusive_opener) owns the returned descriptor through intermediate wrapper construction. The opener returns exclusive NOFOLLOW/CLOEXEC dirFD-relative descriptor directly, no retained external raw-FD owner and no caller-side os.close on stream construction failure. Stream and directory context cleanup remain checked; no double-close retry. Pure mocks model pre/post-intermediate failures without claiming CPython fault-injection/runtime acceptance.",
+--- discovery06/test_report_correction.py
++++ discovery07/test_report_correction.py
+@@ -1,4 +1,5 @@
+ """Pure source/mock tests only; no Groovy, JVM, mount, null probe or setup."""
++import ast
+ import copy
+ import hashlib
+ import json
+@@ -88,13 +89,22 @@
+         self.assertFalse(report["dynamicClosureComplete"])
+ 
+     def test_all_runtime_controls_and_prior58_fixture_sources_byte_exact(self):
+-        for name in ("control.py", "supervise.py", "job.py", "nested_launch.py",
++        for name in ("control.py", "supervise.py", "nested_launch.py",
+                      "v3_helpers.py", "delegation.py", "profile.json", "task-policy.json",
+                      "source-manifest.json", "cache-copy-inputs.json", "required-release-contract.json",
+                      "parent-policy.json", "test_pure_controls.py", "test_private_copy.py",
+                      "test_nested_launch.py"):
+             with self.subTest(name=name):
+                 self.assertEqual((BASE / name).read_bytes(), (OLD / name).read_bytes())
++        old_job = {node.name: ast.dump(node, include_attributes=False)
++                   for node in ast.parse((OLD / "job.py").read_text()).body
++                   if isinstance(node, ast.FunctionDef)}
++        new_job = {node.name: ast.dump(node, include_attributes=False)
++                   for node in ast.parse((BASE / "job.py").read_text()).body
++                   if isinstance(node, ast.FunctionDef)}
++        self.assertEqual(set(old_job), set(new_job))
++        self.assertEqual({name for name in old_job if old_job[name] != new_job[name]},
++                         {"hash_selected_artifacts"})
+         source = (BASE / "discovery.init.gradle").read_text()
+         self.assertEqual(source.count("gradle.taskGraph.beforeTask"), 1)
+         self.assertEqual(source.count("gradle.taskGraph.whenReady"), 1)
+--- /dev/null
++++ discovery07/test_artifact_occurrences.py
+@@ -0,0 +1,195 @@
++"""Tiny synthetic path/stat/hash mocks; real06 JSON only, never its artifact files."""
++import copy
++import hashlib
++import json
++from pathlib import Path
++from types import SimpleNamespace
++import unittest
++from unittest.mock import MagicMock, patch
++
++import control
++import job
++
++BASE = Path(__file__).resolve().parent
++WORK = Path("/synthetic/work")
++FILE = str(WORK / "gradle/caches/example.jar")
++
++
++def artifact(**overrides):
++    return {**{"component": "example:library:1", "artifact": "library-1.jar",
++               "name": "library", "type": "jar", "extension": "jar", "classifier": None,
++               "originalFile": FILE, "selection": "ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED"},
++            **overrides}
++
++
++def configuration(artifacts, **overrides):
++    return {**{"project": ":app", "name": "debugCompileClasspath",
++               "attributes": {"usage": "java-api"},
++               "components": [{"id": "example:library:1", "reason": "requested", "type": "module"}],
++               "unresolved": [], "externalArtifacts": artifacts}, **overrides}
++
++
++def stat_value(**overrides):
++    return SimpleNamespace(**{**{"st_dev": 1, "st_ino": 10, "st_mode": 0o100600,
++                                 "st_uid": 1000, "st_gid": 1000, "st_size": 5,
++                                 "st_mtime_ns": 10, "st_ctime_ns": 11, "st_nlink": 1},
++                              **overrides})
++
++
++class OccurrenceFixtures(unittest.TestCase):
++    def run_mock(self, report, *, hashes=None, stats=None, availability=None,
++                 redirected=False, work=WORK, expected_error=None):
++        paths = {}
++        def fake_path(raw):
++            if raw not in paths:
++                path = MagicMock()
++                path.__str__.return_value = str(raw)
++                path.is_absolute.return_value = str(raw).startswith("/")
++                path.is_relative_to.side_effect = lambda parent: str(raw).startswith(str(parent) + "/")
++                path.is_file.side_effect = availability
++                path.is_file.return_value = True
++                path.resolve.return_value = object() if redirected else path
++                path.stat.side_effect = stats
++                path.stat.return_value = stat_value()
++                paths[raw] = path
++            return paths[raw]
++        def default_hash(path):
++            return hashlib.sha256(str(path).encode()).hexdigest()
++        with patch.object(job, "Path", side_effect=fake_path), \
++                patch.object(control, "remaining", return_value=1000) as clock, \
++                patch.object(control, "digest", side_effect=hashes or default_hash) as digest, \
++                patch("subprocess.Popen") as popen:
++            if expected_error is not None:
++                with self.assertRaisesRegex(control.Hold, expected_error):
++                    job.hash_selected_artifacts(work, report)
++                result = None
++            else:
++                result = job.hash_selected_artifacts(work, report)
++            popen.assert_not_called()
++            return result, digest.call_count, clock.call_count
++
++    def test_valid_repeats_rehash_each_and_preserve_every_occurrence_order_link_count(self):
++        report = {"configurations": [configuration([artifact(), artifact(), artifact()])]}
++        result, hashes, clocks = self.run_mock(report)
++        self.assertEqual((hashes, clocks), (3, 3))
++        self.assertEqual(result["occurrence_count"], 3)
++        self.assertEqual(result["distinct_selection_keys"], 1)
++        self.assertEqual(result["repeated_occurrences"], 2)
++        self.assertEqual([row["artifact"] for row in result["files"]], report["configurations"][0]["externalArtifacts"])
++        self.assertEqual([row["occurrence"] for row in result["files"]], [1, 2, 3])
++        self.assertEqual([row["first_occurrence"] for row in result["files"]], [1, 1, 1])
++        self.assertEqual([row["previous_occurrence"] for row in result["files"]], [None, 1, 2])
++        self.assertEqual([row["selection_occurrence"] for row in result["files"]], [1, 2, 3])
++        self.assertEqual([row["selection_occurrence_count"] for row in result["files"]], [3, 3, 3])
++        self.assertEqual(result["occurrence_order"],
++                         [{"outcome": "files", "index": index} for index in range(3)])
++        self.assertFalse(result["dynamic_closure_complete"])
++
++    def test_conflicting_complete_artifact_metadata_refused_before_rehash(self):
++        for field, value in (("classifier", "sources"), ("selection", "different"),
++                             ("type", "aar"), ("newMetadata", "not silently discarded")):
++            with self.subTest(field=field):
++                _, calls, _ = self.run_mock(
++                    {"configurations": [configuration([artifact(), artifact(**{field: value})])]},
++                    expected_error="REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT")
++                self.assertEqual(calls, 1)
++
++    def test_conflicting_configuration_selection_metadata_refused(self):
++        for change in ({"attributes": {"usage": "java-runtime"}},
++                       {"components": [{"id": "example:library:1", "reason": "conflict-selected"}]},
++                       {"unresolved": [{"state": "new failure"}]}):
++            with self.subTest(change=change):
++                self.run_mock({"configurations": [configuration([artifact()]),
++                                                  configuration([artifact()], **change)]},
++                              expected_error="REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT")
++
++    def test_conflicting_content_or_length_refused_after_each_hash(self):
++        report = {"configurations": [configuration([artifact(), artifact()])]}
++        _, hashes, _ = self.run_mock(report, hashes=["a" * 64, "b" * 64],
++                                    expected_error="REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT")
++        self.assertEqual(hashes, 2)
++        self.run_mock(report, stats=[stat_value(), stat_value(), stat_value(st_size=6), stat_value(st_size=6)],
++                      expected_error="REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT")
++
++    def test_between_occurrence_stat_conflict_and_during_hash_change_refused(self):
++        report = {"configurations": [configuration([artifact(), artifact()])]}
++        for field in ("st_ino", "st_dev", "st_mode", "st_uid", "st_gid",
++                      "st_mtime_ns", "st_ctime_ns", "st_nlink"):
++            altered = stat_value(**{field: 99})
++            with self.subTest(field=field):
++                self.run_mock(report, stats=[stat_value(), stat_value(), altered, altered],
++                              expected_error="REPEATED_SELECTED_ARTIFACT_STAT_CONFLICT")
++        self.run_mock(report, stats=[stat_value(), stat_value(), stat_value(), stat_value(st_ino=99)],
++                      expected_error="SELECTED_ARTIFACT_CHANGED_WHILE_HASHING")
++
++    def test_same_path_distinct_project_or_configuration_selections_stay_distinct(self):
++        report = {"configurations": [configuration([artifact()]),
++                                      configuration([artifact(classifier="other")], project=":library"),
++                                      configuration([artifact(type="aar")], name="debugRuntimeClasspath")]}
++        result, hashes, _ = self.run_mock(report)
++        self.assertEqual(hashes, 3)
++        self.assertEqual(result["distinct_selection_keys"], 3)
++        self.assertEqual(result["repeated_occurrences"], 0)
++        self.assertEqual([row["first_occurrence"] for row in result["files"]], [1, 2, 3])
++
++    def test_missing_outside_relative_redirected_preserve_every_unresolved_occurrence(self):
++        for raw, availability, redirected in ((FILE, [False, False], False),
++                                             ("/outside/cache.jar", None, False),
++                                             ("relative/cache.jar", None, False),
++                                             (FILE, None, True)):
++            with self.subTest(raw=raw, redirected=redirected):
++                result, hashes, _ = self.run_mock(
++                    {"configurations": [configuration([artifact(originalFile=raw), artifact(originalFile=raw)])]},
++                    availability=availability, redirected=redirected)
++                self.assertEqual(hashes, 0)
++                self.assertEqual(result["files"], [])
++                self.assertEqual(len(result["unresolved"]), 2)
++                self.assertTrue(all(row["state"] == "MISSING_OR_OUTSIDE_PRIVATE_CACHE"
++                                    and row["repeat_consistency"] == "UNRESOLVED_STAT_HASH_UNKNOWN"
++                                    for row in result["unresolved"]))
++                self.assertEqual(result["occurrence_order"],
++                                 [{"outcome": "unresolved", "index": 0}, {"outcome": "unresolved", "index": 1}])
++                self.assertFalse(result["dynamic_closure_complete"])
++
++    def test_repeat_availability_transitions_fail_instead_of_false_consistency(self):
++        report = {"configurations": [configuration([artifact(), artifact()])]}
++        for availability in ([True, False], [False, True]):
++            with self.subTest(availability=availability):
++                self.run_mock(report, availability=availability,
++                              expected_error="REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT")
++
++    def test_real06_all13_config287_occurrences277_keys10_repeats_reconstructed_without_artifact_io(self):
++        predecessor = json.loads((BASE / "predecessor.json").read_text())
++        retained = predecessor["actual06_review"]
++        report_path = Path(retained["report_path"])
++        self.assertEqual(hashlib.sha256(report_path.read_bytes()).hexdigest(), retained["sha256"])
++        report = json.loads(report_path.read_text())
++        work = report_path.parent.parent
++        before = copy.deepcopy(report)
++        result, hashes, clocks = self.run_mock(report, work=work)
++        self.assertEqual(report, before)
++        self.assertEqual((hashes, clocks), (287, 287))
++        self.assertEqual((len(result["configuration_metadata"]), result["occurrence_count"],
++                          result["distinct_selection_keys"], result["repeated_occurrences"]),
++                         (13, 287, 277, 10))
++        reconstructed = [{**metadata, "externalArtifacts": []} for metadata in result["configuration_metadata"]]
++        repeats = 0
++        for ordinal, reference in enumerate(result["occurrence_order"], 1):
++            row = result[reference["outcome"]][reference["index"]]
++            self.assertEqual(row["occurrence"], ordinal)
++            ci = row["configuration_index"]
++            self.assertEqual(row["artifact_index"], len(reconstructed[ci]["externalArtifacts"]))
++            reconstructed[ci]["externalArtifacts"].append(row["artifact"])
++            if row["previous_occurrence"] is not None:
++                repeats += 1
++                self.assertEqual(row["repeat_consistency"], "MATCHED_PREVIOUS_METADATA_HASH_STAT")
++        self.assertEqual(repeats, 10)
++        self.assertEqual(reconstructed, report["configurations"])
++        self.assertFalse(result["dynamic_closure_complete"])
++        self.assertEqual(report["graphState"], "REFUSED_FORBIDDEN_GRAPH")
++        self.assertEqual(len(report["forbiddenTasks"]), 6)
++        self.assertEqual(len(report["tasks"]), 60)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+--- /dev/null
++++ discovery07/proof-shape.json
+@@ -0,0 +1,31 @@
++{
++  "actual06": "Original published report+21raw immutable; mock reconstruction cannot qualify its failed hashing or relabel source7 as bridge8.",
++  "configuration_metadata": "Complete original configuration metadata excluding externalArtifacts, retained once in original configuration order (attributes/components/unresolved/other fields).",
++  "conflicts": [
++    "REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT",
++    "REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT",
++    "REPEATED_SELECTED_ARTIFACT_STAT_CONFLICT",
++    "REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT"
++  ],
++  "files_and_unresolved": "One row for EVERY original externalArtifacts occurrence; complete artifact object retained without projection or metadata loss.",
++  "key": [
++    "project",
++    "configuration",
++    "component",
++    "originalFile_as_Path"
++  ],
++  "not_proved": "No transformed compile/test classpath, complete dynamic closure, readiness or test count. New helper runtime UNRUN.",
++  "occurrence_order": "Each element selects files[index] or unresolved[index] in original global report order.",
++  "repeat_checks": "Full artifact and configuration metadata equality, then EVERY valid occurrence rehashed with unchanged before/after stability checks. Repeat SHA/bytes/stat_before/stat_after must equal previous occurrence.",
++  "row_identity": [
++    "configuration_index",
++    "artifact_index",
++    "occurrence",
++    "first_occurrence",
++    "previous_occurrence",
++    "selection_occurrence",
++    "selection_occurrence_count"
++  ],
++  "unresolved": "Original missing/outside/redirected/relative handling retained. Every occurrence explicit, repeat stat/hash UNKNOWN, not accepted consistency. Valid/unresolved transitions FAIL.",
++  "version": "ALL_SELECTION_OCCURRENCES_V2"
++}

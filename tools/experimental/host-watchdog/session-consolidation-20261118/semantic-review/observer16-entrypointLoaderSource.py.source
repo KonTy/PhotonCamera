@@ -1,0 +1,13 @@
+def load_frozen_entrypoint(artifact_bytes, expected_artifact_sha256):
+    if hashlib.sha256(artifact_bytes).hexdigest() != expected_artifact_sha256:
+        raise ValueError("complete-review-artifact-hash-mismatch")
+    artifact = json.loads(artifact_bytes)
+    source = artifact["entrypointSource"]
+    if hashlib.sha256(source.encode()).hexdigest() != artifact["entrypointSha256"]:
+        raise ValueError("frozen-entrypoint-source-hash-mismatch")
+    tree = ast.parse(source)
+    if len(tree.body) != 3 or not all(isinstance(node, ast.FunctionDef) for node in tree.body) or {node.name for node in tree.body} != {"configure_entrypoint", "configure_caller", "verify_finalized_window"}:
+        raise ValueError("entrypoint-definition-only-required")
+    namespace = {}
+    exec(compile(source, "<frozen-maintained-configure-entrypoint>", "exec"), namespace)
+    return namespace

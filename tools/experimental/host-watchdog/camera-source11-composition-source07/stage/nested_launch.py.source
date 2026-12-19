@@ -1,0 +1,97 @@
+"""Inside nested private cage: bounded null metadata/access evidence, then exec."""
+import sys
+
+_startup = getattr(sys, "_photon_startup_isolation", {})
+if not (type(_startup) is dict and
+        _startup.get("state") == "ENTRY_PREFIX_VALIDATED_NOT_IMPORT_USE_QUALIFICATION" and
+        _startup.get("role") == "nested_launch" and
+        sys.flags.no_site == 1 and sys.dont_write_bytecode is True and
+        type(sys.pycache_prefix) is str and sys.pycache_prefix == _startup.get("prefix")):
+    raise RuntimeError("STARTUP_REQUIRED_BEFORE_MAINTAINED_HELPER_IMPORTS")
+import startup_bootstrap
+
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+import control
+import job
+from v3_helpers import write
+
+
+def null_metadata(value):
+    return {"device": value.st_dev, "inode": value.st_ino, "mode": value.st_mode,
+            "uid": value.st_uid, "gid": value.st_gid, "rdev": value.st_rdev,
+            "major": os.major(value.st_rdev), "minor": os.minor(value.st_rdev),
+            "character": stat.S_ISCHR(value.st_mode)}
+
+
+def check_null(record):
+    path = Path("/dev/null")
+    before = path.lstat()
+    record["null_lstat"] = null_metadata(before)
+    control.require(stat.S_ISCHR(before.st_mode) and
+                    (os.major(before.st_rdev), os.minor(before.st_rdev)) == (1, 3),
+                    "NESTED_NULL_NOT_CHARACTER_1_3")
+    descriptor = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        opened = os.fstat(descriptor)
+        record["null_fstat"] = null_metadata(opened)
+        control.require(null_metadata(opened) == null_metadata(before), "NESTED_NULL_OPEN_IDENTITY_CHANGED")
+        written = os.write(descriptor, b"\0")
+        read = os.read(descriptor, 1)
+        record["null_write_count"] = written
+        record["null_read_count"] = len(read)
+        control.require(written == 1 and read == b"", "NESTED_NULL_ACCESS_SEMANTICS_FAILED")
+    finally:
+        os.close(descriptor)
+    record["null_descriptor_close"] = "RETURNED"
+    control.require(null_metadata(path.lstat()) == null_metadata(before),
+                    "NESTED_NULL_PATH_CHANGED_AFTER_CHECK")
+
+
+def execute(work, argv):
+    control.require_maintained_current_route()
+    record = {"state": "FAIL", "mode": "discover", "argv": argv,
+              "observations_are_not_JVM_or_graph_acceptance": True}
+    try:
+        owner = json.loads((work / "unit-binding.json").read_text())
+        control.ACTIVE_WORK = work
+        control.ACTIVE_BUDGET_SHA = owner["budget_sha256"]
+        plan = json.loads((control.BASE / "plan.json").read_text())
+        job.graph_contract.validate_plan(
+            plan, json.loads((control.BASE / "task-policy.json").read_text()), control.INTENDED_BASE,
+            control.work_source11_context(work))
+        control.require(os.environ.get("PHOTON_DISCOVERY_PACKET") == str(control.INTENDED_BASE),
+                        "NESTED_CURRENT_MAINTAINED_DISCOVERY_PACKET_CHANGED")
+        expected = [*plan["gradle_argv"], "--project-cache-dir", str(work / "project-cache")]
+        control.require(argv == expected and os.environ.get("PHOTON_DISCOVERY_WORK") == str(work) and
+                        os.environ.get("PHOTON_DISCOVERY_TOKEN") == owner["budget_sha256"],
+                        "NESTED_EXEC_COMMAND_OR_BOUND_TOKEN_CHANGED")
+        control.remaining(work, 100)
+        record["binding_sha256"] = control.digest(work / "unit-binding.json")
+        record["mountinfo"] = Path("/proc/self/mountinfo").read_text()
+        job.validate_mounts(work, record["mountinfo"])
+        control.require(any(line.split()[4] == "/dev" and "rw" in line.split()[5].split(",")
+                            for line in record["mountinfo"].splitlines()),
+                        "NESTED_PRIVATE_DEV_MOUNT_UNOBSERVED")
+        check_null(record)
+        record["state"] = "PREFLIGHT_RETURNED_READY_TO_EXEC_NOT_JVM_ACCEPTANCE"
+        write(work / "nested-launch-preflight.json", record)
+        control.remaining(work, 100)
+        startup_bootstrap.validate_prefix(sys._photon_startup_isolation)
+        os.execvpe(argv[0], argv, dict(os.environ))
+        raise control.Hold("NESTED_EXEC_UNEXPECTEDLY_RETURNED")
+    except BaseException as error:
+        record["state"] = "FAIL"
+        record["error"] = {"type": type(error).__name__, "message": str(error)}
+        write(work / "nested-launch-failure.json", record)
+        raise
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 5 or sys.argv[2] != "--":
+        raise SystemExit("EXACT_NESTED_WORK_SEPARATOR_AND_GRADLE_ARGV_REQUIRED")
+    execute(Path(sys.argv[1]).resolve(strict=True), sys.argv[3:])

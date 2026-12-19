@@ -1,0 +1,101 @@
+--- HOST_CONTROL01/control.py
++++ HOST_CONTROL02/control.py
+@@ -15,7 +15,7 @@
+ 
+ BASE = Path(__file__).resolve().parent
+ FILES = BASE.parent
+-SOURCE = BASE / "source"
++SOURCE = BASE.parent / "cooperative-retirement-host-control-01/source"
+ INPUT_BASE = BASE / "unprepared-offline-inputs"
+ SDK = Path("__PRIVATE_HOME__/Android/Sdk")
+ RETAINED_SDK = SDK
+@@ -45,6 +45,12 @@
+     seconds = budget["deadline_monotonic"] - time.monotonic() - reserve
+     require(seconds > 0, "ORIGINAL_WHOLE_ATTEMPT_DEADLINE_EXHAUSTED")
+     return seconds
++
++
++def pre_popen(work, reserve):
++    timeout = remaining(work, reserve)
++    require(available_bytes() >= 9 * 1024 ** 3, "IMMEDIATE_POPEN_FRESH_MEMORY_BELOW_9GIB")
++    return timeout
+ 
+ 
+ def digest(path):
+@@ -287,7 +293,7 @@
+     require(root.resolve() == root.absolute(), "ATTEMPT_ROOT_SYMLINK")
+     work = root / release["release_id"]
+     work.mkdir(mode=0o700, exist_ok=False)
+-    unit = "photon-retirement-host01-" + release["release_id"] + ".service"
++    unit = "photon-retirement-host02-" + release["release_id"] + ".service"
+     budget = {"start_monotonic": started, "deadline_monotonic": deadline,
+               "boot_id": release["boot_id"], "unit": unit, "release_sha256": release_sha}
+     state = {"state": "FAIL", "heavy_commands": 0, "errors": [], "unit": unit}
+@@ -315,7 +321,7 @@
+                    str(BASE / "supervise.py"), str(work), ACTIVE_BUDGET_SHA]
+         write(work / "launch-command.json", {"argv": command, "description": description})
+         with (work / "controller.log").open("xb") as log:
+-            require(available_bytes() >= 9 * 1024 ** 3, "IMMEDIATE_UNIT_FRESH_MEMORY_BELOW_9GIB")
++            pre_popen(work, 60)
+             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+             state["heavy_commands"] = 1
+             while process.poll() is None:
+--- HOST_CONTROL01/supervise.py
++++ HOST_CONTROL02/supervise.py
+@@ -165,9 +165,8 @@
+                    "--setenv", "PYTHONDONTWRITEBYTECODE", "1", "--chdir", str(work),
+                    "/usr/bin/python3", "-B", str(BASE / "job.py"), release["mode"], str(work)])
+         write(work / "inner-cage-command.json", {"argv": command, "filesystem_root_bound_readonly": True})
+-        remaining(work, 120)
+-        require(available_bytes() >= 9 * 1024 ** 3, "IMMEDIATE_CAGE_FRESH_MEMORY_BELOW_9GIB")
+         with (work / "cage.log").open("xb") as log, (work / "resource-samples.jsonl").open("x") as samples:
++            control.pre_popen(work, 120)
+             child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+             require(Path(f"/proc/{child.pid}/cgroup").read_bytes() == Path("/proc/self/cgroup").read_bytes(),
+                     "CAGE_CHILD_CGROUP_MISMATCH")
+--- HOST_CONTROL01/job.py
++++ HOST_CONTROL02/job.py
+@@ -8,6 +8,7 @@
+ import xml.etree.ElementTree as ET
+ 
+ import control
++from junit_contract import suite_contract
+ from v3_helpers import available_bytes, write
+ 
+ 
+@@ -30,13 +31,8 @@
+     actual = []
+     for path in files:
+         root = ET.parse(path).getroot()
+-        cases = root.findall("testcase")
+-        control.require(root.tag == "testsuite" and len(cases) == len(root.findall(".//testcase")) and
+-                        root.get("tests") == str(len(cases)) and
+-                        all(root.get(key) == "0" for key in ("failures", "errors", "skipped")) and
+-                        not any(node.tag in {"failure", "error", "skipped"} for node in root.iter()),
+-                        "JUNIT_FAILURE_ERROR_SKIP_OR_NESTING")
+-        actual.extend((case.get("classname"), case.get("name")) for case in cases)
++        counts, identities = suite_contract(root)
++        actual.extend(identities)
+     control.require(len(set(actual)) == len(actual) and sorted(actual) == sorted(map(tuple, expected)),
+                     "EXACT_CASE_IDENTITIES_CHANGED")
+     return {"suites": len(files), "tests": len(actual), "failures": 0, "errors": 0, "skipped": 0}
+@@ -87,7 +83,7 @@
+     command = plan["gradle_argv"]
+     write(work / "exact-gradle-command.json", {"argv": command, "environment": environment})
+     with (work / "gradle.log").open("xb") as output:
+-        control.require(available_bytes() >= 9 * 1024 ** 3, "IMMEDIATE_GRADLE_FRESH_MEMORY_BELOW_9GIB")
++        control.pre_popen(work, 100)
+         child = subprocess.Popen(command, cwd=work / "source", env=environment,
+                                  stdout=output, stderr=subprocess.STDOUT)
+         code = child.wait(timeout=control.remaining(work, 100))
+--- HOST_CONTROL01/plan.json
++++ HOST_CONTROL02/plan.json
+@@ -220,7 +220,7 @@
+     "-Dkotlin.daemon.enabled=false",
+     "-Dorg.gradle.jvmargs=-Xmx1024m",
+     "-I",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-host-control-01/host.init.gradle",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-host-control-02/host.init.gradle",
+     "-PcameraStartupTiming=true",
+     "-PcameraShutterGeometryCache=false",
+     "-PcameraInitialVideoRequestBatch=false",

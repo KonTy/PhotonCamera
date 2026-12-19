@@ -1,0 +1,161 @@
+"""Seal private per-entry startup isolation; preserve installed Source03 and all known history."""
+import ast
+import difflib
+import json
+import os
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read
+
+F = Path(__file__).resolve().parent
+OUT = F / "camera-startup-isolation-source01"
+OLD = F / "camera-source10-graph-wrapper-source03"
+BASE = F / "cooperative-retirement-discovery-current-10"
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+HELPERS = ("control", "supervise", "job", "nested_launch", "graph_contract",
+           "graph_metadata_validator", "retirement_provenance", "v3_helpers", "delegation")
+
+
+def functions(raw):
+    text = raw.decode()
+    return {node.name: (ast.dump(node), ast.get_source_segment(text, node))
+            for node in ast.walk(ast.parse(text)) if isinstance(node, ast.FunctionDef)}
+
+
+def main():
+    sys.addaudithook(audit)
+    raw, preservation_pin = read(OUT / "startup-preservation01.json")
+    assert preservation_pin["sha256"] == "7fbda1d9e9d98b4574d40467fdb1608ca45706526015e607da68f696051911dd"
+    preservation = json.loads(raw)
+    assert len(preservation["direct_pins"]) == 1186 and len(preservation["records"]) == 166
+    pins = {}
+    for pin in preservation["direct_pins"]:
+        assert read(pin["path"])[1] == pin
+        pins[pin["path"]] = pin
+    for row in preservation["records"]:
+        original = {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+        assert read(row["path"])[1] == original
+        assert read(row["archive"]["path"])[1] == row["archive"]
+        assert all(row[key] == row["archive"][key] for key in ("sha256", "bytes"))
+        pins[original["path"]] = original
+        pins[row["archive"]["path"]] = row["archive"]
+    for name, count in (("test_graph_wrapper_source.py", 27), ("test_source02_corrections.py", 12),
+                        ("test_source03_review_gate.py", 8)):
+        before = read(OLD / name)[0]
+        assert read(OUT / name)[0] == before
+        assert sum(name.startswith("test_") for name in functions(before)) == count
+    installed_raw, installed_pin = read(ROOT / "run-camera-source10-graph-once-01.py")
+    assert installed_pin["sha256"] == "2846795611ad086a214e436834875ae7c9641f7f667ebafdb202edbbfbc07e78"
+    assert read(OUT / "run-camera-source10-graph-once-01.py")[0] == installed_raw == read(
+        OLD / "run-camera-source10-graph-once-01.py")[0]
+    changed = {"control": {"launch"}, "supervise": {"main"},
+               "job": {"gradle_command", "run"}, "nested_launch": {"execute"}}
+    deltas = []
+    for name in HELPERS:
+        before = read(BASE / (name + ".py"))[0]
+        after = read(OUT / "startup" / (name + ".py"))[0]
+        old_functions, new_functions = functions(before), functions(after)
+        assert set(old_functions) == set(new_functions)
+        assert {key for key in old_functions if old_functions[key] != new_functions[key]} == changed.get(name, set())
+        if name not in changed:
+            assert before == after
+        deltas.extend(difflib.unified_diff(before.decode().splitlines(True), after.decode().splitlines(True),
+                                         fromfile="preserved-Source10/" + name + ".py",
+                                         tofile="private-startup-prototype/" + name + ".py"))
+    publish(OUT / "startup-source-delta.patch", "".join(deltas).encode())
+    runner_before = read(OLD / "run_source_models.py")[0].decode()
+    runner_after = read(OUT / "run_source_models.py")[0].decode()
+    assert runner_after.replace("import test_startup_isolation\n", "", 1).replace(
+        "        unittest.defaultTestLoader.loadTestsFromModule(test_startup_isolation),\n", "", 1) == runner_before
+    assert sum(name.startswith("test_") for name in functions(read(OUT / "test_startup_isolation.py")[0])) == 15
+    initial = json.loads(read(OUT / "models-01.json")[0])
+    assert initial["tests"] == 59 and initial["failures"] == initial["errors"] == initial["skips"] == 0
+    status = json.loads(read(OUT / "models-03.json")[0])
+    assert status == {"state": "PASS_SOURCE_MODELS_ONLY", "tests": 62, "failures": 0,
+                      "errors": 0, "skips": 0, "actual_invocation_or_capacity_or_graph": False}
+    assert json.loads(read(OUT / "models-02.json")[0]) == status
+    for path in sorted(OUT.rglob("*")):
+        assert path.is_file() or path.is_dir()
+        if path.is_file():
+            assert path.suffix not in (".pyc", ".pyo"), "GENERATED_CACHE_FIXTURE_NOT_CLEANED"
+            body, pin = read(path)
+            if path.suffix == ".py":
+                ast.parse(body)
+                compile(body, str(path), "exec", dont_inherit=True)
+            if pin["mode"] != "0400":
+                os.chmod(path, 0o400)
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            pins[str(path)] = read(path)[1]
+    startup_rows = [{"path": path.name, **{key: read(path)[1][key] for key in ("sha256", "bytes", "mode")}}
+                    for path in sorted((OUT / "startup").glob("*.py"))]
+    assert len(startup_rows) == 10
+    root_core = {key: installed_pin[key] for key in ("path", "sha256", "bytes", "mode")}
+    publish(OUT / "startup/startup-source-manifest.json", json_bytes({
+        "state": "PRIVATE_CAMERA_STARTUP_SOURCE_MANIFEST_V1", "files": startup_rows,
+        "Root_wrapper": root_core, "source_text_only_no_runtime_authority": True}))
+    startup_manifest_pin = read(OUT / "startup/startup-source-manifest.json")[1]
+    pins[startup_manifest_pin["path"]] = startup_manifest_pin
+    pins[str(Path(__file__).resolve())] = read(Path(__file__).resolve())[1]
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    rows = [{"path": str(path.relative_to(OUT)),
+             **{key: read(path)[1][key] for key in ("sha256", "bytes", "mode")}}
+            for path in sorted(OUT.rglob("*")) if path.is_file()]
+    publish(OUT / "source-manifest01.json", json_bytes({
+        "state": "PRIVATE_STARTUP_ISOLATION_PROTOTYPE_FINITE_SOURCE_MODEL_METADATA_SCOPE",
+        "files": rows, "actual_runtime_authority": False}))
+    manifest_pin = read(OUT / "source-manifest01.json")[1]
+    pins[manifest_pin["path"]] = manifest_pin
+    packet = {
+        "state": "PRIVATE_CAMERA_STARTUP_ISOLATION_SOURCE01_REQUIRES_ROOT_SCOPE_NO_ADOPTION_OR_RUNTIME",
+        "preservation": preservation_pin, "baseline_pins": 1186, "original_archive_pairs": 166,
+        "manifest": manifest_pin, "startup_source_manifest": startup_manifest_pin,
+        "bootstrap": read(OUT / "startup/startup_bootstrap.py")[1],
+        "contract": read(OUT / "startup-contract01.json")[1],
+        "Root_installed_Source03": installed_pin, "Root_original_proof": preservation["Root_parent_proof"],
+        "direct_pins": list(pins.values()), "unique_direct_pins": len(pins), "private_manifest_files": len(rows),
+        "SOURCE_models": status, "initial_models": initial, "new_startup_models": 15,
+        "original47": "ENTIRE_THREE_MODULE_BYTES_AST_LOGIC_EXACT_ACCEPTED_SOURCE03",
+        "installed_wrapper": "BYTE_EXACT_SOURCE03_NOT_EDITED_OR_REPLACED",
+        "unchanged_helpers": [name for name in HELPERS if name not in changed],
+        "changed_runtime_methods": {name: sorted(names) for name, names in changed.items()},
+        "declared_startup_deltas": [
+            "Builtin-only bootstrap initializes exclusive owned empty0500 role prefix under private0700 parent.",
+            "Explicit-I-S-B-Xprefix plus matching prefix/no-write/manifest env across service and both sandbox whitelists.",
+            "Four operational entry preimport guards; exact captured entry Source/census before normal helper imports.",
+            "Bounded exclusive startup-only receipts and postchecks; primary/secondary failure retention.",
+        ],
+        "prefix_host_container": "DirectRoot/control parent separately granted; service/job/nested work/python-startup uses unchanged identical-path work binds, not tmpfs/tmp; namespace owner must match explicit uid or refuse.",
+        "root_guard_prior_art": "Root-reported f89b E issuer prototype not read/imported/adopted; own builtin per-entry wiring independent, no unsealed Source transfer.",
+        "future_bindings": "Root explicit startup permission/prelude/oneuse, regenerated canonical manifests/descriptors/currentinput and reviewed Rootwrapper/graphcontract exact argv/env/prefix-receipt owner-budget bindings required; hashes/acceptance unissued.",
+        "graph": "NO_OBSERVATION_TASK_COUNT_ORDER_OUTPUTS_OR_IMPORT_USE_CREDIT",
+        "constraints": "Task/plan/offline/no-action/limits/originaldeadline/caps/owner/closure retained; installed Source03compile/typegate/raw/error/current1270 unchanged.",
+        "source_models_only": "Generated timestamp-valid cache1/source0 and private filesystem fixtures; no canonical cache inventory/code/manager environment/service/actor operation; all temporary generated pyc removed.",
+        "limits": "Not fullstdlib/CPython startup/extensions/actualreceiver/import-use/atomic sameUID-race qualification; no Source model givesclock/capacity.",
+        "canonical_Source10_Source01_02_03_C2893_actualinput_history_and_failures": "UNCHANGED",
+        "canonical_copy_currentinput_graph_build_cache_SDK_resource_clock_device_authority": False,
+        "handoff": "ROOT_BEFORE_ANY_FURTHER_ADOPTION_OR_REVIEW_SCOPE",
+    }
+    publish(OUT / "source-preparation01.json", json_bytes(packet))
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    publish(OUT / "final-readback01.json", json_bytes({
+        "state": "PRIVATE_CAMERA_STARTUP_SOURCE01_FSYNC_FULLBYTES_MODE_FD_PATH9_READBACK_ONLY",
+        "packet": read(OUT / "source-preparation01.json")[1], "manifest": manifest_pin,
+        "bootstrap": packet["bootstrap"], "contract": packet["contract"],
+        "verified_unique_direct_pins": len(pins), "SOURCE_models": status, "actual_runtime_authority": False}))
+    print(json.dumps({
+        "packet": read(OUT / "source-preparation01.json")[1],
+        "readback": read(OUT / "final-readback01.json")[1],
+        "bootstrap": packet["bootstrap"], "contract": packet["contract"],
+        "manifest": manifest_pin, "startup_manifest": startup_manifest_pin,
+        "preservation": preservation_pin, "unique_pins": len(pins), "private_files": len(rows)}))
+
+
+if __name__ == "__main__":
+    main()

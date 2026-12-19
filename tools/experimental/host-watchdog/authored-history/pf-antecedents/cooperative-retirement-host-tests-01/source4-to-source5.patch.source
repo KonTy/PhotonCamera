@@ -1,0 +1,138 @@
+--- SOURCE4/README.md
++++ SOURCE5/README.md
+@@ -23,6 +23,13 @@
+ provider dump, observer-driven app launch, camera acquisition or diagnostic scope
+ is added. Existing resource cleanup can run under its still-held owner after new
+ admissions fail closed; this is not permission to start new work.
++
++SOURCE5 preserves original body/cleanup Throwable identity when retirement
++publication or bookkeeping also fails. Secondary errors are suppressed on the
++original; required held-child return accounting is still attempted. A failed
++owner never becomes a successful retirement because accounting returned.
++The separately pinned host-test sources are unrun and are not owner audit,
++publisher/Android runtime qualification, or transport acceptance.
+ 
+ This integration remains deliberately **UNSEALED/UNKNOWN**, even when its
+ instrumented counters are zero. Finite requests, controller Handler callbacks,
+--- SOURCE4/app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java
++++ SOURCE5/app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java
+@@ -92,7 +92,7 @@
+         try {
+             return new Span(current.owners.get(owner).begin(kind));
+         } catch (RuntimeException error) {
+-            Log.e(TAG, "Work admission refused: " + owner, error);
++            preservePrimary(error, () -> Log.e(TAG, "Work admission refused: " + owner, error));
+             throw error;
+         }
+     }
+@@ -120,7 +120,7 @@
+         } catch (RuntimeException | Error error) {
+             Span owner = recorderOwner(recorder);
+             if (owner != null) owner.failed(error);
+-            Log.e(TAG, "Recorder stop unconfirmed", error);
++            preservePrimary(error, () -> Log.e(TAG, "Recorder stop unconfirmed", error));
+             throw error;
+         }
+     }
+@@ -135,7 +135,7 @@
+             recorder.release();
+         } catch (RuntimeException | Error error) {
+             if (owner != null) owner.failed(error);
+-            Log.e(TAG, "Recorder release unconfirmed", error);
++            preservePrimary(error, () -> Log.e(TAG, "Recorder release unconfirmed", error));
+             throw error;
+         }
+         if (owner == null) {
+@@ -175,7 +175,7 @@
+             surface.release();
+         } catch (RuntimeException | Error error) {
+             if (channel != null) channel.failed(error);
+-            Log.e(TAG, "Recorder Surface release unconfirmed", error);
++            preservePrimary(error, () -> Log.e(TAG, "Recorder Surface release unconfirmed", error));
+             throw error;
+         }
+         if (channel == null) {
+@@ -368,7 +368,7 @@
+             image.close();
+         } catch (RuntimeException | Error error) {
+             if (ownership != null) ownership.owner.failed(error);
+-            Log.e(TAG, "Image close unconfirmed", error);
++            preservePrimary(error, () -> Log.e(TAG, "Image close unconfirmed", error));
+             throw error;
+         }
+         if (ownership != null) {
+@@ -388,7 +388,7 @@
+             reader.close();
+         } catch (RuntimeException | Error error) {
+             if (owner != null) owner.failed(error);
+-            Log.e(TAG, "ImageReader close unconfirmed", error);
++            preservePrimary(error, () -> Log.e(TAG, "ImageReader close unconfirmed", error));
+             throw error;
+         }
+         List<ImageOwnership> returnedImages = new ArrayList<>();
+@@ -456,9 +456,19 @@
+         public synchronized void failed(Throwable error) {
+             if (ticket == null) return;
+             failed = true;
+-            if (settled.get()) ticket.retiredAfterConfirmation();
+-            else ticket.retirementFailed();
+-            Log.e(TAG, "Owner retirement unconfirmed; ownership held", error);
++            preservePrimary(error, () -> {
++                if (settled.get()) ticket.retiredAfterConfirmation();
++                else ticket.retirementFailed();
++            });
++            preservePrimary(error, () -> Log.e(TAG, "Owner retirement unconfirmed; ownership held", error));
++        }
++    }
++
++    private static void preservePrimary(Throwable primary, Runnable accounting) {
++        try {
++            accounting.run();
++        } catch (RuntimeException | Error secondary) {
++            if (secondary != primary) primary.addSuppressed(secondary);
+         }
+     }
+ 
+@@ -527,7 +537,7 @@
+                     == ThreadPoolExecutor.AbortPolicy.class;
+             if (abortPool && work.confirmedNeverAcceptedOrRemoved()) {
+                 submission.confirmedAfterReturn();
+-                Log.e(TAG, "JDK abort-policy executor rejected before acceptance", error);
++                preservePrimary(error, () -> Log.e(TAG, "JDK abort-policy executor rejected before acceptance", error));
+             } else {
+                 submission.failed(error);
+             }
+@@ -599,7 +609,7 @@
+                 body.run();
+             } catch (RuntimeException | Error error) {
+                 owner.failed(error);
+-                owner.cleanupReturned();
++                preservePrimary(error, owner::cleanupReturned);
+                 throw error;
+             }
+             owner.cleanupReturned();
+@@ -670,9 +680,9 @@
+             try {
+                 original.run();
+             } catch (RuntimeException | Error error) {
+-                forget();
++                preservePrimary(error, this::forget);
+                 lifetime.failed(error);
+-                if (heldCleanup) lifetime.cleanupReturned();
++                if (heldCleanup) preservePrimary(error, lifetime::cleanupReturned);
+                 throw error;
+             }
+             forget();
+--- SOURCE4/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
++++ SOURCE5/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
+@@ -1,8 +1,8 @@
+ package com.particlesdevs.photoncamera.capture;
+ 
+ final class GeneratedRetirementBindings {
+-    static final String SOURCE_SHA256 = "1bcdbcc99b6fb59606ec3907fc53f1a719fd32fe81262e1ee5d8ada535bb40e5";
+-    static final String COVERAGE_SHA256 = "a6f35be2448f43b70c167d210720c0ddc66dfa6d576b301c2edc6ea0a60bd145";
++    static final String SOURCE_SHA256 = "c75a1cb066a0852c6464eb222b4940f59947fcbe9fc463eebfe1c173bbf62d1f";
++    static final String COVERAGE_SHA256 = "e85538f73ed2b56921a978ee5fb91807d47fb0f7a26b130fbf77315d28ea88b7";
+ 
+     private GeneratedRetirementBindings() {}
+ }

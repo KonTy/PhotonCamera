@@ -6,9 +6,10 @@ import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
 import android.hardware.camera2.params.BlackLevelPattern;
 import android.hardware.camera2.params.RggbChannelVector;
-import android.util.Log;
+import com.particlesdevs.photoncamera.util.Log;
 import android.util.Range;
 import android.util.Rational;
+import android.util.Size;
 
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
@@ -18,15 +19,30 @@ import com.particlesdevs.photoncamera.processing.parameters.ExposureIndex;
 import java.lang.reflect.Field;
 
 import static android.hardware.camera2.CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE;
-import static android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION;
 import static android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE;
+import static android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE;
+import static android.hardware.camera2.CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES;
 import static android.hardware.camera2.CameraCharacteristics.TONEMAP_MAX_CURVE_POINTS;
-import static android.hardware.camera2.CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON;
-import static android.hardware.camera2.CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE;
+import static android.hardware.camera2.CameraMetadata.CONTROL_SCENE_MODE_DISABLED;
+import static android.hardware.camera2.CameraMetadata.CONTROL_SCENE_MODE_HDR;
+import static android.hardware.camera2.CameraMetadata.HOT_PIXEL_MODE_FAST;
+import static android.hardware.camera2.CameraMetadata.HOT_PIXEL_MODE_HIGH_QUALITY;
+import static android.hardware.camera2.CameraMetadata.SHADING_MODE_FAST;
+import static android.hardware.camera2.CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_ON;
+import static android.hardware.camera2.CameraMetadata.TONEMAP_MODE_GAMMA_VALUE;
+import static android.hardware.camera2.CameraMetadata.TONEMAP_MODE_HIGH_QUALITY;
+import static android.hardware.camera2.CameraMetadata.TONEMAP_MODE_PRESET_CURVE;
+import static android.hardware.camera2.CaptureRequest.CONTROL_SCENE_MODE;
+import static android.hardware.camera2.CaptureRequest.HOT_PIXEL_MODE;
+import static android.hardware.camera2.CaptureRequest.STATISTICS_HOT_PIXEL_MAP_MODE;
+import static android.hardware.camera2.CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE;
+import static android.hardware.camera2.CaptureRequest.TONEMAP_MODE;
 import static android.hardware.camera2.CaptureResult.COLOR_CORRECTION_GAINS;
 import static android.hardware.camera2.CaptureResult.COLOR_CORRECTION_TRANSFORM;
 import static android.hardware.camera2.CaptureResult.SENSOR_DYNAMIC_BLACK_LEVEL;
 import static android.hardware.camera2.CaptureResult.SENSOR_NEUTRAL_COLOR_POINT;
+import static android.hardware.camera2.CaptureResult.SHADING_MODE;
+import static android.hardware.camera2.CaptureResult.TONEMAP_CURVE;
 
 @SuppressWarnings("ALL")
 public class Camera2ApiAutoFix {
@@ -46,6 +62,7 @@ public class Camera2ApiAutoFix {
         Camera2ApiAutoFix fix = new Camera2ApiAutoFix(CaptureController.mCameraCharacteristics);
         fix.ExposureTime();
         fix.ExposureCompensation();
+        fix.ISO();
     }
 
     public static void Apply() {
@@ -84,7 +101,7 @@ public class Camera2ApiAutoFix {
     }
 
     public void curve() {
-        CameraReflectionApi.set(TONEMAP_MAX_CURVE_POINTS, 128);
+        CameraReflectionApi.set(CaptureController.mCameraCharacteristics, TONEMAP_MAX_CURVE_POINTS, 128);
     }
 
     boolean checkdouble(double in) {
@@ -97,19 +114,83 @@ public class Camera2ApiAutoFix {
         if ((long) exprange.getUpper() < ExposureIndex.sec / 7) {
             Log.d(TAG, "Applied Fix ExposureTime no CIT");
             Range nrange = new Range(exprange.getLower(), ExposureIndex.sec / 3);
-            CameraReflectionApi.set(SENSOR_INFO_EXPOSURE_TIME_RANGE, nrange);
+            CameraReflectionApi.set(characteristics, SENSOR_INFO_EXPOSURE_TIME_RANGE, nrange);
         } else if ((long) exprange.getUpper() > ExposureIndex.sec * 5 / 6 && (long) exprange.getUpper() < ExposureIndex.sec * 2) {
             Log.d(TAG, "Applied Fix ExposureTime2 CIT SHIFT");
             Range nrange = new Range(exprange.getLower(), (long) (ExposureIndex.sec * 5.2));
-            CameraReflectionApi.set(SENSOR_INFO_EXPOSURE_TIME_RANGE, nrange);
+            CameraReflectionApi.set(characteristics, SENSOR_INFO_EXPOSURE_TIME_RANGE, nrange);
+        }
+        var keys = CameraReflectionApi.getCameraCharacteristicsKeys(characteristics, null, true);
+
+        for (Object keyObj : keys) {
+            try {
+                if (keyObj instanceof CameraCharacteristics.Key<?>) {
+                    int mpy = 1;
+                    CameraCharacteristics.Key<?> key = (CameraCharacteristics.Key<?>) keyObj;
+                    var hw_sensor_exposure_range = key.getName().contains("hw-sensor-exposure-range");
+                    var exposure_time_range = key.getName().contains("exposureTimeRange");
+                    if(hw_sensor_exposure_range){
+                        mpy = 1000;
+                    }
+                    if ((exposure_time_range || hw_sensor_exposure_range) && !key.getName().contains("android")) {
+                        Object res = characteristics.get(key);
+                        long[] vals = new long[2];
+                        try {
+                            vals = (long[]) res;
+                        } catch (Exception e) {
+                            try {
+                                int[] ival = (int[]) res;
+                                vals[0] = ival[0];
+                                vals[1] = ival[1];
+                            } catch (Exception ex) {
+                                Log.w(TAG, "Unsupported exposureTimeRange type: " + res.getClass().getName());
+                                continue;
+                            }
+                        }
+                        vals[0] *= mpy;
+                        vals[1] *= mpy;
+                        if((long)exprange.getUpper() < vals[1]) {
+                            Log.d(TAG, "Applied Fix ExposureTime vendor update");
+                            Range nrange = new Range(vals[0], vals[1]);
+                            CameraReflectionApi.set(characteristics, SENSOR_INFO_EXPOSURE_TIME_RANGE, nrange);
+                            break;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void ISO() {
+        Range exprange = characteristics.get(SENSOR_INFO_SENSITIVITY_RANGE);
+        if (exprange == null) return;
+        var keys = CameraReflectionApi.getCameraCharacteristicsKeys(characteristics, null, true);
+        for (Object keyObj : keys) {
+            try {
+                if (keyObj instanceof CameraCharacteristics.Key<?>) {
+                    CameraCharacteristics.Key<?> key = (CameraCharacteristics.Key<?>) keyObj;
+                    if (key.getName().contains("sensitivityRange") && !key.getName().contains("android")) {
+                        Object res = characteristics.get(key);
+                        int[] vals = (int[]) res;
+                        if((int)exprange.getUpper() < vals[1]) {
+                            Log.d(TAG, "Applied Fix sensitivityRange vendor update");
+                            Range nrange = new Range(vals[0], vals[1]);
+                            CameraReflectionApi.set(characteristics, SENSOR_INFO_SENSITIVITY_RANGE, nrange);
+                            break;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
         }
     }
     private void ExposureCompensation(){
         Range nrange = new Range(-24, 24);
-        CameraReflectionApi.set(CONTROL_AE_COMPENSATION_RANGE,nrange);
+        CameraReflectionApi.set(CaptureController.mCameraCharacteristics, CONTROL_AE_COMPENSATION_RANGE,nrange);
     }
 
-    public static void patchWL(CameraCharacteristics characteristics,
+    /*public static void patchWL(CameraCharacteristics characteristics,
                                CaptureResult captureResult,
                                int patchWL) {
         if (patchWL != 0) {
@@ -127,12 +208,12 @@ public class Camera2ApiAutoFix {
             BlackLevel(characteristics, captureResult, PhotonCamera.getParameters().blackLevel,
                     1.f);
         }
-    }
+    }*/
 
     public static void WhiteLevel(CaptureResult res, int whitelevel) {
         if (res != null)
             CameraReflectionApi.set(CaptureResult.SENSOR_DYNAMIC_WHITE_LEVEL, whitelevel);
-        CameraReflectionApi.set(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL, whitelevel);
+        CameraReflectionApi.set(CaptureController.mCameraCharacteristics, CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL, whitelevel);
     }
 
     public static void BlackLevel(CameraCharacteristics characteristics, CaptureResult res, int[] blacklevel) {
@@ -144,7 +225,7 @@ public class Camera2ApiAutoFix {
                 levelArr[i] = (int) (blacklevel[i]);
             }
             CameraReflectionApi.PatchBL(blackLevel, levelArr);
-            CameraReflectionApi.set(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN, blackLevel);
+            CameraReflectionApi.set(CaptureController.mCameraCharacteristics, CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN, blackLevel);
         }
 
         float[] dynBL = res.get(CaptureResult.SENSOR_DYNAMIC_BLACK_LEVEL);
@@ -169,7 +250,7 @@ public class Camera2ApiAutoFix {
                 }
             }
             CameraReflectionApi.PatchBL(blackLevel, levelArr);
-            CameraReflectionApi.set(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN, blackLevel);
+            CameraReflectionApi.set(characteristics,CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN, blackLevel);
         }
         if (res != null) {
             float[] dynBL = res.get(CaptureResult.SENSOR_DYNAMIC_BLACK_LEVEL);
@@ -246,12 +327,8 @@ public class Camera2ApiAutoFix {
         Camera2ApiAutoFix.Apply();
 //        captureBuilder.set(CONTROL_AE_MODE, CONTROL_AE_MODE_ON);
         //captureBuilder.set(COLOR_CORRECTION_MODE,COLOR_CORRECTION_MODE_HIGH_QUALITY);
-        int[] stabilizationModes = CaptureController.mCameraCharacteristics.get(LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
-        if (stabilizationModes != null && stabilizationModes.length > 1) {
-            Log.d(TAG, "LENS_OPTICAL_STABILIZATION_MODE");
-//            captureBuilder.set(LENS_OPTICAL_STABILIZATION_MODE, LENS_OPTICAL_STABILIZATION_MODE_OFF);//Fix ois bugs for preview and burst
-            captureBuilder.set(LENS_OPTICAL_STABILIZATION_MODE, LENS_OPTICAL_STABILIZATION_MODE_ON);//Fix ois bugs for preview and burst
-        }
+        // OIS is owned solely by CaptureController.applyOisMode(), which
+        // honours the video OIS toggle / per-sensor mode. Do not force it here.
         //captureBuilder.set(CONTROL_AE_EXPOSURE_COMPENSATION,-1);
         Range<Integer> range = CaptureController.mCameraCharacteristics.get(CONTROL_AE_COMPENSATION_RANGE);
     }

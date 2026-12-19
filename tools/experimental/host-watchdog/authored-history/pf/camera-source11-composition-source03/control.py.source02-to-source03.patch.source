@@ -1,0 +1,81 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source02/stage/control.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/stage/control.py
+@@ -85,7 +85,7 @@
+     return value
+ 
+ 
+-def check():
++def check(current_context=None):
+     verify_manifest(BASE / "control-manifest.json", BASE)
+     require_historical_provenance()
+     verify_source_inputs()
+@@ -93,7 +93,8 @@
+     for path, expected in references["pins"].items():
+         require(digest(path) == expected, "RETAINED_REFERENCE_CHANGED:" + path)
+     plan = json.loads((BASE / "plan.json").read_text())
+-    graph_contract.validate_plan(plan, json.loads((BASE / "task-policy.json").read_text()), INTENDED_BASE)
++    graph_contract.validate_plan(plan, json.loads((BASE / "task-policy.json").read_text()),
++                                 INTENDED_BASE, current_context)
+     require(plan["mode"] == "discover" and plan["dynamic_closure_complete"] is False,
+             "DISCOVERY_MUST_NOT_ASSERT_COMPLETE_CLOSURE")
+     return {"state": "HOLD", "heavy_commands": 0, "device_commands": 0,
+@@ -252,6 +253,36 @@
+                     "CURRENT_SOURCE_REVIEW_PACKET_OR_C_EVIDENCE_UNBOUND")
+ 
+ 
++def capture_source11_context(release):
++    validate_current_parent_records(release)
++    context = {"state": "SOURCE11_CAPTURED_CURRENT_CONTROL_BOUND_TO_REVIEWED_RELEASE"}
++    for key, path, sha in (
++        ("control_manifest", BASE / "control-manifest.json", release["control_manifest_sha256"]),
++        ("plan", BASE / "plan.json", release["plan_sha256"]),
++        ("current_source_adoption", Path(release["current_source_adoption_path"]),
++         release["current_source_adoption_sha256"]),
++        ("current_input_provenance", Path(release["current_input_provenance_path"]),
++         release["current_input_provenance_sha256"]),
++    ):
++        raw, pin = startup_bootstrap.captured_file(str(path), 16777216)
++        require(type(sha) is str and hashlib.sha256(raw).hexdigest() == sha,
++                "SOURCE11_CURRENT_CONTEXT_CAPTURE_UNBOUND")
++        context[key] = {"path": str(path), "sha256": sha, "bytes": len(raw), "mode": "0400", "stat": pin}
++    context["release_control_manifest_sha256"] = release["control_manifest_sha256"]
++    context["release_plan_sha256"] = release["plan_sha256"]
++    graph_contract.current_control_sha(context, INTENDED_BASE)
++    return context
++
++
++def work_source11_context(work):
++    release = json.loads((work / "release.json").read_text())
++    budget = json.loads((work / "attempt-budget.json").read_text())
++    require(budget["release_canonical_sha256"] ==
++            hashlib.sha256(json.dumps(release, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
++            "SOURCE11_CURRENT_CONTEXT_WORK_RELEASE_UNBOUND")
++    return capture_source11_context(release)
++
++
+ def validate_current_graph_final(work):
+     plan = json.loads((BASE / "plan.json").read_text())
+     policy = json.loads((BASE / "task-policy.json").read_text())
+@@ -259,7 +290,8 @@
+     observed = work / "reports/discovery-observation.json"
+     return graph_contract.validate_parent_closure(
+         json.loads((work / "final.json").read_text()), json.loads(observed.read_text()),
+-        owner["budget_sha256"], digest(observed), plan, digest(BASE / "plan.json"), policy)
++        owner["budget_sha256"], digest(observed), plan, digest(BASE / "plan.json"), policy,
++        work_source11_context(work))
+ 
+ 
+ def capture_direct_cli_owner(process, release):
+@@ -325,9 +357,10 @@
+ 
+ def validate_release(release, mode, started):
+     require_maintained_current_route()
+-    graph_contract.validate_scope(release)
++    current_context = capture_source11_context(release)
++    graph_contract.validate_scope(release, current_context)
+     graph_contract.validate_plan(json.loads((BASE / "plan.json").read_text()),
+-                                 json.loads((BASE / "task-policy.json").read_text()), INTENDED_BASE)
++                                 json.loads((BASE / "task-policy.json").read_text()), INTENDED_BASE, current_context)
+     validate_current_parent_records(release)
+     require(release.get("state") == "RELEASED_DISCOVERY_ONLY" and release.get("issuer_session") == PARENT,
+             "NO_EXACT_PARENT_RELEASE")

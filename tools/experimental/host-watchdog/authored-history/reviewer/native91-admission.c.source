@@ -1,0 +1,17 @@
+#include "native91-runtime.h"
+
+/* A later sealed build binding must supply exact pins and authority bytes. */
+const struct N91Admission n91_admission = {0};
+
+int n91_admission_present(void) {
+    unsigned native_nonzero = 0, authority_nonzero = 0, retirement_nonzero = 0;
+    for (unsigned i = 0; i < 32; ++i) {
+        native_nonzero |= n91_admission.native.sha256[i];
+        authority_nonzero |= n91_admission.authority.sha256[i];
+        retirement_nonzero |= n91_admission.retirement_token[i];
+    }
+    return native_nonzero && authority_nonzero && retirement_nonzero &&
+        n91_admission.invocation && n91_admission.native.bytes &&
+        n91_admission.authority.bytes == 64 && n91_admission.report_pipe.ino &&
+        n91_admission.retirement_pipe.ino && n91_admission.absolute_root_deadline_ns;
+}

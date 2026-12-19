@@ -1,0 +1,438 @@
+import argparse
+import ast
+import datetime
+import hashlib
+import json
+import math
+import os
+import pathlib
+import re
+import selectors
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+
+ROOT = pathlib.Path("@PHOTON_CAMERA_ROOT@")
+OUT = pathlib.Path(__file__).parent
+UNIT = "photon-camera-hlg-census01.service"
+STEM = "camera-hlg-census01"
+SDK = "@HOME@/Android/Sdk/platform-tools/adb"
+SERVER_PID = 1654954
+
+
+def sha(path):
+    with pathlib.Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def server_identity():
+    process = pathlib.Path("/proc", str(SERVER_PID))
+    assert process.stat().st_uid == os.getuid()
+    exe = os.readlink(process / "exe")
+    start = (process / "stat").read_text().rsplit(")", 1)[1].split()[19]
+    assert exe == SDK and start == "26816064"
+    listeners = []
+    for kind in ("tcp", "tcp6"):
+        for line in pathlib.Path("/proc/net", kind).read_text().splitlines()[1:]:
+            row = line.split()
+            if int(row[1].rsplit(":", 1)[1], 16) == 5037 and row[3] == "0A":
+                listeners.append(row[9])
+    assert listeners == ["35118016"], listeners
+    owners = []
+    for fd in (process / "fd").iterdir():
+        try:
+            target = os.readlink(fd)
+        except FileNotFoundError:
+            continue
+        if target == "socket:[35118016]":
+            owners.append(str(fd))
+    assert owners
+    return {"pid": SERVER_PID, "exe": exe, "starttime": start, "listenerInode": listeners[0]}
+
+
+def host_capacity(admission):
+    memory = int(re.search(
+        r"^MemAvailable:\s+(\d+)", pathlib.Path("/proc/meminfo").read_text(), re.M)[1]) * 1024
+    disk = {str(path): shutil.disk_usage(path).free for path in (ROOT, pathlib.Path("/"))}
+    assert memory >= (24 if admission else 6) * 1024**3
+    assert all(value >= 25 * 1024**3 for value in disk.values())
+    return {"memAvailableBytes": memory, "diskFreeBytes": disk}
+
+
+def host_conflicts():
+    excluded = {os.getpid(), SERVER_PID}
+    parent = os.getppid()
+    while parent > 0 and parent not in excluded:
+        excluded.add(parent)
+        try:
+            parent = int(pathlib.Path("/proc", str(parent), "stat").read_text().rsplit(
+                ")", 1)[1].split()[1])
+        except FileNotFoundError:
+            break
+    conflicts = []
+    unreadable = []
+    for process in pathlib.Path("/proc").iterdir():
+        if not process.name.isdigit() or int(process.name) in excluded:
+            continue
+        try:
+            exe = os.readlink(process / "exe")
+            argv = process.joinpath("cmdline").read_bytes().split(b"\0")
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except PermissionError:
+            unreadable.append(int(process.name))
+            continue
+        name = pathlib.Path(exe).name
+        matching = re.fullmatch(
+            r"(?:java|javac|gradle|ninja|cmake|clang(?:\+\+|-\d+)?|ld\.lld|lld"
+            r"|ffmpeg|ffprobe|aapt2?|d8|adb|qemu.*|emulator.*)", name)
+        camera_helper = any(
+            b"camera" in part.lower() and (
+                part.endswith(b".py") or b"copilot-preserved/PhotonCamera" in part)
+            for part in argv)
+        if matching or camera_helper:
+            conflicts.append({"pid": int(process.name), "exe": exe,
+                              "argv": [part.decode("utf-8", "replace") for part in argv if part]})
+    assert not conflicts, conflicts
+    return {"readableMatchingConflicts": [], "unreadableExecutablePidsLimitation": unreadable}
+
+
+def exact(stream, count, deadline):
+    value = b""
+    while len(value) < count:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("Original three-second raw foreign-server protocol deadline")
+        stream.settimeout(left)
+        block = stream.recv(count - len(value))
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Raw foreign-server reply returned after its original deadline")
+        if not block:
+            raise EOFError("Foreign-server protocol reply ended early")
+        value += block
+    return value
+
+
+def raw_protocol():
+    before = server_identity()
+    deadline = time.monotonic() + 3
+    with socket.create_connection(("127.0.0.1", 5037), timeout=3) as stream:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("Raw foreign-server connection exceeded its original deadline")
+        stream.settimeout(left)
+        request = b"host:version"
+        stream.sendall(("%04x" % len(request)).encode() + request)
+        assert exact(stream, 4, deadline) == b"OKAY"
+        count = int(exact(stream, 4, deadline), 16)
+        assert 0 < count <= 16
+        protocol = int(exact(stream, count, deadline), 16)
+        assert protocol == 41
+    assert server_identity() == before
+    if time.monotonic() >= deadline:
+        raise TimeoutError("Raw foreign-server attestation exceeded its original deadline")
+    return {**before, "protocol": protocol}
+
+
+def verify_inputs(proof, budget):
+    for name, digest in proof["sourceBindings"].items():
+        budget(1)
+        assert sha(name) == digest, name
+    for name, value in proof["classOutputs"].items():
+        budget(1)
+        assert pathlib.Path(name).stat().st_size == value["bytes"] and sha(name) == value["sha256"]
+    native = {}
+    for folder in (ROOT / "app/.cxx", ROOT / "app/build/intermediates/cxx"):
+        for path in folder.rglob("*"):
+            if path.is_file():
+                budget(1)
+                native[str(path.relative_to(ROOT))] = {
+                    "bytes": path.stat().st_size, "sha256": sha(path)}
+    assert native == proof["nativeBaseline"]
+    assert len(native) == 150 and sum(row["bytes"] for row in native.values()) == 119843798
+    assert subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, timeout=budget(10)).strip() == (
+        proof["head"])
+    assert subprocess.check_output(
+        ["git", "diff", "--cached", "--name-only"], cwd=ROOT, timeout=budget(10)) == b""
+    dirty = subprocess.check_output(
+        ["git", "ls-files", "-m", "-o", "--exclude-standard", "-z"],
+        cwd=ROOT, timeout=budget(10)).decode().split("\0")
+    assert {name: sha(ROOT / name) for name in dirty if name} == proof["dirtyGitClosure"]
+    return {"sourceClassesNativeHeadDirtyIndexMatch": True}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--proof", type=pathlib.Path, required=True)
+    parser.add_argument("--proof-sha256", required=True)
+    parser.add_argument("--caller-sha256", required=True)
+    args = parser.parse_args()
+    assert re.fullmatch(r"[a-f0-9]{64}", args.proof_sha256)
+    assert re.fullmatch(r"[a-f0-9]{64}", args.caller_sha256)
+    source = (OUT / "exercise-camera-apv.py").read_bytes()
+    definition = next(
+        node for node in ast.parse(source).body
+        if isinstance(node, ast.FunctionDef) and node.name == "capped_output")
+    namespace = {"math": math, "os": os, "selectors": selectors,
+                 "subprocess": subprocess, "time": time}
+    exec(compile(ast.Module(body=[definition], type_ignores=[]),
+                 "<pinned-maintained-capped-output-only>", "exec"), namespace)
+    capped = namespace["capped_output"]
+    anchor = time.monotonic()
+    report = {
+        "scope": "ONE READ-ONLY current-installed canonical census, not an HLG recording",
+        "originalMonotonic": anchor, "totalOriginalBoundSeconds": 300,
+        "observedAt": datetime.datetime.now().astimezone().isoformat(),
+        "runtimeAllocationMustBeGrantedSeparately": True,
+        "phoneMutationBuildDecoderOrInstallPermitted": False,
+        "ownedClientObservations": [], "unitObservations": [], "observedUnitPids": {},
+        "unitResourceObservations": [], "liveHostObservations": [],
+        "candidateReadOnlyCensusQualified": False,
+    }
+
+    def save(name, value):
+        encoded = (json.dumps(value, indent=2) + "\n").encode("utf-8")
+        with (OUT / name).open("x+b") as stream:
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.seek(0)
+            assert stream.read() == encoded, "Durable census receipt readback mismatch"
+        directory = os.open(OUT, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        remaining(1)
+
+    def remaining(limit):
+        left = anchor + 300 - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("Original census/full-handback deadline; no elapsed-time release")
+        return min(limit, left)
+
+    save(STEM + "-original-anchor.json", {
+        key: report[key] for key in ("scope", "originalMonotonic", "totalOriginalBoundSeconds", "observedAt")})
+    worker = None
+    result = {}
+    failure = None
+    invocation = None
+    group = None
+    try:
+        assert sha(pathlib.Path(__file__)) == args.caller_sha256
+        assert sha(args.proof) == args.proof_sha256
+        proof = json.loads(args.proof.read_bytes())
+        assert proof["sourceOnlyPrepared"] and proof["runtimeAllocation"] is None
+        overrides = [
+            name for name in os.environ
+            if name.startswith(("ADB_", "ANDROID_ADB_", "LD_", "PYTHON"))
+            or name == "ANDROID_SERIAL"]
+        assert not overrides, "Unreviewed SDK/interpreter environment overrides: " + repr(overrides)
+        assert proof["unit"] == UNIT
+        assert proof["calleeArgv"] == [
+            "/usr/bin/python3", "-I", "-B", str(OUT / "camera-phone-retirement-census.py"),
+            "--revision", "p21003", "--report", STEM + ".json", "--bound-sdk-server"]
+        report["inputAdmission"] = verify_inputs(proof, remaining)
+        assert hashlib.sha256(source).hexdigest() == proof["sourceBindings"][
+            str(OUT / "exercise-camera-apv.py")]
+
+        def owned(argv, timeout=10, cap=1024**2):
+            return capped(argv, remaining(timeout), cap, report["ownedClientObservations"])
+
+        def unit_snapshot():
+            raw = owned([
+                "/usr/bin/systemctl", "--user", "show", UNIT,
+                "--property=LoadState,ActiveState,SubState,MainPID,ControlGroup,InvocationID"])
+            values = dict(line.split("=", 1) for line in raw.decode("utf-8", "strict").splitlines())
+            assert set(values) == {
+                "LoadState", "ActiveState", "SubState", "MainPID", "ControlGroup", "InvocationID"}
+            assert values["MainPID"].isdigit()
+            if values["ControlGroup"]:
+                assert values["ControlGroup"].endswith("/" + UNIT)
+                assert ".." not in pathlib.PurePosixPath(values["ControlGroup"]).parts
+                path = pathlib.Path("/sys/fs/cgroup") / values["ControlGroup"].lstrip("/")
+                if path.exists():
+                    try:
+                        limits = {
+                            name: path.joinpath(name).read_text().strip()
+                            for name in (
+                                "memory.max", "memory.swap.max", "cpuset.cpus.effective",
+                                "cpu.max", "memory.current", "memory.peak")
+                        }
+                    except FileNotFoundError:
+                        limits = None
+                    if limits is not None:
+                        assert limits["memory.max"] == "536870912"
+                        assert limits["memory.swap.max"] == "0"
+                        assert limits["cpuset.cpus.effective"] == "0-1"
+                        quota, period = limits["cpu.max"].split()
+                        assert quota.isdigit() and 0 < int(quota) <= int(period)
+                        assert int(limits["memory.current"]) <= 536870912
+                        assert int(limits["memory.peak"]) <= 536870912
+                        report["unitResourceObservations"].append(limits)
+                    for task in path.rglob("cgroup.procs"):
+                        try:
+                            members = task.read_text().split()
+                        except FileNotFoundError:
+                            continue
+                        for item in members:
+                            pid = int(item)
+                            process = pathlib.Path("/proc", str(pid))
+                            try:
+                                start = process.joinpath("stat").read_text().rsplit(
+                                    ")", 1)[1].split()[19]
+                                exe = os.readlink(process / "exe")
+                                argv = process.joinpath("cmdline").read_bytes()
+                            except (FileNotFoundError, ProcessLookupError):
+                                continue
+                            assert pid != SERVER_PID
+                            if str(pid) in report["observedUnitPids"]:
+                                assert report["observedUnitPids"][str(pid)]["starttime"] == start
+                            report["observedUnitPids"][str(pid)] = {
+                                "starttime": start, "exe": exe,
+                                "argv": argv.decode("utf-8", "replace").split("\0")}
+            report["unitObservations"].append(values)
+            return values
+
+        first = unit_snapshot()
+        assert first["LoadState"] == "not-found" and first["ActiveState"] == "inactive"
+        assert first["MainPID"] == "0" and not first["ControlGroup"]
+        assert not (OUT / (STEM + ".json")).exists()
+        report["hostAdmission"] = {**host_capacity(True), **host_conflicts()}
+        report["foreignServerBeforeAnySdk"] = raw_protocol()
+        assert time.monotonic() - anchor < 30, "Original census admission exceeded thirty seconds"
+        command = [
+            "/usr/bin/systemd-run", "--user", "--wait", "--pipe", "--collect",
+            "--unit=" + UNIT, "--property=MemoryMax=536870912",
+            "--property=MemorySwapMax=0", "--property=AllowedCPUs=0-1",
+            "--property=CPUQuota=100%", "--property=RuntimeMaxSec=180",
+            "--property=TimeoutStopSec=5", "--property=KillMode=control-group",
+            "--working-directory=" + str(ROOT), "--",
+        ] + proof["calleeArgv"]
+        assert command == proof["completeUnitArgv"]
+        report["actualUnitArgv"] = command
+
+        def run():
+            try:
+                result["stdout"] = owned(command, timeout=240, cap=4 * 1024**2)
+            except BaseException as error:
+                result["failure"] = error
+
+        worker = threading.Thread(target=run, name="owned-read-only-census-client")
+        worker.start()
+        while worker.is_alive():
+            report["liveHostObservations"].append({
+                "monotonic": time.monotonic(), **host_capacity(False)})
+            assert server_identity() == {
+                key: value for key, value in report["foreignServerBeforeAnySdk"].items()
+                if key != "protocol"}
+            observed = unit_snapshot()
+            if observed["InvocationID"]:
+                if invocation is None:
+                    invocation = observed["InvocationID"]
+                assert observed["InvocationID"] == invocation
+            if observed["ControlGroup"]:
+                if group is None:
+                    group = observed["ControlGroup"]
+                assert observed["ControlGroup"] == group
+            worker.join(timeout=remaining(.5))
+        if "failure" in result:
+            raise result["failure"]
+        report["unitClientStdout"] = result["stdout"].decode("utf-8", "strict")
+        actual = json.loads((OUT / (STEM + ".json")).read_bytes())
+        assert actual["passed"] and actual["revision"] == "p21003"
+        assert actual["boundSdkServer"] and actual["actualSdkPrefix"] == [
+            SDK, "-H", "127.0.0.1", "-P", "5037", "-s", "3B164H00N0900000"]
+        assert actual["phoneDataModified"] is False
+        assert actual["sourceSha256"] == proof["sourceBindings"][str(OUT / "camera-phone-retirement-census.py")]
+        package = actual["packages"]["com.particlesdevs.photoncamera"]
+        assert actual["canonicalSigner"]["installed_signer_sha256"] == [
+            proof["installedSignerSha256"]]
+        assert package["installedApkSha256"] == proof["installedApkSha256"]
+        assert package["uid"] == 10194 and package["versionCode"] == 27235
+        grants = sorted(re.findall(
+            r"^\s+(android\.permission\.[\w.]+): granted=(true|false), flags=\[([^\]]*)\]",
+            package["packageDump"], re.M))
+        assert json.loads(json.dumps(grants)) == proof["expectedRuntimePermissions"]
+        report["actualCensusSha256"] = sha(OUT / (STEM + ".json"))
+        assert invocation is not None and group is not None and report["observedUnitPids"]
+        assert report["unitResourceObservations"] and report["liveHostObservations"]
+        report["unitInvocationId"] = invocation
+        report["unitControlGroup"] = group
+        report["candidateReadOnlyCensusQualified"] = True
+    except BaseException as error:
+        failure = error
+        report["failure"] = {"type": type(error).__name__, "message": str(error)}
+        report["candidateReadOnlyCensusQualified"] = False
+    finally:
+        try:
+            if worker is not None and worker.is_alive():
+                current = unit_snapshot()
+                if invocation is not None and current["InvocationID"] == invocation:
+                    owned(["/usr/bin/systemctl", "--user", "stop", UNIT], timeout=10)
+                worker.join(timeout=remaining(240))
+                assert not worker.is_alive(), "Owned census client remains active"
+            if worker is not None:
+                final = unit_snapshot()
+                assert final["LoadState"] in {"not-found", "loaded"}
+                assert final["ActiveState"] == "inactive" and final["MainPID"] == "0"
+                assert not final["ControlGroup"]
+                if group is not None:
+                    assert not (pathlib.Path("/sys/fs/cgroup") / group.lstrip("/")).exists()
+                for pid, original in report["observedUnitPids"].items():
+                    path = pathlib.Path("/proc", pid, "stat")
+                    if path.exists():
+                        assert path.read_text().rsplit(")", 1)[1].split()[19] != original["starttime"]
+                for client in report["ownedClientObservations"]:
+                    assert client["reaped"] and client["pipesClosed"]
+                    assert not pathlib.Path("/proc", str(client["pid"])).exists()
+                assert not worker.is_alive()
+                report["foreignServerFinal"] = server_identity()
+                assert report["foreignServerFinal"] == {
+                    key: value for key, value in report["foreignServerBeforeAnySdk"].items()
+                    if key != "protocol"}
+                report["ownedUnitGroupPidsMonitorAndReadersRetired"] = True
+                report["inputFinal"] = verify_inputs(proof, remaining)
+                report["hostFinal"] = {**host_capacity(False), **host_conflicts()}
+            remaining(1)
+        except BaseException as error:
+            report["retirementFailure"] = {"type": type(error).__name__, "message": str(error)}
+            report["candidateReadOnlyCensusQualified"] = False
+            if failure is None:
+                failure = error
+        report["fullElapsedSeconds"] = time.monotonic() - anchor
+        report["sourceReadyIsNotHlgOrDeviceCaptureAcceptance"] = True
+        save(STEM + "-full-handback.json", report)
+    completed = {
+        "originalMonotonic": anchor, "fullHandbackSha256": sha(OUT / (STEM + "-full-handback.json")),
+        "actualFullHandbackSeconds": time.monotonic() - anchor,
+        "candidateReadOnlyCensusQualified": report["candidateReadOnlyCensusQualified"],
+        "actualCompleteReadOnlyCensusQualified": False,
+        "pendingActualCallerExitAndIndependentWithinOriginalDeadlineCheck": True,
+        "phoneMutationCaptureOrHlgAcceptance": False,
+    }
+    if completed["actualFullHandbackSeconds"] >= 300:
+        completed["actualCompleteReadOnlyCensusQualified"] = False
+        failure = TimeoutError("Persisted full handback exceeded the original three-hundred-second bound")
+    save(STEM + "-completion.json", completed)
+    print(json.dumps({
+        "candidateReadOnlyCensusQualified": completed["candidateReadOnlyCensusQualified"],
+        "actualCompleteReadOnlyCensusQualified": False,
+        "pendingActualCallerExitAndIndependentWithinOriginalDeadlineCheck": True,
+        "actualFullHandbackSeconds": completed["actualFullHandbackSeconds"],
+        "actualCompletionPersistedSeconds": time.monotonic() - anchor,
+        "handback": str(OUT / (STEM + "-full-handback.json")),
+    }))
+    sys.stdout.flush()
+    remaining(1)
+    if failure is not None:
+        raise failure
+
+
+if __name__ == "__main__":
+    main()

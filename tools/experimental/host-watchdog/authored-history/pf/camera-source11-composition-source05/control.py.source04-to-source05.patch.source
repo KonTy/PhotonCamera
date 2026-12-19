@@ -1,0 +1,19 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source04/stage/control.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source05/stage/control.py
+@@ -415,6 +415,7 @@
+     require(path.is_file() and not path.is_symlink() and digest(path) == release_sha, "RELEASE_FILE_UNQUALIFIED")
+     release = json.loads(path.read_text())
+     deadline = validate_release(release, mode, started)
++    current_context = capture_source11_context(release)
+     require(mode == "discover", "DISCOVERY_MODE_ONLY")
+     delegation_preflight()
+     root = BASE / "work"
+@@ -445,7 +446,7 @@
+         require(initial.get("LoadState") == "not-found" and not initial.get("InvocationID"),
+                 "EXACT_NEW_UNIT_ALREADY_EXISTS")
+         write(work / "unit-before.json", initial)
+-        check()
++        check(current_context)
+         require(available_bytes() >= 9 * 1024 ** 3, "PRE_UNIT_FRESH_MEMORY_BELOW_9GIB")
+         command = ["systemd-run", "--user", "--wait", "--pipe", "--collect", "--unit=" + unit,
+                    "--description=" + description, "-p", "Slice=app.slice",

@@ -1,0 +1,154 @@
+"""Independent SOURCE-only reread of sealed source/test inputs; never invokes Java."""
+import difflib
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+FOUR = F / "cooperative-retirement-bridge-4"
+FIVE = F / "cooperative-retirement-bridge-5"
+INTERVAL = F / "interval-capture-1"
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-source-06")
+sys.path.insert(0, str(C / "python-parser-deps"))
+import javalang
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify(root, pins):
+    for name, expected in pins.items():
+        assert sha(root / name) == expected, str(root / name)
+
+
+def read(name):
+    return json.loads(name.read_text())
+
+
+def main():
+    expected = {
+        FOUR / "control.json": "48b9205780b9d7d1ce80e48565c98e4d2ef78083b6188a1fa5403102e96a1712",
+        FIVE / "control.json": "5162a41d64291ad3f1121f201278fbd48419c80ddbd8f94f0073bc4f5b6e2b42",
+        ROOT / "control.json": "1f6094717956de1ec73fb8650364b2a57a7f86becf90c99cae3fa56991ed4b26",
+        INTERVAL / "source13-snapshot.json": "67e0e69df79eb391ec1f5e09c11008e538295183882ab22c28c3ddc6c849d832",
+        INTERVAL / "host12-retirement-and-results.json": "9e2ba880c693585fe2f96955718f38d752128aa0f1db7c999f14b2cb34da410e",
+    }
+    for path, value in expected.items():
+        assert sha(path) == value
+    for root in (FOUR, FIVE, ROOT):
+        verify(root, read(root / "control.json")["pins"])
+    old = read(FOUR / "source-manifest.json")["files"]
+    new = read(FIVE / "source-manifest.json")["files"]
+    assert set(old) == set(new)
+    assert len(new) == 1219
+    verify(FOUR / "source", old)
+    verify(FIVE / "source", new)
+    delta = [name for name in new if new[name] != old[name]]
+    bridge_path = "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java"
+    binding_path = "app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java"
+    assert set(delta) == {"README.md", bridge_path, binding_path}
+    patch = []
+    for name in sorted(delta):
+        patch.extend(difflib.unified_diff(
+            (FOUR / "source" / name).read_text().splitlines(True),
+            (FIVE / "source" / name).read_text().splitlines(True),
+            fromfile="SOURCE4/" + name, tofile="SOURCE5/" + name))
+    with (ROOT / "source4-to-source5.patch").open("x") as stream:
+        stream.writelines(patch)
+    prior = read(INTERVAL / "source13-snapshot.json")["files"]
+    verify(INTERVAL / "source13-snapshot", prior)
+    retained = {name: value for name, value in prior.items()
+                if "/src/test/" in name or "/src/androidTest/" in name}
+    assert len(retained) == 122, len(retained)
+    assert all(new[name] == value for name, value in retained.items())
+    verify(Path("/"), read(INTERVAL / "host12-retirement-and-results.json")["pins"])
+    for row in read(INTERVAL / "source-state-13.json")["changed_source_files"]:
+        assert sha(Path("__CANONICAL_CAMERA_SOURCE__") / row["path"]) == row["current_sha256"]
+    source_inputs = read(FIVE / "code-inputs.json")["files"]
+    assert set(source_inputs) == set(new)
+    for name, value in source_inputs.items():
+        if name == binding_path:
+            text = (FIVE / "source" / name).read_text()
+            for field in ("SOURCE_SHA256", "COVERAGE_SHA256"):
+                text, count = re.subn(
+                    r'(static final String ' + field + r' = ")[^"]*(";)',
+                    r'\1<' + field + r'>\2', text)
+                assert count == 1
+            assert hashlib.sha256(text.encode()).hexdigest() == value
+        else:
+            assert new[name] == value
+    bindings = read(FIVE / "binding.json")
+    assert bindings["source_sha256"] == sha(FIVE / "code-inputs.json")
+    assert bindings["coverage_sha256"] == sha(FIVE / "coverage-inputs.json")
+    binding_text = (FIVE / "source" / binding_path).read_text()
+    assert 'SOURCE_SHA256 = "' + bindings["source_sha256"] + '"' in binding_text
+    assert 'COVERAGE_SHA256 = "' + bindings["coverage_sha256"] + '"' in binding_text
+    verify(FIVE / "source", read(FIVE / "coverage-inputs.json")["files"])
+    verify(Path("/"), read(FIVE / "merge.json")["paired_host_test_inputs"])
+    shared = read(FIVE / "control.json")["shared_source06"]["pins"]
+    verify(C, shared)
+    verify(FIVE / "source/app/src/main/java/qualified/retirement", shared)
+    bridge = (FIVE / "source" / bridge_path).read_text()
+    tree = javalang.parse.parse(bridge)
+    span = next(node for node in tree.types[0].body
+                if isinstance(node, javalang.tree.ClassDeclaration) and node.name == "Span")
+    failed = next(method for method in span.methods if method.name == "failed")
+    assert bridge.splitlines()[failed.position.line - 1].strip().startswith("public synchronized void failed")
+    assert "failed = true;" in bridge
+    assert "preservePrimary(error, owner::cleanupReturned);" in bridge
+    assert "preservePrimary(error, this::forget);" in bridge
+    assert "if (heldCleanup) preservePrimary(error, lifetime::cleanupReturned);" in bridge
+    assert "if (secondary != primary) primary.addSuppressed(secondary);" in bridge
+    for forbidden in (".initializedAfterOwnerAudit(", ".sealCoverage(", ".sealTerminalAfterAdmissionsClosed("):
+        assert forbidden not in bridge
+    assert not any("ScopedRetirementProvider" in name or "RetirementAckServer" in name for name in new)
+    control = read(FIVE / "control.json")
+    assert control["owners_audited"] == []
+    assert not control["coverage_sealed"] and not control["terminal_sealed"] and not control["default_enabled"]
+    source_tests = read(ROOT / "test-sources.json")["files"]
+    verify(ROOT / "test-src", source_tests)
+    cases = []
+    for name in source_tests:
+        ast = javalang.parse.parse((ROOT / "test-src" / name).read_text())
+        for cls in ast.types:
+            for method in cls.methods:
+                if any(annotation.name == "Test" for annotation in method.annotations):
+                    cases.append((ast.package.name + "." + cls.name, method.name))
+    recorded = read(ROOT / "case-inventory.json")
+    assert len(cases) == recorded["count"] == 45
+    assert set(cases) == {(row["class"], row["method"]) for row in recorded["cases"]}
+    assert all(row["execution"] == "UNRUN" for row in recorded["cases"])
+    assert control["future_cases_required_not_run"] == 48
+    assert read(FIVE / "future-tests.json")["cases"][:-1] == read(FOUR / "future-tests.json")["cases"]
+    result = {
+        "scope": "INDEPENDENT_PYTHON_SOURCE_HASH_AND_GRAMMAR_ONLY_NOT_JAVA_OR_RUNTIME_ACCEPTANCE",
+        "controls": {str(path): value for path, value in expected.items()},
+        "verifier_sha256": sha(Path(__file__)),
+        "source4_to_source5_delta_sha256": sha(ROOT / "source4-to-source5.patch"),
+        "source_files_reread_each": 1219, "source4_to_source5_changed_paths": sorted(delta),
+        "source13_retained_test_files_unchanged": len(retained),
+        "host12_all_raw_pins_unchanged": len(read(INTERVAL / "host12-retirement-and-results.json")["pins"]),
+        "host12_cases": "Retained original156 PASS evidence; no rerun or bridge qualification.",
+        "new_test_source_files": len(source_tests), "new_actual_junit_cases_unrun": len(cases),
+        "required_future_inventory_unrun": 48,
+        "source_and_coverage_bindings": bindings,
+        "source06_shared_classes_unchanged": sorted(shared),
+        "runtime_owner_audits": [], "coverage": "PARTIAL_UNSEALED_UNKNOWN",
+        "java_compiler_linkage_behavioral_runtime": "UNRUN",
+        "no_jvm_build_native_unit_package_version_phone_or_observer_actions": True,
+    }
+    with (ROOT / "independent-source-check.json").open("x") as stream:
+        json.dump(result, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+    print(json.dumps({"independent_source_check_sha256": sha(ROOT / "independent-source-check.json"),
+                      "source5_control": sha(FIVE / "control.json"),
+                      "paired_test_control": sha(ROOT / "control.json"),
+                      "cases_UNRUN": len(cases)}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

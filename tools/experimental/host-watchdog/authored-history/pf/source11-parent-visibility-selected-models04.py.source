@@ -1,0 +1,261 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import sys
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+HERE = F + "camera-source11-composition-source04/"
+SUPPORT = F + "source11-composition03-selected-models.py"
+GRAPH = HERE + "stage/graph_contract.py"
+PROTOCOL = HERE + "stage/parent_visibility_protocol.py"
+OUT = HERE + "models-parent-visibility-02.json"
+ALLOWED = {SUPPORT, GRAPH, PROTOCOL, OUT}
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in ALLOWED):
+        raise PermissionError("DECLARED_SOURCE_ONLY_OPEN")
+    if event == "import" or event.startswith(("subprocess.", "socket.", "ctypes.", "os.exec", "os.spawn")):
+        raise PermissionError("SOURCE_ONLY_NO_IMPORT_OR_ACTOR")
+
+
+sys.addaudithook(audit)
+
+
+def read(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        value = os.fstat(fd)
+        assert value.st_size < 262144 and value.st_nlink == 1 and value.st_uid == os.getuid()
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        assert key(value) == key(os.fstat(fd)) == key(os.lstat(path)) and len(raw) == value.st_size
+        return raw
+    finally:
+        os.close(fd)
+
+
+def selected(path, names, bindings=None):
+    raw = read(path)
+    tree = ast.parse(raw)
+    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+    assert {node.name for node in nodes} == names
+    assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for parent in nodes for node in ast.walk(parent))
+    module = ast.Module(body=nodes, type_ignores=[])
+    scope = {"__builtins__": __builtins__, **(bindings or {})}
+    exec(compile(module, path + ":SELECTED_AST_ONLY", "exec"), scope)
+    return scope, {"path": path, "sha256": hashlib.sha256(raw).hexdigest(),
+                   "functions": sorted(names),
+                   "selected_ast_sha256": hashlib.sha256(ast.dump(module, include_attributes=False).encode()).hexdigest()}
+
+
+support, support_pin = selected(SUPPORT, {"clone", "raw_stat", "status", "fixture"})
+protocol, protocol_pin = selected(PROTOCOL, {
+    "require", "exact_vector", "core_descriptor", "namespace_chain", "checked_stat", "validate_parent_visibility"})
+graph, graph_pin = selected(GRAPH, {
+    "require", "exact_fd9", "same_typed", "status_numbers", "mapped_identity",
+    "validate_namespace_owner", "validate_startup_composition"},
+    {"validate_parent_visibility": protocol["validate_parent_visibility"]})
+clone, raw_stat, status = (support[name] for name in ("clone", "raw_stat", "status"))
+
+
+def descriptor(path, char):
+    return {"path": path, "sha256": char * 64, "bytes": 200, "mode": "0400"}
+
+
+def chain(inodes):
+    rows = []
+    for index, inode in enumerate(inodes):
+        fd = [7, inode, 0o100444]
+        rows.append({
+            "identity": [7, inode, 0x20000000], "fd_before": list(fd), "fd_after": list(fd),
+            "acquisition": "PINNED_NS_FD_NS_GET_NSTYPE_AND_PARENT", "complete": True,
+            "parent_identity": rows[-1]["identity"] if index else None,
+            "parent_fd_before": rows[-1]["fd_before"] if index else None,
+            "parent_fd_after": rows[-1]["fd_after"] if index else None,
+            "edge": "NS_GET_PARENT_RETURNED_PINNED_FD" if index else "EXACT_ROOT_OBSERVER_NAMESPACE_BOUNDARY"})
+    return rows
+
+
+def add_context(values, outside=False):
+    startup, budget, token, binding, root = values
+    roles, receipts = startup["owner_map"]["roles"], startup["receipts"]
+    if outside:
+        job, receipt = roles["job"], receipts["job"]
+        job.update(visible_pid=1, visible_parent_pid=0, pid_namespace_inodes=[400, 500],
+                   raw_host_status=status(104, 103, nspids=[104, 1]))
+        job["parent_observation"]["raw_status_in_child_namespace"] = None
+        receipt.update(visible_pid=1, visible_parent_pid=0)
+        nested, nr = roles["nested_launch"], receipts["nested_launch"]
+        nested.update(visible_pid=2, visible_parent_pid=1, pid_namespace_inodes=[400, 500],
+                      raw_host_status=status(105, 104, nspids=[105, 2]))
+        nested["parent_observation"].update(
+            raw_host_status=status(104, 103, nspids=[104, 1]),
+            raw_status_in_child_namespace=status(1, 0), pid_namespace_inodes=[400, 500])
+        nr.update(visible_pid=2, visible_parent_pid=1)
+    context = {
+        "state": "ROOT_BOUND_SOURCE11_PARENT_VISIBILITY_CONTEXT",
+        "capture_authority": descriptor("/generated/authority.json", "a"),
+        "capture_bundle": descriptor("/generated/bundle.json", "b"),
+        "startup_owner_observation": descriptor("/generated/owner-map.json", "c"),
+        "Root_observer_host_pid": 100, "Root_observer_pid_namespace": [7, 400, 0x20000000], "roles": {}}
+    for role, owner in roles.items():
+        receipt, parent = receipts[role], owner["parent_observation"]
+        owner["receipt"] = descriptor("/generated/" + role + "-receipt.json", "d")
+        child_chain, parent_chain = chain(owner["pid_namespace_inodes"]), chain(parent["pid_namespace_inodes"])
+        nonvisible = len(parent_chain) < len(child_chain)
+        context["roles"][role] = {
+            "state": "ACQUIRED_PARENT_VISIBILITY_PROOF_V1", "role": role,
+            "authority_sha256": "a" * 64, "owner_map_sha256": "c" * 64,
+            "acquired_by_Root_observer": True, "observer_host_pid": 100,
+            "boot_before": "generated-boot\n", "boot_after": "generated-boot\n",
+            "child_host_pid": owner["host_pid"], "parent_host_pid": owner["host_parent_pid"],
+            "child_visible_pid": receipt["visible_pid"], "child_visible_ppid": receipt["visible_parent_pid"],
+            "child_start_ticks": owner["start_ticks"], "parent_start_ticks": parent["start_ticks"],
+            "raw_host_child_before": owner["raw_host_stat"], "raw_host_child_after": owner["raw_host_stat"],
+            "raw_host_parent_before": parent["raw_host_stat"], "raw_host_parent_after": parent["raw_host_stat"],
+            "raw_host_child_status_before": owner["raw_host_status"],
+            "raw_host_child_status_after": owner["raw_host_status"],
+            "raw_host_parent_status_before": parent["raw_host_status"],
+            "raw_host_parent_status_after": parent["raw_host_status"],
+            "child_namespace_chain": child_chain, "parent_namespace_chain": parent_chain,
+            "child_proc_view": {
+                "method": "ROOT_PINNED_CHILD_ROOT_PROC_FD_VIEW", "target_host_pid": owner["host_pid"],
+                "target_start_ticks": owner["start_ticks"], "procfs_magic": 0x9FA0,
+                "proc_pid_namespace_identity": child_chain[-1]["identity"],
+                "child_root_fd_before": [1, 22, 0o40700], "child_root_fd_after": [1, 22, 0o40700],
+                "proc_mount_id": 5, "raw_mountinfo": "5 2 0:3 / /proc rw - proc proc rw\n"},
+            "raw_child_namespace_status": status(receipt["visible_pid"], receipt["visible_parent_pid"]),
+            "raw_child_namespace_stat": raw_stat(receipt["visible_pid"], receipt["visible_parent_pid"], owner["start_ticks"]),
+            "visible_syscall_pid": receipt["visible_pid"], "visible_syscall_ppid": receipt["visible_parent_pid"],
+            "receipt_descriptor": clone(owner["receipt"]), "syscall_source": "EXACT_STARTUP_RECEIPT_BUILTIN_PID_PPID",
+            "mode": "OUTSIDE_CHILD_PID_NAMESPACE" if nonvisible else "VISIBLE_SAME_NAMESPACE",
+            "nonvisibility": "ACQUIRED_STRICT_ANCESTOR_NS_AND_CHILD_PROC_PPID_ZERO" if nonvisible else None,
+            "raw_parent_namespace_status": None if nonvisible else parent["raw_status_in_child_namespace"],
+        }
+    startup["parent_visibility_context"] = context
+    return values
+
+
+cases = []
+
+
+def check(name, mutate=None, outside=True, expected="REFUSED"):
+    values = add_context(support["fixture"](), outside)
+    if mutate:
+        mutate(values[0])
+    try:
+        graph["validate_startup_composition"](*values)
+        outcome, error = "ACCEPTED", None
+    except (ValueError, TypeError, KeyError, IndexError) as failure:
+        outcome = "REFUSED"
+        error = {"type": type(failure).__name__, "message": str(failure)}
+    cases.append({"name": name, "expected": expected, "actual": outcome,
+                  "pass": outcome == expected, "error": error})
+
+
+check("explicit_acquired_visible_same_namespace", outside=False, expected="ACCEPTED")
+check("explicit_acquired_outside_parent_and_nested_same_namespace", expected="ACCEPTED")
+check("parent_zero_without_context", lambda s: s.pop("parent_visibility_context"))
+check("parent_zero_without_physical_proof", lambda s: s["parent_visibility_context"]["roles"].pop("job"))
+check("mode_outside_with_visible_parent_status", lambda s: s["parent_visibility_context"]["roles"]["job"].update(raw_parent_namespace_status=status(103, 100)))
+check("mode_visible_with_zero_parent", lambda s: s["parent_visibility_context"]["roles"]["job"].update(mode="VISIBLE_SAME_NAMESPACE"))
+check("visible_mode_with_nonvisibility_assertion", lambda s: s["parent_visibility_context"]["roles"]["control"].update(nonvisibility="ACQUIRED_STRICT_ANCESTOR_NS_AND_CHILD_PROC_PPID_ZERO"), outside=False)
+check("missing_explicit_nonvisibility", lambda s: s["parent_visibility_context"]["roles"]["job"].update(nonvisibility=None))
+check("wrong_authority", lambda s: s["parent_visibility_context"]["roles"]["job"].update(authority_sha256="0" * 64))
+check("wrong_owner_map", lambda s: s["parent_visibility_context"]["roles"]["job"].update(owner_map_sha256="0" * 64))
+check("wrong_boot", lambda s: s["parent_visibility_context"]["roles"]["job"].update(boot_after="wrong"))
+check("wrong_start_ticks", lambda s: s["parent_visibility_context"]["roles"]["job"].update(parent_start_ticks="999"))
+check("wrong_host_parent", lambda s: s["parent_visibility_context"]["roles"]["job"].update(parent_host_pid=999))
+check("wrong_child_ppid_view", lambda s: s["parent_visibility_context"]["roles"]["job"].update(raw_child_namespace_status=status(1, 103)))
+check("wrong_child_stat_start", lambda s: s["parent_visibility_context"]["roles"]["job"].update(raw_child_namespace_stat=raw_stat(1, 0, "999")))
+check("forged_zero_syscall", lambda s: s["parent_visibility_context"]["roles"]["job"].update(visible_syscall_ppid=103))
+check("physical_proc_wrong_namespace", lambda s: s["parent_visibility_context"]["roles"]["job"]["child_proc_view"].update(proc_pid_namespace_identity=[7, 400, 0x20000000]))
+check("unbound_proc_mount", lambda s: s["parent_visibility_context"]["roles"]["job"]["child_proc_view"].update(raw_mountinfo="5 2 0:3 / /proc rw - tmpfs tmpfs rw\n"))
+check("incomplete_namespace_edge", lambda s: s["parent_visibility_context"]["roles"]["job"]["child_namespace_chain"][1].update(complete=False))
+check("forged_parent_ns_edge", lambda s: s["parent_visibility_context"]["roles"]["job"]["child_namespace_chain"][1].update(parent_identity=[7, 999, 0x20000000]))
+check("truncated_child_chain", lambda s: s["parent_visibility_context"]["roles"]["job"].update(child_namespace_chain=chain([500])))
+check("sibling_not_ancestor", lambda s: s["parent_visibility_context"]["roles"]["job"].update(parent_namespace_chain=chain([400, 600])))
+check("raw_host_parent_race", lambda s: s["parent_visibility_context"]["roles"]["job"].update(raw_host_parent_after=raw_stat(103, 100, "999")))
+check("raw_host_child_uid_race", lambda s: s["parent_visibility_context"]["roles"]["job"].update(raw_host_child_status_after=status(104, 103, 2000, nspids=[104, 1])))
+check("receipt_source_not_bound", lambda s: s["parent_visibility_context"]["roles"]["job"]["receipt_descriptor"].update(sha256="0" * 64))
+check("zero_parent_outside_uid_map_wrong", lambda s: s["owner_map"]["roles"]["job"].update(raw_uid_map_to_host="0 2000 10000\n"))
+check("visible_parent_duplicate_raw_status_uid_contradiction",
+      lambda s: s["parent_visibility_context"]["roles"]["control"].update(
+          raw_parent_namespace_status=status(101, 100, 2000)), outside=False)
+
+
+class IntSubclass(int):
+    pass
+
+
+for field in ("child_host_pid", "parent_host_pid", "child_visible_pid", "child_visible_ppid",
+              "visible_syscall_pid", "visible_syscall_ppid", "observer_host_pid"):
+    for label, cast in (("float", float), ("bool", bool), ("subclass", IntSubclass)):
+        def mutate(s, field=field, cast=cast):
+            p = s["parent_visibility_context"]["roles"]["job"]
+            p[field] = cast(p[field])
+        check(field + "_" + label, mutate)
+for container, field in (("child_namespace_chain", "identity"), ("child_namespace_chain", "fd_before"),
+                         ("child_namespace_chain", "fd_after"), ("child_namespace_chain", "parent_identity"),
+                         ("child_namespace_chain", "parent_fd_before"), ("child_namespace_chain", "parent_fd_after")):
+    for index in range(3):
+        for label, cast in (("float", float), ("bool", bool), ("subclass", IntSubclass)):
+            def mutate(s, container=container, field=field, index=index, cast=cast):
+                p = s["parent_visibility_context"]["roles"]["job"][container][1]
+                p[field][index] = cast(p[field][index])
+            check(field + "_" + str(index) + "_" + label, mutate)
+for field in ("proc_pid_namespace_identity", "child_root_fd_before", "child_root_fd_after"):
+    for index in range(3):
+        for label, cast in (("float", float), ("bool", bool), ("subclass", IntSubclass)):
+            def mutate(s, field=field, index=index, cast=cast):
+                p = s["parent_visibility_context"]["roles"]["job"]["child_proc_view"]
+                p[field][index] = cast(p[field][index])
+            check(field + "_" + str(index) + "_" + label, mutate)
+try:
+    __import__("unqualified_visibility_module")
+except PermissionError:
+    denied_import = True
+else:
+    denied_import = False
+try:
+    os.open("/proc/self/status", os.O_RDONLY)
+except PermissionError:
+    denied_proc = True
+else:
+    denied_proc = False
+assert denied_import and denied_proc
+report = {
+    "state": "SOURCE04_SELECTED_AST_SYNTHETIC_VISIBILITY_MODELS_NO_ACTUAL_OBSERVATION",
+    "sources": [support_pin, protocol_pin, graph_pin], "paths": sorted(ALLOWED),
+    "cases": cases, "pass": sum(row["pass"] for row in cases), "fail": sum(not row["pass"] for row in cases),
+    "deny": {"imports": denied_import, "actual_proc_read": denied_proc},
+    "whole_module_original261_or66": "NOT_EXECUTED",
+    "parent_preimport_stdlib_prescript_closure": "UNQUALIFIED",
+    "Root512_selfcap_before_ingestion": True, "actual_after": None, "runtime_or_observer_authority": False}
+raw = (json.dumps(report, indent=2, allow_nan=False) + "\n").encode()
+fd = os.open(OUT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    offset = 0
+    while offset < len(raw):
+        count = os.write(fd, raw[offset:])
+        assert count > 0
+        offset += count
+    os.fchmod(fd, 0o400)
+    os.fsync(fd)
+finally:
+    os.close(fd)
+assert read(OUT) == raw
+print(json.dumps({"cases": len(cases), "pass": report["pass"], "fail": report["fail"],
+                  "artifact": OUT, "sha256": hashlib.sha256(raw).hexdigest()}))
+if report["fail"]:
+    raise SystemExit(1)

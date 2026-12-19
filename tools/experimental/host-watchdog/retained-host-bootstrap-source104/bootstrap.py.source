@@ -1,0 +1,188 @@
+import os
+import stat
+import resource
+import sys
+from common import require, read_pin, strict_json, identity, fd9, exact_text, Deadline, Sink
+from bootstrap_authority import EXPERIMENT_GRANT, SOURCES, LIBRARY, LAYOUT_RECORD, LAYOUT_VALUES
+
+ENV = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}
+BASE = os.path.dirname(os.path.abspath(__file__))
+MAX = 536870912
+FILES = 16777216
+
+
+def route(record):
+    require(type(record) is dict and set(record) == {"chain", "file"}, "fixed installed route schema")
+    chain = record["chain"]
+    require(type(chain) is list and 1 <= len(chain) <= 8, "bounded fixed route chain")
+    for row in chain:
+        require(type(row) is dict and set(row) == {"path", "Root_FD9", "symlink_target_text"},
+                "exact fixed route metadata")
+        s = os.lstat(row["path"])
+        require(s.st_uid == 0 and (stat.S_ISLNK(s.st_mode) or not stat.S_IMODE(s.st_mode) & 0o022) and
+                fd9(s) == row["Root_FD9"],
+                "installed root-owned route bookend")
+        if row["symlink_target_text"] is not None:
+            require(stat.S_ISLNK(s.st_mode) and os.readlink(row["path"]) == row["symlink_target_text"],
+                    "fixed symlink target")
+    require(chain[-1]["path"] == record["file"]["path"], "canonical fixed route endpoint")
+    require(record["file"]["Root_FD9"][3] == 0 and record["file"]["mode"] == "0755",
+            "root-owned installed executable")
+    read_pin(record["file"])
+
+
+def admission(role):
+    require(EXPERIMENT_GRANT is not None, "separate experimental grant UNISSUED")
+    grant = strict_json(read_pin(EXPERIMENT_GRANT))
+    fields = {"state", "source_records", "library", "layout_record", "original_deadline_ns",
+              "supervisor_identity", "supervisor_unit", "supervisor_control_group", "supervisor_cgroup_FD9",
+              "uid", "gid", "boot", "new_scope", "new_unit",
+              "output_parent", "output_parent_Root_FD9", "run_component",
+              "python", "systemd_run", "systemctl", "env", "environment"}
+    require(type(grant) is dict and set(grant) == fields and
+            grant["state"] == "ISSUED_ONE_SEPARATE_HOST_BOOTSTRAP_NO_PRODUCT_EXPERIMENT",
+            "exact separately bound bootstrap experiment, never normal qualification")
+    require(role in ("supervisor", "outer", "worker"), "fixed internal roles")
+    require(grant["source_records"] == SOURCES and len(SOURCES) == 10 and
+            grant["library"] == LIBRARY and grant["layout_record"] == LAYOUT_RECORD,
+            "fixed complete Source/library/narrow-layout binding")
+    for p in SOURCES:
+        read_pin(p)
+    require(grant["environment"] == ENV and grant["uid"] == os.getuid() and grant["gid"] == os.getgid() and
+            grant["boot"] == exact_text("/proc/sys/kernel/random/boot_id").strip(), "fixed actual user/boot/environment")
+    for name, suffix in (("new_scope", ".scope"), ("new_unit", ".service")):
+        value = grant[name]
+        require(type(value) is str and value.startswith("photon-bootstrap-") and value.endswith(suffix) and
+                1 <= len(value[17:-len(suffix)]) <= 80 and
+                all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in value[17:-len(suffix)]),
+                "one exact neutral never-used own unit namespace")
+    require(grant["new_scope"][:-6] != grant["new_unit"][:-8] and
+            grant["run_component"] == grant["new_scope"][:-6] and grant["output_parent"] == BASE + "/runs",
+            "distinct own envelope/service and exclusive fixed output")
+    require(type(grant["supervisor_unit"]) is str and grant["supervisor_unit"].startswith("photon-bootstrap-") and
+            grant["supervisor_unit"].endswith(".scope") and
+            grant["supervisor_unit"] not in (grant["new_scope"], grant["new_unit"]) and
+            type(grant["supervisor_cgroup_FD9"]) is list and len(grant["supervisor_cgroup_FD9"]) == 9 and
+            all(type(n) is int and n >= 0 for n in grant["supervisor_cgroup_FD9"]) and
+            grant["supervisor_control_group"].endswith("/" + grant["supervisor_unit"]),
+            "future explicit already-supervised bootstrap controller scope, not uncontrolled fallback")
+    require(type(grant["original_deadline_ns"]) is int and grant["original_deadline_ns"] > 0,
+            "original issued absolute deadline; no reset")
+    if role == "supervisor":
+        require(identity(os.getpid()) == grant["supervisor_identity"], "exact issued supervisor PID/start/boot")
+    for key, path in (("systemd_run", "/usr/bin/systemd-run"), ("systemctl", "/usr/bin/systemctl"),
+                      ("env", "/usr/bin/env"), ("python", "/usr/bin/python3")):
+        require(grant[key]["chain"][0]["path"] == path, "fixed executable route only")
+        route(grant[key])
+    for row in LIBRARY["chain"]:
+        require(fd9(os.lstat(row["path"])) == row["Root_FD9"], "fixed original library chain unchanged")
+        if row["symlink_target_text"] is not None:
+            require(os.readlink(row["path"]) == row["symlink_target_text"], "fixed original library link")
+    read_pin({k: LIBRARY[k] for k in ("path", "sha256", "bytes", "mode", "Root_FD9")}, 8388608)
+    layout = strict_json(read_pin(LAYOUT_RECORD))
+    require(layout["state"] == "ACTUAL_NINETEEN_FIELD_C_LAYOUT_OBSERVATION_BOUND" and
+            layout["observation"]["values"] == LAYOUT_VALUES and
+            layout["observation"]["compiler_exit"] == layout["observation"]["probe_exit"] == 0 and
+            layout["compile_attempts"] == layout["probe_attempts"] == 1 and layout["sd_bus_calls"] == 0,
+            "narrow C layout observation only; no transport qualification flags")
+    require(resource.getrlimit(resource.RLIMIT_AS) == (MAX, MAX) and
+            resource.getrlimit(resource.RLIMIT_FSIZE) == (FILES, FILES) and
+            resource.getrlimit(resource.RLIMIT_CORE) == (0, 0) and
+            sys.flags.isolated == sys.flags.no_site == 1, "self limits and isolated entry")
+    return grant, layout, LIBRARY
+
+
+def budget_for(grant):
+    budget = Deadline(grant["original_deadline_ns"])
+    budget.seconds()
+    return budget
+
+
+def context(unit, grant):
+    me = identity(os.getpid())
+    raw = exact_text("/proc/self/cgroup")
+    rows = raw.splitlines()
+    unified = [row.split(":", 2)[2] for row in rows if row.startswith("0::")]
+    require(len(unified) == 1 and unified[0].startswith("/") and unified[0].endswith("/" + unit) and
+            ".." not in unified[0].split("/"), "exactly one actual unified own cgroup; retain independent net_cls rows")
+    path = "/sys/fs/cgroup" + unified[0]
+    before = fd9(os.lstat(path))
+    caps = {name: exact_text(path + "/" + name).strip() for name in
+            ("memory.max", "memory.swap.max", "pids.max", "cpuset.cpus.effective", "cgroup.procs")}
+    require(caps["memory.max"] == str(MAX) and caps["memory.swap.max"] == "0" and
+            caps["pids.max"] == "32" and caps["cpuset.cpus.effective"] == "0-1" and
+            str(me["pid"]) in caps["cgroup.procs"].splitlines(), "effective kernel envelope/worker caps")
+    require(sorted(os.sched_getaffinity(0)) == [0, 1] and os.getpriority(os.PRIO_PROCESS, 0) == 19,
+            "actual CPU01/nice19")
+    require(resource.getrlimit(resource.RLIMIT_AS) == (MAX, MAX) and
+            resource.getrlimit(resource.RLIMIT_FSIZE) == (FILES, FILES) and
+            resource.getrlimit(resource.RLIMIT_CORE) == (0, 0) and
+            sys.flags.isolated == sys.flags.no_site == 1 and
+            identity(os.getpid()) == me and fd9(os.lstat(path)) == before and me["boot"] == grant["boot"],
+            "actual context identity/cgroup/limits bookend")
+    return {**me, "unit": unit, "control_group": unified[0], "cgroup_FD9": before,
+            "kernel_cgroup_transport": raw, "kernel_cgroup_rows": rows,
+            "caps": caps, "affinity": [0, 1], "nice": 19,
+            "self_AS": [MAX, MAX], "file_limit": [FILES, FILES], "core_limit": [0, 0],
+            "isolated": sys.flags.isolated, "no_site": sys.flags.no_site}
+
+
+def stable_context(before, after):
+    require(set(before) == set(after), "same full independent context schema")
+    for key in before:
+        if key == "caps":
+            require({k: v for k, v in before[key].items() if k != "cgroup.procs"} ==
+                    {k: v for k, v in after[key].items() if k != "cgroup.procs"},
+                    "actual cap bookend; membership raw lines separately retained")
+        else:
+            require(before[key] == after[key], "context bookend changed: " + key)
+
+
+def output(grant):
+    path = grant["output_parent"] + "/" + grant["run_component"]
+    return path, Sink(path)
+
+
+def read_record(path):
+    s = os.lstat(path)
+    require(stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and stat.S_IMODE(s.st_mode) == 0o400 and
+            s.st_nlink == 1 and s.st_size <= 1048576, "bounded sealed own observation")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        raw = bytearray()
+        while chunk := os.read(fd, 65536):
+            raw.extend(chunk)
+            require(len(raw) <= 1048576, "bounded own observation body")
+        require(fd9(s) == fd9(os.fstat(fd)) == fd9(os.lstat(path)), "observation bookend")
+    finally:
+        os.close(fd)
+    return strict_json(bytes(raw))
+
+
+def retire_original(original, unit, grant):
+    require(exact_text("/proc/sys/kernel/random/boot_id").strip() == original["boot"] == grant["boot"],
+            "original boot before retirement")
+    try:
+        current = identity(original["pid"])
+    except FileNotFoundError:
+        process = {"state": "EXACT_PID_PATH_ABSENT", "original": original}
+    else:
+        require(current["start_ticks"] != original["start_ticks"], "original process still live")
+        process = {"state": "EXPLICIT_PID_REUSE_ORIGINAL_START_ABSENT", "original": original, "current": current}
+    path = original["control_group"]
+    require(path.startswith("/") and path.endswith("/" + unit) and ".." not in path.split("/"), "exact own cgroup")
+    full = "/sys/fs/cgroup" + path
+    try:
+        s = os.lstat(full)
+    except FileNotFoundError:
+        group = {"state": "EXACT_ORIGINAL_CGROUP_ABSENT", "path": full}
+    else:
+        require(fd9(s)[:2] == original["cgroup_FD9"][:2], "not a recreated group")
+        procs = exact_text(full + "/cgroup.procs")
+        events = exact_text(full + "/cgroup.events")
+        require(not procs.strip() and "populated 0" in events.splitlines() and
+                fd9(os.lstat(full)) == fd9(s), "original group empty/unpopulated and stable")
+        group = {"state": "EXACT_ORIGINAL_CGROUP_EMPTY_UNPOPULATED", "Root_FD9": fd9(s),
+                 "path": full, "cgroup.procs": procs, "cgroup.events": events}
+    require(exact_text("/proc/sys/kernel/random/boot_id").strip() == original["boot"], "retirement boot bookend")
+    return {"process": process, "cgroup": group}

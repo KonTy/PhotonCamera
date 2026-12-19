@@ -1,0 +1,141 @@
+"""Seal SOURCE06 report-only correction; no discovery/runtime authority."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import zipfile
+
+BASE = Path(__file__).resolve().parent
+OLD = BASE.parent / "cooperative-retirement-discovery-control-05"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def save(name, value):
+    with (BASE / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+assert sha(OLD / "discovery-control.json") == "93f4bfcc2454eeccc7b4dcbd34c54e67aedd8538964affde7cf0fb3ad95f45f9"
+assert sha(OLD / "actual05-attempt-and-retirement.json") == "4f80a5a636d3d5be816b7365fb210d9e7d7c7cd02bb498c2985f78a0b4dff741"
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+actual05 = json.loads((OLD / "actual05-attempt-and-retirement.json").read_text())
+for name, value in actual05["raw_pins"].items():
+    assert sha(Path(name)) == value
+prior = json.loads((BASE / "predecessor.json").read_text())
+for name, value in prior["pins"].items():
+    assert sha(Path(name)) == value
+assert sha(BASE.parent / "prepare_retirement_discovery6.py") == prior["prepare_sha256"]
+unchanged = ("control.py", "supervise.py", "job.py", "nested_launch.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+             "task-policy.json", "required-release-contract.json", "test_pure_controls.py",
+             "test_private_copy.py", "test_nested_launch.py")
+for name in unchanged:
+    assert sha(BASE / name) == sha(OLD / name), name
+before = (OLD / "discovery.init.gradle").read_text()
+after = (BASE / "discovery.init.gradle").read_text()
+assert before.count("stream.fd.sync()") == 1
+assert after == before.replace("stream.fd.sync()", "stream.getFD().sync()")
+assert re.findall(r"\.(?:fd|FD|uri|URI|url|URL)\b(?!\s*\()", before) == [".fd"]
+assert not re.search(r"\.(?:fd|FD|uri|URI|url|URL)\b(?!\s*\()", after)
+plan = json.loads((OLD / "plan.json").read_text())
+plan["gradle_argv"][plan["gradle_argv"].index(str(OLD / "discovery.init.gradle"))] = str(BASE / "discovery.init.gradle")
+plan["gradle_argv"].insert(plan["gradle_argv"].index("--no-build-cache") + 1, "--no-problems-report")
+assert plan == json.loads((BASE / "plan.json").read_text())
+scope = json.loads((BASE / "scope.json").read_text())
+assert {key: value for key, value in scope.items() if key != "source06_report_correction"} == \
+       json.loads((OLD / "scope.json").read_text())
+evidence = json.loads((BASE / "gradle811-diagnostics-evidence.json").read_text())
+assert evidence["version"] == "8.11.1" and evidence["public_cli_option"] == "--no-problems-report"
+for name, value in evidence["retained_archives"].items():
+    assert sha(Path(name)) == value["sha256"]
+    with zipfile.ZipFile(name) as archive:
+        for member, metadata in value["members"].items():
+            assert hashlib.sha256(archive.read(member)).hexdigest() == metadata["sha256"]
+grammar, count, popen_count = {}, 0, 0
+for path in sorted(BASE.glob("*.py")):
+    tree = ast.parse(path.read_text())
+    grammar[path.name] = {"sha256": sha(path), "state": "PYTHON_AST_PASS"}
+    if path.name.startswith("test_"):
+        count += sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+                     for node in ast.walk(tree))
+    if path.name in ("control.py", "supervise.py", "job.py", "nested_launch.py"):
+        popen_count += sum(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and
+                           isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess" and
+                           node.func.attr == "Popen" for node in ast.walk(tree))
+assert count == 64 and popen_count == 3
+save("grammar.json", {"python": grammar, "Groovy": "SOURCE_SINGLE_PUBLIC_METHOD_REPLACEMENT_UNRUN",
+                      "CLI_flag": "STATIC_VERSIONED_SOURCE_AND_RETAINED_ARCHIVE_SUPPORTED_RUNTIME_UNRUN",
+                      "actual_Popen_sites": 3})
+log = (BASE / "pure-fixtures.log").read_text()
+assert re.search(r"Ran 64 tests in [0-9.]+s", log) and log.rstrip().endswith("OK")
+save("pure-fixtures.json", {
+    "state": "PURE_MOCK_SOURCE_CONTRACT_PASS", "tests": 64,
+    "retained58_fixture_sources_exact": True, "added_source_mock_regressions": 6,
+    "raw_log_sha256": sha(BASE / "pure-fixtures.log"),
+    "first64_log_sha256": sha(BASE / "pure-fixtures-first.log"),
+    "actual_Groovy_JVM_mount_copy_cache_budget_device_execution": "NOT_RUN",
+    "actual05_preserved": {"raw_pins": len(actual05["raw_pins"]), "tasks_pending": 60,
+                           "forbidden_pending": 6, "pending_accepted": False,
+                           "configuration_lists": "NOT_REACHED_NOT_CLOSURE"},
+})
+patch = []
+for name in ("discovery.init.gradle", "plan.json", "scope.json"):
+    patch.extend(difflib.unified_diff((OLD / name).read_text().splitlines(True),
+                                    (BASE / name).read_text().splitlines(True),
+                                    fromfile="discovery05/" + name, tofile="discovery06/" + name))
+for name in ("test_report_correction.py", "gradle811-diagnostics-evidence.json"):
+    patch.extend(difflib.unified_diff([], (BASE / name).read_text().splitlines(True),
+                                    fromfile="/dev/null", tofile="discovery06/" + name))
+with (BASE / "05-to-06.patch").open("x") as stream:
+    stream.writelines(patch)
+    stream.flush()
+    os.fsync(stream.fileno())
+rows = []
+for path in sorted(BASE.iterdir()):
+    assert path.is_file() and not path.is_symlink()
+    rows.append({"path": path.name, "sha256": sha(path), "bytes": path.stat().st_size,
+                 "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"files": rows})
+save("discovery-control.json", {
+    "state": "SOURCE_ONLY_UNRELEASED_GETFD_AND_PROVEN_REPORT_OPTION_SUCCESSOR", "mode": "discover",
+    "pins": {name: sha(BASE / name) for name in
+             ("control-manifest.json", "source-manifest.json", "cache-copy-inputs.json", "profile.json",
+              "plan.json", "scope.json", "required-release-contract.json", "pure-fixtures.json",
+              "grammar.json", "predecessor.json", "05-to-06.patch", "gradle811-diagnostics-evidence.json")},
+    "source05_control_preserved": sha(OLD / "discovery-control.json"),
+    "source05_actual_receipt_preserved": sha(OLD / "actual05-attempt-and-retirement.json"),
+    "source05_all22_original_raw_pins_preserved": True,
+    "exact_bytes_preserved": list(unchanged),
+    "source_delta": ["discovery.init.gradle:stream.fd.sync_to_stream.getFD().sync_only",
+                     "plan.json:init_path_rebase_and_single_no_problems_report_option",
+                     "scope.json:source06_note_only", "test_report_correction.py",
+                     "gradle811-diagnostics-evidence.json"],
+    "diagnostics_effect": "Only experimental HTML problems report disabled via supported CLI. Raw Gradle log and discovery JSON retained. NO output path/buildDirectory reassignment or fabricated output.",
+    "acronym_property_inspection": "Only stream.fd occurrence found in entire retained init; no fd/FD/uri/URI/url/URL property shorthand remains.",
+    "pure_mock_fixtures": 64, "release": None, "attempt_budget": None, "work_setup": None,
+    "future_discovery_executed": False, "Groovy_CLI_JVM_runtime_qualification": False,
+    "partial05_graph": "60_TASKS_6_FORBIDDEN_PENDING_UNACCEPTED_EMPTY_CONFIGURATIONS_NOT_CLOSURE",
+    "dynamic_input_closure_complete": False, "tests71": "UNRUN", "requirements50": "UNRUN",
+    "original156": "PRIOR_ACCEPTANCE_UNCHANGED", "all17owners": "UNSEALED_UNKNOWN",
+    "preserved": prior["pins"],
+})
+sys.path.insert(0, str(BASE))
+import control
+assert control.check()["state"] == "HOLD"
+assert not (BASE / "work").exists() and not list(BASE.rglob("attempt-budget.json"))
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+assert all(sha(Path(name)) == value for name, value in actual05["raw_pins"].items())
+print(json.dumps({"control": sha(BASE / "discovery-control.json"),
+                  "manifest": sha(BASE / "control-manifest.json"), "patch": sha(BASE / "05-to-06.patch"),
+                  "evidence": sha(BASE / "gradle811-diagnostics-evidence.json"),
+                  "records": len(rows), "pure_fixtures": count, "default": "HOLD",
+                  "actual_runtime": "UNRUN"}, sort_keys=True))

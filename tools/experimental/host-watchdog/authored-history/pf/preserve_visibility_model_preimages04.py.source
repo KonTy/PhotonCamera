@@ -1,0 +1,56 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import json
+import hashlib
+from pathlib import Path
+
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+H = F / "camera-source11-composition-source04"
+D = H / "model-preimages01"
+D.mkdir(mode=0o700)
+records = []
+for index, path in enumerate((H / "stage/parent_visibility_protocol.py",
+                              F / "source11-parent-visibility-selected-models04.py",
+                              H / "models-parent-visibility-01.json")):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        assert key(before) == key(os.fstat(fd)) == key(path.stat()) and before.st_nlink == 1
+    finally:
+        os.close(fd)
+    target = D / f"{index:02d}-{path.name}.retained"
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            size = os.write(fd, raw[offset:])
+            assert size > 0
+            offset += size
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    records.append({"source_snapshot": str(path), "archive": str(target),
+                    "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                    "historical_source_stat": list(key(before))})
+value = {"state": "FIRST128_SELECTED_MODEL_PASS_AND_EXACT_SOURCE_RETAINED",
+         "reason": "Strengthen visible-mode duplicate raw parent status equality and synthetic nested fixture attribution before sealing; no frozen Source03 change or failed result requalification",
+         "records": records}
+target = D / "record01.json"
+fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+try:
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    assert os.write(fd, raw) == len(raw)
+    os.fsync(fd)
+finally:
+    os.close(fd)
+os.chmod(__file__, 0o400)
+print(json.dumps(value, indent=2))

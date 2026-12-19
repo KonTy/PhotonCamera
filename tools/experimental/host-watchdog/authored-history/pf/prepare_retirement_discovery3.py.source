@@ -1,0 +1,30 @@
+"""Prepare private SOURCE successor only; no copy of execution inputs or caches."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-discovery-control-02"
+NEW = F / "cooperative-retirement-discovery-control-03"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+assert sha(OLD / "discovery-control.json") == "06c1a11c5afc69f5c9da1accd1949cf1cdae50af44e92cd34076d041fced16a4"
+assert not NEW.exists()
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+NEW.mkdir(mode=0o700)
+for name in ("control.py", "supervise.py", "job.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+             "plan.json", "task-policy.json", "scope.json", "required-release-contract.json",
+             "discovery.init.gradle", "test_pure_controls.py"):
+    shutil.copy2(OLD / name, NEW / name)
+prior = json.loads((OLD / "predecessor.json").read_text())
+with (NEW / "predecessor.json").open("x") as stream:
+    json.dump({"pins": {**prior["pins"], str(OLD / "discovery-control.json"): sha(OLD / "discovery-control.json"),
+                        str(OLD / "control-manifest.json"): sha(OLD / "control-manifest.json")},
+               "prepare_sha256": sha(Path(__file__)),
+               "state": "SOURCE_ONLY_PRIVATE_COPY_ADVICE_NO_SETUP_OR_RELEASE"}, stream, indent=2)
+    stream.write("\n")

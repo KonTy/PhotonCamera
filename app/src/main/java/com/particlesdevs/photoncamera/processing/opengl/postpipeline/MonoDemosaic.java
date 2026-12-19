@@ -8,10 +8,14 @@ import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
 
 public class MonoDemosaic extends Node {
     public MonoDemosaic() {
-        super(R.raw.monochrome, "Monochrome");
+        super("demosaic/monochrome", "Monochrome");
     }
 
     @Override
+    public int halo() {
+        return 2; // near-pointwise mono path; harness-proven
+    }
+
     public void Run() {
         PostPipeline postPipeline = (PostPipeline) (basePipeline);
         GLTexture glTexture;

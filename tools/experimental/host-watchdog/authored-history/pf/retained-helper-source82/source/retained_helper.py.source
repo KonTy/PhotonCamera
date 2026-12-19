@@ -1,0 +1,284 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+from dataclasses import dataclass
+from typing import Protocol
+from .persistent_reference import (
+    ConnectionIdentity, ManagerReference, PersistentUserBus, TransportPermit,
+    exact_positive, exact_text, new_unit_name, require,
+)
+
+
+@dataclass(frozen=True)
+class Config:
+    new_unit: str
+    payload_argv: tuple[str, ...]
+    payload_input_sha256: str
+    output_descriptor_sha256: str
+    future_execution_grant_sha256: str
+    transport_permit: TransportPermit | None
+
+
+@dataclass(frozen=True)
+class UnitSnapshot:
+    unit: str
+    path: str
+    connection: ConnectionIdentity
+    manager_owner: str
+    invocation_id: bytes
+    main_pid: int
+    active: str
+    sub: str
+    control_group: str
+    memory_max: int
+    swap_max: int
+    tasks_max: int
+    allowed_cpus: tuple[int, ...]
+    nice: int
+    runtime_max_us: int
+    delegated: bool
+    unit_result: str
+    exec_main_code: int
+    exec_main_status: int
+
+
+@dataclass(frozen=True)
+class WorkerIdentity:
+    pid: int
+    start_ticks: int
+    boot_uuid: str
+    unit: str
+    invocation_id: bytes
+    control_group: str
+    effective_memory_max: int
+    effective_swap_max: int
+    effective_tasks_max: int
+    effective_cpus: tuple[int, ...]
+    affinity: tuple[int, ...]
+    nice: int
+    self_as: tuple[int, int]
+    file_limit: tuple[int, int]
+    core_limit: tuple[int, int]
+    isolated: int
+    no_site: int
+
+
+@dataclass(frozen=True)
+class ActualOutcomes:
+    payload_exit: int
+    controller_exit: int
+    payload_stdout_sha256: str
+    payload_stderr_sha256: str
+
+
+class OriginalBudget(Protocol):
+    """Future-qualified one original helper deadline; no reset/extension."""
+
+    def remaining_ms(self) -> int: ...
+
+
+class OwnedPreworkGate(Protocol):
+    """Future-qualified unique worker held without running its payload."""
+
+    def identity(self) -> WorkerIdentity: ...
+    def release_payload(self, config: Config) -> None: ...
+    def await_actual_outcomes(self, budget: OriginalBudget) -> ActualOutcomes: ...
+    def abort_before_release(self) -> None: ...
+    def close_owned(self) -> None: ...
+
+
+class Providers(Protocol):
+    def verify_future_execution_grant(self, config: Config) -> None: ...
+    def open_exclusive_user_bus(self, permit: TransportPermit) -> PersistentUserBus: ...
+    def require_exact_new_unit_absent(self, manager: ManagerReference, unit: str, timeout_ms: int) -> None: ...
+    def start_new_held_worker(self, manager: ManagerReference, config: Config,
+                              budget: OriginalBudget) -> OwnedPreworkGate: ...
+    def snapshot_exact_unit(self, manager: ManagerReference, unit: str, timeout_ms: int) -> UnitSnapshot: ...
+    def await_terminal_snapshot(self, manager: ManagerReference, before: UnitSnapshot,
+                                budget: OriginalBudget) -> UnitSnapshot: ...
+
+
+class DurableSink(Protocol):
+    def record_retirement_before_reference_release(self, before: UnitSnapshot, after: UnitSnapshot,
+                                                   worker: WorkerIdentity, outcomes: ActualOutcomes) -> None: ...
+    def record_final_outcome(self, report: "Report") -> None: ...
+
+
+@dataclass(frozen=True)
+class Failure:
+    phase: str
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True)
+class Report:
+    outcomes: ActualOutcomes | None
+    retirement: UnitSnapshot | None
+    retirement_capture_committed: bool
+    primary: Failure | None
+    secondary: tuple[Failure, ...]
+    reference_pending: bool
+    owned_connection_close_attempted: bool
+    payload_release_attempted: bool
+    observer_result: str
+
+
+def bounded_failure(phase: str, error: Exception) -> Failure:
+    return Failure(phase, type(error).__name__[:80], str(error)[:512])
+
+
+def timeout(budget: OriginalBudget) -> int:
+    remaining = budget.remaining_ms()
+    require(type(remaining) is int and remaining > 0, "original helper deadline expired or malformed")
+    return min(remaining, 5000)
+
+
+def digest(value: object) -> bool:
+    return type(value) is str and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def check_config(config: Config) -> None:
+    require(type(config) is Config and config.transport_permit is not None,
+            "future installed transport/RefUnit/lifetime qualification is UNISSUED")
+    require(type(config.transport_permit) is TransportPermit, "exact qualified transport permit required")
+    require(new_unit_name(config.new_unit), "exact new owned unit name required before any provider operation")
+    require(digest(config.future_execution_grant_sha256) and digest(config.payload_input_sha256) and
+            digest(config.output_descriptor_sha256), "future exact execution/input/output pins required")
+    require(type(config.payload_argv) is tuple and 0 < len(config.payload_argv) <= 64 and
+            all(exact_text(arg, 4096) for arg in config.payload_argv), "bounded exact inert payload argv required")
+
+
+def check_snapshot(manager: ManagerReference, config: Config, snapshot: UnitSnapshot,
+                   budget: OriginalBudget) -> None:
+    require(type(snapshot) is UnitSnapshot, "exact typed unit snapshot required")
+    manager.check_connection()
+    require(snapshot.unit == config.new_unit and snapshot.connection == manager.permit.expected_connection and
+            snapshot.manager_owner == manager.manager_owner, "foreign unit/connection/manager snapshot")
+    require(type(snapshot.invocation_id) is bytes and len(snapshot.invocation_id) == 16 and
+            snapshot.invocation_id != bytes(16), "nonempty exact InvocationID required")
+    require(snapshot.path == manager.get_unit(config.new_unit, timeout(budget)), "snapshot/GetUnit path mismatch")
+
+
+def check_prework(manager: ManagerReference, config: Config, before: UnitSnapshot,
+                  worker: WorkerIdentity) -> None:
+    require(type(worker) is WorkerIdentity, "exact held-worker identity required")
+    require(before.active == "active" and before.sub == "running" and exact_positive(before.main_pid),
+            "payload gate requires actual running controller, not retired sentinel")
+    require(exact_positive(worker.pid) and worker.pid == before.main_pid and exact_positive(worker.start_ticks) and
+            worker.boot_uuid == manager.permit.expected_connection.boot_uuid and
+            worker.unit == before.unit and worker.invocation_id == before.invocation_id and
+            worker.control_group == before.control_group and exact_text(worker.control_group, 512),
+            "held worker PID/start/boot/unit/invocation/cgroup mismatch")
+    require(type(before.delegated) is bool and before.delegated, "owned delegated unit required")
+    require(all(type(x) is int for x in (before.memory_max, before.swap_max, before.tasks_max,
+                                       before.nice, before.runtime_max_us, worker.effective_memory_max,
+                                       worker.effective_swap_max, worker.effective_tasks_max, worker.nice)),
+            "exact current integer cap values required")
+    require(before.memory_max == worker.effective_memory_max == 536870912 and
+            before.swap_max == worker.effective_swap_max == 0 and
+            before.tasks_max == worker.effective_tasks_max == 32 and
+            before.allowed_cpus == worker.effective_cpus == worker.affinity == (0, 1) and
+            all(type(cpu) is int for cpu in before.allowed_cpus + worker.effective_cpus + worker.affinity) and
+            before.nice == worker.nice == 19 and before.runtime_max_us == 60000000,
+            "effective512MiB/swap0/tasks32/CPU01/nice19/RuntimeMax60 required")
+    require(type(worker.self_as) is tuple and type(worker.file_limit) is tuple and type(worker.core_limit) is tuple and
+            all(type(limit) is int for limit in worker.self_as + worker.file_limit + worker.core_limit) and
+            worker.self_as == (536870912, 536870912) and worker.file_limit == (16777216, 16777216) and
+            worker.core_limit == (0, 0) and type(worker.isolated) is int and type(worker.no_site) is int and
+            worker.isolated == worker.no_site == 1, "isolated self AS/file/core limits required")
+
+
+def run_retained_helper(config: Config, providers: Providers, budget: OriginalBudget,
+                        sink: DurableSink) -> Report:
+    manager: ManagerReference | None = None
+    bus: PersistentUserBus | None = None
+    gate: OwnedPreworkGate | None = None
+    outcomes: ActualOutcomes | None = None
+    retirement: UnitSnapshot | None = None
+    primary: Failure | None = None
+    secondary: list[Failure] = []
+    release_attempted = False
+    capture_committed = False
+    connection_close_attempted = False
+    phase = "qualification"
+    try:
+        check_config(config)
+        providers.verify_future_execution_grant(config)
+        permit = config.transport_permit
+        require(permit is not None, "transport permit absent")
+        phase = "open_owned_persistent_connection"
+        bus = providers.open_exclusive_user_bus(permit)
+        manager = ManagerReference(bus, permit)
+        manager.check_connection()
+        phase = "unique_unit_preflight"
+        providers.require_exact_new_unit_absent(manager, config.new_unit, timeout(budget))
+        phase = "launch_held_controller"
+        gate = providers.start_new_held_worker(manager, config, budget)
+        before = providers.snapshot_exact_unit(manager, config.new_unit, timeout(budget))
+        check_snapshot(manager, config, before, budget)
+        worker = gate.identity()
+        check_prework(manager, config, before, worker)
+        phase = "acquire_persistent_reference_before_payload"
+        manager.acquire(config.new_unit, before.path, lambda: timeout(budget))
+        phase = "post_reference_prework_bookend"
+        second = providers.snapshot_exact_unit(manager, config.new_unit, timeout(budget))
+        check_snapshot(manager, config, second, budget)
+        require(second == before and gate.identity() == worker, "prework bookend identity/caps changed")
+        manager.require_held(config.new_unit, before.path)
+        timeout(budget)
+        phase = "release_payload"
+        release_attempted = True
+        gate.release_payload(config)
+        phase = "actual_payload_and_controller_outcomes"
+        outcomes = gate.await_actual_outcomes(budget)
+        require(type(outcomes) is ActualOutcomes and type(outcomes.payload_exit) is int and
+                type(outcomes.controller_exit) is int and digest(outcomes.payload_stdout_sha256) and
+                digest(outcomes.payload_stderr_sha256), "actual distinct bounded outcomes required")
+        phase = "terminal_unit_observation"
+        after = providers.await_terminal_snapshot(manager, before, budget)
+        check_snapshot(manager, config, after, budget)
+        manager.require_held(config.new_unit, before.path)
+        require(after.invocation_id == before.invocation_id and after.path == before.path and
+                after.active == "inactive" and after.sub == "dead" and type(after.main_pid) is int and
+                after.main_pid == 0, "actual inactive/dead MainPID0 SAME InvocationID required")
+        require(exact_text(after.unit_result, 128) and type(after.exec_main_code) is int and
+                type(after.exec_main_status) is int, "distinct actual unit result fields required")
+        phase = "durable_retirement_capture_while_reference_held"
+        sink.record_retirement_before_reference_release(before, after, worker, outcomes)
+        retirement = after
+        capture_committed = True
+    except Exception as error:
+        primary = bounded_failure(phase, error)
+    finally:
+        if gate is not None:
+            if not release_attempted:
+                try:
+                    gate.abort_before_release()
+                except Exception as error:
+                    secondary.append(bounded_failure("abort_own_unreleased_gate", error))
+            try:
+                gate.close_owned()
+            except Exception as error:
+                secondary.append(bounded_failure("close_own_gate", error))
+        if manager is not None and manager.reference_acquired:
+            try:
+                manager.release_owned(timeout(budget))
+            except Exception as error:
+                secondary.append(bounded_failure("release_own_reference_once", error))
+        if bus is not None:
+            connection_close_attempted = True
+            try:
+                if manager is not None:
+                    manager.close_owned()
+                else:
+                    bus.close_owned()
+            except Exception as error:
+                secondary.append(bounded_failure("close_own_connection_once", error))
+    pending = (manager.reference_pending or manager.reference_acquired) if manager is not None else False
+    report = Report(outcomes, retirement, capture_committed, primary, tuple(secondary), pending,
+                    connection_close_attempted, release_attempted,
+                    "CAPTURED" if capture_committed and primary is None and not secondary else "REFUSED_OR_FAILED")
+    sink.record_final_outcome(report)
+    return report

@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "kind": "camera-lens-switch-crash-fix",
+  "incident": {
+    "source": "read-only OPPO logcat and native tombstones",
+    "timestampWindow": "2026-11-22T14:43:48-08:00/2026-11-22T14:45:37-08:00",
+    "installedCandidate": 27330,
+    "installedApkSha256": "3a308a0e130e784780ce4d19c0c4ba3d3e11043d6278a0f4007a4702d473fbb5",
+    "requestedSwitch": {
+      "labelFrom": "0.6x",
+      "physicalCameraFrom": "3",
+      "labelTo": "1x",
+      "physicalCameraTo": "2"
+    },
+    "providerFailures": 4,
+    "providerExecutable": "/vendor/bin/hw/vendor.qti.camera.provider-service_64",
+    "providerSignal": "SIGSEGV/SEGV_MAPERR null dereference",
+    "providerLibrary": "/odm/lib64/libOplusPDCore.so",
+    "providerSymbol": "camPDInit",
+    "appFailure": {
+      "pid": 5878,
+      "thread": "CameraBackground",
+      "exception": "java.util.ConcurrentModificationException",
+      "sourceStack": [
+        "com.particlesdevs.photoncamera.control.Gyro.getYaw/circularMeanYaw",
+        "com.particlesdevs.photoncamera.capture.CaptureController.currentPanoramaMotion",
+        "com.particlesdevs.photoncamera.capture.CaptureController.advancePanoramaCapture"
+      ]
+    }
+  },
+  "fix": {
+    "gyro": "Rotation-vector callbacks publish one immutable yaw/pitch/roll/timestamp snapshot after synchronized queue updates; Panorama consumes one atomic snapshot.",
+    "providerRoute": "Exact OPPO fingerprint plus physical camera2 (including composite/ISZ/member aliases) is rejected before CameraManager.openCamera; cold opens redirect to physical camera3/0.6x. A process-discovered provider failure remains latched separately.",
+    "panoramaOwnership": "Lens changes are rejected while Panorama capture/render owns the camera, and queued guidance callbacks are rejected after open-token teardown.",
+    "sourceFiles": [
+      "app/src/main/java/com/particlesdevs/photoncamera/control/Gyro.java",
+      "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraProviderRouteGuard.java",
+      "app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java",
+      "app/src/main/res/values/strings.xml"
+    ],
+    "testFiles": [
+      "app/src/test/java/com/particlesdevs/photoncamera/control/GyroOrientationTest.java",
+      "app/src/test/java/com/particlesdevs/photoncamera/capture/CameraProviderRouteGuardTest.java",
+      "app/src/test/java/com/particlesdevs/photoncamera/capture/PreviewAutoFocusTest.java"
+    ]
+  },
+  "build": {
+    "candidate": 27331,
+    "nextCounter": 27332,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727331-release.apk",
+    "apkSha256": "87d2a856dcde3e04257bef618b09f4397b8f6487f00d5fb0d71d2547c33cf9f8",
+    "apkSizeBytes": 72918645,
+    "package": "com.particlesdevs.photoncamera",
+    "sourceAnchor": "5f715d90ec73956c2abefcc2f20e6e0f9a97819d",
+    "trackedApkInputSha256": "742d9e27f64ac8b2af11995ff214388235bf053cccffe740fb06965ed627c7d4",
+    "trackedApkInputPaths": 103,
+    "untrackedApkInputSha256": "44fc9a4979a66b32e81d9ab5284dd265a5851d7fa30ed8fa1180a34c73fb5d55",
+    "untrackedApkInputPaths": 378,
+    "certificateSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "signatureSchemes": {
+      "v1": false,
+      "v2": true
+    },
+    "nativeLibraries": 17,
+    "nativeMemberManifestSha256": "dbfed1aae9f392d28cd1ddc41de7406fb8d90f5431f621c68bba59ac51924b70",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a"
+    ],
+    "zipIntegrity": true,
+    "zipalign": true
+  },
+  "tests": {
+    "focusedCommand": "./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest --tests ...",
+    "focused": {
+      "testsPerVariant": 71,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "selectors": [
+        "CameraProviderRouteGuardTest",
+        "PreviewAutoFocusTest",
+        "LensSwitchSchedulerTest",
+        "StartupOpenLifecycleTest",
+        "GyroOrientationTest",
+        "AuxButtonsSelectionGuardTest",
+        "PanoramaCaptureSessionTest"
+      ]
+    },
+    "full": {
+      "debug": {
+        "tests": 1401,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 16
+      },
+      "release": {
+        "tests": 1401,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 16
+      }
+    },
+    "releaseAssemble": "BUILD_SUCCESSFUL"
+  },
+  "installGate": {
+    "performed": true,
+    "method": "adb install -r -d -t",
+    "installedCandidate": 27331,
+    "previousCandidate": 27330,
+    "installedApkSha256": "87d2a856dcde3e04257bef618b09f4397b8f6487f00d5fb0d71d2547c33cf9f8",
+    "installedByteForByte": true,
+    "candidateSignerMatchesInstalled": true,
+    "uid": 10194,
+    "firstInstallTime": "2026-11-04 09:07:30",
+    "dataDirRetained": true,
+    "firstInstallTimeRetained": true,
+    "activeCameraClients": 0,
+    "preinstallThermalStatus": 0,
+    "freshOwnAppBackupPresent": false,
+    "freshOwnAppBackupAttempt": {
+      "directSettingsActivity": "DENIED_NON_EXPORTED",
+      "runAs": "DENIED_NOT_DEBUGGABLE",
+      "pgalleryRoute": "Only gallery settings; no app backup surface",
+      "cameraRoute": "NOT_USED_BECAUSE_INSTALLED_27330_CAMERA2_PROVIDER_PATH_IS_UNSAFE"
+    },
+    "independentPreinstallBackup": {
+      "path": "/home/blin/.copilot/session-state/a8f018da-272c-4a44-a8e9-7273d301d94a/files/photon-27331-preinstall-data-20261122.tar.gz",
+      "sha256": "88fa1ced70bda9f3da286524eea541ea55ce24df9a4f38e3032205eb927539ba",
+      "sizeBytes": 492954538,
+      "entries": 276,
+      "roots": [
+        "data/user/0/com.particlesdevs.photoncamera",
+        "data/user_de/0/com.particlesdevs.photoncamera"
+      ],
+      "gzipAndTarListVerified": true
+    },
+    "lastVerifiedOwnAppBackup": "PCAM_BKP_20261121_115316.json",
+    "lastVerifiedOwnAppBackupSha256": "a6ba3ed200f0e2c14846afd0ae9435de266c457f036af6d225df870e28e8d833",
+    "admissionBasis": "Independent verified data archive plus matching signer/UID/data/first-install identity; direct camera tests remained bounded."
+  },
+  "liveQualification": {
+    "coldLaunch": {
+      "pid": 8813,
+      "cameraId": "3",
+      "selectedUiLens": "0.6x",
+      "camera2Connects": 0
+    },
+    "switchAttempts": 3,
+    "switchResult": {
+      "camera1xClicks": 3,
+      "routeRefusals": 3,
+      "camera2Connects": 0,
+      "providerSigsegv": 0,
+      "photonFatalExceptions": 0,
+      "gyroConcurrentModificationExceptions": 0,
+      "pidRetained": 8813,
+      "activeCameraAfterEveryAttempt": "3",
+      "selectedUiLensAfterEveryAttempt": "0.6x"
+    },
+    "panorama": {
+      "cameraId": "3",
+      "start": true,
+      "guideReached": "1/16",
+      "stop": true,
+      "mediaPublished": false,
+      "providerSigsegv": 0,
+      "gyroConcurrentModificationExceptions": 0
+    },
+    "handback": {
+      "installedVersion": 27331,
+      "appPid": null,
+      "activeCameraClients": 0,
+      "wakefulness": "Asleep",
+      "thermalStatus": 0
+    }
+  },
+  "qualification": "PASS_HOST_PACKAGE_INSTALL_BOUNDED_LIVE_CAMERA3_SWITCH_AND_PANORAMA",
+  "notProven": [
+    "physical camera2/PDAF repair",
+    "stable 1x camera preview because that route is intentionally unavailable",
+    "moving-scene Panorama stitch quality",
+    "walk/run/hike Super Steady quality"
+  ]
+}

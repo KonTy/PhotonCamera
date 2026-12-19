@@ -1,0 +1,353 @@
+import ast
+import hashlib
+import json
+import math
+import os
+import pathlib
+import subprocess
+import time
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+ADAPTER = OUT / "run-camera-inspector261-bound-cgroup-operator.py"
+ADAPTER_SHA = "10ee6ca29771ce7b61c9bcdbd65e21b2a57ed0d9ee237ff629bd240a22843b99"
+
+
+def build_retained_reader(namespace):
+    source = (OUT / "exercise-camera-apv.py").read_bytes()
+    if hashlib.sha256(source).hexdigest() != "afa275f65d00b43a9d4c6b303db19860cdf0b2591bd0a415367a2b677127336d":
+        raise ValueError("Maintained capped reader changed")
+    reader, = [node for node in ast.parse(source).body
+               if isinstance(node, ast.FunctionDef) and node.name == "capped_output"]
+    reader.args.args.append(ast.arg(arg="retained_streams"))
+    reader.args.defaults.append(ast.Constant(None))
+    terminal, = [node for node in ast.walk(reader) if isinstance(node, ast.Return)]
+    if ast.dump(terminal.value) != ast.dump(ast.parse('bytes(captured["stdout"])', mode="eval").body):
+        raise ValueError("Maintained capped reader return changed")
+    terminal.value = ast.parse('(bytes(captured["stdout"]), bytes(captured["stderr"]))', mode="eval").body
+    guarded, = [node for node in reader.body if isinstance(node, ast.Try) and node.finalbody]
+    guarded.finalbody[:0] = ast.parse(
+        'if retained_streams is not None:\n'
+        '    retained_streams.update(stdout=bytes(captured["stdout"]), stderr=bytes(captured["stderr"]))'
+    ).body
+    exec(compile(ast.fix_missing_locations(ast.Module(body=[reader], type_ignores=[])),
+                 "<maintained-reader-with-both-stream-capture-before-retirement>", "exec"), namespace)
+    return namespace["capped_output"]
+
+
+def durable_operator_bytes(path, encoded):
+    if len(encoded) > 8 * 1024**2:
+        raise ValueError("Operator evidence exceeds the 8MiB ceiling")
+    with path.open("xb") as stream:
+        if stream.write(encoded) != len(encoded):
+            raise OSError("Incomplete operator evidence write")
+        stream.flush()
+        os.fsync(stream.fileno())
+    if path.read_bytes() != encoded:
+        raise OSError("Operator evidence readback mismatch")
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return {"bytes": len(encoded), "sha256": hashlib.sha256(encoded).hexdigest()}
+
+
+def terminal_prepare():
+    artifact, argv, ready, _ = reviewed_prepare()
+    reader = build_retained_reader(dict(
+        math=math, os=os, selectors=selectors, subprocess=subprocess, time=time))
+    for suffix in ("-operator-normal.stdout", "-operator-normal.stderr",
+                   "-operator-post.stdout", "-operator-post.stderr", "-operator-candidate.json"):
+        if os.path.lexists(OUT / (LABEL + suffix)):
+            raise ValueError("External operator evidence already exists: " + suffix)
+    return artifact, argv, ready, reader
+
+
+def terminal_execute(prepared, admission):
+    artifact, normal_argv, ready, reader = prepared
+    phases, failures, acquired, audit_readers = [], [], {}, []
+    original = deadline = None
+
+    def failure(role, error):
+        failures.append({"role": role, "type": type(error).__name__, "message": str(error)})
+
+    def remaining(limit=5):
+        if deadline is None:
+            raise ValueError("Validated original anchor unavailable; no replacement clock")
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("Original complete-operator deadline expired")
+        return min(limit, left)
+
+    def acquire(name, decode=True):
+        key = (name, decode)
+        if key not in acquired:
+            try:
+                path = OUT / name
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > 8 * 1024**2:
+                    raise ValueError("Required evidence is not a bounded regular file")
+                data = path.read_bytes()
+                if len(data) > 8 * 1024**2:
+                    raise ValueError("Evidence grew beyond ceiling")
+                value = json.loads(data) if decode else None
+                if decode and not isinstance(value, dict):
+                    raise ValueError("Required evidence is not a JSON object")
+                acquired[key] = (data, value)
+            except (OSError, ValueError) as error:
+                failure("acquire:" + name, error)
+                acquired[key] = (None, None)
+        return acquired[key]
+
+    def phase(argv, timeout, role):
+        observations, retained = [], {}
+        started = time.monotonic()
+        errors, stream_records = [], {}
+        try:
+            returned = reader(argv, timeout, 8 * 1024**2, observations, retained)
+            if returned != (retained.get("stdout"), retained.get("stderr")):
+                raise ValueError("Reader return differs from retained actual streams")
+        except Exception as error:
+            errors.append({"type": type(error).__name__, "message": str(error)})
+        returned_at = time.monotonic()
+        for name in ("stdout", "stderr"):
+            data = retained.get(name)
+            if data is None:
+                errors.append({"type": "MissingRetainedStream", "message": name})
+                continue
+            try:
+                path = OUT / (LABEL + "-operator-" + role + "." + name)
+                stream_records[name] = dict(path=path.name, **durable_operator_bytes(path, data))
+            except (OSError, ValueError) as error:
+                errors.append({"type": type(error).__name__, "message": str(error), "stream": name})
+        observed = observations[0] if len(observations) == 1 else None
+        if observed is None:
+            errors.append({"type": "ReaderCount", "message": str(len(observations))})
+        result = {
+            "role": role, "argv": argv, "launchedMonotonic": started, "returnedMonotonic": returned_at,
+            "actualExit": observed.get("returncode") if observed else None,
+            "observations": observations, "streams": stream_records, "failures": errors,
+        }
+        phases.append(result)
+        return result
+
+    def audit_command(argv, cwd=None):
+        if cwd is not None and pathlib.Path(cwd) != ROOT:
+            raise ValueError("Read-only audit cwd differs from the canonical repository")
+        retained, observations = {}, []
+        record = {"argv": argv, "observations": observations}
+        audit_readers.append(record)
+        try:
+            stdout, stderr = reader(argv, remaining(), 1024**2, observations, retained)
+            if stderr:
+                raise ValueError("Read-only audit emitted stderr")
+            return stdout.decode("utf-8", "strict")
+        finally:
+            record["retainedStreams"] = {
+                name: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                       "text": data.decode("utf-8", "replace")}
+                for name, data in retained.items()
+            }
+
+    def check_phase(item):
+        observations = item["observations"]
+        if len(observations) != 1:
+            raise ValueError("Exactly one actual outer reader required")
+        observed = observations[0]
+        if (type(observed.get("pid")) is not int or observed["pid"] <= 0
+                or not observed.get("reaped") or not observed.get("pipesClosed")
+                or observed.get("terminateSent") or observed.get("killSent")
+                or pathlib.Path("/proc", str(observed["pid"])).exists()
+                or set(item["streams"]) != {"stdout", "stderr"}
+                or item["streams"]["stderr"]["bytes"] != 0
+                or item["failures"]):
+            raise ValueError("Outer reader, actual streams, or retirement failed")
+        size = sum(record["bytes"] for record in item["streams"].values())
+        if size != observed["retainedBytes"] or size != observed["acquiredBytes"]:
+            raise ValueError("Outer reader acquisition/retention mismatch")
+
+    print(json.dumps({"actualNormalOwnerStartRequested": True, "artifactSha256": ARTIFACT_SHA,
+                      "freshAdmission": admission}), flush=True)
+    normal = phase(normal_argv, 230, "normal")
+    _, anchor_record = acquire(LABEL + "-original-anchor.json")
+    owner_bytes, owner = acquire(LABEL + "-owner-handback.json")
+    owner_valid = False
+    try:
+        if anchor_record is None:
+            raise ValueError("Actual original-anchor receipt unavailable")
+        anchor = anchor_record["originalWindowStartMonotonic"]
+        if type(anchor) not in (int, float) or not math.isfinite(anchor) or anchor <= 0:
+            raise ValueError("Actual original-anchor clock malformed")
+        expected = {
+            "originalWindowStartMonotonic": anchor, "fullDriverAndExistingStrictCliReadyBeforeAnchor": True,
+            "artifactSha256": ARTIFACT_SHA, "completeOuterDriverSha256": artifact["completeOuterDriverSha256"],
+            "entrypointSha256": artifact["entrypointSha256"],
+        }
+        if (anchor_record != expected
+                or anchor_record["fullDriverAndExistingStrictCliReadyBeforeAnchor"] is not True):
+            raise ValueError("Actual original-anchor binding mismatch")
+        original, deadline = anchor, anchor + 240
+        if (owner is None or type(owner["originalWindowStartMonotonic"]) not in (int, float)
+                or owner["originalWindowStartMonotonic"] != original
+                or owner["artifactSha256"] != ARTIFACT_SHA or owner["ownerProgramSha256"] != OWNER_SHA
+                or owner["actualOwnerArgv"] != normal_argv[2:]
+                or type(owner["ownerPid"]) is not int or owner["ownerPid"] <= 0
+                or len(normal["observations"]) != 1
+                or owner["ownerPid"] != normal["observations"][0].get("pid")
+                or normal["observations"][0].get("reaped") is not True
+                or pathlib.Path("/proc", str(owner["ownerPid"])).exists()
+                or type(owner["candidateCompleteInspectionQualified"]) is not bool):
+            raise ValueError("Original owner receipt schema or same-original binding mismatch")
+        owner_valid = True
+    except (KeyError, TypeError, ValueError) as error:
+        failure("originalBinding", error)
+    post = None
+    if owner_valid and type(normal["actualExit"]) is int and normal["actualExit"] in (0, 1):
+        try:
+            timeout = remaining(240)
+        except (ValueError, TimeoutError) as error:
+            failure("postOwnerDeadline", error)
+        else:
+            post = phase(normal_argv + [
+                "--post-owner-exit", str(normal["actualExit"]),
+                "--owner-handback-sha256", hashlib.sha256(owner_bytes).hexdigest(),
+            ], timeout, "post")
+    else:
+        failure("postOwnerEligibility", ValueError("Original owner binding or supported actual exit unavailable"))
+    _, post_record = acquire(LABEL + "-post-return.json")
+    _, strict = acquire(STEM + "-handback.json")
+    _, driver = acquire(LABEL + "-independent-handback.json")
+    _, raw = acquire(STEM + ".json")
+    inner_stdout, _ = acquire(LABEL + "-full-driver.stdout", False)
+    inner_stderr, _ = acquire(LABEL + "-full-driver.stderr", False)
+    observed = None
+    if isinstance(owner, dict) and isinstance(owner.get("driverObservations"), list) and len(owner["driverObservations"]) == 1:
+        observed = owner["driverObservations"][0]
+    ready.update(post=False, anchor=original, remaining=remaining, command=audit_command,
+                 stdout=inner_stdout, stderr=inner_stderr)
+    try:
+        checks, errors = ready["common_checks"](raw, observed, driver)
+        failures.extend(dict(role="common:" + error["check"], **error) for error in errors)
+    except Exception as error:
+        checks = {}
+        failure("commonAcquisition", error)
+    for item in phases:
+        try:
+            check_phase(item)
+        except (KeyError, TypeError, ValueError) as error:
+            failure("phase:" + item["role"], error)
+    for record in audit_readers:
+        try:
+            if len(record["observations"]) != 1:
+                raise ValueError("Read-only audit reader unavailable")
+            observed = record["observations"][0]
+            if (not observed["reaped"] or not observed["pipesClosed"]
+                    or pathlib.Path("/proc", str(observed["pid"])).exists()):
+                raise ValueError("Read-only audit reader remains active")
+        except (KeyError, TypeError, ValueError) as error:
+            failure("auditReaderRetirement", error)
+    links = None
+    try:
+        links = set(ready["validate_driver_evidence"](driver["evidenceSha256"]))
+    except (KeyError, TypeError, ValueError) as error:
+        failure("driverEvidenceClosure", error)
+    names = ready["expected_evidence"](False, links, True)
+    names.update((LABEL + "-post-return.json", STEM + "-handback.json",
+                  artifact["frozenInputs"]["plan"]["completeInspection"]["output"]))
+    evidence = {}
+    for name in sorted(names):
+        try:
+            remaining()
+            path = OUT / name
+            evidence[name] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+            remaining()
+            for decode in (True, False):
+                captured = acquired.get((name, decode), (None, None))[0]
+                if captured is not None and evidence[name] != {
+                        "bytes": len(captured), "sha256": hashlib.sha256(captured).hexdigest()}:
+                    raise ValueError("Evidence changed after acquisition")
+        except (OSError, ValueError, TimeoutError) as error:
+            failure("evidence:" + name, error)
+    candidate = False
+    try:
+        remaining()
+        candidate = (
+            not failures and owner_valid and post is not None
+            and normal["actualExit"] == post["actualExit"] == owner["actualDriverExit"]
+            == driver["actualCallerExitCode"] == driver["ordinaryVerifierExit"] == 0
+            and strict["qualified"] is True and owner["candidateCompleteInspectionQualified"] is True
+            and post_record["originalWindowStartMonotonic"] == original
+            and post_record["candidateCompleteInspectionQualified"] is True
+            and post_record["postReturnPreservationAuditQualified"] is True
+        )
+        if not candidate and not failures:
+            failure("positiveOriginalGate", ValueError("Actual original caller/driver/owner/strict/post gates did not all pass"))
+    except (KeyError, TypeError, ValueError, TimeoutError) as error:
+        failure("positiveOriginalGate", error)
+    result = {
+        "actualCompleteInspection261OperatorResult": False,
+        "candidateCompleteInspection261OperatorResult": bool(candidate),
+        "pendingActualOperatorExitAndFinalDeadlineAndIndependentDisposition": True,
+        "originalWindowStartMonotonic": original, "originalDeadlineMonotonic": deadline,
+        "actualOwnerReturnMonotonic": normal["returnedMonotonic"],
+        "actualPostAuditReturnMonotonic": post["returnedMonotonic"] if post else None,
+        "phases": phases, "commonChecks": checks, "failures": failures,
+        "readOnlyAuditReaders": audit_readers, "availableEvidence": evidence,
+        "noReanchorRetryPromotionPhoneOrFunctionalAcceptance": True,
+    }
+    handback = None
+    try:
+        handback = durable_operator_bytes(OUT / (LABEL + "-operator-candidate.json"),
+                                         (json.dumps(result, indent=2, sort_keys=True) + "\n").encode())
+    except (OSError, ValueError) as error:
+        failure("operatorPersistence", error)
+        candidate = False
+    completed = time.monotonic()
+    if deadline is not None and completed >= deadline:
+        failure("operatorDeadlineAfterPersistence", TimeoutError("Original deadline expired before terminal handback completed"))
+    qualified = bool(candidate and not failures and deadline is not None and completed < deadline)
+    print(json.dumps({
+        "actualCompleteInspection261OperatorResult": qualified,
+        "originalWindowStartMonotonic": original, "originalDeadlineMonotonic": deadline,
+        "actualOwnerReturnMonotonic": normal["returnedMonotonic"],
+        "actualPostAuditReturnMonotonic": post["returnedMonotonic"] if post else None,
+        "operatorCompletedElapsedSeconds": completed - original if original is not None else None,
+        "durableCandidateHandback": handback, "failures": failures,
+        "pendingIndependentActualOperatorExitAndDisposition": True,
+    }), flush=True)
+    if qualified and time.monotonic() >= deadline:
+        print(json.dumps({"actualCompleteInspection261OperatorResult": False,
+                          "failure": "Original deadline expired during terminal publication"}), flush=True)
+        return 1
+    return 0 if qualified else 1
+
+
+def build_terminal_operator_tree():
+    source = ADAPTER.read_bytes()
+    if hashlib.sha256(source).hexdigest() != ADAPTER_SHA:
+        raise ValueError("Historical blocked cgroup adapter changed")
+    namespace = {"__file__": str(ADAPTER), "__name__": "__historical_adapter_definitions_only__"}
+    tree = ast.parse(source)
+    exec(compile(ast.Module(body=tree.body[:-1], type_ignores=[]), "<pinned-cgroup-adapter-only>", "exec"), namespace)
+    tree = namespace["build_operator_tree"]()
+    helpers = ast.parse(pathlib.Path(__file__).read_bytes())
+    replacements = {node.name: node for node in helpers.body if isinstance(node, ast.FunctionDef)}
+    for index, node in enumerate(tree.body):
+        if isinstance(node, ast.FunctionDef) and node.name == "prepare":
+            node.name = "reviewed_prepare"
+            tree.body.insert(index + 1, replacements["terminal_prepare"])
+            tree.body[index + 1].name = "prepare"
+            break
+    for index, node in enumerate(tree.body):
+        if isinstance(node, ast.FunctionDef) and node.name == "execute":
+            tree.body[index] = replacements["terminal_execute"]
+            tree.body[index].name = "execute"
+            break
+    else:
+        raise ValueError("Historical external execute missing")
+    return ast.fix_missing_locations(tree), namespace["expected_cgroup"]
+
+
+if __name__ == "__main__":
+    tree, expected_cgroup = build_terminal_operator_tree()
+    exec(compile(tree, "<complete-operator-with-retained-streams-and-durable-terminal-deadline>", "exec"), globals())

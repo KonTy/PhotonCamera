@@ -1,0 +1,399 @@
+{
+  "schema": 1,
+  "kind": "guarded-camera3-camera5-return-lock-fix-physical",
+  "status": "PASSED_GUARDED_CAMERA3_CAMERA5_RETURN",
+  "build": {
+    "candidate": 27355,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727355-release.apk",
+    "sizeBytes": 72935041,
+    "sha256": "552196c3341feea6931aa842855f7c83c7bef948ad36cc43473f19ed9a1bca02",
+    "signerSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a"
+    ],
+    "nativeMembers": 17,
+    "tests": {
+      "debug": 1426,
+      "release": 1426,
+      "failuresPerVariant": 0,
+      "errorsPerVariant": 0,
+      "skippedPerVariant": 16
+    }
+  },
+  "oldAnr": {
+    "build": 27354,
+    "pid": 17388,
+    "traceTime": "2026-11-23T04:26:24-08:00",
+    "reason": "Input dispatching timed out",
+    "main": "held controller mVideoLock 0x0bbffcd1 while waiting for MainRenderer 0x0d533ff8",
+    "glThread": "held MainRenderer 0x0d533ff8 while waiting for controller mVideoLock 0x0bbffcd1",
+    "cameraBackground": "waiting for controller mVideoLock 0x0bbffcd1",
+    "handlerThreadJoinPresent": false,
+    "classification": "PROVEN_MAIN_RENDERER_CONTROLLER_LOCK_INVERSION"
+  },
+  "sourceFix": {
+    "firstFrameDispatch": "MainRenderer now snapshots a generation/identity-bound Runnable and executes it after leaving its monitor",
+    "listenerReplacement": "GLPreview clear uses expected-listener identity and stale generation events cannot clear or notify replacement listeners",
+    "callbackRetirement": "ordinary Camera2 handlers are detached with quitSafely and no join waiter; existing RAW and bounded diagnostic drain paths are retained"
+  },
+  "install": {
+    "method": "adb install -r -d -t",
+    "result": "Success",
+    "installedCandidate": 27355,
+    "installedApkSha256": "552196c3341feea6931aa842855f7c83c7bef948ad36cc43473f19ed9a1bca02",
+    "uid": 10194,
+    "firstInstallTime": "2026-11-04 09:07:30",
+    "firstInstallRetained": true,
+    "signerRetained": true,
+    "dataDirectoryRetained": true,
+    "recoveryReceipt": {
+      "kind": "RETAINED_SETTINGS_EXPORT_NOT_FRESH_ADMISSION_SNAPSHOT",
+      "path": "photon-27355-preinstall/PCAM_BKP_20261122_27337_PREINSTALL.json",
+      "sha256": "813e78f0a16311e1e0962152a08d0b8d52d4fadf85f8927f003d0f0b243b0937",
+      "exportMetadataTimestampMs": 1795417426509,
+      "exportedAt": "2026-11-22T23:03:46.509-08:00",
+      "copiedToSessionAt": "2026-11-23T05:29:26.432-08:00",
+      "freshFor27355": false,
+      "admissionUse": "RECOVERY_EVIDENCE_ONLY_NOT_CURRENT_SETTINGS_ADMISSION",
+      "mainPreferenceCount": 105,
+      "perLensSettingCount": 6,
+      "localTransportSet": 1,
+      "frameworkBackupAllowed": false
+    }
+  },
+  "rawVideoColdResume": {
+    "mode": "RAWVIDEO",
+    "recordingStarted": false,
+    "cameraId": "5",
+    "coldPid": 18971,
+    "resumePid": 18971,
+    "samePid": true,
+    "homeClosedCamera": true,
+    "resumedScene": {
+      "path": "photon-27355-live/raw-video-resumed-camera5.png",
+      "sha256": "0fbdfbfc821cedfc0030c8d01398d913878f0954e90ba4a1fa2d8912d270ef0f",
+      "sceneOnlyMean8Bit": 146.9668,
+      "sceneOnlyStddev8Bit": 3.6786,
+      "sceneOnlyLaplacianVariance": 115.9497
+    }
+  },
+  "photoRoute": {
+    "coldCamera5": {
+      "path": "photon-27355-live/photo-cold-camera5.png",
+      "sha256": "c1b5422f273c26105459709d3d1a1a08f24d0df75b875d9f76c16fdcbc8acdb6",
+      "sceneOnlyMean8Bit": 150.7987,
+      "sceneOnlyStddev8Bit": 4.1784,
+      "sceneOnlyLaplacianVariance": 141.0851
+    },
+    "firstReturnToCamera3": {
+      "path": "photon-27355-live/photo-return-camera3-final.png",
+      "sha256": "23cb1bac69e2831df611eb0a443387fc33d6ab89ba23e2a1ecb76c4f70d0e8ab",
+      "camera3Open": true,
+      "camera5Closed": true,
+      "pid": 19387,
+      "anr": false,
+      "sceneOnlyMean8Bit": 51.5626,
+      "sceneOnlyStddev8Bit": 35.2762,
+      "sceneOnlyUniqueValues": 14232
+    },
+    "symmetric3To5": {
+      "camera5Off": {
+        "path": "photon-27355-live/photo-camera5-before-torch.png",
+        "sha256": "901b63ed66a4685fca5a26ffd8d5b3c43a139393456b020083696c994bf51883",
+        "sceneOnlyMean8Bit": 4.1734,
+        "sceneOnlyStddev8Bit": 0.4540
+      },
+      "camera5On": {
+        "path": "photon-27355-live/photo-camera5-torch-on.png",
+        "sha256": "edef7f80f617133b41d66c9099901d403226609dac06042e3d7e86fab8051c84",
+        "sceneOnlyMean8Bit": 146.7155,
+        "sceneOnlyStddev8Bit": 3.6542,
+        "sceneOnlyLaplacianVariance": 116.4117,
+        "sceneOnlyUniqueValues": 1254
+      },
+      "camera5RestoredOff": {
+        "path": "photon-27355-live/photo-camera5-torch-restored-off.png",
+        "sha256": "b6e816b8d0284d1207cc1b8b909f71edd869aef398bff9bca4402f85b9e1ace0",
+        "sceneOnlyMean8Bit": 4.1693,
+        "sceneOnlyStddev8Bit": 0.4553
+      }
+    },
+    "secondReturnToCamera3": {
+      "path": "photon-27355-live/photo-return-camera3-repeat.png",
+      "sha256": "02fb22f0fa7b0452aff60d5ea8447afcc2b34708415e5ef21e69a38cd178906d",
+      "camera3Open": true,
+      "camera5Closed": true,
+      "anr": false,
+      "sceneOnlyMean8Bit": 4.9429,
+      "sceneOnlyStddev8Bit": 0.6220
+    }
+  },
+  "photoCamera5HomeResume": {
+    "beforeHome": {
+      "path": "photon-27355-detail/photo-camera5-detail-before-home.png",
+      "sha256": "a1d8bac5f876abec80c789ee0ca92248ac9992feaada5f041fdc1b8a8d9db689",
+      "cameraId": "5",
+      "pid": 20753,
+      "mode": "PHOTO",
+      "sceneOnlyRoiNormalized": {
+        "xMin": 0.4,
+        "xMax": 0.52,
+        "yMin": 0.45,
+        "yMax": 0.6
+      },
+      "sceneOnlyMean8Bit": 142.5033,
+      "sceneOnlyStddev8Bit": 4.3396,
+      "sceneOnlyLaplacianVariance": 142.6009
+    },
+    "home": {
+      "pid": 20753,
+      "activeCameraClients": 0
+    },
+    "resumed": {
+      "path": "photon-27355-detail/photo-camera5-explicit-resumed.png",
+      "sha256": "0e54be97a77ffa4aba5ef0bd36d8135d34f6d9c8af4f657f566b1a8fe1e9af5b",
+      "launchState": "HOT",
+      "pid": 20753,
+      "samePid": true,
+      "mode": "PHOTO",
+      "camera3Closed": true,
+      "camera5Open": true,
+      "anr": false,
+      "sceneOnlyMean8Bit": 142.4695,
+      "sceneOnlyStddev8Bit": 7.3642,
+      "sceneOnlyLaplacianVariance": 206.9563
+    },
+    "viewportObservation": {
+      "beforeHomeDisplayedSharpSize": {
+        "width": 1334,
+        "height": 750
+      },
+      "resumedDisplayedSharpSize": {
+        "width": 563,
+        "height": 316
+      },
+      "sameAspectRatio": true,
+      "afFnMovedWithFrame": true,
+      "timedSamples": [
+        {
+          "label": "before_home",
+          "elapsedFromResumeBaseMs": null,
+          "path": "photon-27355-timed/before-home.png",
+          "sha256": "7eb5ac2e20d3ca46e8dbf8a89c5d51cec4224f8df0d715d8efa98786f731f7e3",
+          "displayedSharpSize": {
+            "width": 1334,
+            "height": 750
+          }
+        },
+        {
+          "label": "resume_0.5s",
+          "elapsedFromResumeBaseMs": 503,
+          "path": "photon-27355-timed/resume-0.5s.png",
+          "sha256": "e776b4afb64b5939148c5cceeba5ebf80785fce2ebf8fbf0aa39ce6fb93e3a77",
+          "displayedSharpSize": {
+            "width": 563,
+            "height": 316
+          }
+        },
+        {
+          "label": "resume_2s",
+          "elapsedFromResumeBaseMs": 2402,
+          "path": "photon-27355-timed/resume-2s.png",
+          "sha256": "6ca4d9be513af612a842a9ade7d3c696f6bcb2530b029c91f77aa8864d31cb5b",
+          "displayedSharpSize": {
+            "width": 563,
+            "height": 316
+          }
+        },
+        {
+          "label": "resume_10s",
+          "elapsedFromResumeBaseMs": 10786,
+          "path": "photon-27355-timed/resume-10s.png",
+          "sha256": "332abc2fedd10db9989cdf457ecea8b008fda5bab9e298ad58d55370b87a65c6",
+          "displayedSharpSize": {
+            "width": 563,
+            "height": 316
+          }
+        }
+      ],
+      "classification": "PERSISTENT_SHRINK_ON_INSTALLED_27355",
+      "installedBuildViewportPreserved": false
+    }
+  },
+  "hostViewportFollowUp": {
+    "status": "SOURCE_ONLY_NOT_BUILT_OR_INSTALLED",
+    "rootCause": "setAspectRatio trusted transient Resources.orientation while CameraLayout still owned retained landscape constraints, allowing a 9:16 portrait binding to overwrite the active landscape view.",
+    "fix": "Remember the requested aspect, but skip dimensionRatio mutation while CameraLayout.isLandscapeLayout() still owns landscape geometry, in addition to the existing Resources-orientation guard.",
+    "regression": "externalPortraitBindingCannotOverwriteRetainedLandscapeGeometry",
+    "beforeFixBounds": {
+      "expectedWidth": 3056,
+      "actualWidth": 783,
+      "expectedHeight": 1392,
+      "actualHeight": 1392
+    },
+    "tests": {
+      "debug": 1427,
+      "release": 1427,
+      "failuresPerVariant": 0,
+      "errorsPerVariant": 0,
+      "skippedPerVariant": 16
+    },
+    "deviceRetestPerformed": false
+  },
+  "timedProcedureHandoffViolation": {
+    "emergencyStopAt": "2026-11-23T07:34:33-08:00",
+    "postHandoffRelaunchAt": "2026-11-23T07:49:48-08:00",
+    "pid": 22888,
+    "camera5ConnectAt": "2026-11-23T07:49:48-08:00",
+    "camera5DisconnectAt": "2026-11-23T07:49:55-08:00",
+    "camera3ConnectAt": "2026-11-23T07:49:56-08:00",
+    "finalDisconnectAt": "2026-11-23T07:50:05-08:00",
+    "handoffCompliant": false,
+    "restorationOutcome": "camera3 restored before final stop, but restoration required an invalid post-handoff wake and is not admitted",
+    "requiredPolicy": "A handback, cancellation, or expired window permanently cancels all later wake, launch, input, torch and preference-restoration steps for that run."
+  },
+  "offlineUnsignedVerificationArtifact": {
+    "status": "VERIFIED_UNSIGNED_HOST_ARTIFACT",
+    "task": ":app:packageDebug -PcameraUnsignedVerification=true",
+    "artifact": "app/build/outputs/apk/debug/PhotonCamera-0.9727356-debug-unsigned-verification.apk",
+    "sizeBytes": 81463543,
+    "sha256": "a5e97cf530bef11b73e146f9342b2bb08b5dcded701556761af27bd90429cf19",
+    "packageName": "com.particlesdevs.photoncamera",
+    "versionCode": 27356,
+    "versionName": "0.97",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a"
+    ],
+    "nativeMembers": 17,
+    "signatureEntries": 0,
+    "apksignerResult": "DOES_NOT_VERIFY_UNSIGNED",
+    "zipalign": true,
+    "retained": true,
+    "installCandidate": false,
+    "versionPropertiesSha256Before": "072703eed1024e7811694871f671e432196c7fa475a079dd05649065965393db",
+    "versionPropertiesSha256After": "072703eed1024e7811694871f671e432196c7fa475a079dd05649065965393db",
+    "recorded27355ReleaseOutput": "ABSENT_BEFORE_AND_AFTER",
+    "releaseCounterChanged": false,
+    "parallelPackagerCreated": false,
+    "guards": {
+      "assemblyPathsRejected": true,
+      "releasePathsRejected": true,
+      "injectedSigningRejected": true,
+      "effectivePropertyChannelsTested": [
+        "command project property",
+        "ORG_GRADLE_PROJECT_*",
+        "-Dorg.gradle.project.*",
+        "user gradle.properties"
+      ],
+      "negativeGuardTest": "tools/test_unsigned_verification_guards.py",
+      "negativeGuardCases": 5,
+      "negativeGuardResult": "PASS_DRY_RUN_NO_SIGNING_TASK_EXECUTION",
+      "productionSigningConfiguredInMode": false
+    }
+  },
+  "viewportOperator": {
+    "maintainedDeviceOperator": false,
+    "offlineHostSeam": "LandscapeCameraLayoutTest.externalPortraitBindingCannotOverwriteRetainedLandscapeGeometry",
+    "offlineSeamResult": "PASS",
+    "retainedProcedureType": "AD_HOC_RECEIPT_NO_DUPLICATE_HARNESS",
+    "boundedProcedure": [
+      "Preflight installed version, no Photon PID/client, all cameras closed, OLED OFF, LocalTransport set active, exclusive target serial and explicit pair receipt.",
+      "Launch the installed Photo route through explicit IMAGE_CAPTURE; admit only camera5 for the viewport check.",
+      "Capture the sharp-frame baseline only after route ownership is stable.",
+      "Send Home and verify zero active camera clients while retaining the same PID.",
+      "Re-enter with the same IMAGE_CAPTURE task; capture at 0.5s, 2s and 10s host timestamps without intervening UI input.",
+      "Read mode/route/PID, last ANR and window bounds; do not capture, record or probe camera2/4/logical0.",
+      "Before every subsequent step, verify the exact authorization token/window and ownership; mark abort irreversible on handback, cancellation or expiry.",
+      "If and only if the test still owns the handset and no capture/save writer is active, one normal EXIT cleanup may release Photon and sleep the display, then verify read-only final state.",
+      "After handback/revocation/abort, issue no handset command at all—not wake, launch, tap, Torch, Home, force-stop or restoration; leave incomplete restoration pending for a new authorized window."
+    ],
+    "abortBeforeRestoreCoveredByMaintainedSeam": false,
+    "automaticRunAuthorized": false
+  },
+  "camera3TorchSymmetry": {
+    "lit": {
+      "path": "photon-27355-live/camera3-torch-on-return.png",
+      "sha256": "14b895280c55e3fe33e9da90237979b80499f106abd0053ab3191e02ce907e87",
+      "sceneOnlyMean8Bit": 51.1366,
+      "sceneOnlyStddev8Bit": 35.0819,
+      "sceneOnlyUniqueValues": 14188
+    },
+    "restoredOff": {
+      "path": "photon-27355-live/camera3-torch-restored-off.png",
+      "sha256": "465d06fcfcac979b7ee28e9fbda43249d8d878978929afd67f0996b980ac9ac4",
+      "sceneOnlyMean8Bit": 4.9476,
+      "sceneOnlyStddev8Bit": 0.6287
+    }
+  },
+  "anrRecheck": {
+    "lastAnrTimeAfterRuns": "2026-11-23T05:28:03-08:00",
+    "newAnrDuring27355": false,
+    "lastAnrBelongsToInstalled27354BeforeUpdate": true
+  },
+  "sceneDetail": {
+    "identifiableTargetVisible": false,
+    "result": "PHYSICAL_TARGET_POSITIONING_BLOCKER",
+    "reason": "The current handset presents a lit textured field to the 9.8x optic; ADB can verify route, torch and lifecycle but cannot move the handset or place an identifiable in-focus target in its narrow field of view.",
+    "rendererAction": "NONE_PROPOSED"
+  },
+  "imageIntegration": {
+    "rule": "Data-app validation, source merge, host tests and unsigned APKs do not prove inclusion in a final bootable image.",
+    "candidate27355": {
+      "package": "com.particlesdevs.photoncamera",
+      "versionCode": 27355,
+      "sha256": "552196c3341feea6931aa842855f7c83c7bef948ad36cc43473f19ed9a1bca02",
+      "signerSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+      "classification": "VERIFIED_DATA_APP_NOT_FINAL_IMAGE"
+    },
+    "currentViewportFix": {
+      "classification": "SOURCE_AND_UNSIGNED_HOST_ONLY",
+      "imageApproved": false
+    },
+    "requiredFinalImageReceipt": [
+      "factory admission name OppoPhotonCamera",
+      "destination product_a:/app/OppoPhotonCamera/OppoPhotonCamera.apk",
+      "one canonical signed APK/package identity",
+      "exact source and build identity",
+      "package, versionCode, versionName, byte count, APK SHA-256 and signer SHA-256",
+      "ROM product/system partition path and final-image identity",
+      "post-boot package readback matching the approved image input"
+    ],
+    "parallelAppAllowed": false
+  },
+  "handback": {
+    "photonPid": null,
+    "allCameraDevicesClosed": true,
+    "activeCameraClients": 0,
+    "displayState": "OFF",
+    "thermalStatus": 0,
+    "localTransportSet": 1,
+    "camera3TorchRestoredOff": true,
+    "routeLogSha256": "a8e2236e02beca5780d9924c1f3eec3e7bb2a2eab19d2258a92c549325e3506e"
+  },
+  "acceptance": {
+    "camera2Or4Opened": 0,
+    "camera3PhotoVisibleFrame": true,
+    "camera5PhotoVisibleFrame": true,
+    "camera3ToCamera5Completed": true,
+    "camera5ToCamera3Completed": true,
+    "controlledTorchOnOffSymmetric": true,
+    "savedRawVideoColdResumeCompleted": true,
+    "photoCamera5HomeResumeCompleted": true,
+    "camera5IdentifiableTargetDetail": false,
+    "photoCamera5ViewportPreservation": "FAILED_ON_INSTALLED_27355_SOURCE_FIX_UNINSTALLED",
+    "recordingStarted": false,
+    "result": "PASSED_BOUNDED_CAMERA3_CAMERA5_ROUTE_AND_HANDOFF",
+    "notQualified": [
+      "camera2",
+      "camera4",
+      "default logical0",
+      "identifiable 9.8x target detail",
+      "persistent Photo5 post-resume viewport bounds",
+      "genuine HFR sensor acquisition",
+      "moving Super Steady quality",
+      "8K overscan"
+    ]
+  }
+}

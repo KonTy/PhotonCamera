@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="lapse_resolution_entries">
+        <item>1080p30 (Full HD)</item>
+        <item>4K30 (Ultra HD)</item>
+    </string-array>
+    <string-array name="lapse_resolution_values">
+        <item>1920x1080</item>
+        <item>3840x2160</item>
+    </string-array>
+</resources>

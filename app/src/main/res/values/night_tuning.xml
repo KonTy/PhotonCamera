@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="night_tuning_entries" translatable="false">
+        <item>Baseline (27484)</item>
+        <item>Experimental</item>
+    </string-array>
+    <string-array name="night_tuning_values" translatable="false">
+        <item>baseline</item>
+        <item>experimental</item>
+    </string-array>
+</resources>

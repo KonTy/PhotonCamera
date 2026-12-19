@@ -1,0 +1,166 @@
+{
+  "actualCallerExit": 1,
+  "actualEvidencePins": {
+    "apv-helper-compile-81.completion.json": {
+      "bytes": 834,
+      "sha256": "b7776d9bc800b63bf0d6483f91599ee186b327c78964aa00938b11a3ece5638c"
+    },
+    "apv-helper-compile-81.json": {
+      "bytes": 174248,
+      "sha256": "211af3b7b1ee276224961e65c0d9fc1eb11fb7c7549fd05813b93a88525fba19"
+    },
+    "camera-inspector261-independent-handback.json": {
+      "bytes": 167609,
+      "sha256": "45312f2887c802dbd8311ad44eb763fdd987927c1e21994515373ac48f674f81"
+    },
+    "camera-inspector261-operator-candidate.json": {
+      "bytes": 64780,
+      "sha256": "06edd0bb7acff8501b31c46b99e5b3744c53545281f18a2847c46aca6c3ce59d"
+    },
+    "camera-inspector261-operator-normal.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "camera-inspector261-operator-normal.stdout": {
+      "bytes": 416,
+      "sha256": "bb829729f94ab99bf56b8d94b9cba01c516571a6927d7e4fe246f0aef62880e2"
+    },
+    "camera-inspector261-operator-post.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "camera-inspector261-operator-post.stdout": {
+      "bytes": 402,
+      "sha256": "5b0d7dfd103114e887be2025cd9d760a38377f59eb97cff856e419cb6870d7c5"
+    },
+    "camera-inspector261-original-anchor.json": {
+      "bytes": 391,
+      "sha256": "11215b99c2911b71057a30db447e8fef5d613f09cd8457962527afd1ff587dd7"
+    },
+    "camera-inspector261-owner-handback.json": {
+      "bytes": 64247,
+      "sha256": "b83f3213ed61a7543f82808500af5963f11707f5045217dfa9829a569b710d4d"
+    },
+    "camera-inspector261-post-return.json": {
+      "bytes": 49170,
+      "sha256": "30985823582febebb952a0e47205620e77690bb3b75075d0aa09f708655ee9e9"
+    }
+  },
+  "actualFinalGuardErrors": [
+    {
+      "error": "ValueError: helper-output-format",
+      "guard": "exactProjectOutputs",
+      "stage": "final-evidence"
+    },
+    {
+      "error": "mandatory guard not true",
+      "guard": "frozenOwnedSnapshots",
+      "stage": "final-evidence"
+    }
+  ],
+  "actualFreezerFailure": {
+    "error": "unreviewed-exported-command",
+    "errorType": "ValueError",
+    "failedMonotonic": 1273930.281850466,
+    "stage": "failed-no-thaw"
+  },
+  "actualFrozenAdmission": {
+    "admitted": true,
+    "controllerSha256": "68a159cb42dd359560386f551118dcf19b347888d05a5314bf58eaa65075bede",
+    "unit": "photon-apv-compile-ca36eff3-81.service",
+    "windowStartMonotonic": 1273925.93336008
+  },
+  "actualFullDriverExit": 1,
+  "actualOperatorShellId": "camera-inspection261-terminal-actual-complete-owner",
+  "actualOriginalDeadlineMonotonic": 1274165.93336008,
+  "actualOriginalMonotonic": 1273925.93336008,
+  "actualOuterExitFromCompletedTool": 1,
+  "actualOwnerExit": 1,
+  "actualOwnerReturnElapsedSeconds": 34.27833196497522,
+  "actualPostAuditExit": 0,
+  "actualPostAuditReturnElapsedSeconds": 38.06545707001351,
+  "actualRawExitCode": 255,
+  "actualRawStatus": "FAILED",
+  "actualTerminalHandbackCompletedElapsedSecondsFromOriginalTool": 41.74703333992511,
+  "allOwnerPostAndOperatorCommonChecksPresentAndNoCommonFailures": true,
+  "failureHandbackCollectionElapsedSeconds": 169.580567040015,
+  "freshAbsoluteLexicalSourceBindings": 1175,
+  "freshApk": {
+    "bytes": 71395393,
+    "sha256": "03d962d58297ba870c7e6ea72530082dc14ea1627438fa7ee712a9ff0d23b654"
+  },
+  "freshClasspathInventoriesAndAbsences": true,
+  "freshGenuine250Classes": 36,
+  "freshNativeBytes": 119844012,
+  "freshNativeFiles": 150,
+  "freshPreservedSourceObservations": 1201,
+  "freshResolvedSourceBindings": 1175,
+  "fullDriverPhaseError": "AssertionError('Missing or duplicate actual original finalization line')",
+  "holdsNotReleasedPendingIndependentDisposition": true,
+  "inspectionQualified": false,
+  "noRetryReanchorPromotionCleanupPhoneOrOtherWorkload": true,
+  "postPreservationOnlyOriginalFailureNotPromoted": true,
+  "requiredRuntimeOutputsNotProduced": [
+    "apv-helper-compile-81-handback.json",
+    "camera-inspector261-inspection.json"
+  ],
+  "runtimeQualified": false,
+  "scope": "ACTUAL261/unit81 FAILED/SPENT single original; preservation-only success never promotes inspection",
+  "strictCliExit": null,
+  "strictCliInvoked": false,
+  "unchangedEvidenceMetadata": {
+    "apv-helper-compile-81.actual.stderr": {
+      "bytes": 80,
+      "sha256": "15227327603c3c3c170577cabdbc3625ea7716da4b3fb7a305ecfcf6332e8e21"
+    },
+    "apv-helper-compile-81.actual.stdout": {
+      "bytes": 111,
+      "sha256": "2e501adc890a7ee0dbd1ad9078de89672a316e949747fb16a9021852a0bf8615"
+    },
+    "apv-helper-compile-81.completion.json": {
+      "bytes": 834,
+      "sha256": "b7776d9bc800b63bf0d6483f91599ee186b327c78964aa00938b11a3ece5638c"
+    },
+    "apv-helper-compile-81.json": {
+      "bytes": 174248,
+      "sha256": "211af3b7b1ee276224961e65c0d9fc1eb11fb7c7549fd05813b93a88525fba19"
+    },
+    "apv-helper-controller-261.json": {
+      "bytes": 998374,
+      "sha256": "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8"
+    },
+    "camera-inspector261-full-driver.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "camera-inspector261-full-driver.stdout": {
+      "bytes": 1039,
+      "sha256": "1a9d16b2340c4742ec2559c61dd85cba5cbb457632004fbb3fff18994ebcd60b"
+    },
+    "camera-inspector261-independent-handback.json": {
+      "bytes": 167609,
+      "sha256": "45312f2887c802dbd8311ad44eb763fdd987927c1e21994515373ac48f674f81"
+    },
+    "camera-inspector261-original-anchor.json": {
+      "bytes": 391,
+      "sha256": "11215b99c2911b71057a30db447e8fef5d613f09cd8457962527afd1ff587dd7"
+    },
+    "camera-inspector261-owner-handback.json": {
+      "bytes": 64247,
+      "sha256": "b83f3213ed61a7543f82808500af5963f11707f5045217dfa9829a569b710d4d"
+    },
+    "camera-inspector261-post-return.json": {
+      "bytes": 49170,
+      "sha256": "30985823582febebb952a0e47205620e77690bb3b75075d0aa09f708655ee9e9"
+    },
+    "camera-inspector261-source-proof.json": {
+      "bytes": 284030,
+      "sha256": "7c5fc3a4c774c5f1ea391a1d0cc13534e49ab5b7c37cac6bd37bd687bda4e92c"
+    },
+    "run-camera-inspection-complete.py": {
+      "bytes": 8601,
+      "sha256": "acaa49d471f3d1f7c74430834716041e4ed4e49ed543622b5d43316fd9840ae6"
+    }
+  },
+  "withinOriginalDeadlineAtFailureCollection": true
+}

@@ -18,12 +18,13 @@ package com.particlesdevs.photoncamera.settings;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener;
-import android.util.Log;
+import com.particlesdevs.photoncamera.util.Log;
 import android.util.Size;
 
 import androidx.preference.PreferenceManager;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -97,6 +98,10 @@ public class SettingsManager {
         mContext = context;
         mPackageName = mContext.getPackageName();
         mDefaultPreferences = PreferenceManager.getDefaultSharedPreferences(mContext);
+    }
+
+    public Context getContext() {
+        return mContext;
     }
 
     /**
@@ -318,17 +323,35 @@ public class SettingsManager {
      */
     public String getString(String scope, PreferenceKeys.Key key, String defaultValue) {
         SharedPreferences preferences = getPreferencesFromScope(scope);
-        return preferences.getString(key.mValue, defaultValue);
+        return readString(preferences, key.mValue, defaultValue);
     }
 
     public String getString(String scope, String key, String defaultValue) {
         SharedPreferences preferences = getPreferencesFromScope(scope);
-        return preferences.getString(key, defaultValue);
+        return readString(preferences, key, defaultValue);
+    }
+
+    /** Tolerates a wrongly typed stored value: converts it in place instead of crashing. */
+    static String readString(SharedPreferences preferences, String key, String defaultValue) {
+        try {
+            return preferences.getString(key, defaultValue);
+        } catch (ClassCastException e) {
+            Object raw = preferences.getAll().get(key);
+            String fixed = raw instanceof Boolean ? ((Boolean) raw ? "1" : "0")
+                    : raw == null ? defaultValue : String.valueOf(raw);
+            android.util.Log.w("SettingsManager", "Pref " + key + " had type " + (raw == null ? "null" : raw.getClass().getSimpleName()) + "; migrated to string");
+            if (raw != null) preferences.edit().putString(key, fixed).apply();
+            return fixed;
+        }
     }
 
     public Set<String> getStringSet(String scope, PreferenceKeys.Key key, Set<String> defaultValue) {
         SharedPreferences preferences = getPreferencesFromScope(scope);
         return preferences.getStringSet(key.mValue, defaultValue);
+    }
+    public ArrayList<String> getArrayList(String scope, String key, Set<String> defaultValue) {
+        SharedPreferences preferences = getPreferencesFromScope(scope);
+        return new ArrayList<>(preferences.getStringSet(key, defaultValue));
     }
 
     /**
@@ -506,6 +529,10 @@ public class SettingsManager {
         SharedPreferences preferences = getPreferencesFromScope(scope);
         preferences.edit().putStringSet(key.mValue, value).apply();
     }
+    public void set(String scope, String key, ArrayList<String> value) {
+        SharedPreferences preferences = getPreferencesFromScope(scope);
+        preferences.edit().putStringSet(key, new HashSet<>(value)).apply();
+    }
 
     public void setInitial(String scope, PreferenceKeys.Key key, boolean value) {
         if (!isSet(scope, key)) {
@@ -560,7 +587,7 @@ public class SettingsManager {
     }
 
     /**
-     * Check whether a settings's value is currently set to the
+     * Check whether a setting's value is currently set to the
      * default value.
      */
     public boolean isDefault(String scope, PreferenceKeys.Key key) {

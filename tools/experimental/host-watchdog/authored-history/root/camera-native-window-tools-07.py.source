@@ -1,0 +1,106 @@
+import hashlib
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import types
+
+BASE = Path(__file__).resolve().parent
+SOURCE05_SHA = "dbedf4179dce07b6b7f086338f30d69abcb46a2cb782070c16b1f607a8e251d9"
+DRIVER07_SHA = "d32b70b5daa090726e000ae93c6a048799686918a89a773b02a87365b3be3f98"
+
+
+def require(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def read(name, size, digest):
+    path = BASE / name
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == 1000
+                and before.st_nlink == 1 and before.st_size == size, "FROZEN_SOURCE_POLICY")
+        raw = bytearray()
+        while len(raw) < size:
+            part = os.read(fd, size - len(raw))
+            require(bool(part), "SHORT_READ")
+            raw.extend(part)
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        require(key(before) == key(os.fstat(fd)) == key(path.lstat()), "CHANGED")
+        require(hashlib.sha256(raw).hexdigest() == digest, "HASH")
+        return bytes(raw)
+    finally:
+        os.close(fd)
+
+
+def interpret(name, raw):
+    module = types.ModuleType("window07_" + name)
+    module.__file__ = str(BASE / name)
+    exec(compile(raw, module.__file__, "exec"), module.__dict__)
+    return module
+
+
+def replace(raw, old, new, count):
+    old, new = old.encode("ascii"), new.encode("ascii")
+    require(raw.count(old) == count, "EXACT_FROZEN_TRANSFORM:" + old.decode("ascii"))
+    return raw.replace(old, new)
+
+
+def load(stage, plan):
+    if stage == "launch":
+        name = "camera-native-fixture-launch-06.py"
+        raw = read(name, 4164, "74003ed277e9444b7933c3dd8bdedb69668d4f860b4214cb81ecbdd5d9313455")
+        raw = replace(raw, "camera-native-window-06", "camera-native-window-07", 2)
+        raw = replace(raw, "camera-native-platform-fixture-execute-grant-06.json",
+                      "camera-native-platform-fixture-execute-grant-07.json", 1)
+        raw = replace(raw, "camera-native-platform-fixture-invocation-consumed-06.json",
+                      "camera-native-platform-fixture-invocation-consumed-07.json", 1)
+    else:
+        require(stage in ("readonly", "execute"), "EXACT_STAGE")
+        name = "camera-native-window-grants-06.py"
+        raw = read(name, 7944, "e8bb8511880a7ac9548be4a698c5036ba10ba4a2dfc52b1b1fce9e72e110b767")
+        raw = replace(raw, "camera-native-window-06", "camera-native-window-07", 3)
+        raw = replace(raw, "camera-native-platform-fixture-readiness-07.json",
+                      "camera-native-platform-fixture-readiness-08.json", 1)
+        raw = replace(raw, "camera-native-platform-fixture-execute-grant-06.json",
+                      "camera-native-platform-fixture-execute-grant-07.json", 1)
+        raw = replace(raw, '"window_identity": "06"', '"window_identity": "07"', 1)
+        raw = replace(raw, "529a384b530f11adcff95181777c2530353c8d7a68ec6a9b331f5c0ce5b7ab3b",
+                      plan["descriptor_sha256"], 1)
+        raw = replace(raw, "8c63b4680fa83d543a459d1aa664e7943b79e59fc17d9dc8581aedd1dcd35299",
+                      DRIVER07_SHA, 1)
+        raw = replace(raw, "224097595", str(plan["private_bytes"] + 223310310), 1)
+        raw = replace(raw, "exact41 private/24 SDK", "exact" + str(plan["private_count"]) + " private/24 SDK", 1)
+        raw = replace(raw, '"launcher_sha256"', '"frozen_launcher_base_sha256"', 1)
+        raw = replace(raw, "Parent ONE exact frozen SOURCE04 fixture",
+                      "Parent ONE exact frozen SOURCE05 fixture", 1)
+    raw = replace(raw, "camera-native-platform-fixture-04.py", "camera-native-platform-fixture-05.py",
+                  2 if stage == "launch" else 1)
+    raw = replace(raw, "5f78c43e25fefe20b257a8d139dd8be1e6342f81be74b06f1a987b549e9bcb8e",
+                  SOURCE05_SHA, 1)
+    raw = replace(raw, "camera-native-platform-preflight-02", "camera-native-platform-preflight-03", 1)
+    raw = replace(raw, "camera-native-platform-fixture-work-02", "camera-native-platform-fixture-work-03", 1)
+    return interpret(name, raw)
+
+
+def run(stage, plan_digest, *args):
+    require(stage in ("readonly", "execute", "launch"), "EXACT_STAGE")
+    require(re.fullmatch("[0-9a-f]{64}", plan_digest) is not None, "PLAN_DIGEST")
+    driver = interpret("camera-native-fixture-qualification-driver-07.py",
+                       read("camera-native-fixture-qualification-driver-07.py", 4882, DRIVER07_SHA))
+    plan = driver.configuration(plan_digest)
+    module = load(stage, plan)
+    require(len(args) == (3 if stage == "execute" else 1), "EXACT_ARGUMENTS")
+    if stage == "launch":
+        module.run(args[0])
+    else:
+        module.create(stage, *args)
+
+
+if __name__ == "__main__":
+    require(len(sys.argv) in (4, 6), "EXACT_ARGUMENTS")
+    run(*sys.argv[1:])

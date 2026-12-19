@@ -1,0 +1,141 @@
+"""Narrow SOURCE04 builtin-open ownership seal; no real copy/advice/setup."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+BASE = Path(__file__).resolve().parent
+OLD = BASE.parent / "cooperative-retirement-discovery-control-03"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def save(name, value):
+    with (BASE / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+def functions(path):
+    return {node.name: ast.dump(node, include_attributes=False)
+            for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef)}
+
+def test_methods(path):
+    return {(node.name, method.name): ast.dump(method, include_attributes=False)
+            for node in ast.parse(path.read_text()).body if isinstance(node, ast.ClassDef)
+            for method in node.body if isinstance(method, ast.FunctionDef) and method.name.startswith("test_")}
+
+assert sha(OLD / "discovery-control.json") == "beeeb9cc2a1c9fbf03af9e83f30b46081acb34fed07eb74f5a4f12171b0886a2"
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+prior = json.loads((BASE / "predecessor.json").read_text())
+for name, value in prior["pins"].items():
+    assert sha(Path(name)) == value
+assert sha(BASE.parent / "prepare_retirement_discovery4.py") == prior["prepare_sha256"]
+unchanged = ("control.py", "supervise.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+             "task-policy.json", "required-release-contract.json", "discovery.init.gradle", "test_pure_controls.py")
+for name in unchanged:
+    assert sha(BASE / name) == sha(OLD / name)
+old_functions, new_functions = functions(OLD / "job.py"), functions(BASE / "job.py")
+assert set(old_functions) == set(new_functions)
+assert all(new_functions[name] == value for name, value in old_functions.items() if name != "copy_input")
+old_block = '''        descriptor = os.open(target.name, os.O_RDWR | os.O_CREAT | os.O_EXCL |
+                             os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+        try:
+            stream = os.fdopen(descriptor, "w+b")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with stream as outgoing, source.open("rb") as incoming:
+'''
+new_block = '''        def exclusive_opener(name, flags):
+            control.require(name == target.name and flags & os.O_EXCL and
+                            flags & os.O_CREAT and flags & os.O_RDWR,
+                            "PRIVATE_COPY_OPEN_NOT_EXCLUSIVE_RDWR")
+            return os.open(name, flags | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+        with open(target.name, "x+b", opener=exclusive_opener) as outgoing, source.open("rb") as incoming:
+'''
+old_job = (OLD / "job.py").read_text()
+assert old_job.count(old_block) == 1
+assert (BASE / "job.py").read_text() == old_job.replace(old_block, new_block)
+old_plan = json.loads((OLD / "plan.json").read_text())
+index = old_plan["gradle_argv"].index(str(OLD / "discovery.init.gradle"))
+old_plan["gradle_argv"][index] = str(BASE / "discovery.init.gradle")
+assert old_plan == json.loads((BASE / "plan.json").read_text())
+new_scope = json.loads((BASE / "scope.json").read_text())
+assert {key: value for key, value in new_scope.items() if key != "source04_wrapper_ownership"} == \
+       json.loads((OLD / "scope.json").read_text())
+old_tests = test_methods(OLD / "test_private_copy.py")
+new_tests = test_methods(BASE / "test_private_copy.py")
+changed = [name for name, value in old_tests.items() if new_tests.get(name) != value]
+assert changed == [("CopyOrderingFixtures", "test_fdopen_failure_closes_exclusive_descriptor_and_never_advises")]
+assert len(new_tests) - len(old_tests) == 6 and len(new_tests) == 23
+grammar, count = {}, 0
+for path in sorted(BASE.glob("*.py")):
+    tree = ast.parse(path.read_text())
+    grammar[path.name] = {"sha256": sha(path), "state": "PYTHON_AST_PASS"}
+    if path.name.startswith("test_"):
+        count += sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+                     for node in ast.walk(tree))
+assert count == 47
+save("grammar.json", {"python": grammar, "Groovy": "EXACT03_SOURCE_UNRUN",
+                      "copy_advice_wrapper_runtime": "UNRUN_MOCK_ONLY"})
+log = (BASE / "pure-fixtures.log").read_text()
+assert re.search(r"Ran 47 tests in [0-9.]+s", log) and log.rstrip().endswith("OK")
+save("pure-fixtures.json", {
+    "state": "PURE_MOCK_SOURCE_CONTRACT_PASS", "tests": 47,
+    "retained24_fixture_source_exact": True, "retained16_copy_test_bodies_AST_exact": True,
+    "adapted1": "03 fdopen cleanup test now models builtin-owned intermediate cleanup/no caller double-close",
+    "new6": "Before/after intermediate wrapper ownership plus stream/source/body/directory/dual-close failures",
+    "mocked_intermediate_cleanup_not_CPython_fault_injection": True,
+    "raw_log_sha256": sha(BASE / "pure-fixtures.log"),
+    "first47_log_sha256": sha(BASE / "pure-fixtures-first.log"),
+    "actual_copy_advice_JVM_unit_budget_cache_setup": "NOT_RUN",
+    "eviction_or_memory_success_guarantee": False,
+})
+patch = []
+for name in ("job.py", "test_private_copy.py", "plan.json", "scope.json"):
+    patch.extend(difflib.unified_diff((OLD / name).read_text().splitlines(True),
+                                    (BASE / name).read_text().splitlines(True),
+                                    fromfile="discovery03/" + name, tofile="discovery04/" + name))
+with (BASE / "03-to-04.patch").open("x") as stream:
+    stream.writelines(patch)
+    stream.flush()
+    os.fsync(stream.fileno())
+rows = []
+for path in sorted(BASE.iterdir()):
+    assert path.is_file() and not path.is_symlink()
+    rows.append({"path": path.name, "sha256": sha(path), "bytes": path.stat().st_size,
+                 "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"files": rows})
+save("discovery-control.json", {
+    "state": "SOURCE_ONLY_UNRELEASED_BUILTIN_OPEN_OWNERSHIP_SUCCESSOR", "mode": "discover",
+    "pins": {name: sha(BASE / name) for name in
+             ("control-manifest.json", "source-manifest.json", "cache-copy-inputs.json", "profile.json",
+              "plan.json", "scope.json", "required-release-contract.json", "pure-fixtures.json",
+              "grammar.json", "predecessor.json", "03-to-04.patch")},
+    "source03_control_preserved": sha(OLD / "discovery-control.json"),
+    "exact_bytes_preserved": list(unchanged),
+    "source_delta": ["job.py:exclusive_builtin_opener_only", "test_private_copy.py",
+                     "plan.json:init_path_only", "scope.json:ownership_note_only"],
+    "pure_mock_fixtures": 47, "release": None, "attempt_budget": None, "work_setup": None,
+    "future_discovery_executed": False, "actual_copy_or_advice_executed": False,
+    "eviction_or_memory_success_guarantee": False, "dynamic_input_closure_complete": False,
+    "tests71": "UNRUN", "requirements50": "UNRUN", "original156": "PRIOR_ACCEPTANCE_UNCHANGED",
+    "all17owners": "UNSEALED_UNKNOWN", "preserved": prior["pins"],
+})
+sys.path.insert(0, str(BASE))
+import control
+assert control.check()["state"] == "HOLD"
+assert not (BASE / "work").exists() and not list(BASE.rglob("attempt-budget.json"))
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+print(json.dumps({"control": sha(BASE / "discovery-control.json"),
+                  "manifest": sha(BASE / "control-manifest.json"), "patch": sha(BASE / "03-to-04.patch"),
+                  "records": len(rows), "pure_fixtures": count, "actual_runtime": "UNRUN"}, sort_keys=True))

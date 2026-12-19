@@ -1,0 +1,330 @@
+"""Prospective Linux boundary. Inject only the separately qualified finite providers."""
+
+
+class LinuxWatchdogPlatform:
+    def __init__(self, os_provider, native, codec, qualifications, bindings, functions):
+        self.os, self.native, self.codec = os_provider, native, codec
+        self.qualifications, self.bindings = qualifications, bindings
+        self.require, self.vector, self.same_typed, self.identity, self.timeout_ms, self.snapshot = functions
+        self.ledger = None
+        self.original_request = None
+        self.native_boxes = []
+
+    def bind_original_request(self, request):
+        self.require(self.original_request is None, "ORIGINAL_REQUEST_BINDING_ONE_USE")
+        self.original_request = self.snapshot(request)
+
+    def require_original_request_unchanged(self, request):
+        self.require(self.original_request is not None and self.same_typed(request, self.original_request),
+                     "IMMUTABLE_ORIGINAL_REQUEST_BUDGET_SOURCE_AUTHORITY_CHANGED")
+
+    def confirm_native_descriptor_claim(self, fd):
+        for record in self.native_boxes:
+            record["claimed"].add(fd)
+
+    def native_call(self, operation, *args):
+        box = bytearray(96)
+        record = {"box": box, "claimed": set(), "operation": operation.__name__}
+        self.native_boxes.append(record)
+        return operation(*args, box)
+
+    def drain_native_pending_acquisitions(self):
+        errors = []
+        for record in self.native_boxes:
+            box = record["box"]
+            count = int.from_bytes(box[0:4], "little", signed=False)
+            self.require(count <= 16, "FINITE_NATIVE_PENDING_FD_BOX")
+            for index in range(count):
+                fd = int.from_bytes(box[16 + index * 4:20 + index * 4], "little", signed=True)
+                if fd not in record["claimed"]:
+                    try:
+                        self.ledger.acquire(fd, "native_pending:" + record["operation"])
+                    except BaseException as error:
+                        errors.append({"type": type(error).__name__, "message": str(error)})
+            pid = int.from_bytes(box[4:8], "little", signed=True)
+            if pid > 1:
+                self.ledger.pending.append({"host_pid": pid, "operation": record["operation"],
+                                            "state": "ATOMIC_CREATION_ONLY_LIVE_IDENTITY_UNISSUED"})
+        if errors:
+            self.ledger.secondary.extend(errors)
+
+    def bind_descriptor_ledger(self, ledger):
+        self.require(self.ledger is None, "PLATFORM_LEDGER_ONE_USE")
+        self.ledger = ledger
+
+    def monotonic_ns(self):
+        return self.native.monotonic_ns()
+
+    def close_owned(self, fd):
+        self.os.close(fd)
+
+    def retry(self, request, operation, *args):
+        for attempt in range(4):
+            self.timeout_ms(self, request)
+            try:
+                return operation(*args)
+            except OSError as error:
+                if error.errno != 4 or attempt == 3:
+                    raise
+        raise ValueError("UNREACHABLE_EINTR_LIMIT")
+
+    def before(self, request, role):
+        self.require_original_request_unchanged(request)
+        self.qualifications.require_exact_watchdog_source_native_preimport_authority(request, self.bindings, role)
+        self.qualifications.require_original_root_caps_membership_and_task_headroom(request, self.bindings, role)
+        self.qualifications.require_acquired_initial_pid_user_namespaces_and_proc_mount(request, self.bindings)
+        self.timeout_ms(self, request)
+        self.request = request
+
+    def qualify_launcher_source_caps_bootstrap_authority(self, request):
+        # This bootstrap containment is independent of this not-yet-created monitor.
+        self.qualifications.require_independent_original_deadline_launcher_containment(request, self.bindings)
+        self.before(request, "Root_launcher")
+        self.qualifications.require_exact_new_launcher_parent_lifetime_authority(request, self.bindings)
+
+    def qualify_monitor_source_caps_bootstrap_authority(self, request):
+        self.before(request, "deadline_monitor")
+        self.verify_self_postexec_lifetime(request)
+
+    def socket_pair(self):
+        first, second, error = self.retry(self.request, self.native_call, self.native.socket_pair)
+        if type(error) is not int or error != 0:
+            self.drain_native_pending_acquisitions()
+            raise ValueError("SOCKET_CONFIGURATION_FAILED_WITH_ACQUIRED_FDS_RETAINED")
+        return first, second
+
+    def spawn(self, request, channel, role):
+        self.before(request, role)
+        spec = self.bindings["launch_specs"][role]
+        self.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials(
+            request, self.bindings, role, spec)
+        self.require(type(spec["exec_fd"]) is int and 2 < spec["exec_fd"] <= 2147483647 and
+                     spec["exec_fd"] in self.ledger.borrowed and
+                     type(spec["inherited_fds"]) is list and len(spec["inherited_fds"]) <= 64 and
+                     all(type(fd) is int and 2 < fd <= 2147483647 and
+                         fd in self.ledger.borrowed for fd in spec["inherited_fds"]),
+                     "EXACT_BORROWED_EXEC_AND_INHERITANCE_ROSTER")
+        tid, thread_fd = self.retry(request, self.native_call, self.native.open_self_thread_pidfd)
+        self.ledger.acquire(thread_fd, "acquired_creator_thread_pidfd")
+        self.require(type(tid) is int and tid > 1 and tid == self.os.getpid(),
+                     "ARBITRARY_CREATOR_THREAD_REFUSED")
+        thread = self.capture_spawned_identity(tid, thread_fd, request)
+        self.qualifications.require_actual_creator_thread_pidfd_lifetime(
+            thread, thread_fd, request, self.bindings, role)
+        self.timeout_ms(self, request)
+        # The child retains the exact creator-thread pidfd through post-exec bootstrap.
+        result = self.retry(request, self.native_call, self.native.clone_exec_pdeath,
+                            spec["exec_fd"], spec["argv"], spec["environment"],
+                            sorted(set(spec["inherited_fds"] + [spec["exec_fd"], channel, thread_fd])),
+                            channel, thread_fd, tid)
+        self.require(type(result) is tuple and len(result) == 2 and type(result[0]) is int and result[0] > 1,
+                     "ATOMIC_CLONE_PID_RESULT")
+        self.qualifications.require_same_creator_thread_bookends(
+            thread, self.capture_spawned_identity(tid, thread_fd, request), request, self.bindings)
+        self.ledger.close(thread_fd)
+        self.require(not self.ledger.secondary, "CREATOR_THREAD_DESCRIPTOR_CLEANUP_FAILED")
+        return {"pid": result[0], "pidfd": result[1]}
+
+    def spawn_exact_monitor(self, request, channel):
+        return self.spawn(request, channel, "deadline_monitor")
+
+    def spawn_exact_observer_child(self, request, channel):
+        return self.spawn(request, channel, "physical_observer")
+
+    def stat(self, fd):
+        value = self.os.fstat(fd)
+        row = [value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+               value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns]
+        self.require(self.vector(row, 9), "BOTH_BOOKENDS_EXACT_FD9")
+        return row
+
+    def read_proc(self, parent, name, request, limit=262144):
+        fd = self.retry(request, self.open_relative, name, self.os.O_RDONLY | self.os.O_NOFOLLOW |
+                        self.os.O_CLOEXEC, parent)
+        self.ledger.acquire(fd, "bounded_exact_proc_leaf:" + name)
+        before = self.stat(fd)
+        data = b""
+        while True:
+            block = self.retry(request, self.os.read, fd, min(65536, limit + 1 - len(data)))
+            self.require(type(block) is bytes, "EXACT_PROC_BYTES")
+            if not block:
+                break
+            data += block
+            self.require(len(data) <= limit, "PROC_LEAF_GROWTH_BOUND")
+        self.require(self.same_typed(before, self.stat(fd)), "PROC_LEAF_FD9_CHANGED")
+        self.ledger.close(fd)
+        self.require(not self.ledger.secondary, "PROC_LEAF_CLOSE_FAILED")
+        return data.decode("ascii", "strict")
+
+    def open_relative(self, name, flags, parent):
+        return self.os.open(name, flags, dir_fd=parent)
+
+    def status(self, raw):
+        fields = {}
+        for line in raw.splitlines():
+            if ":" in line:
+                key, value = line.split(":", 1)
+                self.require(key not in fields, "DUPLICATE_PROC_STATUS_FIELD")
+                fields[key] = value.strip().split()
+        parsed = {}
+        for key, count in (("Pid", 1), ("PPid", 1), ("Uid", 4), ("Gid", 4), ("NSpid", 1)):
+            self.require(key in fields and len(fields[key]) == count and
+                         all(part.isascii() and part.isdecimal() for part in fields[key]),
+                         "INITIAL_NAMESPACE_EXACT_STATUS_IDENTITY")
+            parsed[key] = [int(part) for part in fields[key]]
+        return parsed
+
+    def proc_identity(self, directory, request):
+        stat_raw = self.read_proc(directory, "stat", request)
+        closing = stat_raw.rfind(")")
+        opening = stat_raw.find("(")
+        self.require(opening > 0 and closing > opening, "PROC_STAT_COMM_BOUNDARY")
+        pid_text = stat_raw[:opening].strip()
+        rest = stat_raw[closing + 1:].split()
+        self.require(pid_text.isascii() and pid_text.isdecimal() and len(rest) >= 20 and
+                     rest[1].isascii() and rest[1].isdecimal() and
+                     rest[19].isascii() and rest[19].isdecimal(), "PROC_STAT_PID_PARENT_START")
+        status = self.status(self.read_proc(directory, "status", request))
+        self.require(status["Pid"] == status["NSpid"] == [int(pid_text)] and
+                     status["PPid"] == [int(rest[1])], "PROC_STAT_STATUS_COUPLING")
+        return {"host_pid": int(pid_text), "host_parent_pid": int(rest[1]),
+                "start_ticks": rest[19], "uid": status["Uid"][1], "gid": status["Gid"][1],
+                "raw_uid_fields": status["Uid"], "raw_gid_fields": status["Gid"]}
+
+    def capture_spawned_identity(self, pid, pidfd, request):
+        self.require(type(pid) is int and pid > 1 and type(pidfd) is int and
+                     2 < pidfd <= 2147483647 and pidfd in self.ledger.owned and
+                     pidfd not in self.ledger.borrowed, "OWNED_ATOMIC_PIDFD_IDENTITY_REQUIRED")
+        self.qualifications.require_acquired_initial_pid_user_namespaces_and_proc_mount(request, self.bindings)
+        pidfd_before = self.stat(pidfd)
+        info = self.read_proc(self.bindings["self_fdinfo_fd"], str(pidfd), request, 65536)
+        pid_rows = [line.split(":", 1)[1].strip() for line in info.splitlines() if line.startswith("Pid:")]
+        self.require(len(pid_rows) == 1 and pid_rows[0].isascii() and pid_rows[0].isdecimal() and
+                     int(pid_rows[0]) == pid, "PIDFD_INFO_EXIT_OR_REUSE_REFUSED")
+        directory = self.retry(request, self.open_relative, str(pid),
+                               self.os.O_RDONLY | self.os.O_DIRECTORY | self.os.O_NOFOLLOW |
+                               self.os.O_CLOEXEC, self.bindings["host_proc_fd"])
+        self.ledger.acquire(directory, "exact_spawned_process_directory")
+        before = self.stat(directory)
+        boot_before = self.read_proc(self.bindings["boot_parent_fd"], "boot_id", request, 64).strip()
+        first = self.proc_identity(directory, request)
+        nsfd = self.retry(request, self.open_relative, "ns/pid",
+                          self.os.O_RDONLY | self.os.O_CLOEXEC, directory)
+        self.ledger.acquire(nsfd, "qualified_proc_pid_namespace_magic_link")
+        ns_before = self.stat(nsfd)
+        magic = self.native.fstatfs_magic(nsfd)
+        self.require(type(magic) is int and magic == 0x6e736673, "NSFS_MAGIC_REQUIRED")
+        namespace = [ns_before[0], ns_before[1], self.native.ns_type(nsfd)]
+        self.require(self.vector(namespace, 3) and namespace == request["pid_namespace_identity"],
+                     "ACTUAL_SAME_ROOT_PID_NAMESPACE_ONLY")
+        second = self.proc_identity(directory, request)
+        boot_after = self.read_proc(self.bindings["boot_parent_fd"], "boot_id", request, 64).strip()
+        self.require(self.same_typed(first, second) and self.same_typed(before, self.stat(directory)) and
+                     self.same_typed(ns_before, self.stat(nsfd)) and
+                     self.same_typed(pidfd_before, self.stat(pidfd)) and
+                     type(boot_before) is str and boot_before == boot_after == request["boot_id"],
+                     "BOOT_START_PARENT_CREDENTIAL_NAMESPACE_BOOKENDS_CHANGED")
+        self.require(self.native.poll_fds([pidfd], 0) == [0], "TARGET_EXITED_DURING_ACQUISITION")
+        self.ledger.close(nsfd)
+        self.ledger.close(directory)
+        self.require(not self.ledger.secondary, "IDENTITY_FD_CLEANUP_FAILED")
+        return {**first, "boot_id": boot_before, "pid_namespace_identity": namespace,
+                "pidfd_stat": pidfd_before, "proc_directory_stat": before}
+
+    def assert_pidfd_live(self, fd, proof, request):
+        actual = self.capture_spawned_identity(proof["host_pid"], fd, request)
+        self.require(self.same_typed(actual, proof), "QUALIFIED_TARGET_PIDFD_IDENTITY_CHANGED")
+
+    def capture_self_monitor_identity(self, request):
+        row = self.bindings["self_monitor_identity"]
+        self.qualifications.require_bound_actual_self_monitor_pidfd_and_bootstrap(row, request, self.bindings)
+        self.require(type(self.os.getpid()) is int and self.os.getpid() == row["host_pid"],
+                     "ACTUAL_SELF_MONITOR_IDENTITY")
+        return row
+
+    def send_packet(self, channel, packet, fd):
+        raw = self.codec.encode_exact_json_bytes(packet)
+        self.require(type(raw) is bytes and len(raw) <= 65536, "BOUNDED_EXACT_PACKET_BYTES")
+        self.retry(self.request, self.native.send_packet, channel, raw, fd)
+
+    def receive_packet_raw(self, channel, timeout):
+        return self.retry(self.request, self.native_call, self.native.receive_packet, channel, timeout)
+
+    def decode_packet(self, raw):
+        return self.codec.decode_exact_json_bytes(raw)
+
+    def signal_owned_pidfd_only(self, fd, proof, request, role):
+        self.require(type(fd) is int and fd in self.ledger.owned and fd not in self.ledger.borrowed,
+                     "NO_BORROWED_OR_PID_ONLY_SIGNAL")
+        self.qualifications.require_original_owned_pidfd_termination_authority(request, proof, fd, role, self.bindings)
+        self.require(self.same_typed(self.stat(fd), proof["pidfd_stat"]), "SIGNAL_PIDFD_REBOUND")
+        try:
+            self.native.pidfd_sigkill(fd)
+        except OSError as error:
+            if error.errno != 3:
+                raise
+            self.qualifications.require_acquired_exited_original_pidfd(proof, fd, request, self.bindings)
+
+    def poll_target_and_root(self, pidfd, channel, timeout):
+        events = self.retry(self.request, self.native.poll_fds, [pidfd, channel], timeout)
+        self.require(self.vector(events, 2) and all(event & ~0x003b == 0 for event in events),
+                     "EXACT_PIDFD_CHANNEL_POLL_EVENTS")
+        self.require(events[0] & 0x0028 == 0 and events[1] & 0x0028 == 0, "POLL_ERR_OR_FD_REUSE")
+        self.require(events[1] & 0x0001 == 0, "UNEXPECTED_ROOT_POST_GATE_PACKET")
+        return {"target_exited": bool(events[0] & 0x0011), "root_channel_closed": bool(events[1] & 0x0010)}
+
+    def recheck_source_caps_authority_and_identity(self, request, monitor, target):
+        self.before(request, "active_watchdog")
+        self.qualifications.require_original_bootstrap_and_lifetime_still_bound(request, monitor, target, self.bindings)
+
+    def verify_self_postexec_lifetime(self, request):
+        life = self.bindings["self_lifetime"]
+        self.qualifications.require_preexec_postexec_unchanged_credentials_fd_exec_proof(life, request, self.bindings)
+        self.require(type(life["creator_thread_fd"]) is int and life["creator_thread_fd"] > 2 and
+                     life["creator_thread_fd"] in self.ledger.borrowed and
+                     type(self.native.get_parent_death_signal()) is int and
+                     self.native.get_parent_death_signal() == 9 and
+                     type(self.os.getppid()) is int and self.os.getppid() == life["creator_host_pid"] and
+                     self.native.poll_fds([life["creator_thread_fd"]], 0) == [0],
+                     "PARENT_DEATH_ARM_RACE_THREAD_EXIT_OR_EXEC_CREDENTIAL_RESET")
+        self.qualifications.require_same_actual_parent_thread_boot_start_namespace_bookends(life, request, self.bindings)
+
+    def verify_child_bootstrap_parent_death_receipt(self, receipt, target, parent, request):
+        self.qualifications.require_exact_acquired_preexec_postexec_startup_lifetime_receipt(
+            receipt, target, parent, request, self.bindings)
+
+    def acquire_separately_issued_root_gate(self, request, monitor, target):
+        return self.qualifications.acquire_new_exact_root_watchdog_observer_gate(
+            request, monitor, target, self.bindings)
+
+    def validate_acquired_root_gate(self, gate, monitor, target, request):
+        self.qualifications.require_new_exact_root_gate_source_budget_parent_namespace_target(
+            gate, monitor, target, request, self.bindings)
+
+
+def observer_wait_original_gate(platform, request, monitor, target, channel, capture):
+    platform.before(request, "physical_observer_postexec_wait")
+    platform.verify_self_postexec_lifetime(request)
+    receipt = platform.qualifications.acquire_actual_self_postexec_startup_receipt(
+        request, monitor, target, platform.bindings)
+    platform.send_packet(channel, receipt, None)
+    raw, credentials, received, flags = platform.receive_packet_raw(channel, platform.timeout_ms(platform, request))
+    platform.require(type(received) is list and len(received) <= 16, "OBSERVER_RECEIVED_DESCRIPTOR_BOUND")
+    for fd in received:
+        platform.ledger.acquire(fd, "unexpected_observer_gate_descriptor")
+    platform.require(type(flags) is int and flags == 0 and not received and
+                     type(raw) is bytes and len(raw) <= 65536, "OBSERVER_GATE_TRUNCATED_EXTRA_DESCRIPTOR")
+    packet = platform.decode_packet(raw)
+    platform.require(platform.vector(credentials, 3) and credentials ==
+                     [monitor["host_pid"], request["observer_uid"], request["observer_gid"]],
+                     "OBSERVER_GATE_MONITOR_PEER_OR_EXTRA_FD")
+    platform.require(packet["state"] == "ROOT_BOUND_OBSERVER_GATE" and
+                     platform.same_typed(packet["monitor"], monitor) and
+                     platform.same_typed(packet["target"], target) and
+                     platform.same_typed(packet["original_budget"], request["original_budget"]),
+                     "OBSERVER_GATE_CONTEXT_NOT_EXACT")
+    platform.validate_acquired_root_gate(packet["gate"], monitor, target, request)
+    platform.verify_self_postexec_lifetime(request)
+    platform.timeout_ms(platform, request)
+    # This exact new authority, never a frozen06 observer/context reinterpretation, owns dispatch.
+    return capture(request, packet["gate"])

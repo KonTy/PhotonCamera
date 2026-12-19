@@ -9,7 +9,9 @@ import android.util.Range;
 
 import com.particlesdevs.photoncamera.circularbarlib.R;
 import com.particlesdevs.photoncamera.circularbarlib.camera.ExposureIndex;
+import com.particlesdevs.photoncamera.circularbarlib.camera.IsoExpoSelector;
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
+import com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops;
 import com.particlesdevs.photoncamera.circularbarlib.ui.views.knobview.KnobInfo;
 import com.particlesdevs.photoncamera.circularbarlib.ui.views.knobview.KnobItemInfo;
 import com.particlesdevs.photoncamera.circularbarlib.ui.views.knobview.KnobView;
@@ -40,47 +42,31 @@ public class ShutterModel extends ManualModel<Long> {
         getKnobInfoList().add(auto);
         currentInfo = auto;
 
-        ArrayList<String> candidates = new ArrayList<>();
-        ArrayList<Long> values = new ArrayList<>();
-
-        long minexp = range.getLower();
-        if (minexp < 1000) minexp = 1000;
-        //minexp += 5000 - minexp % 5000;
-        long maxexp = range.getUpper();
-        Log.v("ExpModel", "Max exp:" + maxexp);
-        Log.v("ExpModel", "Min exp:" + minexp);
-        double maxcnt = Math.log10((double) maxexp) / Math.log10(2);
-        Log.v("ExpModel", "Max exp cnt:" + maxcnt);
-        for (double expCnt = (Math.log10(minexp) / Math.log10(2)); expCnt <= maxcnt; ) {
-            if (expCnt < maxcnt * 0.7) expCnt += 1.0 / 4.0;
-            else expCnt += 1.0 / 8.0;
-            long val = (long) (Math.pow(2.0, expCnt));
-            String out = ExposureIndex.sec2string(ExposureIndex.time2sec(val));
-            candidates.add(out);
-            values.add(val);
-        }
+        int fps = ShutterStops.videoFps();
+        long minexp = Math.max(range.getLower(), 1000L);
+        java.util.List<Long> stops = ShutterStops.stops(minexp, range.getUpper(), fps);
         int indicatorCount = 0;
-        int preferredIntervalCount = 8;
-        int tick = 0;
-        while (tick < candidates.size()) {
-            boolean isLastItem = tick == candidates.size() - 1;
+        for (int tick = 0; tick < stops.size(); tick++) {
+            long ns = stops.get(tick);
+            boolean is180 = ShutterStops.is180(ns, fps);
+            String text = ShutterStops.format(ns);
+            String label = ShutterStops.label(ns, fps);
             ShadowTextDrawable drawable = new ShadowTextDrawable();
             drawable.setTextAppearance(context, R.style.ManualModeKnobText);
             ShadowTextDrawable drawableSelected = new ShadowTextDrawable();
             drawableSelected.setTextAppearance(context, R.style.ManualModeKnobTextSelected);
-            if (tick % preferredIntervalCount == 0 || isLastItem) {
-                String text = candidates.get(tick);
-                drawable.setText(text);
-                drawableSelected.setText(text);
+            if (is180 || tick % 4 == 0) {
+                String shown = is180 ? text + "\u25c6" : text;
+                drawable.setText(shown);
+                drawableSelected.setText(shown);
                 indicatorCount++;
             }
             StateListDrawable stateDrawable = new StateListDrawable();
             stateDrawable.addState(new int[]{-android.R.attr.state_selected}, drawable);
             stateDrawable.addState(new int[]{android.R.attr.state_selected}, drawableSelected);
-//            getKnobInfoList().add(new KnobItemInfo(stateDrawable, candidates.get(tick), tick - candidates.size(), (double) values.get(tick)));
-            getKnobInfoList().add(new KnobItemInfo(stateDrawable, candidates.get(tick), tick + 1, (double) values.get(tick)));
-            tick++;
+            getKnobInfoList().add(new KnobItemInfo(stateDrawable, label, tick + 1, (double) ns));
         }
+        final java.util.List<Long> candidates = stops;
         int angle = findPreferredKnobViewAngle(indicatorCount);
         int angleMax = context.getResources().getInteger(R.integer.manual_exposure_knob_view_angle_half);
         if (angle > angleMax) {
@@ -94,10 +80,51 @@ public class ShutterModel extends ManualModel<Long> {
 
     }
 
+    public static volatile android.view.View hapticView;
+
     @Override
     public void onSelectedKnobItemChanged(KnobItemInfo knobItemInfo) {
         currentInfo = knobItemInfo;
+        int fps = ShutterStops.videoFps();
+        if (fps > 0 && knobItemInfo.value > 0 && ShutterStops.is180((long) knobItemInfo.value, fps)) {
+            android.view.View v = hapticView;
+            if (v != null) v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        }
         manualParamModel.setCurrentExposureValue(knobItemInfo.value);
+    }
+
+    /** Applies a free (off-stop) exposure exactly as entered, clamped to sensor range and frame duration. */
+    public void markActive() { active = this; }
+
+    public long applyExact(long ns) {
+        int fps = ShutterStops.videoFps();
+        long v = ShutterStops.clamp(ns, Math.max(range.getLower(), 1000L), range.getUpper(), fps);
+        manualParamModel.setCurrentExposureValue((double) v);
+        requestedNs = v;
+        fireValueChangedEvent(ShutterStops.label(v, fps));
+        return v;
+    }
+
+    private static volatile ShutterModel active;
+    private volatile long requestedNs;
+    private volatile long lastReportMs;
+    private volatile String lastShown = "";
+
+    /** Shows the exposure the sensor really used when the HAL rounds the requested manual value. */
+    public static void reportActual(Long actualNs) {
+        ShutterModel m = active;
+        if (m == null || actualNs == null || actualNs <= 0) return;
+        double cur = m.manualParamModel.getCurrentExposureValue();
+        if (cur <= 0) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - m.lastReportMs < 300) return;
+        m.lastReportMs = now;
+        long req = (long) cur;
+        if (Math.abs(actualNs - req) * 50 < req) return;
+        String text = ShutterStops.label(actualNs, ShutterStops.videoFps());
+        if (text.equals(m.lastShown)) return;
+        m.lastShown = text;
+        m.fireValueChangedEvent(text);
     }
 
     private int findPreferredIntervalCount(int totalCount) {

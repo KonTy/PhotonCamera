@@ -5,17 +5,17 @@ import android.graphics.*;
 import android.text.TextPaint;
 import android.util.AttributeSet;
 import android.util.DisplayMetrics;
-import android.util.Log;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
+import com.particlesdevs.photoncamera.util.Log;
+import android.view.View;
 
+import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 
-public class SurfaceViewOverViewfinder extends SurfaceView {
+public class SurfaceViewOverViewfinder extends View {
 
     private static final String TAG = "SurfaceViewOverViewfinder";
-    private final SurfaceHolder mHolder;
     private final float screenRatio;
+    private final float roundRadiusPx;
     private final Paint whitePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint textPaint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
     private final Paint rectPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -27,11 +27,9 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
 
     public SurfaceViewOverViewfinder(Context context, AttributeSet attrs) {
         super(context, attrs);
-        this.setZOrderOnTop(true);
-        mHolder = this.getHolder();
-        mHolder.setFormat(PixelFormat.TRANSPARENT);
         DisplayMetrics dm = getResources().getDisplayMetrics();
         screenRatio = (float) Math.max(dm.heightPixels, dm.widthPixels) / Math.min(dm.heightPixels, dm.widthPixels);
+        roundRadiusPx = getResources().getDimension(R.dimen.viewfinder_round_corner_radius);
         initPaints();
     }
 
@@ -50,8 +48,26 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        // PreferenceKeys is uninitialized in the layout editor, skip overlay drawing there.
+        if (isInEditMode()) return;
+        // Never clear this canvas: it is the window's, shared with the focus and
+        // spot WB indicators drawn before this overlay (see the child order in
+        // layout_main_viewfinder.xml), which a PorterDuff.CLEAR would erase.
+        // The preview surface is corner-masked by the renderer so the blurred
+        // backdrop shows through the cut corners; keep the grid inside the same
+        // rounded rect so it cannot spill into those corners.
+        if (PreferenceKeys.isRoundEdgeOn()) {
+            path.reset();
+            path.addRoundRect(new RectF(0, 0, getWidth(), getHeight()), roundRadiusPx, roundRadiusPx,
+                    Path.Direction.CW);
+            canvas.clipPath(path);
+        }
         drawGrid(canvas);
-        drawRoundEdges(canvas);
+        if (isCanvasDrawn && PreferenceKeys.isFullDebugOn()) {
+            drawAFRect(canvas);
+            drawAERect(canvas);
+            drawAFDebugText(canvas);
+        }
     }
 
     private void drawGrid(Canvas canvas) {
@@ -74,8 +90,8 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
     }
 
     private void draw3x3(Canvas canvas) {
-        int w = canvas.getWidth();
-        int h = canvas.getHeight();
+        int w = getWidth();
+        int h = getHeight();
         canvas.drawLine(w / 3f, 0, w / 3f, h, whitePaint);
         canvas.drawLine(2.f * w / 3f, 0, 2f * w / 3f, h, whitePaint);
         canvas.drawLine(0, h / 3f, w, h / 3f, whitePaint);
@@ -83,8 +99,8 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
     }
 
     private void draw4x4(Canvas canvas) {
-        int w = canvas.getWidth();
-        int h = canvas.getHeight();
+        int w = getWidth();
+        int h = getHeight();
         canvas.drawLine(w / 4f, 0, w / 4f, h, whitePaint);
         canvas.drawLine(w / 2f, 0, w / 2f, h, whitePaint);
         canvas.drawLine(3 * w / 4f, 0, 3 * w / 4f, h, whitePaint);
@@ -94,8 +110,8 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
     }
 
     private void drawGoldenRatio(Canvas canvas) {
-        int w = canvas.getWidth();
-        int h = canvas.getHeight();
+        int w = getWidth();
+        int h = getHeight();
         float gr = (float) goldenRatio(1, 1);
         canvas.drawLine(w / (1 + gr), 0, w / (1 + gr), h, whitePaint);
         canvas.drawLine(gr * w / (1 + gr), 0, gr * w / (1 + gr), h, whitePaint);
@@ -104,9 +120,9 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
     }
 
     private void drawSuperDiag(Canvas canvas) {
-        int w = canvas.getWidth();
-        int h = canvas.getHeight();
-        float gr = (float) goldenRatio(1, 1);
+        int w = getWidth();
+        int h = getHeight();
+        //float gr = (float) goldenRatio(1, 1);
         canvas.drawLine(0, 0, w, h, whitePaint);
         canvas.drawLine(w/3.f, h/3.f, w, 0, whitePaint);
         canvas.drawLine(2.f*w/3.f, 2.f*h/3.f, 0, h, whitePaint);
@@ -118,16 +134,6 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
             return ((a + b) / b);
         } else {
             return goldenRatio(b, a + b);
-        }
-    }
-
-    private void drawRoundEdges(Canvas canvas) {
-        if (PreferenceKeys.isRoundEdgeOn()) {
-            path.reset();
-            path.addRoundRect(new RectF(canvas.getClipBounds()), 40, 40, Path.Direction.CW);
-            path.setFillType(Path.FillType.INVERSE_EVEN_ODD);
-            canvas.clipPath(path);
-            canvas.drawColor(Color.BLACK);
         }
     }
 
@@ -144,47 +150,20 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
     }
 
     public void refresh() {
-        drawOnCanvas(mHolder);
-    }
-
-    private void drawOnCanvas(SurfaceHolder surfaceHolder) {
-        try {
-            Canvas canvas = surfaceHolder.lockHardwareCanvas();
-            if (canvas == null) {
-                Log.e(TAG, "Canvas is null");
-            } else {
-                canvas.drawColor(0, PorterDuff.Mode.CLEAR);//Clears the canvas
-                drawAFRect(canvas);
-                drawAERect(canvas);
-                drawAFDebugText(canvas);
-                surfaceHolder.unlockCanvasAndPost(canvas);
-                isCanvasDrawn = true;
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        isCanvasDrawn = true;
+        postInvalidate();
     }
 
     public void clear() {
-        try {
-            Canvas canvas = mHolder.lockHardwareCanvas();
-            if (canvas == null) {
-                Log.e(TAG, "Canvas is null");
-            } else {
-                canvas.drawColor(0, PorterDuff.Mode.CLEAR);//Clears the canvas
-                mHolder.unlockCanvasAndPost(canvas);
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
         afRectToDraw = null;
         aeRectToDraw = null;
         debugText = null;
         isCanvasDrawn = false;
+        postInvalidate();
     }
 
     private void drawAFDebugText(Canvas canvas) {
-        if (PreferenceKeys.isAfDataOn()) {
+        if (PreferenceKeys.isFullDebugOn()) {
             if (debugText != null) {
                 int y = 180;
                 if (screenRatio > 16 / 9f) y = 50;
@@ -204,7 +183,7 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
     }
 
     private void drawAFRect(Canvas canvas) {
-        if (PreferenceKeys.isAfDataOn()) {
+        if (PreferenceKeys.isFullDebugOn()) {
             if (afRectToDraw != null && !afRectToDraw.isEmpty()) {
                 rectPaint.setColor(Color.GREEN);
                 canvas.drawRect(afRectToDraw, rectPaint);
@@ -213,7 +192,7 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
     }
 
     private void drawAERect(Canvas canvas) {
-        if (PreferenceKeys.isAfDataOn()) {
+        if (PreferenceKeys.isFullDebugOn()) {
             if (aeRectToDraw != null && !aeRectToDraw.isEmpty()) {
                 rectPaint.setColor(Color.YELLOW);
                 canvas.drawRect(aeRectToDraw, rectPaint);
@@ -221,4 +200,3 @@ public class SurfaceViewOverViewfinder extends SurfaceView {
         }
     }
 }
-

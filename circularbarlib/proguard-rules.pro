@@ -26,3 +26,40 @@
 -keep class com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel{
     public *;
 }
+-keep class com.particlesdevs.photoncamera.circularbarlib.control.models.** {
+    *;
+}
+-keep class com.particlesdevs.photoncamera.circularbarlib.ui.views.knobview.KnobItemInfo {
+    *;
+}
+-keepclassmembers class com.particlesdevs.photoncamera.circularbarlib.ui.views.knobview.KnobView {
+    boolean m_IsTouching;
+}
+# The app module references these implementation classes directly (back-press
+# observer, shared M3 motion tokens), so they must survive release shrinking
+# with their original names.
+-keep class com.particlesdevs.photoncamera.circularbarlib.console.** {
+    *;
+}
+-keep class com.particlesdevs.photoncamera.circularbarlib.model.** {
+    *;
+}
+-keep class com.particlesdevs.photoncamera.circularbarlib.util.** {
+    *;
+}
+
+# The app drives the palette bubble's dome grow/collapse animation and reads
+# the drawable's live geometry for the preview blur mask, so these UI classes
+# are also referenced from the app module and must keep their names.
+-keep class com.particlesdevs.photoncamera.circularbarlib.ui.Binding {
+    public *;
+}
+-keep class com.particlesdevs.photoncamera.circularbarlib.ui.views.ManualPaletteBackground {
+    public *;
+}
+-keep class com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops {
+    public *;
+}
+-keep class com.particlesdevs.photoncamera.circularbarlib.control.models.ShutterModel {
+    public static void reportActual(java.lang.Long);
+}

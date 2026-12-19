@@ -1,0 +1,217 @@
+"""Preservation-first private SOURCE relocation; never adopt or inspect live payload inputs."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+F = Path(__file__).resolve().parent
+OLD = F / "producer-fulljar-current-discovery-source09"
+OUT = F / "producer-fulljar-current-discovery-source10"
+STAGE = OUT / "stage"
+HISTORICAL = F / "cooperative-retirement-discovery-control-07"
+DESTINATION = F / "cooperative-retirement-discovery-current-10"
+C_REVIEW = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/producer-current-discovery-source09-review.json")
+
+
+def identity(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+
+
+def read(path):
+    path = Path(path)
+    before = identity(path.lstat())
+    assert path.resolve(strict=True) == path and stat.S_ISREG(before[2])
+    assert before[3] == os.getuid() and before[8] == 1
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        assert identity(os.fstat(fd)) == before
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            raw = stream.read()
+        assert identity(os.fstat(fd)) == identity(path.lstat()) == before
+    finally:
+        os.close(fd)
+    return raw, {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
+                 "bytes": len(raw), "mode": f"{before[2] & 0o7777:04o}", "stat": before}
+
+
+def publish(path, raw):
+    assert path.parent.resolve(strict=True) == path.parent
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+        os.fchmod(fd, 0o400)
+        os.fsync(fd)
+        assert identity(os.fstat(fd)) == identity(path.lstat())
+    finally:
+        os.close(fd)
+    assert read(path)[0] == raw
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def json_bytes(value):
+    return (json.dumps(value, indent=2) + "\n").encode()
+
+
+def require_absent(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return
+    raise AssertionError("EXACT_DESTINATION_EXISTS_NO_RETRY_OR_RELOCATION:" + str(path))
+
+
+def audit(event, args):
+    if event.startswith(("subprocess.", "socket.", "os.spawn", "os.exec")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.forkpty", "os.posix_spawn", "ctypes.dlopen"):
+        raise AssertionError("SOURCE10_OPERATIONAL_ACTION_DENIED")
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        name = os.fsdecode(args[0])
+        if name.startswith(("/proc/", "/sys/", "__PRIVATE_HOST_SCRATCH__/", "__PRIVATE_HOME__/Android/Sdk/")) or name.endswith(
+                (".jar", ".class", ".zip", ".apk", ".png", ".jpg", ".jpeg", ".mp4")):
+            raise AssertionError("SOURCE10_KERNEL_PAYLOAD_MEDIA_DENIED")
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(DESTINATION)
+    require_absent(OUT)
+    raw, packet_pin = read(OLD / "source-preparation09.json")
+    assert packet_pin["sha256"] == "186c443f2bcc902f63dfcfb7bc4a8f9a4f6314e0827f8b3ec4541d96c9ee16b0"
+    packet = json.loads(raw)
+    _, review_pin = read(C_REVIEW)
+    assert review_pin["sha256"] == "05cae9a69f6e25b5e1abac540922aa32d02eee98a3605adefc446c09e453c04a"
+    pins = {pin["path"]: pin for pin in packet["direct_pins"]}
+    assert len(pins) == 348
+    for path in (OLD / "source-preparation09.json", OLD / "final-readback09.json", C_REVIEW,
+                 F / "source10_relocation_test_template.py", Path(__file__).resolve()):
+        pins[str(path)] = read(path)[1]
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    OUT.mkdir(mode=0o700)
+    archive = OUT / "preimages"
+    archive.mkdir(mode=0o700)
+    records = []
+    for pin in sorted(pins.values(), key=lambda row: row["path"]):
+        raw, actual = read(pin["path"])
+        assert actual == pin
+        target = archive / f"{len(records):04d}-{Path(pin['path']).name}.retained"
+        publish(target, raw)
+        records.append({**pin, "archive": read(target)[1]})
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    require_absent(DESTINATION)
+    publish(OUT / "preservation10.json", json_bytes({
+        "state": "FROZEN09_08_D07_P330_SOURCE1227_METADATA_BEFORE_PRIVATE_RELOCATION",
+        "frozen_SOURCE09_packet": packet_pin, "frozen_SOURCE09_C_review": review_pin,
+        "frozen_direct_pins": list(pins.values()), "records": records,
+        "destination": str(DESTINATION), "destination_lstat": "ABSENT",
+        "live1227_or_cache_payloads_verified": False, "adoption_or_runtime_authority": False,
+    }))
+    publish(OUT / "preservation.json", read(OLD / "preservation.json")[0])
+    STAGE.mkdir(mode=0o700)
+    manifest = json.loads(read(OLD / "stage/control-manifest.json")[0])
+    assert len(manifest["files"]) == 40
+    for row in manifest["files"]:
+        raw, pin = read(OLD / "stage" / row["path"])
+        assert all(pin[key] == row[key] for key in ("sha256", "bytes", "mode"))
+        name = row["path"]
+        if name == "control.py":
+            needle = f'INTENDED_BASE = Path("{HISTORICAL}")'.encode()
+            assert raw.count(needle) == 1
+            raw = raw.replace(needle, f'INTENDED_BASE = Path("{DESTINATION}")'.encode(), 1)
+        elif name == "plan.json":
+            value = json.loads(raw)
+            argv = value["gradle_argv"]
+            index = argv.index("-I") + 1
+            assert argv[index] == str(HISTORICAL / "discovery.init.gradle")
+            argv[index] = str(DESTINATION / "discovery.init.gradle")
+            raw = json_bytes(value)
+        elif name == "current-graph-source-contract.json":
+            value = json.loads(raw)
+            value["state"] = "PRIVATE_SOURCE10_RELOCATION_NO_ADOPTION_CURRENT_INPUT_UNRUN"
+            value["intended_route"] = str(DESTINATION)
+            value["private_stage"] = str(STAGE)
+            value["historical_D07_route"] = str(HISTORICAL)
+            value["historical_D07_role"] = "PRESERVED_HISTORY_ONLY_NEVER_CURRENT_COPY_DESTINATION"
+            value["SOURCE10_relocation_contract"] = "relocation-source-contract10.json"
+            value["SOURCE10_tests"] = {"prior33": "FROZEN_SOURCE09_PASS_LOGIC_BYTE_EXACT",
+                                      "additional6": "PROPOSED_SOURCE_ONLY_SEPARATE_RESULT_REQUIRED"}
+            value["SOURCE09_current_source_and_input_adoption"] = "ABSENT_NOT_INFERRED_FROM_RECOVERY"
+            raw = json_bytes(value)
+        elif name in ("grammar.json", "scope.json", "proof-shape.json", "required-release-contract.json", "pure-fixtures.json"):
+            value = json.loads(raw)
+            value["SOURCE10_layout"] = {
+                "intended_route": str(DESTINATION), "private_stage": str(STAGE),
+                "historical_D07": "PRESERVED_NOT_A_CURRENT_DESTINATION",
+                "adoption": "ABSENT", "current_input": "UNRUN",
+                "live_source_input_helper": "SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION",
+            }
+            raw = json_bytes(value)
+        elif name == "run_current_source_tests.py":
+            text = raw.decode()
+            text = text.replace("import test_recovered_antecedent_source\n",
+                                "import test_recovered_antecedent_source\nimport test_relocation_source\n", 1)
+            needle = "    unittest.defaultTestLoader.loadTestsFromModule(test_recovered_antecedent_source),\n"
+            assert text.count(needle) == 1
+            text = text.replace(needle, needle + "    unittest.defaultTestLoader.loadTestsFromModule(test_relocation_source),\n", 1)
+            raw = text.encode()
+        publish(STAGE / name, raw)
+    publish(STAGE / "relocation-source-contract10.json", json_bytes({
+        "state": "PRIVATE_SOURCE10_RELOCATION_REQUIRES_FRESH_C_REVIEW_NO_ADOPTION",
+        "intended_route": str(DESTINATION), "private_stage": str(STAGE),
+        "historical_route": str(HISTORICAL), "historical_role": "PRESERVED_NEVER_OVERWRITTEN",
+        "destination_lstat_before_preservation_and_after": "ABSENT",
+        "core_change": "Only control.INTENDED_BASE constant and plan -I pathname; indirect shared/job/nested/supervisor coupling unchanged.",
+        "prior33_model_modules": ["test_graph_metadata_source.py", "test_current_graph_route_source.py",
+                                  "test_recovered_antecedent_source.py"],
+        "source_input_helper": "UNCHANGED_SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION",
+        "current_source": "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8",
+        "current_P330": "ccfa0d4f934f9236e7d1664107dea54fb4381f8ba08634bec2a7c5cb9992e87a",
+        "current_input": "UNRUN", "source_adoption": "ABSENT",
+        "descriptor": "PRIVATE_SOURCE_MANIFEST_PATH_AND_STATS_ONLY_NOT_LIVE_AUTHORITY",
+        "future_copy": "Exact later Root decision only, exclusive intended new path; descriptor separately regenerated by that decision.",
+        "graph_count_order_dependencies_outputs": "UNKNOWN_UNRUN",
+        "resource_clock_actor_SDK_JVM_graph_device_authority": False,
+    }))
+    publish(STAGE / "test_relocation_source.py", read(F / "source10_relocation_test_template.py")[0])
+    files = []
+    for path in sorted(STAGE.iterdir()):
+        pin = read(path)[1]
+        files.append({key: path.name if key == "path" else pin[key]
+                      for key in ("path", "sha256", "bytes", "mode")})
+    assert len(files) == 42
+    publish(STAGE / "control-manifest.json", json_bytes({
+        "state": "PRIVATE_SOURCE10_RELOCATION_NO_ADOPTION_CURRENT_INPUT_UNRUN",
+        "files": files, "runtime_authority": False,
+    }))
+    publish(STAGE / "discovery-control.json", json_bytes({
+        "state": "PRIVATE_SOURCE10_NO_ADOPTION_CURRENT_INPUT_UNRUN_NOT_LIVE_DESCRIPTOR",
+        "control_manifest": read(STAGE / "control-manifest.json")[1],
+        "intended_canonical_directory": str(DESTINATION),
+        "historical_D07": str(HISTORICAL), "historical_D07_mutation_authority": False,
+        "source_adoption": "ABSENT", "current_input": "UNRUN",
+        "source_input_helper": "SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION",
+        "live_descriptor_authority": False,
+        "later_copy": "Separate exact Root decision must regenerate canonical descriptor; never copy this as live authority.",
+        "actual_graph_count_order_deps_outputs": "UNKNOWN_UNRUN",
+        "source_adoption_input_runtime_resource_capacity_authority": False,
+    }))
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    require_absent(DESTINATION)
+    print(json.dumps({"preservation": read(OUT / "preservation10.json")[1], "preserved": len(records),
+                      "destination": str(DESTINATION), "destination_lstat": "ABSENT", "private_stage": str(STAGE)}))
+
+
+if __name__ == "__main__":
+    main()

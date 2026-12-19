@@ -1,0 +1,166 @@
+"""Seal the preserved nonempty canonical task-path SOURCE successor; no archive or JVM use."""
+import ast
+import difflib
+import hashlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import unittest
+
+F = Path(__file__).resolve().parent
+OLD = F / "producer-fulljar-graph-acquisition-source06-correction01"
+OUT = F / "producer-fulljar-graph-acquisition-source06-correction02"
+pres_raw = (OUT / "preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "852c4732bf8d28de49ade43d81ab90fba3c47f04e1da180f5c95340f95ddab95"
+pres = json.loads(pres_raw)
+helper_raw = (F / "prepare_producer02_collector_correction03.py").read_bytes()
+helper_pin = next(row for row in pres["records"] if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+assert hashlib.sha256(helper_raw).hexdigest() == helper_pin["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+pins = {}
+def pin(path):
+    value = read(path)[1]
+    pins[str(path)] = value
+    return value
+for row in pres["records"]:
+    assert pin(Path(row["path"])) == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+    assert pin(Path(row["archive"]["path"])) == row["archive"]
+pin(OUT / "preservation.json")
+pin(Path(__file__).resolve())
+review_path = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/producer-source06-correction01-review.json")
+review_raw, review_pin = read(review_path)
+assert review_pin["sha256"] == "8b17b550420934b640e543808327016527911431d4d41346d2962e909abda160"
+review_archive = OUT / "preimages/C-correction01-nonacceptance.retained"
+retained_raw, retained_pin = read(review_archive)
+assert retained_raw == review_raw and retained_pin["mode"] == "0400"
+pin(review_path)
+pin(review_archive)
+pin(OUT / "preimages/sealer-first-attempt02.py.retained")
+pin(OUT / "sealer-first-attempt-failure02.json")
+names = ("discovery.init.gradle", "graph_metadata_validator.py", "test_graph_metadata_source.py")
+before = {name: read(OLD / name)[0].decode() for name in names}
+after = {name: read(OUT / name)[0].decode() for name in names}
+assert before["discovery.init.gradle"] == after["discovery.init.gradle"]
+assert after["graph_metadata_validator.py"] == before["graph_metadata_validator.py"].replace(
+    '        name = row["path"].rsplit(":", 1)[-1].lower()\n',
+    '        leaf = row["path"].rsplit(":", 1)[-1]\n'
+    '        require(leaf and row["path"] ==\n'
+    '                (("" if row["project"] == ":" else row["project"]) + ":" + leaf),\n'
+    '                "TASK_PATH_NOT_CANONICAL_OR_LEAF_EMPTY")\n'
+    '        name = leaf.lower()\n', 1)
+old_tree = ast.parse(before["test_graph_metadata_source.py"])
+new_tree = ast.parse(after["test_graph_metadata_source.py"])
+old_class = next(node for node in old_tree.body if isinstance(node, ast.ClassDef))
+new_class = next(node for node in new_tree.body if isinstance(node, ast.ClassDef))
+old_methods = {node.name: node for node in old_class.body if isinstance(node, ast.FunctionDef)}
+new_methods = {node.name: node for node in new_class.body if isinstance(node, ast.FunctionDef)}
+assert len(old_methods) == 10 and len(new_methods) == 11
+for name, node in old_methods.items():
+    assert ast.dump(node) == ast.dump(new_methods[name])
+    assert ast.get_source_segment(before["test_graph_metadata_source.py"], node) == ast.get_source_segment(
+        after["test_graph_metadata_source.py"], new_methods[name])
+for old, new in zip(
+        [node for node in old_tree.body if not isinstance(node, ast.ClassDef)],
+        [node for node in new_tree.body if not isinstance(node, ast.ClassDef)]):
+    assert ast.dump(old) == ast.dump(new)
+    assert ast.get_source_segment(before["test_graph_metadata_source.py"], old) == ast.get_source_segment(
+        after["test_graph_metadata_source.py"], new)
+def denial(event, args):
+    if event.startswith(("subprocess.", "socket.")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.posix_spawn", "ctypes.dlopen"):
+        raise AssertionError("SOURCE_ONLY_EXTERNAL_ACTION_DENIED")
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        path = os.fsdecode(args[0])
+        if path.startswith(("/proc/", "/sys/", "__PRIVATE_HOST_SCRATCH__/")) or path.endswith(
+                (".jar", ".zip", ".class")):
+            raise AssertionError("SOURCE_ONLY_KERNEL_PAYLOAD_DENIED")
+sys.addaudithook(denial)
+sys.path.insert(0, str(OUT))
+tests = importlib.import_module("test_graph_metadata_source")
+log = io.StringIO()
+result = unittest.TextTestRunner(stream=log, verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(tests))
+assert result.wasSuccessful() and result.testsRun == 11 and not result.skipped
+intermediate = {}
+exec(compile(before["graph_metadata_validator.py"], "frozen-correction01-063f", "exec"), intermediate)
+original = {}
+original_path = F / "producer-fulljar-graph-acquisition-source06/graph_metadata_validator.py"
+exec(compile(read(original_path)[0].decode(), "frozen-original06-975e", "exec"), original)
+models = []
+for bad_path in ("", ":", "rootDependency", "::rootDependency"):
+    report = tests.fixture(2)
+    report["tasks"][0]["path"] = bad_path
+    report["tasks"][0]["project"] = ":"
+    report["observedTaskOrder"][0] = bad_path
+    report["tasks"][1]["dependencies"] = [bad_path]
+    try:
+        intermediate["validate_graph_metadata"](report, tests.policy, "synthetic", "current-source", "current-controls")
+    except ValueError as error:
+        previous = {"reject": str(error)}
+    else:
+        previous = {"accepts": True}
+    try:
+        tests.validate(report)
+    except ValueError as error:
+        corrected = str(error)
+    else:
+        raise AssertionError("MALFORMED_TASK_PATH_ACCEPTED")
+    try:
+        original["validate_graph_metadata"](report, tests.policy, "synthetic", "current-source", "current-controls")
+    except ValueError as error:
+        historical = {"reject": str(error)}
+    else:
+        historical = {"accepts": True}
+    models.append({"synthetic_report": report, "frozen01_actual_result": previous,
+                   "frozen_original06": historical, "corrected02_reject": corrected})
+publish(OUT / "path-countermodels02.json", (json.dumps(models, indent=2) + "\n").encode())
+publish(OUT / "source-tests02.log", log.getvalue().encode())
+patch = "".join("".join(difflib.unified_diff(before[name].splitlines(True), after[name].splitlines(True),
+    fromfile="frozen-correction01/" + name, tofile="private-correction02/" + name)) for name in names)
+publish(OUT / "correction02.patch", patch.encode())
+for name in names + ("path-countermodels02.json", "source-tests02.log", "correction02.patch"):
+    pin(OUT / name)
+for value in pins.values():
+    assert read(Path(value["path"]))[1] == value
+packet = {
+    "state": "PRIVATE_SOURCE06_CORRECTION02_CANONICAL_NONEMPTY_TASK_PATH_PENDING_C_REVIEW",
+    "predecessor": pres["predecessor"], "predecessor_nonacceptance": review_pin,
+    "preservation": pins[str(OUT / "preservation.json")],
+    "independent_preimages": len(pres["records"]), "supplemental_C_preimage": 1,
+    "frozen249pins_and06_9fae_controls": "UNCHANGED",
+    "source_roster": {name: {"before": pins[str(OLD / name)], "after": pins[str(OUT / name)]} for name in names},
+    "minimal_delta": "Before root-owner normalization: require nonempty task leaf and exact task path assembled "
+                     "from already permitted project owner and leaf (:leaf for root; :app:leaf/:circularbarlib:leaf "
+                     "otherwise). Only validator plus one new regression method changed; callback byte-exact8f4624.",
+    "preserved_fix_and_refusals": "Valid root normalization and explicit typed observed is_test_task boolean/custom "
+                                "Test refusal exact. No class-name inference, no beforeTask/preaction/publication "
+                                "change, no graph/output/creator substitution.",
+    "original_methods": {"SOURCE06_original": 7, "correction01_additions": 3,
+                         "all10_AST_and_source_bodies": "EXACT_UNCHANGED"},
+    "new_methods": sorted(set(new_methods) - set(old_methods)),
+    "fixture_helpers_module_code": "AST_AND_SOURCE_EXACT_UNCHANGED",
+    "source_sealer_failure_preserved": pins[str(OUT / "sealer-first-attempt-failure02.json")],
+    "tests": {"total": 11, "fail": 0, "error": 0, "skip": 0,
+              "log": pins[str(OUT / "source-tests02.log")],
+              "countermodels": pins[str(OUT / "path-countermodels02.json")],
+              "limits": "SOURCE/pure models only; blank/root-only/doublecolon acceptance against frozen01 "
+                        "reproduced then rejected; unprefixed and old975e blank/root-only rejection retained truthfully. "
+                        "New case also rejects nonroot project-only paths. All validroot/customTest/strictboolean "
+                        "cases retained; no actual configured task or Gradle/JVM/API proof."},
+    "patch": pins[str(OUT / "correction02.patch")],
+    "scope": "SOURCE correction only, currentP330/source1227/core/H41/B8/raw03/04/05/06/59+9 unchanged. "
+             "Existing maintained discovery route wrappers/plan/closure/currentinput/parentunused invocation "
+             "still REQUIRED; not implemented as invocable/adopted route. Missing genuine producer graph and "
+             "outputs UNKNOWN. Separate Root static member observations do not grant graph/adoption/runtime.",
+    "SOURCE_operation_archive_JVM_SDK_proc_sys_cache_actor_clock_resource_device_actions": 0,
+    "source_adoption_input_invocation_runtime_capacity_authority": False,
+    "direct_pins": list(pins.values()),
+}
+publish(OUT / "source-correction02.json", (json.dumps(packet, indent=2) + "\n").encode())
+print(json.dumps({"packet": read(OUT / "source-correction02.json")[1], "pins": len(pins),
+                  "tests": 11, "source_roster": packet["source_roster"]}))

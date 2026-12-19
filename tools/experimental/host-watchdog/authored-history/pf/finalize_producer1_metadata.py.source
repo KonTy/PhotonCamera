@@ -1,0 +1,107 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+
+F = Path(__file__).parent
+B = F / "cooperative-retirement-producer-control-01"
+OLD = F / "cooperative-retirement-discovery-control-07"
+PARENT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(name, value):
+    with (B / name).open("w") as stream:
+        json.dump(value, stream, sort_keys=True, indent=2)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+pred = json.loads((B / "predecessor.json").read_text())
+pred["actual06_review"] = json.loads((OLD / "predecessor.json").read_text())["actual06_review"]
+acceptance = PARENT / "camera-bridge08-parent-source-acceptance.json"
+assert sha(acceptance) == "a776e7178c91d9059bf13f55771af0d9c50edda93ad5cb949efc56168051b17e"
+pred["pins"][str(acceptance)] = sha(acceptance)
+pred["pins"][str(OLD / "source-manifest.json")] = sha(OLD / "source-manifest.json")
+pred["pins"][str(F / "cooperative-retirement-bridge-8/control-manifest.json")] = sha(F / "cooperative-retirement-bridge-8/control-manifest.json")
+save("predecessor.json", pred)
+policy = json.loads((B / "producer-policy.json").read_text())
+for row in policy["tasks"]:
+    links = []
+    for relative in row["source_evidence"]:
+        path = B / "agp-source" / relative
+        lines = path.read_text().splitlines()
+        links.append({"path": str(path.relative_to(B)), "sha256": sha(path),
+                      "semantic_lines": [index + 1 for index, line in enumerate(lines) if
+                          re.search(r"\bclass\s+" + row["implementation_class"].rsplit(".", 1)[-1] + r"\b", line) or
+                          any(token in line for token in ("override fun doTaskAction", "fun handleProvider",
+                              ".on(InternalArtifactType.", "val output", "@get:Output", "withName("))]})
+    row["source_links"] = links
+    row["output_provider_evidence"] = {
+        "com.android.build.gradle.internal.tasks.PackageForHostTest": "apkForHostTest -> APK_FOR_LOCAL_TEST / apk-for-local-test.ap_",
+        "com.android.build.gradle.internal.feature.BundleAllClasses": "outputJar -> COMPILE_APP_CLASSES_JAR or RUNTIME_APP_CLASSES_JAR / classes.jar",
+        "com.android.build.gradle.internal.tasks.BundleLibraryClassesJar": "output -> COMPILE_LIBRARY_CLASSES_JAR or RUNTIME_LIBRARY_CLASSES_JAR",
+        "com.android.build.gradle.tasks.GenerateTestConfig": "outputDirectory -> UNIT_TEST_CONFIG_DIRECTORY/out/com/android/tools/test_config.properties",
+        "org.gradle.api.tasks.compile.JavaCompile": "Gradle JavaCompile.destinationDirectory + annotation/generated class outputs",
+        "org.jetbrains.kotlin.gradle.tasks.KotlinCompile": "Kotlin compile declared destinationDirectory/output collections",
+    }.get(row["implementation_class"], "Exact pinned implementation's declared TaskOutputs files, checked under this project's private build root; source_links bind their semantics.")
+save("producer-policy.json", policy)
+save("required-release-contract.json", {
+    "state": "TEMPLATE_NOT_A_RELEASE", "accepted_state": "RELEASED_UNIT_INTERMEDIATE_PRODUCERS_ONLY",
+    "mode": "produce", "issuer_session": "a8f018da-272c-4a44-a8e9-7273d301d94a",
+    "mandatory_true": ["producer_authority", "private_cache_setup_authority", "java_compile_authority",
+        "kotlin_compile_authority", "unit_resource_archive_authority", "selected_artifact_transform_authority",
+        "aapt2_resource_authority", "jdk_image_transform_authority"],
+    "mandatory_false": ["discovery_authority", "test_authority", "native_authority", "package_authority",
+                         "device_authority", "complete_dynamic_closure_claim"],
+    "pins": ["source_manifest_sha256", "control_manifest_sha256", "plan_sha256", "profile_sha256",
+             "cache_copy_manifest_sha256", "parent_policy_sha256", "host_repair_acceptance_path",
+             "host_repair_acceptance_sha256", "producer_policy_sha256", "implementation_origins_sha256",
+             "transform_semantics_sha256"],
+    "retained_P12": {"memory_max_bytes": 4294967296, "swap_max_bytes": 0, "cpus": [0, 1],
+        "nice": 19, "pids_max": 256, "whole_clock_seconds": 1800,
+        "Gradle_heap": "1024MiB", "workers": 1, "test_heap_512MiB_onefork": "retained but NO_TEST_EXECUTION",
+        "fresh_immediate_each_Popen_bytes": 9663676416, "reserve_bytes": 5368709120},
+    "release_id_and_deadline": "Fresh exact ID, boot and absolute original deadline, no retry/reset/reuse. No current authority.",
+    "retirement": "Original bound raw before/after finals before assertions/rehash; independently exact-retire unit/group/original leader and fsync aggregate receipt before SAME deadline.",
+    "Host02_gate": "Complete-input gate unchanged; no producer proof automatically fills missing tool/runtime/mount-use closure."
+})
+save("implementation-contract.json", {
+    "scope": "SOURCE_ONLY_BRIDGE8_UNIT_INTERMEDIATE_PRODUCER_AND_SELECTED_CLASSPATH_BINDING_CONTROL",
+    "why_not_more_discovery": "07's accepted source7 configuration facts remain immutable and incomplete. This packet explicitly rebinds source8 and permits only59 reviewed intermediate graph members under a separate future producer release.",
+    "bindings": {"source8_files": 1220, "unchanged_extra_test_files": 7, "total": 1227,
+                 "code": "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
+                 "coverage": "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239"},
+    "meaningful_changes": [
+        "No task name/prefix blanket waiver: exact graph/path/type, loaded implementation archive+class fingerprints, source semantics, unchanged action identity and private declared outputs all checked.",
+        "Nine explicit intermediate roots select59 expected members, never Test/assemble/package production roots. Any new/missing/different bridge8 graph fails before actions without exclusions.",
+        "Public Project.layout.buildDirectory redirects only build outputs into work/build/app,circularbarlib,root; source/root readonly mounts stay exact.",
+        "The six discovery-forbidden names are individually reviewed: library resource merge, four class jars, one code-free unsigned unit-resource .ap_; no broad package/bundle permission.",
+        "ShaderCompile traversal is only an empty source/no-action NO-SOURCE skip with doFirst refusal as backup; any shader input/action fails, glslc never authorized.",
+        "AAPT2 resource compile/link and JDK-image javac/jmod/jlink are explicit separate host intermediate authorities, not application native compilation. App CMake/Ninja/clang/ndk-build remain forbidden.",
+        "Actual declared outputs, task return/failure/skip receipts, stable file hash/stat trees, classpath order and public transformed artifact selection/variant/attributes retained.",
+        "Transformed results link to original selection occurrence IDs or actual project output producers, never invented files. Resource .ap_ checked for resource/asset-only ZIP entries and absence of signing block/code/native payload.",
+        "Source07 per-occurrence artifact metadata/order/hash/stat conflict controls retained exactly.",
+        "No changed source/input/default/min26/owner state, no test execution; selected source-set compilation can compile retained test sources beyond the71 selected future JUnit methods.",
+    ],
+    "specific_remaining_unknowns": [
+        "Bridge8's actual producer graph and public API/loaded origin fingerprint behavior are unexecuted.",
+        "07 six configuration failures and17 unbuilt project outputs are not repaired by07 hashes or by this source packet.",
+        "A future producer run may fail offline, type/output/API checks or strict resource assertions; no repair/retry allowed under one release.",
+        "ResolvedArtifactResult has no public executed TransformAction chain API. Immutable pinned registration code+requested attrs and actual component/variant/file hashes bound; executed chain stays explicitly UNKNOWN, not a fictional per-transform runtime interceptor.",
+        "Selected outputs and classpaths are not all toolchain/plugin/runtime/shared-library/file-use or mount-use closure. Host02 full-input gate remains unchanged.",
+        "Groovy/Gradle/JVM/AGP/native/platform/71methods/50requirements/17owners/device are not qualified here.",
+    ],
+    "preserved": ["07/06/allraw", "bridge8 overlay", "Host02 complete-input gate",
+                  "P12 profile", "clock/fresh9/reserve5/threePopen gates", "raw final/kernel assertions",
+                  "owner identity/retirement protocol", "defaultOFF/min26/all17UNSEALED_UNKNOWN"],
+    "preparation": "Only source text/archives read for provenance and tiny pure mocks. No JVM/Gradle/project actions/cache copies/mount/unit/budget/device setup.",
+    "status": "DEFAULT_HOLD_PENDING_SEPARATE_PARENT_SOURCE_REVIEW_AND_EXACT_RELEASE",
+})
+print(json.dumps({"tasks": len(policy["tasks"]), "predecessor_fixtures_context": "PRESERVED",
+                  "source8_parent_acceptance": sha(acceptance)}))

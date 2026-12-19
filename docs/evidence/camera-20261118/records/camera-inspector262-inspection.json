@@ -1,0 +1,122 @@
+{
+  "version": 27235,
+  "revision": "canonical27235-public-api-cadence01",
+  "sha256": "03d962d58297ba870c7e6ea72530082dc14ea1627438fa7ee712a9ff0d23b654",
+  "bytes": 71395393,
+  "signer": [
+    "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956"
+  ],
+  "zipCRC": true,
+  "nativeEntries": {
+    "lib/arm64-v8a/liballocator.so": "366868ebd74f7c735e5cc4044bd7b8a2948361ed2ae95944fcc9c1f5fa904b03",
+    "lib/arm64-v8a/libarchive-jni.so": "92332de41e661c2a5ce05df65c8a0a6367a99a2cb201e3b3eec7039c9cbc669e",
+    "lib/arm64-v8a/libcamera2native.so": "db92edf26e84d2771998efb2f8cea23784ae4761571d5a21ced22e5144f2b8ce",
+    "lib/arm64-v8a/libdngCreator.so": "a59dd8d2a7906955e27856c25550218a46bd593090dcceca5420501c4c627cfc",
+    "lib/arm64-v8a/libflacRecorder.so": "1c0556b1fff555f83293474171aa44aade5bfe6878c4fde5778e510ef61be008",
+    "lib/arm64-v8a/libhalidealign.so": "c0ca7899ec0f7b594be764fa0d219a9191583c52ecc1fd0442c1fa2cd3009826",
+    "lib/arm64-v8a/libmcraw.so": "666ebd580cacb73841bc5737a3bae108e009511a79d45996145a65cd8b333de0",
+    "lib/arm64-v8a/libncnnMl.so": "a6beafa3195e6e31e6752e0300bbb703e14d13b55cf97c48e7f68a61e5222c83",
+    "lib/armeabi-v7a/liballocator.so": "61640ca58863ed80bac2d30e175acd6fe00a5e196c74f23e369880c90661ed70",
+    "lib/armeabi-v7a/libarchive-jni.so": "d8168c8e2e82fd7795ba8e0631fd3ca6a7614dec36e9e168c77eac0e38628cb9",
+    "lib/armeabi-v7a/libcamera2native.so": "1c28379961db92441549d2ac0b38256f17a8af40806e1838f9ccd585bd829a36",
+    "lib/armeabi-v7a/libdngCreator.so": "608d7237f5c76710699bea06e1e0e21d429be806075bcbe61ba1ba1bef692795",
+    "lib/armeabi-v7a/libflacRecorder.so": "ab384dacc4c5d597ea94574259ec31a59e803e8ce2cb879c0886310f427a0c2e",
+    "lib/armeabi-v7a/libmcraw.so": "cde2f4996ba92dd6a29891873e61a87559ff254b4cc055c021aa4464ebb30d13",
+    "lib/armeabi-v7a/libncnnMl.so": "d6bfdc1fd3134a76115d5fb02334909abde8a3e63bbfe67d07995a23b34d1f8d"
+  },
+  "nativeProofs": [
+    {
+      "entry": "lib/arm64-v8a/liballocator.so",
+      "sourceAndMergedSha256": "1174f2fdab29135174fa212d57cb8a37c1993f79e857894e1187429d8a18c340",
+      "strippedAndPackagedSha256": "366868ebd74f7c735e5cc4044bd7b8a2948361ed2ae95944fcc9c1f5fa904b03"
+    },
+    {
+      "entry": "lib/arm64-v8a/libarchive-jni.so",
+      "sourceAndMergedSha256": "92332de41e661c2a5ce05df65c8a0a6367a99a2cb201e3b3eec7039c9cbc669e",
+      "strippedAndPackagedSha256": "92332de41e661c2a5ce05df65c8a0a6367a99a2cb201e3b3eec7039c9cbc669e"
+    },
+    {
+      "entry": "lib/arm64-v8a/libcamera2native.so",
+      "sourceAndMergedSha256": "bc0f29fabb66ae0702983c39a613f40c73833ef283fc77e68536699d2456ada8",
+      "strippedAndPackagedSha256": "db92edf26e84d2771998efb2f8cea23784ae4761571d5a21ced22e5144f2b8ce"
+    },
+    {
+      "entry": "lib/arm64-v8a/libdngCreator.so",
+      "sourceAndMergedSha256": "a4206e13afc5e7b2fe172dce70547a6570d6d6eb7c31384c8cdf1c21219f1c13",
+      "strippedAndPackagedSha256": "a59dd8d2a7906955e27856c25550218a46bd593090dcceca5420501c4c627cfc"
+    },
+    {
+      "entry": "lib/arm64-v8a/libflacRecorder.so",
+      "sourceAndMergedSha256": "37903008eb6154b78abdfb73eda7d8476a796e9cfee0c0ccead5c7299a988388",
+      "strippedAndPackagedSha256": "1c0556b1fff555f83293474171aa44aade5bfe6878c4fde5778e510ef61be008"
+    },
+    {
+      "entry": "lib/arm64-v8a/libhalidealign.so",
+      "sourceAndMergedSha256": "1119691ad5ffcf752d66d0a5372fd51c0c66b16eedf05d2beb9393847586127a",
+      "strippedAndPackagedSha256": "c0ca7899ec0f7b594be764fa0d219a9191583c52ecc1fd0442c1fa2cd3009826"
+    },
+    {
+      "entry": "lib/arm64-v8a/libmcraw.so",
+      "sourceAndMergedSha256": "a5cefb7ea116f7806cbcd2919f697bde56228a86815391d08faf49adfd3d6e07",
+      "strippedAndPackagedSha256": "666ebd580cacb73841bc5737a3bae108e009511a79d45996145a65cd8b333de0"
+    },
+    {
+      "entry": "lib/arm64-v8a/libncnnMl.so",
+      "sourceAndMergedSha256": "29395600ab1f57f247525374074014265c3bcedf9b478cec9dc9e6844c9e6642",
+      "strippedAndPackagedSha256": "a6beafa3195e6e31e6752e0300bbb703e14d13b55cf97c48e7f68a61e5222c83"
+    },
+    {
+      "entry": "lib/armeabi-v7a/liballocator.so",
+      "sourceAndMergedSha256": "6b482f7327a378666485aaf1d0527da62448f035b6bb2fa7e21797811001afd1",
+      "strippedAndPackagedSha256": "61640ca58863ed80bac2d30e175acd6fe00a5e196c74f23e369880c90661ed70"
+    },
+    {
+      "entry": "lib/armeabi-v7a/libarchive-jni.so",
+      "sourceAndMergedSha256": "d8168c8e2e82fd7795ba8e0631fd3ca6a7614dec36e9e168c77eac0e38628cb9",
+      "strippedAndPackagedSha256": "d8168c8e2e82fd7795ba8e0631fd3ca6a7614dec36e9e168c77eac0e38628cb9"
+    },
+    {
+      "entry": "lib/armeabi-v7a/libcamera2native.so",
+      "sourceAndMergedSha256": "9248dcc7ccd4f19695b3408a4fb455809c82fd3f0f54c4af2465e876aa46ccf1",
+      "strippedAndPackagedSha256": "1c28379961db92441549d2ac0b38256f17a8af40806e1838f9ccd585bd829a36"
+    },
+    {
+      "entry": "lib/armeabi-v7a/libdngCreator.so",
+      "sourceAndMergedSha256": "7da6b4a2a92ce32f4394d4c6227b6d8a4b698e4551a10688d95e1660ada606a1",
+      "strippedAndPackagedSha256": "608d7237f5c76710699bea06e1e0e21d429be806075bcbe61ba1ba1bef692795"
+    },
+    {
+      "entry": "lib/armeabi-v7a/libflacRecorder.so",
+      "sourceAndMergedSha256": "4209258b91146fde6d6205b12a2355a32f82753997393f0f1426f5d2747ca14b",
+      "strippedAndPackagedSha256": "ab384dacc4c5d597ea94574259ec31a59e803e8ce2cb879c0886310f427a0c2e"
+    },
+    {
+      "entry": "lib/armeabi-v7a/libmcraw.so",
+      "sourceAndMergedSha256": "5b136914e5c7a7d5e7dc7388a23c7aa81f41d49f31029b87e0d53be2296b8a7c",
+      "strippedAndPackagedSha256": "cde2f4996ba92dd6a29891873e61a87559ff254b4cc055c021aa4464ebb30d13"
+    },
+    {
+      "entry": "lib/armeabi-v7a/libncnnMl.so",
+      "sourceAndMergedSha256": "552157b2633cf9038a4afdd57a38ed97e37f301f0e8c3433c99a3957999450cc",
+      "strippedAndPackagedSha256": "d6bfdc1fd3134a76115d5fb02334909abde8a3e63bbfe67d07995a23b34d1f8d"
+    }
+  ],
+  "nativeSourceMergedStrippedProofs": 15,
+  "noticeSha256": "1b4a6a4e38d326369d1eb31cd23907f8c3c2f727280f3135e6d2e482637ff094",
+  "actualNativeAbis": [
+    "arm64-v8a",
+    "armeabi-v7a"
+  ],
+  "qualifiedInspector": "apv-helper-compile-82",
+  "qualifiedPackage": "native-build-77",
+  "acceptedCompileInput": "native-build-70",
+  "qualifiedBoundaryTests": "apv-helper-compile-75",
+  "signerTextSha256": "198e9f27e291020c5fdd1864282db5555d395ca610e22341860faf2bb876b3f7",
+  "badgingTextSha256": "7ea6718df46ab3883d45aac554806482dd9392c8658770f5d2eb226bed994e88",
+  "original225FalseRecordsUnchanged": true,
+  "candidateOnly": true,
+  "functionalAcceptanceQualified": false,
+  "p210DefaultOff": true,
+  "liveDeviceDescriptorClosureQualified": false,
+  "comprehensiveNativeLicenseClosure": false
+}

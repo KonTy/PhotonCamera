@@ -1,0 +1,164 @@
+"""SOURCE-only preparation and Python grammar/AST inspection. No Java or app execution."""
+import difflib
+import importlib.util
+import json
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+FOUR = F / "cooperative-retirement-bridge-4"
+FIVE = F / "cooperative-retirement-bridge-5"
+script = F / "cooperative-retirement-bridge-2/finalize_source.py"
+spec = importlib.util.spec_from_file_location("source_only", script)
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+
+def verify_four():
+    assert m.sha(FOUR / "control.json") == "48b9205780b9d7d1ce80e48565c98e4d2ef78083b6188a1fa5403102e96a1712"
+    control = json.loads((FOUR / "control.json").read_text())
+    m.verify(FOUR, control["pins"])
+    m.verify(FOUR / "source", json.loads((FOUR / "source-manifest.json").read_text())["files"])
+
+
+def main():
+    before = m.preserved()
+    verify_four()
+    source = ROOT / "test-src"
+    pins = m.manifest(source)
+    assert len(pins) == 6
+    inventory = []
+    grammar = {}
+    classes = []
+    patch = []
+    for name in pins:
+        text = (source / name).read_text()
+        tree = m.javalang.parse.parse(text)
+        grammar[name] = {"sha256": pins[name], "status": "JAVA8_SOURCE_GRAMMAR_ONLY_NOT_COMPILER_OR_RUNTIME"}
+        package = tree.package.name
+        for cls in tree.types:
+            tests = [method for method in cls.methods
+                     if any(annotation.name == "Test" for annotation in method.annotations)]
+            if tests:
+                classes.append(package + "." + cls.name)
+            for method in tests:
+                domain = (
+                    "ACTUAL_PUBLICATION_STATE_MACHINE_CONTROLLED_STORAGE_BOUNDARY"
+                    if cls.name == "RetirementPublicationHostTest"
+                    else "ACTUAL_BRIDGE_CODE_ROBOLECTRIC35_SHADOW_QUEUE_AND_CONTROLLED_TICKET"
+                    if cls.name == "CameraRetirementHandlerHostTest"
+                    else "ACTUAL_JAVA_THREAD_RETURN_AND_JOIN_CONTROLLED_TICKET"
+                    if cls.name == "CameraRetirementThreadHostTest"
+                    else "ACTUAL_BRIDGE_SPAN_OR_EXECUTOR_CODE_CONTROLLED_TICKET_BOUNDARY"
+                )
+                inventory.append({"class": package + "." + cls.name, "method": method.name,
+                                  "path": "test-src/" + name, "line": method.position.line,
+                                  "domain": domain, "execution": "UNRUN",
+                                  "native_or_real_journal_acceptance": False})
+        patch += difflib.unified_diff([], text.splitlines(True), fromfile="/dev/null",
+                                     tofile="b/app/src/test/java/" + name)
+    assert len(inventory) == 45, len(inventory)
+    assert len({(row["class"], row["method"]) for row in inventory}) == len(inventory)
+    m.save(ROOT, "test-sources.json", {"scope": "SEPARATE_HOST_TEST_OVERLAY_ONLY", "files": pins})
+    m.save(ROOT, "case-inventory.json", {"status": "ACTUAL_JUNIT_TEST_SOURCES_UNRUN",
+                                       "test_classes": classes, "count": len(inventory), "cases": inventory})
+    m.save(ROOT, "grammar.json", {"scope": "PURE_PYTHON_SOURCE_GRAMMAR_NOT_JAVA_ACCEPTANCE", "files": grammar})
+    with (ROOT / "test-sources.patch").open("x") as stream:
+        stream.writelines(patch)
+    m.save(ROOT, "harness.json", {
+        "existing_harness": "Photon app/src/test/java JUnit4.13.2, Mockito5.23.0, Robolectric4.16.1",
+        "dependency_manifest_changes": False,
+        "application_for_robolectric": "android.app.Application; manifest NONE; SDK35; LooperMode PAUSED",
+        "plain_jvm_tests": "Span/queue/thread/publication classes use existing JUnit4/Mockito.",
+        "target": "Separate SOURCE5; original SOURCE13/156 and SOURCE4 sources never overwritten.",
+        "required_future_compile_inputs": "Enabled CAMERA_COOPERATIVE_RETIREMENT and exact SOURCE5 generated source/coverage SHA properties; assert, never Assume/skip or mutate final flags.",
+        "test_fixture_boundary": "Actual Bridge constructor is used, but ScopedRetirementTracker construction and Owner/Ticket boundary are intercepted. No process identity, journal, camera, settings or observer is initialized.",
+        "fixture_isolation": "Only its own mock-backed bridge reference disposed. Registry cannot be cleared to pass; callbacks must actually dispatch/remove/join. Failed Ticket doubles remain held in assertions. This is NOT app-idle or real ledger reset.",
+        "parent_child_reflection": "Private Span retain/return methods exercised; one explicit accounting-corruption fault injects heldReturns=0. It is a fault-injection test, not a normal Android lifecycle fact.",
+        "host_snapshot_gate": "Future setup must pin SOURCE5 and all six test-source files separately plus combined host snapshot. Production binding identifies source-under-test5, not real runtime qualification of this mock-boundary run.",
+        "no_jvm_or_unit_or_runtime_release": True,
+        "execution_gate": "Fresh parent release after source review and resolved foreground Polkit cpuset delegation; no unit, clock, budget, JVM, native, package, version or device authority exists here.",
+    })
+    m.save(ROOT, "native-runtime-only.json", {
+        "not_proven_by_any_of_these_host_tests": [
+            "Actual API26/27/36 linkage and own-process cmdline/boot/PID-start identity; tracker construction is mocked.",
+            "Actual checked Os short writes, O_EXCL/NOFOLLOW/fchmod0600/file fsync+close/rename/directory fsync+close/readback and cleanup; Storage boundary is controlled.",
+            "Real Camera2 callback order, native reader/Image close suppression and native producer/consumer buffers; no camera is opened.",
+            "MediaRecorder/codec/muxer/audio/native FD duplicates and actual container/channel/output retirement.",
+            "GL/native model handles/fences/resources or workers continuing past Java body return.",
+            "Real Android Looper/cgroup/native descendants and scheduler/freeze behavior; Robolectric35 is not SDK36 device acceptance.",
+            "All17 actual app-owner audits, real admission-gate closure, complete coverage or terminal readiness.",
+            "Authenticated LocalSocket peer/listener ownership, live ACK forward lease or absent-process terminal witness; no IPC/forward is imported or started.",
+            "External media-scan broadcast completion; SOURCE5 intentionally keeps its unacknowledged ticket held.",
+            "Installed27225 preservation/retirement, self-bootstrap or canonical package release.",
+        ],
+    })
+    paired = {
+        str(ROOT / name): m.sha(ROOT / name)
+        for name in ("test-sources.json", "case-inventory.json", "grammar.json",
+                     "test-sources.patch", "harness.json", "native-runtime-only.json")
+    }
+    prior = json.loads((m.INTERVAL / "source13-snapshot.json").read_text())["files"]
+    coverage = json.loads((FOUR / "coverage.json").read_text())
+    coverage["source5_failure_semantics"] = {
+        "original_body_cleanup_throwable": "Preserved by identity, including RuntimeException/Error.",
+        "secondary_publication_bookkeeping": "Suppressed on original; held child return accounting attempted even when failure publication/logger/registry bookkeeping faults.",
+        "unknown_resource": "Failed Span flag is set before accounting; successful ticket retirement remains prohibited for failed owner.",
+        "actual_host_tests": "Separate paired source packet, all45 UNRUN; no actual owner or publisher/Android runtime acceptance.",
+    }
+    future = json.loads((FOUR / "future-tests.json").read_text())
+    future["cases"].append({
+        "id": "primary-body-cleanup-and-multiple-bookkeeping-failures",
+        "requirement": "Actual run/Work/held cleanup/Handler return must preserve original Throwable identity, suppress secondary failure-publication/logger/return-bookkeeping errors and retain unknown resources. Paired actual host test sources are UNRUN.",
+    })
+    future["count"] = len(future["cases"])
+    m.save(FIVE, "merge.json", {
+        "source4_control_sha256": m.sha(FOUR / "control.json"),
+        "source4_manifest_sha256": m.sha(FOUR / "source-manifest.json"),
+        "source13_manifest_sha256": m.sha(m.INTERVAL / "source13-snapshot.json"),
+        "predecessor_sha256": m.sha(FIVE / "predecessor.json"),
+        "prepare_script_sha256": m.sha(F / "prepare_retirement_bridge5.py"),
+        "source_and_test_seal_script_sha256": m.sha(Path(__file__)),
+        "paired_host_test_inputs": paired,
+        "source_only_authority": True, "no_source4_overwrite_or_jvm": True,
+    })
+    result = m.seal(FIVE, FIVE / "source", prior, m.INTERVAL / "source13-snapshot",
+                    coverage, future, {**before, "source4_control": m.sha(FOUR / "control.json"),
+                                       "paired_host_test_sources": m.sha(ROOT / "test-sources.json")}, True)
+    source5_control = json.loads((FIVE / "control.json").read_text())
+    properties = source5_control["future_build_properties_not_execution_authority"]
+    m.save(ROOT, "control.json", {
+        "status": "SOURCE_ONLY_ACTUAL_HOST_TEST_SOURCES_NOT_EXECUTED",
+        "source5_control_sha256": m.sha(FIVE / "control.json"),
+        "source5_full_manifest_sha256": m.sha(FIVE / "source-manifest.json"),
+        "source4_immutable_control_sha256": m.sha(FOUR / "control.json"),
+        "paired_cases": len(inventory), "test_classes": classes,
+        "future_task_NOT_AUTHORIZED_TO_RUN": ":app:testDebugUnitTest",
+        "future_selectors_only": [{"option": "--tests", "value": name} for name in classes],
+        "future_gradle_properties_not_authority": {
+            "cameraCooperativeRetirement": "true",
+            "cameraRetirementSourceSha256": properties["cameraRetirementSourceSha256"],
+            "cameraRetirementCoverageSha256": properties["cameraRetirementCoverageSha256"],
+        },
+        "original156_selection": "Unchanged and not rerun; do not include it under enabled fixture flag and claim SOURCE13 baseline acceptance.",
+        "native_or_jvm_or_unit_or_clock_or_budget_or_device_actions": 0,
+        "pins": {name: m.sha(ROOT / name) for name in (
+            "test-sources.json", "case-inventory.json", "grammar.json", "test-sources.patch",
+            "harness.json", "native-runtime-only.json", "seal_test_sources.py")},
+    })
+    verify_four()
+    assert before == m.preserved()
+    m.verify(source, pins)
+    m.verify(FIVE / "source", json.loads((FIVE / "source-manifest.json").read_text())["files"])
+    m.save(ROOT, "preservation.json", {"before_and_after": before,
+                                     "source4_control_unchanged": m.sha(FOUR / "control.json"),
+                                     "source4_all1219_unchanged": True,
+                                     "source13_122_test_source_files_unchanged": True,
+                                     "host12_29_raw_pins_156_unchanged": True})
+    print(json.dumps({"source5": result, "host_test_control_sha256": m.sha(ROOT / "control.json"),
+                      "actual_host_test_cases_UNRUN": len(inventory), "coverage": "UNSEALED_UNKNOWN"}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

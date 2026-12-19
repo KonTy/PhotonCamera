@@ -1,0 +1,165 @@
+{
+  "scope": "RETAINED_REAL_CAPTURE_WALL_TIMING_NOT_GPU_CAUSALITY_OR_NEW_QUALIFICATION",
+  "cases": [
+    {
+      "capture": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27266-apv-rgb10-control152",
+      "frames": 70,
+      "allFourSourceHashesFreshlyVerified": true,
+      "sourceHashes": {
+        "GYROFLOW.gcsv": "7d3d672fd32e172304bccab7b8a02c92082cdfba52bd9c032b888edee532ce30",
+        "RAW_APV.mp4": "b46a8e034b80b04d18a7b9dabcad5d355100262191aa371afbfa9eb951058922",
+        "RAW_AV_SYNC.json": "6f97814b02f76c6c59198923080a8625bf59e6e93c96e85596a31cbf82d1e85f",
+        "RAW_MIC.flac": "3ac733cc28908f8cb0f913432d0a9a389372814c31ad5fe8ad0bea3a7b76faec"
+      },
+      "logcatSha256": "4da3e2f4335d6c441cd8eba409db7cbcfdbbebb885eef39ebdae6bf0ef1ae97c",
+      "rawProgressHistoricallyHashBound": false,
+      "completeUniqueFrameAndTimingJoin": true,
+      "wallPhases": {
+        "uploadAndSetupWallNs": {
+          "count": 70,
+          "meanMs": 3.3872767571428573,
+          "medianMs": 2.389323,
+          "p95Ms": 5.814532,
+          "maxMs": 18.99427
+        },
+        "colorAndSubmitWallNs": {
+          "count": 70,
+          "meanMs": 0.47664515714285716,
+          "medianMs": 0.3732035,
+          "p95Ms": 1.296094,
+          "maxMs": 2.113542
+        },
+        "codecDrainWallNs": {
+          "count": 70,
+          "meanMs": 38.68110707142858,
+          "medianMs": 38.3984375,
+          "p95Ms": 48.554635,
+          "maxMs": 54.881198
+        },
+        "queueWaitWallNs": {
+          "count": 70,
+          "meanMs": 28.256860042857145,
+          "medianMs": 29.26026,
+          "p95Ms": 47.605781,
+          "maxMs": 57.278333
+        },
+        "metadataWaitWallNs": {
+          "count": 70,
+          "meanMs": 3.3709271714285713,
+          "medianMs": 0.007656,
+          "p95Ms": 17.850104,
+          "maxMs": 23.746197
+        }
+      },
+      "gpuExecutionTimeMeasured": false,
+      "limitation": "Wall times include synchronization/queueing; asynchronous stages overlap. Do not sum them into a causal GPU/codec utilization or FPS claim."
+    },
+    {
+      "capture": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27266-apv-p210-control153",
+      "frames": 102,
+      "allFourSourceHashesFreshlyVerified": true,
+      "sourceHashes": {
+        "GYROFLOW.gcsv": "08518d3ef2ef32d544f8034c9df59356d9391578dd279aaf8cecde659924791a",
+        "RAW_APV.mp4": "acf404af96d60a6f5e4bef442eadb452997c15aecbba70f53708ff6d13b21b06",
+        "RAW_AV_SYNC.json": "92f213fe56e4bb1ea66f62097dd7378adb9159d6c71df7abf11a2b21f76063f0",
+        "RAW_MIC.flac": "f419035ec9cdeb3823bfe48b88a82a48c3bc80132d6be202ea98150863794f8d"
+      },
+      "logcatSha256": "46a44a6927cf48f34dfee026160fdf3493fca217f810ded8bc9ca9668aba0c03",
+      "rawProgressHistoricallyHashBound": false,
+      "completeUniqueFrameAndTimingJoin": true,
+      "wallPhases": {
+        "uploadAndSetupWallNs": {
+          "count": 102,
+          "meanMs": 4.867885019607843,
+          "medianMs": 5.0188805,
+          "p95Ms": 7.979062,
+          "maxMs": 20.730364
+        },
+        "colorAndSubmitWallNs": {
+          "count": 102,
+          "meanMs": 8.93501994117647,
+          "medianMs": 9.60987,
+          "p95Ms": 13.491772,
+          "maxMs": 19.537605
+        },
+        "codecDrainWallNs": {
+          "count": 102,
+          "meanMs": 3.816821411764706,
+          "medianMs": 2.5197135,
+          "p95Ms": 13.673854,
+          "maxMs": 25.26974
+        },
+        "queueWaitWallNs": {
+          "count": 102,
+          "meanMs": 8.37710218627451,
+          "medianMs": 7.663203,
+          "p95Ms": 19.518646,
+          "maxMs": 28.826927
+        },
+        "metadataWaitWallNs": {
+          "count": 102,
+          "meanMs": 15.244977088235295,
+          "medianMs": 16.326693,
+          "p95Ms": 21.497031,
+          "maxMs": 24.875469
+        }
+      },
+      "gpuExecutionTimeMeasured": false,
+      "limitation": "Wall times include synchronization/queueing; asynchronous stages overlap. Do not sum them into a causal GPU/codec utilization or FPS claim."
+    },
+    {
+      "capture": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27266-apv-p210-telemetry185",
+      "frames": 1805,
+      "allFourSourceHashesFreshlyVerified": true,
+      "sourceHashes": {
+        "GYROFLOW.gcsv": "fe21f19b1fbf4ecfc2f8f81472bec770b4a5f94c7b539a09ac63b84372fe410c",
+        "RAW_APV.mp4": "1444352c65e776960b5bb902fbbf1a20b77cad19a8b54702661fc1cd4a43bb17",
+        "RAW_AV_SYNC.json": "1439c1c98778b5097a9441db739b47837911e6101e2688ba4a1b652f95c1c5d0",
+        "RAW_MIC.flac": "37e7872abdf3c52a7bf7debb30e6ba46f9398b5999d216c3ac90b6fc39034023"
+      },
+      "logcatSha256": "859c1617516b4a70662e04c4bb56db8491cbc64f7695f7894d7ada4f532d1c82",
+      "rawProgressHistoricallyHashBound": true,
+      "completeUniqueFrameAndTimingJoin": true,
+      "wallPhases": {
+        "uploadAndSetupWallNs": {
+          "count": 1805,
+          "meanMs": 4.661716658171745,
+          "medianMs": 5.008906,
+          "p95Ms": 6.105469,
+          "maxMs": 23.898229
+        },
+        "colorAndSubmitWallNs": {
+          "count": 1805,
+          "meanMs": 8.830395207202217,
+          "medianMs": 9.082344,
+          "p95Ms": 17.825938,
+          "maxMs": 27.333022
+        },
+        "codecDrainWallNs": {
+          "count": 1805,
+          "meanMs": 4.034451725207756,
+          "medianMs": 2.595677,
+          "p95Ms": 12.567969,
+          "maxMs": 25.601718
+        },
+        "queueWaitWallNs": {
+          "count": 1805,
+          "meanMs": 8.768375834903047,
+          "medianMs": 7.816666,
+          "p95Ms": 17.454115,
+          "maxMs": 36.445834
+        },
+        "metadataWaitWallNs": {
+          "count": 1805,
+          "meanMs": 15.34009864598338,
+          "medianMs": 16.12401,
+          "p95Ms": 21.605573,
+          "maxMs": 27.251822
+        }
+      },
+      "gpuExecutionTimeMeasured": false,
+      "limitation": "Wall times include synchronization/queueing; asynchronous stages overlap. Do not sum them into a causal GPU/codec utilization or FPS claim."
+    }
+  ],
+  "noHandsetOperation": true
+}

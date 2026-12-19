@@ -1,2 +1,0 @@
-xiaomi:dipper
-oneplus:guacamole

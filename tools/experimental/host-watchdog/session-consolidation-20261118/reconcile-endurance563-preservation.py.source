@@ -1,0 +1,97 @@
+import hashlib
+import json
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path.cwd() / "tools/video-lab"))
+from report_io import write_json
+
+out = Path(__file__).parent
+receipt = out / "camera-endurance563-preservation-reconciliation.json"
+assert not receipt.exists()
+destination = Path("@HOME@/PhotonCamera-user-data/"
+                   "device-data-20261116-main-8k60-200M-continuous-27290-postqa")
+batch_path = out / "camera-basics-27290-main-sdr10-8k60-200M-continuous544/batch.json"
+batch = json.loads(batch_path.read_text())
+assert batch["version"] == 27290 and batch["normalSettingsRestored"]
+assert batch["homeCameraAudioIdle"] and len(batch["cases"]) == 1
+previous_path = Path(batch["baseline"])
+current_path = destination / "manifest.json"
+previous_raw, current_raw = previous_path.read_bytes(), current_path.read_bytes()
+previous, current = json.loads(previous_raw), json.loads(current_raw)
+for manifest in (previous, current):
+    assert manifest["readback_and_device_bookends_verified"]
+    assert manifest["device"] == "3B164H00N0900000"
+    assert manifest["package"] == "com.particlesdevs.photoncamera"
+before = {(r["scope"], r["path"]): r for r in previous["records"]}
+after = {(r["scope"], r["path"]): r for r in current["records"]}
+missing = ("shared", "DCIM/PhotonCamera/PhotonLog/log-2026-11-06.txt")
+assert before.keys() - after.keys() == {missing}
+saved = before[missing]
+saved_path = Path(saved["preserved_object"])
+assert saved_path.stat().st_size == saved["bytes"] == 873335
+with saved_path.open("rb") as stream:
+    assert hashlib.file_digest(stream, "sha256").hexdigest() == saved["sha256"]
+changed = [key for key in before.keys() & after.keys()
+           if before[key]["sha256"] != after[key]["sha256"]]
+assert set(changed) == {
+    ("private", "files/profileInstalled"),
+    ("private", "shared_prefs/com.particlesdevs.photoncamera_per_lens.xml"),
+    ("shared", "DCIM/PhotonCamera/PhotonLog/log-2026-11-16.txt"),
+}
+case = json.loads(Path(batch["cases"][0]["matrix"]).read_text())["cases"][0]
+output = case["capture"]["newOutputs"][0]
+media_key = ("shared", output["devicePath"].removeprefix("/sdcard/"))
+assert after.keys() - before.keys() == {
+    media_key, ("shared", "DCIM/PhotonCamera/PhotonLog/log-2026-11-17.txt"),
+}
+assert after[media_key]["sha256"] == output["sha256"]
+assert after[media_key]["bytes"] == output["bytes"] == 70403107036
+preserved_media = Path(after[media_key]["preserved_object"])
+original_media = Path(output["localPath"])
+assert preserved_media.samefile(original_media)
+assert preserved_media.stat().st_size == output["bytes"]
+analysis = json.loads(Path(case["analysisReport"]).read_text())
+assert analysis["capture_sha256"] == output["sha256"]
+assert analysis["full_video_audio_decode"] == "PASS" and not analysis["request_mismatches"]
+adb = ["@HOME@/Android/Sdk/platform-tools/adb", "-s", current["device"]]
+
+
+def device(*args):
+    return subprocess.check_output(adb + ["shell", shlex.join(args)], text=True, timeout=60)
+
+
+assert device("getprop", "ro.serialno").strip() == current["device"]
+assert "versionCode=27290 " in device("dumpsys", "package", current["package"])
+assert "Active Camera Clients:\n[]" in device("dumpsys", "media.camera")
+assert re.search(r"^\s*Inputs \(0\):\s*$", device("dumpsys", "media.audio_policy"), re.M)
+alias = Path("@CODE_ROOT@/copilot-preserved/PhotonCamera") / destination.name
+assert not alias.exists() and not alias.is_symlink()
+alias.symlink_to(destination, target_is_directory=True)
+assert alias.resolve() == destination.resolve()
+failure_log = out / "camera-endurance544-continuous-and-preservation.log"
+assert "A preceding user-data path disappeared" in failure_log.read_text()
+report = {
+    "version": 27290, "dataRecords": len(after), "previousDataRecords": len(before),
+    "previousPathsRetained": False, "previousMediaUnchanged": True,
+    "allOtherPreviousPathsRetained": True, "newCaptureObjectsHashMatch": True,
+    "independentReadback": True, "homeCameraAudioIdle": True,
+    "previousManifest": str(previous_path),
+    "previousManifestSha256": hashlib.sha256(previous_raw).hexdigest(),
+    "manifest": str(current_path), "manifestSha256": hashlib.sha256(current_raw).hexdigest(),
+    "exactAlias": str(alias),
+    "changedPreviousPaths": [list(k) for k in sorted(changed)],
+    "newPaths": [list(k) for k in sorted(after.keys() - before.keys())],
+    "missingPreviousPaths": [list(missing)],
+    "missingPreviousContentIndependentlyRetained": [saved],
+    "originalPreservationFailureRetained": str(failure_log),
+    "originalPreservationFailureSha256": hashlib.sha256(failure_log.read_bytes()).hexdigest(),
+    "logRetentionSource": "app/src/main/java/com/particlesdevs/photoncamera/util/Log.java:143-183",
+    "logRetentionAttribution": "Consistent with existing ten-day retention; no deletion event independently captured.",
+    "dataRestoredOrDeletedByOperator": False,
+}
+write_json(receipt, report)
+print(json.dumps(report, indent=2))

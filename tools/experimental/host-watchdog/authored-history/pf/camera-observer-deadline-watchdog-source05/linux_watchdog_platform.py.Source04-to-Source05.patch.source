@@ -1,0 +1,64 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source04/source/linux_watchdog_platform.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source05/source/linux_watchdog_platform.py
+@@ -132,11 +132,56 @@
+         self.qualifications.require_actual_creator_thread_pidfd_lifetime(
+             thread, thread_fd, request, self.bindings, role)
+         self.timeout_ms(self, request)
+-        # The child retains the exact creator-thread pidfd through post-exec bootstrap.
+-        result = self.retry(request, self.native_call, self.native.clone_exec_pdeath,
+-                            spec["exec_fd"], spec["argv"], spec["environment"],
+-                            sorted(set(spec["inherited_fds"] + [spec["exec_fd"], channel, thread_fd])),
+-                            channel, thread_fd, tid)
++        # Retry callbacks must not carry stale exec/FD qualification into clone.
++        def guarded_clone():
++            self.ledger.require_policy()
++            self.require(type(role) is str and role in ("deadline_monitor", "physical_observer"),
++                         "CURRENT_EXACT_CLONE_ROLE")
++            current_specs = self.bindings["launch_specs"]
++            self.require(type(current_specs) is dict and role in current_specs and
++                         type(current_specs[role]) is dict, "CURRENT_EXACT_CLONE_SPEC")
++            current_spec = current_specs[role]
++            self.require(all(key in current_spec for key in
++                             ("exec_fd", "argv", "environment", "inherited_fds")),
++                         "CURRENT_COMPLETE_CLONE_SPEC")
++            self.require(type(current_spec["exec_fd"]) is int and
++                         type(current_spec["inherited_fds"]) is list and
++                         len(current_spec["inherited_fds"]) <= 64 and
++                         all(type(fd) is int for fd in current_spec["inherited_fds"]),
++                         "CURRENT_EXACT_CLONE_DESCRIPTOR_VECTORS")
++            for key, minimum in (("argv", 1), ("environment", 0)):
++                values = current_spec[key]
++                self.require(type(values) is list and minimum <= len(values) <= 64 and
++                             all(type(value) is str and "\x00" not in value and
++                                 len(value.encode("utf-8", "strict")) <= 4096 for value in values),
++                             "CURRENT_EXACT_BOUNDED_CLONE_EXEC_STRINGS")
++            checked_spec = self.snapshot(current_spec)
++            self.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials(
++                request, self.bindings, role, current_spec)
++            self.timeout_ms(self, request)
++            self.require(self.bindings["launch_specs"] is current_specs and
++                         current_specs[role] is current_spec and
++                         self.same_typed(current_spec, checked_spec),
++                         "CLONE_SPEC_CHANGED_DURING_CURRENT_QUALIFICATION")
++            self.ledger.require_policy()
++            self.ledger.require_descriptor(channel, "owned")
++            self.ledger.require_descriptor(thread_fd, "owned")
++            self.ledger.require_descriptor(current_spec["exec_fd"], "borrowed")
++            for fd in current_spec["inherited_fds"]:
++                self.ledger.require_descriptor(fd, "borrowed")
++            keep = sorted(set(current_spec["inherited_fds"] +
++                              [current_spec["exec_fd"], channel, thread_fd]))
++            self.require(len(keep) <= 66, "CURRENT_BOUNDED_CLONE_KEEP_ROSTER")
++            for fd in keep:
++                ownership = "owned" if fd == channel or fd == thread_fd else "borrowed"
++                self.ledger.require_descriptor(fd, ownership)
++            self.require(type(tid) is int and tid > 1 and
++                         type(thread["host_pid"]) is int and thread["host_pid"] == tid,
++                         "CURRENT_EXACT_ACQUIRED_CREATOR_THREAD_BINDING")
++            return self.native_call(self.native.clone_exec_pdeath,
++                                    current_spec["exec_fd"], current_spec["argv"],
++                                    current_spec["environment"], keep, channel, thread_fd, tid)
++        result = self.retry(request, guarded_clone)
+         self.require(type(result) is tuple and len(result) == 2 and type(result[0]) is int and result[0] > 1,
+                      "ATOMIC_CLONE_PID_RESULT")
+         self.qualifications.require_same_creator_thread_bookends(

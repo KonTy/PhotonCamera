@@ -1,0 +1,1016 @@
+--- observer16-entrypoint.py.source
++++ embedded250-entrypoint.py.source
+@@ -1,6 +1,6 @@
+ def configure_entrypoint(admission, io=None):
+-    if not isinstance(admission, dict) or admission.get("admitted") is not True or admission.get("unit") != "photon-configure-only-ca36eff3-10.service":
+-        raise ValueError("fresh-specific-configure10-release-required")
++    if not isinstance(admission, dict) or admission.get("admitted") is not True or admission.get("unit") != "photon-native-build-ca36eff3-70.service":
++        raise ValueError("fresh-specific-native-build01-release-required")
+     import pathlib,subprocess,time,json,hashlib,os,re,shutil,signal,select,posixpath,shlex,stat,copy
+     if io is not None:
+         if set(io) != {"pathlib", "subprocess", "time", "hashlib", "os", "shutil", "signal", "select", "emit"}:
+@@ -66,6 +66,7 @@
+             "-march=armv7-a", "-mthumb", "-mfloat-abi=softfp", "-mfpu=vfpv3-d16",
+             "-lc", "-ldl", "-lm", "-latomic", "-l:libunwind.a", "-lc++", "-lc++abi"
+         }
++        static_cxx_seen = False
+         args = iter(argv[1:])
+         for arg in args:
+             if arg.startswith("@"):
+@@ -96,6 +97,15 @@
+                 if path(arg[2:]) not in ndk_dirs:
+                     return "deny:foreign-library-search"
+                 continue
++            if arg == "-Bstatic":
++                if (not linker or static_cxx_seen or len(sources) != 1
++                        or pathlib.PurePosixPath(next(iter(sources))).name not in {
++                            "CMakeCXXCompilerABI.cpp", "testCXXCompiler.cxx"}
++                        or next(args, None) != "-lc++"
++                        or next(args, None) != "-Bdynamic"):
++                    return "deny:unbound-static-cxx-sequence"
++                static_cxx_seen = True
++                continue
+             if arg in exact_flags:
+                 continue
+             if archiver and arg in {"qc", "rcs", "-s"}:
+@@ -147,16 +157,7 @@
+         finally:
+             os.close(fd)
+ 
+-    def produce_probe(cwd, read, config):
+-        original_read = read
+-        observed_hashes = {}
+-        def read(path):
+-            data = original_read(path)
+-            digest = hashlib.sha256(data).hexdigest()
+-            if path in observed_hashes and observed_hashes[path] != digest:
+-                raise ValueError("probe-context-mutated-during-binding")
+-            observed_hashes[path] = digest
+-            return data
++    def bind_probe_configuration(cwd, read, config):
+         roots = config["abi_roots"]
+         match = next(((abi, base) for abi, base in roots.items()
+                       if cwd == base + "/CMakeFiles/CMakeTmp"), None)
+@@ -164,8 +165,6 @@
+             raise ValueError("unsupported-probe-context")
+         abi, base = match
+         cmake = read(cwd + "/CMakeLists.txt").decode()
+-        ninja = read(cwd + "/build.ninja").decode()
+-        rules = read(cwd + "/CMakeFiles/rules.ninja").decode()
+         matches = re.findall(r'^add_executable\((cmTC_[0-9a-f]{5}) "([^"\n]+)"\)$', cmake, re.M)
+         if len(matches) != 1:
+             raise ValueError("unbound-generated-target")
+@@ -213,6 +212,35 @@
+             reference_cmake = reference_cmake.replace('add_definitions([==[-v]==])\n', '')
+         if actual_cmake != reference_cmake:
+             raise ValueError("unsupported-generated-cmake-instruction")
++        obj = cwd + "/CMakeFiles/" + target + ".dir/" + pathlib.PurePath(src).name + ".o"
++        probe = dict(platform, cwd=cwd, verified_rules=True, sources=[src], objects=[obj],
++                     outputs=[cwd + "/" + target, obj, obj + ".d"], compiler_id_implicit_output=False)
++        # This classifier call validates flags, not permission to compile generated rules.
++        flags = cmake_flag_values
++        compiler = config["bin"] + ("/clang" if lang == "C" else "/clang++")
++        check = configure_native_action(config["aliases"][compiler],
++                [compiler] + flags + ["--target=" + platform["target"], "-c", src, "-o", obj],
++                cwd, config["aliases"], probe)
++        if not check.startswith("allow:"):
++            raise ValueError("unsafe-generated-flags:" + check)
++        probe["verified_rules"] = False
++        probe["evidence_sha256"] = {path: hashlib.sha256(read(path)).hexdigest()
++            for path in [cwd + "/CMakeLists.txt", src]}
++        return abi, base, cmake_flag_values, target, src, lang, platform, expected, probe
++
++    def produce_probe(cwd, read, config):
++        original_read = read
++        observed_hashes = {}
++        def read(path):
++            data = original_read(path)
++            digest = hashlib.sha256(data).hexdigest()
++            if path in observed_hashes and observed_hashes[path] != digest:
++                raise ValueError("probe-context-mutated-during-binding")
++            observed_hashes[path] = digest
++            return data
++        abi, base, cmake_flag_values, target, src, lang, platform, expected, _ = bind_probe_configuration(cwd, read, config)
++        ninja = read(cwd + "/build.ninja").decode()
++        rules = read(cwd + "/CMakeFiles/rules.ninja").decode()
+         normalize_flags = lambda text: re.sub(r'(?m)^  (FLAGS|LINK_FLAGS) = [^\n]*', r'  \1 = @BOUND_FLAGS@', text)
+         if normalize_flags(ninja) != normalize_flags(expected["ninja"]) or rules != expected["rules"]:
+             raise ValueError("unverified-generated-ninja-rules")
+@@ -259,8 +287,87 @@
+                 return "deny:probe-context-raced-after-binding"
+         return decision
+ 
++
++    class TerminalBeforeRead(Exception):
++        pass
++
++    owned_observation_handles = {}
++
++    def terminal_boundary_decision(bound_start, known_start, terminal, numeric_start=None, failed_read=False):
++        if failed_read:
++            return "deny:failed-read-remains-unverified"
++        if not terminal:
++            return "read:mandatory-live-identity"
++        if known_start != bound_start:
++            return "deny:terminal-unknown-instance"
++        if numeric_start is not None and numeric_start != bound_start:
++            return "deny:pid-reused"
++        return "terminal:no-snapshot-accepted"
++
++    def before_process_read(pid, handle, field):
++        if not handle["poller"].poll(0):
++            return
++        numeric = pathlib.Path("/proc") / str(pid)
++        try:
++            numeric_start = (numeric / "stat").read_text().rsplit(") ", 1)[1].split()[19]
++        except (FileNotFoundError, ProcessLookupError):
++            numeric_start = None
++        decision = terminal_boundary_decision(handle["starttime"], pid_starttimes.get(int(pid)),
++                                              True, numeric_start)
++        if decision != "terminal:no-snapshot-accepted":
++            raise ValueError(decision)
++        r.setdefault("terminalBeforeRead", []).append({
++            "pid": int(pid), "starttime": handle["starttime"], "beforeField": field,
++            "decision": decision, "knownInstancePreviouslyFullyVerified": True,
++            "boundBeforeObservations": True, "failedReadAccepted": False})
++        os.close(handle["procfd"])
++        os.close(handle["pidfd"])
++        del owned_observation_handles[int(pid)]
++        raise TerminalBeforeRead()
++
++    def bound_process_view(pid):
++        pid = int(pid)
++        if pid in owned_observation_handles:
++            handle = owned_observation_handles[pid]
++            before_process_read(pid, handle, "observation-start")
++            return handle["path"], handle
++        if len(owned_observation_handles) >= 128:
++            raise ValueError("owned-observation-descriptor-cap")
++        pidfd = os.pidfd_open(pid, 0)
++        procfd = None
++        try:
++            procfd = os.open("/proc/" + str(pid), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
++            path = pathlib.Path("/proc/self/fd") / str(procfd)
++            poller = select.poll()
++            poller.register(pidfd, select.POLLIN)
++            def bound_pid():
++                fields = dict(line.split(":", 1) for line in
++                              (pathlib.Path("/proc/self/fdinfo") / str(pidfd)).read_text().splitlines()
++                              if ":" in line)
++                return fields.get("Pid", "").strip() == str(pid) and not poller.poll(0)
++            if not bound_pid():
++                raise ValueError("pidfd-proc-directory-binding-raced")
++            starttime = (path / "stat").read_text().rsplit(") ", 1)[1].split()[19]
++            if not starttime.isdigit() or not bound_pid():
++                raise ValueError("pidfd-proc-directory-binding-unproved")
++            handle = {"pidfd": pidfd, "procfd": procfd, "path": path,
++                      "starttime": starttime, "poller": poller}
++            owned_observation_handles[pid] = handle
++            return path, handle
++        except BaseException:
++            if procfd is not None:
++                os.close(procfd)
++            os.close(pidfd)
++            raise
++
+     def observe_owned(pid, observation_stage="dispatch-nested"):
+         p = pathlib.Path("/proc") / str(pid)
++        handle = None
++        if r["released"] and not observation_stage.startswith("stopped-gate"):
++            p, handle = bound_process_view(pid)
++        def before(field):
++            if handle is not None:
++                before_process_read(pid, handle, field)
+         observation_id = len(r["processReadDiagnostics"]) + r["processObservationCount"] + 1
+         r["processObservationCount"] += 1
+         status = {}
+@@ -268,11 +375,14 @@
+         operation = "read-text"
+         began = time.monotonic()
+         try:
++            before("status")
+             status = {line.split(":", 1)[0]: line.split(":", 1)[1].strip()
+                       for line in (p / "status").read_text().splitlines() if ":" in line}
+             field, operation = "environ", "open"
++            before("environ-open")
+             with (p / "environ").open("rb") as environment_file:
+                 operation = "read"
++                before("environ-read")
+                 environ = environment_file.read(131073)
+             operation = "validate"
+             if len(environ) > 131072 or not environ.endswith(b"\0"):
+@@ -284,16 +394,22 @@
+             if len(environment) != len(entries):
+                 raise ValueError("duplicate-environment-key")
+             field, operation = "comm", "read-text"
++            before("comm")
+             comm = (p / "comm").read_text().strip()
+             field = "stat"
++            before("stat")
+             starttime = (p / "stat").read_text().rsplit(") ", 1)[1].split()[19]
+             field, operation = "exe", "readlink"
++            before("exe")
+             exe = os.readlink(p / "exe")
+             field = "cwd"
++            before("cwd")
+             cwd = os.readlink(p / "cwd")
+             field, operation = "cmdline", "read-bytes"
++            before("cmdline")
+             argv = [x.decode() for x in (p / "cmdline").read_bytes().split(b"\0") if x]
+             field, operation = "cgroup", "read-text"
++            before("cgroup")
+             cgroup = (p / "cgroup").read_text().strip()
+             field, operation = "snapshot", "validate"
+             return {"pid": int(pid), "ppid": int(status["PPid"]),
+@@ -401,10 +517,10 @@
+         if cwd in {config["root"] + "/app", base}:
+             role = "canonical-configure-working-directory"
+         elif cwd == base + "/CMakeFiles/CMakeTmp":
+-            context = produce_probe(cwd, bound_read, config["native"])
++            context = bind_probe_configuration(cwd, bound_read, config["native"])[-1]
+             if context["cwd"] != cwd or context["target"] != config["native"]["platforms"][abi]["target"]:
+                 raise ValueError("cross-abi-generated-probe")
+-            role = "verified-standard-trycompile-working-directory"
++            role = "source-bound-standard-trycompile-generation-directory"
+         else:
+             choices = {base + "/CMakeFiles/3.22.1-g37088a8/CompilerIdC": ("C", "CMakeCCompilerId.c"),
+                        base + "/CMakeFiles/3.22.1-g37088a8/CompilerIdCXX": ("CXX", "CMakeCXXCompilerId.cpp")}
+@@ -528,14 +644,239 @@
+         seen[pid] = str(p["starttime"])
+         return "allow:wrapper-main" if pid == config["gate_pid"] else "allow:exact-wrapper-child"
+ 
++
++    def classify_owned_project(p, read_process, read, config, seen):
++        project = config["project"]
++        def proofs():
++            for name, expected in project["proofs"].items():
++                if hashlib.sha256(read(name)).hexdigest() != expected:
++                    raise ValueError("project-source-or-rule-drift:" + name)
++        proofs()
++        candidates = [record for record in project["commands"]
++                      if p["cwd"] == record["cwd"] and p["argv"] == record["argv"]]
++        native_aliases = config["native"]["aliases"]
++        expected_exe = native_aliases.get(p["argv"][0]) if p["argv"] else None
++        if candidates and candidates[0]["kind"] == "link-shell":
++            expected_exe = config["shell_exe"]
++        ninja = "@HOME@/Android/Sdk/cmake/3.22.1/bin/ninja"
++        if p["exe"] == ninja:
++            matches = []
++            for abi, base in config["native"]["abi_roots"].items():
++                names = ["ncnnMl", "dngCreator", "allocator", "flacRecorder", "mcraw", "camera2native"] + (["halidealign"] if abi == "arm64-v8a" else [])
++                targets = [sorted(names), sorted("lib" + name + ".so" for name in names)]
++                if p["cwd"] in {config["root"], config["root"] + "/app", base} and p["argv"][:4] == [ninja, "-j2", "-C", base] and sorted(p["argv"][4:]) in targets:
++                    matches.append(abi)
++            if len(matches) != 1:
++                raise ValueError("unbound-project-ninja-argv-or-cwd")
++            kind = "project-ninja:" + matches[0]
++        elif len(candidates) == 1 and p["exe"] == expected_exe:
++            kind = "project-" + candidates[0]["kind"]
++        else:
++            raise ValueError("unbound-project-executable-argv-or-cwd")
++        check_owned_identity(p, config, seen)
++        check_wrapper_environment(p, config, probe=True)
++        again = read_process(int(p["pid"]))
++        check_owned_identity(again, config, seen)
++        check_wrapper_environment(again, config, probe=True)
++        first_key, second_key = observation_key(p), observation_key(again)
++        if kind.startswith("project-ninja:"):
++            base = config["native"]["abi_roots"][kind.split(":", 1)[1]]
++            if again["cwd"] not in {config["root"], config["root"] + "/app", base}:
++                raise ValueError("foreign-project-ninja-reread-cwd")
++            first_key.pop("cwd")
++            second_key.pop("cwd")
++        if second_key != first_key:
++            raise ValueError("project-process-immutable-identity-raced")
++        proofs()
++        seen[int(p["pid"])] = str(p["starttime"])
++        return "allow:" + kind
++
++    def project_elf_outputs():
++        for name, record in config["project"]["outputs"].items():
++            path = pathlib.Path(name)
++            before = path.stat()
++            if path.is_symlink() or str(path.resolve(strict=True)) != name:
++                raise ValueError("project-output-path-rebound:" + name)
++            with path.open("rb") as stream:
++                header = stream.read(64)
++            if path.stat() != before:
++                raise ValueError("project-output-raced:" + name)
++            bits, machine = (2, 183) if record["abi"] == "arm64-v8a" else (1, 40)
++            kind = 3 if record["kind"] == "shared" else 1
++            if len(header) < 52 or header[:6] != bytes([127, 69, 76, 70, bits, 1]) or int.from_bytes(header[16:18], "little") != kind or int.from_bytes(header[18:20], "little") != machine:
++                raise ValueError("missing-or-invalid-project-elf:" + name)
++        for name in config["androidCompile"]["classOutputs"]:
++            path = pathlib.Path(name)
++            if path.is_symlink() or str(path.resolve(strict=True)) != name:
++                raise ValueError("canonical-class-output-rebound")
++            with path.open("rb") as stream:
++                if stream.read(4) != bytes.fromhex("cafebabe"):
++                    raise ValueError("missing-or-invalid-canonical-class-output")
++        if ":app:packageDebug" not in plan["expectedTaskWhitelist"]:
++            return True
++        package = config["androidPackage"]
++        path = pathlib.Path(package["apk"])
++        if path.is_symlink() or str(path.resolve(strict=True)) != str(path) or not 0 < path.stat().st_size <= 128 * 1024 * 1024:
++            raise ValueError("canonical-apk-path-or-size")
++        with path.open("rb") as stream:
++            if stream.read(4) != b"PK\x03\x04":
++                raise ValueError("canonical-apk-format")
++        metadata = json.loads(pathlib.Path(package["metadata"]).read_text())
++        elements = metadata["elements"]
++        if (metadata["applicationId"] != "com.particlesdevs.photoncamera"
++                or metadata["variantName"] != "debug" or len(elements) != 1
++                or elements[0]["versionCode"] != config["androidPackage"]["versionCode"] or elements[0]["versionName"] != "0.97"
++                or elements[0]["filters"] != [] or elements[0]["outputFile"] != path.name):
++            raise ValueError("canonical-apk-metadata-mismatch")
++        return True
++
++    def validate_exact_wrapper_java_fork_image(p, read_process, config, seen):
++        check_owned_identity(p, config, seen)
++        if (config["expected_environment"]["JAVA_TOOL_OPTIONS"] !=
++                "-XX:ActiveProcessorCount=2 -Djdk.lang.Process.launchMechanism=FORK"
++                or p["exe"] != config["java_exe"] or p["comm"] != "Exec process"
++                or p["argv"] != config["java_wrapper_argv"] or p["cwd"] != config["root"]
++                or int(p["pid"]) in {config["gate_pid"], int(p["ppid"])}
++                or int(p["ppid"]) != config["gate_pid"]):
++            raise ValueError("unreviewed-wrapper-java-fork-image")
++        def exact_wrapper_parent(parent):
++            check_owned_identity(parent, config, seen)
++            if (int(parent["pid"]) != config["gate_pid"]
++                    or str(parent["starttime"]) != config["gate_starttime"]
++                    or parent["comm"] != "java"
++                    or parent["exe"] != config["java_exe"]
++                    or parent["argv"] != config["java_wrapper_argv"]
++                    or parent["cwd"] != config["root"]):
++                raise ValueError("unreviewed-wrapper-java-fork-parent")
++            check_wrapper_environment(parent, config)
++        parent = read_process(int(p["ppid"]))
++        exact_wrapper_parent(parent)
++        if int(p["starttime"]) < int(parent["starttime"]):
++            raise ValueError("wrapper-java-fork-before-parent")
++        copied = ("exe", "argv", "cwd", "uid", "cgroup", "environment")
++        if any(p[name] != parent[name] for name in copied):
++            raise ValueError("wrapper-java-fork-not-exact-parent-copy")
++        check_wrapper_environment(p, config)
++        parent_again = read_process(int(p["ppid"]))
++        exact_wrapper_parent(parent_again)
++        if (observation_key(parent_again) != observation_key(parent)
++                or parent_again["comm"] != parent["comm"]):
++            raise ValueError("wrapper-java-fork-parent-identity-raced")
++        return True
++
++    def validate_exact_java_fork_image(p, read_process, config, seen):
++        check_owned_identity(p, config, seen)
++        if (config["expected_environment"]["JAVA_TOOL_OPTIONS"] !=
++                "-XX:ActiveProcessorCount=2 -Djdk.lang.Process.launchMechanism=FORK"
++                or p["exe"] != config["java_exe"] or p["comm"] != "Exec process"
++                or p["argv"] != config["java_daemon_argv"]):
++            raise ValueError("unreviewed-java-fork-image")
++        if int(p["pid"]) in {config["gate_pid"], int(p["ppid"])}:
++            raise ValueError("foreign-java-fork-parent")
++        parent = read_process(int(p["ppid"]))
++        validate_exact_daemon(parent, config, seen)
++        if int(p["starttime"]) < int(parent["starttime"]):
++            raise ValueError("java-fork-before-parent")
++        copied = ("exe", "argv", "cwd", "uid", "cgroup", "environment")
++        if any(p[name] != parent[name] for name in copied):
++            raise ValueError("java-fork-image-not-exact-parent-copy")
++        checked = dict(p)
++        checked["cwd"] = p["environment"].get("PWD", p["cwd"])
++        check_wrapper_environment(checked, config)
++        parent_again = read_process(int(p["ppid"]))
++        validate_exact_daemon(parent_again, config, seen)
++        if (observation_key(parent_again) != observation_key(parent)
++                or parent_again["comm"] != parent["comm"]):
++            raise ValueError("java-fork-parent-identity-raced")
++        return True
++
++    def validate_exact_cmake_host_query(p, read_process, read, config, seen):
++        tool = config["cmakeHostQuery"]
++        scoped = dict(config)
++        scoped["underscore_values"] = config["underscore_values"] + ["/bin/sh"]
++        def form(value):
++            if (value["exe"] == config["shell_exe"] and value["comm"] == "sh"
++                    and value["argv"] in tool["shellForms"]):
++                return "shell"
++            if (value["exe"] == tool["uname"] and value["comm"] == "uname"
++                    and value["argv"] in tool["unameForms"]):
++                return "uname"
++            return None
++        def query_identity(value):
++            check_owned_identity(value, config, seen)
++            if form(value) is None or value["cwd"] != config["root"] + "/app":
++                raise ValueError("unreviewed-cmake-host-query")
++            check_wrapper_environment(value, scoped, probe=True)
++        def cmake_identity(value):
++            validate_exact_cmake(value, read_process, read, config, seen)
++            if value["cwd"] != config["root"] + "/app":
++                raise ValueError("foreign-cmake-host-query-parent-cwd")
++        query_identity(p)
++        parent = read_process(int(p["ppid"]))
++        parents = [parent]
++        if form(p) == "uname" and form(parent) == "shell":
++            query_identity(parent)
++            grandparent = read_process(int(parent["ppid"]))
++            cmake_identity(grandparent)
++            if int(parent["starttime"]) < int(grandparent["starttime"]):
++                raise ValueError("cmake-query-shell-before-parent")
++            parents.append(grandparent)
++        else:
++            cmake_identity(parent)
++        if int(p["starttime"]) < int(parent["starttime"]):
++            raise ValueError("cmake-host-query-before-parent")
++        for before in parents:
++            again = read_process(int(before["pid"]))
++            if form(before) == "shell":
++                query_identity(again)
++            else:
++                cmake_identity(again)
++            if observation_key(again) != observation_key(before) or again["comm"] != before["comm"]:
++                raise ValueError("cmake-host-query-parent-raced")
++        return True
++
+     def dispatch_owned_process(p, read_process, read, config, seen):
+         check_owned_identity(p, config, seen)
+         exe, argv, cwd = p["exe"], p["argv"], p["cwd"]
++        if exe == config["androidPackage"]["strip"]:
++            tool = config["androidPackage"]
++            matches = [form for form in tool["stripForms"] if argv == form["argv"]]
++            if len(matches) != 1 or cwd != config["root"] + "/app" or p["comm"] != "llvm-strip":
++                raise ValueError("unapproved-exact-native-strip-alias")
++            def validate_strip_environment(value):
++                check_wrapper_environment(value, config, probe=True)
++                environment = value["environment"]
++                if (any(environment.get(key) != expected_value
++                        for key, expected_value in config["expected_environment"].items())
++                        or set(environment) - set(config["expected_environment"]) - {
++                            "PWD", "OLDPWD", "SHLVL", "_"}):
++                    raise ValueError("foreign-native-strip-environment")
++            form = matches[0]
++            validate_strip_environment(p)
++            if sha(pathlib.Path(argv[0])) != plan["sourceFreeze"][argv[0]]:
++                raise ValueError("native-strip-binary-drift")
++            if sha(pathlib.Path(form["input"])) != form["inputProof"]["sha256"]:
++                raise ValueError("native-strip-input-drift")
++            again = read_process(int(p["pid"]))
++            check_owned_identity(again, config, seen)
++            validate_strip_environment(again)
++            if again["comm"] != "llvm-strip" or observation_key(again) != observation_key(p):
++                raise ValueError("native-strip-identity-raced")
++            seen[int(p["pid"])] = str(p["starttime"])
++            return "allow:exact-canonical-native-strip"
+         if classify(int(p["pid"]), p["comm"], exe, argv, set()).startswith("ambiguous:"):
+             raise ValueError("ambiguous-comm-executable-identity")
+         # Actual executable and exact JVM identity precede all shell handling.
+         if exe == config["java_exe"]:
+-            if argv == config["java_wrapper_argv"] and cwd == config["root"]:
++            if (config.get("wrapperJavaForkImageRole") is True
++                    and p["comm"] == "Exec process"
++                    and argv == config["java_wrapper_argv"]):
++                validate_exact_wrapper_java_fork_image(p, read_process, config, seen)
++                result = "allow:exact-wrapper-java-fork-image"
++            elif config.get("javaForkImageRole") is True and p["comm"] == "Exec process":
++                validate_exact_java_fork_image(p, read_process, config, seen)
++                result = "allow:exact-java-fork-image"
++            elif argv == config["java_wrapper_argv"] and cwd == config["root"]:
+                 check_wrapper_environment(p, config)
+                 result = "allow:wrapper-java"
+             elif argv == config["java_daemon_argv"]:
+@@ -543,7 +884,40 @@
+                 result = "allow:single-use-gradle-daemon"
+             else:
+                 raise ValueError("unreviewed-java-process")
++        elif "cmakeHostQuery" in config and (
++                (exe == config["shell_exe"] and argv in config["cmakeHostQuery"]["shellForms"])
++                or (exe == config["cmakeHostQuery"]["uname"] and argv and argv[0] == exe)):
++            validate_exact_cmake_host_query(p, read_process, read, config, seen)
++            result = "allow:exact-cmake-host-query"
++        elif exe == config["androidCompile"]["aapt2"]:
++            tool = config["androidCompile"]
++            if argv != tool["argv"] or cwd != config["root"]:
++                r["rejectedResourceDaemon"] = {
++                    **{key: p[key] for key in ("pid", "ppid", "starttime", "uid", "comm",
++                                              "state", "exe", "cwd", "argv", "cgroup")},
++                    "diagnosticOnly": True, "environmentValidated": False,
++                    "expectedArgv": tool["argv"], "expectedCwd": config["root"]}
++                raise ValueError("unapproved-exact-resource-daemon")
++            check_wrapper_environment(p, config)
++            if sha(pathlib.Path(exe)) != plan["sourceFreeze"][exe]:
++                raise ValueError("resource-daemon-binary-drift")
++            again = read_process(int(p["pid"]))
++            check_owned_identity(again, config, seen)
++            check_wrapper_environment(again, config)
++            if observation_key(again) != observation_key(p):
++                raise ValueError("resource-daemon-identity-raced")
++            seen[int(p["pid"])] = str(p["starttime"])
++            return "allow:exact-canonical-aapt2-daemon"
++        elif (argv == [config["native"]["bin"] + "/clang++", "-print-resource-dir"]
++              and exe == config["native"]["aliases"][argv[0]]
++              and cwd == config["root"] + "/app"):
++            check_wrapper_environment(p, config, probe=True)
++            result = classify_owned_native(p, read, config["native"])
++        elif not config.get("configureOnlyProbeRouting", False) and "project" in config and (exe in set(config["native"]["aliases"].values()) or exe == "@HOME@/Android/Sdk/cmake/3.22.1/bin/ninja" or (exe == config["shell_exe"] and argv != config["shell_payload"])):
++            return classify_owned_project(p, read_process, read, config, seen)
+         elif exe in set(config["native"]["aliases"].values()):
++            if config.get("configureOnlyProbeRouting", False) and argv[1:] == ["-print-resource-dir"]:
++                raise ValueError("unapproved-exact-configure-resource-query")
+             check_wrapper_environment(p, config, probe=True)
+             result = classify_owned_native(p, read, config["native"])
+         elif exe == config["shell_exe"]:
+@@ -587,6 +961,18 @@
+             daemon_reread_valid(p, reread, config, seen)
+         elif result == "allow:exact-canonical-cmake-configure":
+             cmake_reread_valid(p, reread, read_process, read, config, seen)
++        elif result == "allow:exact-wrapper-java-fork-image":
++            validate_exact_wrapper_java_fork_image(reread, read_process, config, seen)
++            if observation_key(reread) != observation_key(p) or reread["comm"] != p["comm"]:
++                raise ValueError("wrapper-java-fork-image-identity-raced")
++        elif result == "allow:exact-java-fork-image":
++            validate_exact_java_fork_image(reread, read_process, config, seen)
++            if observation_key(reread) != observation_key(p) or reread["comm"] != p["comm"]:
++                raise ValueError("java-fork-image-identity-raced")
++        elif result == "allow:exact-cmake-host-query":
++            validate_exact_cmake_host_query(reread, read_process, read, config, seen)
++            if observation_key(reread) != observation_key(p) or reread["comm"] != p["comm"]:
++                raise ValueError("cmake-host-query-identity-raced")
+         elif observation_key(reread) != observation_key(p):
+             raise ValueError("owned-process-identity-raced")
+         seen[int(p["pid"])] = str(p["starttime"])
+@@ -636,9 +1022,9 @@
+         raise ValueError("wrong-canonical-working-directory")
+     out=pathlib.Path("@CAMERA_EVIDENCE_ROOT@")
+     plan=frozen["plan"];transport=frozen["transport"];review=frozen["review"];native=frozen["native"];aliasproof=frozen["aliasproof"];config=copy.deepcopy(frozen["configuration"])
+-    unit="photon-configure-only-ca36eff3-10.service";log=out/"native-configure-only-10.log";receipt=out/"native-configure-only-10.json"
+-    completion_path=out/"native-configure-only-10.completion.json"
+-    pending_path=out/"native-configure-only-10.pending.json"
++    unit="photon-native-build-ca36eff3-70.service";log=out/"native-build-70.log";receipt=out/"native-build-70.json"
++    completion_path=out/"native-build-70.completion.json"
++    pending_path=out/"native-build-70.pending.json"
+     assert not log.exists() and not receipt.exists() and not completion_path.exists() and not pending_path.exists(),"collision-existing-log-receipt-or-completion"
+     cmd=list(frozen["command"]);gargs=cmd[cmd.index("/usr/bin/bash"):]
+     expected={"memory.max":"4294967296","memory.swap.max":"0","cpuset.cpus.effective":"0-1","cpu.max":"200000 100000"}
+@@ -696,7 +1082,9 @@
+         units = [line for line in lines if line.startswith("Running as unit:")]
+         exits = [line for line in lines if line.startswith("Main processes terminated with:")]
+         results = [line for line in lines if line.startswith("Finished with result:")]
+-        return (units == ["Running as unit: " + unit]
++        return (len(units) == 1
++                and re.fullmatch(re.escape("Running as unit: " + unit)
++                                 + r"(?:; invocation ID: [0-9a-f]{32})?", units[0]) is not None
+                 and exits == ["Main processes terminated with: code=exited, status=0/SUCCESS"]
+                 and results == ["Finished with result: success"]
+                 and type(rc) is int and rc == 0 and not r["forcedStop"]
+@@ -792,6 +1180,14 @@
+                 raise ValueError("direct-ninja-j2-unproved:" + abi)
+             ninja = take_metadata(relative + "/build.ninja")
+             rules = take_metadata(relative + "/CMakeFiles/rules.ninja")
++            import shlex
++            version_definitions = [token for line in ninja.splitlines()
++                if line.lstrip().startswith("DEFINES = ")
++                for token in shlex.split(line.split("=", 1)[1])
++                if token.startswith("-DVERSION_BUILD=")]
++            expected_version = '-DVERSION_BUILD="' + str(config["nativeVersionBuild"]) + '"'
++            if not version_definitions or set(version_definitions) != {expected_version}:
++                raise ValueError("native-version-definitions-unproved:" + abi)
+             rule_classes = re.findall(r"(?m)^rule ([A-Za-z0-9_]+)\s*$", rules)
+             if not rule_classes or not any(name.startswith("CXX_COMPILER__") for name in rule_classes) or not any(name.startswith("CXX_SHARED_LIBRARY_LINKER__") for name in rule_classes):
+                 raise ValueError("project-rule-class-inspection-incomplete")
+@@ -807,7 +1203,7 @@
+         return evidence
+ 
+     def nonprobe_outputs():
+-        allowed = set()
++        allowed = set(config["project"]["outputs"])
+         for abi, base in config["native"]["abi_roots"].items():
+             cwd = base + "/CMakeFiles/CMakeTmp"
+             objects = [name for name in r["generatedFiles"] if name.endswith(".o") and str(root / name).startswith(cwd + "/")]
+@@ -853,7 +1249,7 @@
+         check("knownCgroupRetired", lambda: cg is not None and not cg.exists())
+         check("ownedPidsRetired", lambda: bool(r["observedPids"]) and not any((pathlib.Path("/proc") / pid).exists() for pid in r["observedPids"]))
+         check("clientRetired", lambda: proc is not None and type(rc) is int and proc.poll() is not None)
+-        check("noProjectObjects", lambda: nonprobe_outputs() == [])
++        check("exactProjectOutputs", lambda: nonprobe_outputs() == [] and project_elf_outputs())
+         expected_tasks = plan["expectedTaskWhitelist"]
+         check("exactTasks", lambda: len(r["tasks"]) == len(expected_tasks) and {node for node, suffix in r["tasks"]} == set(expected_tasks) and all(suffix.strip() == "" for node, suffix in r["tasks"] if "configureCMake" in node))
+         check("gateAndControls", lambda: r["released"] is True and r["pidfdSignalCount"] == 1 and r.get("controls") == expected and r.get("partialBaselineBeforeVerified") is True)
+@@ -864,6 +1260,7 @@
+             r["bothAbiMetadata"] = observed
+             return set(observed) == {"arm64-v8a", "armeabi-v7a"}
+         check("bothAbiMetadata", metadata)
++        check("frozenOwnedSnapshots", lambda: valid_freezer_evidence(r))
+         r["finalGuardPasses"].append({"stage": label, "checks": result})
+         return all(result.values())
+ 
+@@ -878,12 +1275,238 @@
+     def git(*args):return subprocess.check_output(['git',*args],timeout=remaining_timeout(5))
+     def resources():
+      ram=int(re.search(r'MemAvailable:\s+(\d+)',pathlib.Path('/proc/meminfo').read_text()).group(1))*1024;disks={p:shutil.disk_usage(p).free for p in ['/mnt/code','@HOME@']};assert min(disks.values())>=25*1024**3;return {'memAvailableBytes':ram,'diskFreeBytes':disks}
+-    def state():
+-     raw=subprocess.check_output(['systemctl','--user','show',unit,'-p','LoadState','-p','ActiveState','-p','ControlGroup','-p','MainPID'],text=True,timeout=remaining_timeout(5));pairs=[x.split('=',1) for x in raw.splitlines() if '=' in x];assert len(pairs)==4 and {x[0] for x in pairs}=={'LoadState','ActiveState','ControlGroup','MainPID'},'missing-duplicate-or-unknown-unit-state';return dict(pairs)
++    def state(timeout_cap=5):
++     raw=subprocess.check_output(['systemctl','--user','show',unit,'-p','LoadState','-p','ActiveState','-p','ControlGroup','-p','MainPID'],text=True,timeout=remaining_timeout(timeout_cap));pairs=[x.split('=',1) for x in raw.splitlines() if '=' in x];assert len(pairs)==4 and {x[0] for x in pairs}=={'LoadState','ActiveState','ControlGroup','MainPID'},'missing-duplicate-or-unknown-unit-state';return dict(pairs)
+     def limits(cg):return {k:(cg/k).read_text().strip() for k in expected}
+     def inventory(base):return {str(p.relative_to(root)):[p.stat().st_size,p.stat().st_mtime_ns,p.stat().st_ino] for p in base.rglob('*') if p.is_file()} if base.exists() else {}
+     class RetiredOwnedCgroup(Exception):
+         pass
++
++    def valid_freezer_evidence(value):
++        requested = value["freezerRequestedCycles"]
++        completed = value["freezerCompletedCycles"]
++        rows = value["freezerObservations"]
++        dropped = value["freezerObservationsDropped"]
++        return (type(requested) is int and type(completed) is int
++                and requested > 0 and completed == requested
++                and type(dropped) is int and dropped == max(0, requested - 128)
++                and isinstance(rows, list) and len(rows) == min(requested, 128)
++                and all(row["stage"] in {"thawed", "retired-after-thaw",
++                                        "payload-retired-no-snapshot"} for row in rows))
++
++    def observation_freezer_state():
++        pairs = [line.split() for line in (cg / "cgroup.events").read_text().splitlines()]
++        if any(len(pair) != 2 for pair in pairs):
++            raise ValueError("malformed-observation-freezer-events")
++        result = dict(pairs)
++        if len(result) != len(pairs) or set(result) != {"populated", "frozen"}:
++            raise ValueError("unsupported-observation-freezer-events")
++        if any(value not in {"0", "1"} for value in result.values()):
++            raise ValueError("invalid-observation-freezer-event-value")
++        return result
++
++    def require_frozen_observation():
++        if (cg / "cgroup.freeze").read_text().strip() != "1":
++            raise ValueError("owned-observation-freeze-not-requested")
++        if observation_freezer_state() != {"populated": "1", "frozen": "1"}:
++            raise ValueError("owned-observation-freeze-unproved")
++
++    def terminal_owned_transition():
++        if "terminalOwnedTransition" not in r:
++            began = time.monotonic()
++            r["terminalOwnedTransition"] = {
++                "beganMonotonic": began, "deadlineMonotonic": min(deadline, began + 2),
++                "observations": [], "observationsDropped": 0, "lastRank": 0}
++        return r["terminalOwnedTransition"]
++
++    def terminal_owned_remaining():
++        remaining = terminal_owned_transition()["deadlineMonotonic"] - time.monotonic()
++        if remaining <= 0:
++            raise TimeoutError("terminal-owned-full-retirement-deadline")
++        return remaining
++
++    def require_terminal_owned_unit(value):
++        trace = terminal_owned_transition()
++        group = str(cg).removeprefix("/sys/fs/cgroup")
++        active = {"LoadState": "loaded", "ActiveState": "active",
++                  "MainPID": str(config["gate_pid"]), "ControlGroup": group}
++        terminal = [{"LoadState": load, "ActiveState": "inactive",
++                     "MainPID": "0", "ControlGroup": ""}
++                    for load in ("loaded", "not-found")]
++        stopping = [{"LoadState": "loaded", "ActiveState": "deactivating",
++                     "MainPID": pid, "ControlGroup": owned_group}
++                    for pid, owned_group in ((str(config["gate_pid"]), group),
++                                             ("0", group), ("0", ""))]
++        rank = 0 if value == active else 1 if value in stopping else 2 if value in terminal else -1
++        if len(trace["observations"]) == 16:
++            trace["observations"].pop(0)
++            trace["observationsDropped"] += 1
++        trace["observations"].append({"unit": value, "monotonic": time.monotonic()})
++        if rank < trace["lastRank"]:
++            raise ValueError("terminal-owned-unit-invalid-or-reanimated")
++        trace["lastRank"] = rank
++
++    def wait_for_terminal_owned_retirement():
++        if not poller.poll(0):
++            return False
++        trace = terminal_owned_transition()
++        while time.monotonic() < trace["deadlineMonotonic"]:
++            if not poller.poll(0):
++                raise ValueError("terminal-owned-bound-pidfd-no-longer-terminal")
++            if positively_retired_owned_payload():
++                trace["fullRetirementProvedMonotonic"] = time.monotonic()
++                return True
++            time.sleep(min(.005, max(0, trace["deadlineMonotonic"] - time.monotonic())))
++        raise TimeoutError("terminal-owned-full-retirement-deadline")
++
++    def positively_retired_owned_payload():
++        if not poller.poll(0):
++            return False
++        allowed = [{"LoadState": load, "ActiveState": "inactive", "MainPID": "0",
++                    "ControlGroup": ""} for load in ("loaded", "not-found")]
++        first = state(terminal_owned_remaining())
++        require_terminal_owned_unit(first)
++        if first not in allowed:
++            return False
++        try:
++            cg.stat()
++        except FileNotFoundError:
++            pass
++        else:
++            return False
++        for pid in r["observedPids"]:
++            terminal_owned_remaining()
++            try:
++                (pathlib.Path("/proc") / pid).stat()
++            except FileNotFoundError:
++                continue
++            return False
++        second = state(terminal_owned_remaining())
++        require_terminal_owned_unit(second)
++        if second not in allowed or not poller.poll(0):
++            return False
++        terminal_owned_remaining()
++        r["payloadRetirementBeforeClientCompletion"] = {
++            "knownOwnedCgroup": str(cg), "gatePid": config["gate_pid"],
++            "gateStarttime": config["gate_starttime"],
++            "boundGatePidfdTerminal": True, "knownCgroupPositivelyAbsent": True,
++            "allObservedNumericPidsPositivelyAbsent": True,
++            "unitBefore": first, "unitAfter": second,
++            "actualClientExitAtProof": proc.poll(),
++            "failedIdentitySnapshotAccepted": False,
++            "provedMonotonic": time.monotonic()}
++        requested, completed = r["freezerRequestedCycles"], r["freezerCompletedCycles"]
++        if requested == completed + 1:
++            if requested <= 128:
++                r["freezerObservations"][-1].update(
++                    stage="payload-retired-no-snapshot", endedMonotonic=time.monotonic())
++            r["freezerCompletedCycles"] += 1
++        elif requested != completed:
++            raise ValueError("invalid-pending-freezer-retirement-count")
++        return True
++
++    def begin_frozen_observation():
++        token = {"stage": "requested", "beganMonotonic": time.monotonic()}
++        owned = state()
++        bound = {"LoadState": "loaded", "ActiveState": "active",
++                 "ControlGroup": str(cg).removeprefix("/sys/fs/cgroup"),
++                 "MainPID": str(config["gate_pid"])}
++        terminal = bool(poller.poll(0))
++        if owned != bound and not terminal:
++            r["freezerBindingFailure"] = {
++                "operand": "unit", "observedUnit": owned, "expectedUnit": bound,
++                "boundGatePidfdTerminal": terminal}
++            raise ValueError("observation-freezer-owned-unit-binding-failed")
++        if terminal or poller.poll(0):
++            require_terminal_owned_unit(owned)
++            if wait_for_terminal_owned_retirement():
++                raise RetiredOwnedCgroup("owned payload retired; client/final guards still required")
++            raise ValueError("terminal-owned-retirement-unproved")
++        controls = limits(cg)
++        if controls != expected:
++            r["freezerBindingFailure"] = {
++                "operand": "controls", "observedUnit": owned, "expectedUnit": bound,
++                "observedControls": controls, "expectedControls": expected,
++                "boundGatePidfdTerminal": False}
++            raise ValueError("observation-freezer-owned-unit-binding-failed")
++        if (cg / "cgroup.type").read_text().strip() != "domain":
++            raise ValueError("observation-freezer-requires-domain-cgroup")
++        if any(path.is_dir() for path in cg.iterdir()):
++            raise ValueError("observation-freezer-unsupported-child-cgroup")
++        if (cg / "cgroup.freeze").read_text().strip() != "0":
++            raise ValueError("observation-freezer-unexpected-initial-freeze")
++        initial = observation_freezer_state()
++        if initial["frozen"] != "0":
++            raise ValueError("observation-freezer-unexpected-initial-frozen-event")
++        r["freezerRequestedCycles"] += 1
++        if len(r["freezerObservations"]) < 128:
++            r["freezerObservations"].append(token)
++        else:
++            r["freezerObservationsDropped"] += 1
++        freeze_end = min(deadline, time.monotonic() + 2)
++        try:
++            subprocess.run(["systemctl", "--user", "freeze", unit],
++                           timeout=min(remaining_timeout(2), max(.001, freeze_end - time.monotonic())),
++                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
++        except subprocess.CalledProcessError as error:
++            if wait_for_terminal_owned_retirement():
++                r["freezeCommandFailedAfterProvenPayloadRetirement"] = {
++                    "argv": list(error.cmd), "returncode": error.returncode,
++                    "stdoutHex": (error.stdout or b"").hex(),
++                    "stderrHex": (error.stderr or b"").hex(),
++                    "failedIdentitySnapshotAccepted": False}
++                raise RetiredOwnedCgroup("freeze command failed after independently proved payload retirement")
++            raise
++        while True:
++            if time.monotonic() >= freeze_end:
++                raise TimeoutError("owned-observation-freeze-deadline")
++            if poller.poll(0) and wait_for_terminal_owned_retirement():
++                raise RetiredOwnedCgroup("owned payload retired before a frozen snapshot")
++            if observation_freezer_state()["frozen"] == "1":
++                break
++            time.sleep(min(.005, freeze_end - time.monotonic()))
++        require_frozen_observation()
++        if state() != owned or poller.poll(0) or limits(cg) != expected:
++            raise ValueError("observation-freezer-owned-unit-raced")
++        token.update(stage="frozen", unit=owned,
++                     members=sorted((cg / "cgroup.procs").read_text().split()),
++                     threads=sorted((cg / "cgroup.threads").read_text().split()),
++                     frozenMonotonic=time.monotonic())
++        if (not token["members"] or not token["threads"]
++                or any(not pid.isdigit() or int(pid) <= 0
++                       for pid in token["members"] + token["threads"])
++                or len(set(token["members"])) != len(token["members"])
++                or len(set(token["threads"])) != len(token["threads"])):
++            raise ValueError("observation-freezer-invalid-member-inventory")
++        return token
++
++    def finish_frozen_observation(token):
++        require_frozen_observation()
++        members = sorted((cg / "cgroup.procs").read_text().split())
++        threads = sorted((cg / "cgroup.threads").read_text().split())
++        if (state() != token["unit"] or poller.poll(0) or limits(cg) != expected
++                or members != token["members"] or threads != token["threads"]):
++            raise ValueError("observation-freezer-membership-or-unit-raced")
++        token["stage"] = "validated"
++        thaw_end = min(deadline, time.monotonic() + 2)
++        subprocess.run(["systemctl", "--user", "thaw", unit],
++                       timeout=min(remaining_timeout(2), max(.001, thaw_end - time.monotonic())),
++                       check=True,
++                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
++        while True:
++            if time.monotonic() >= thaw_end:
++                raise TimeoutError("owned-observation-thaw-deadline")
++            try:
++                if ((cg / "cgroup.freeze").read_text().strip() == "0"
++                        and observation_freezer_state()["frozen"] == "0"):
++                    break
++            except FileNotFoundError:
++                if wait_for_terminal_owned_retirement():
++                    return
++                raise
++            time.sleep(min(.005, thaw_end - time.monotonic()))
++        token.update(stage="thawed", endedMonotonic=time.monotonic())
++        r["freezerCompletedCycles"] += 1
+ 
+     def sample_live_owned_cgroup():
+         try:
+@@ -920,8 +1543,12 @@
+     def generated():
+      files={**inventory(root/'app/.cxx'),**inventory(root/'app/build/intermediates/cxx')};assert sum(v[0] for v in files.values())<=256*1024**2,'Generated byte cap';assert sum(v[0] for p,v in files.items() if pathlib.Path(p).suffix.lower() in ['.json','.txt','.log','.cmake','.ninja','.h','.hpp','.hh','.c','.cc','.cpp','.cxx','.s','.in'] or pathlib.Path(p).name in ['build_command','configure_command','build_model','.ninja_log'])<=8*1024**2,'Generated text cap';return files
+     inputs={**plan['archiveSha256Bookends'],plan['declaredAar']['path']:plan['declaredAar']['sha256']};r={'command':cmd,'unit':unit,'reviewedCommonReceiptSha256':frozen['reviewedCommonReceiptSha256'],'reviewedCommonCodeSha256':review['assembledControllerSha256'],'released':False,'pidfdSignalCount':0,'observations':[],'forcedStop':False,'interventions':[],'status':'PENDING_RUNNING','configureSuccess':False,'qualified':False,'finalGuardErrors':[],'finalGuardPasses':[],'observedPids':[],'observedProcesses':[],'identityErrors':[],'environmentRejections':[],'cgroupObservationDiagnostics':[],'processReadDiagnostics':[],'processReadDiagnosticsDropped':0,'processObservationCount':0,'evidenceLimit':'Postexec process sampling is observed evidence only, not exhaustive/preexec enforcement. Task/source closure and absence of project targets/object outputs assessed separately.'};proc=None;cg=None;fd=None;abort=None;rc=None;peak=0;source_inventory={};output_before={};seen=set();pid_starttimes={};bound=None
++    r["freezerRequestedCycles"]=0
++    r["freezerCompletedCycles"]=0
++    r["freezerObservations"]=[]
++    r["freezerObservationsDropped"]=0
+     try:
+-     r['initialResources']=resources();assert r['initialResources']['memAvailableBytes']>=24*1024**3
++     r['initialResources']=resources();assert r['initialResources']['memAvailableBytes']>=24*1024**3, ('initial MemAvailable below unchanged24GiB admission floor', r['initialResources'])
+      for p,h in plan['sourceFreeze'].items():assert sha(root/p)==h,p
+      assert git('rev-parse','HEAD').decode().strip()==plan['head'] and not git('diff','--cached','--name-only');dirty={p:sha(root/p) for p in git('ls-files','-m','-o','--exclude-standard','-z').decode().split('\0') if p};assert dirty==plan['dirtySourceBookends'];source_inventory=inventory(root/'app/src/main/cpp')
+      output_before=generated();assert set(output_before)==set(native['partialBaselineRechecked'])
+@@ -950,17 +1577,32 @@
+        if not pid or not st.get('ControlGroup'):r['observations'].append(ob);assert proc.poll() is None;time.sleep(.01);continue
+        cg=pathlib.Path('/sys/fs/cgroup')/st['ControlGroup'].lstrip('/');ctl=limits(cg);r['controls']=ctl;members=(cg/'cgroup.procs').read_text().split();r['observedPids']=list(set(r['observedPids']+members));peak=max(peak,int((cg/'memory.peak').read_text()))
+        if fd is None:fd=os.pidfd_open(pid,0);bound=pid;poller=select.poll();poller.register(fd,select.POLLIN)
++       assert pid==bound and members==[str(pid)] and ctl==expected and not poller.poll(0),"gate-readiness-ownership-or-controls"
++       readiness_path=pathlib.Path("/proc")/str(pid)/"status"
++       readiness_status={line.split(":",1)[0]:line.split(":",1)[1].strip() for line in readiness_path.read_text().splitlines() if ":" in line}
++       readiness_state=readiness_status["State"].split()[0]
++       assert not poller.poll(0) and state()==st,"gate-readiness-instance-or-unit-raced"
++       if readiness_state not in ["T","t"]:
++        assert readiness_state in ["R","S","D","I"],"gate-terminal-or-unknown-readiness-state"
++        assert all(sha(root/p)==h for p,h in plan['dirtySourceBookends'].items()) and resources()['memAvailableBytes']>=6*1024**3
++        ob.update(readinessState=readiness_state,identityValidated=False,environmentReadAttempted=False,decision="wait:not-self-stopped-before-identity")
++        r['observations'].append(ob)
++        remaining_ready=2-(time.monotonic()-ready)
++        assert remaining_ready>0,"gate-readiness-deadline"
++        time.sleep(min(.01,remaining_ready,remaining_timeout(.01)))
++        continue
+        try:d=observe_owned(pid, "stopped-gate");d['identity_state']='readable'
+-       except (FileNotFoundError,ProcessLookupError) as e:d={'identity_state':'raced-away','error':type(e).__name__}
+-       except PermissionError as e:
+-        p=pathlib.Path('/proc')/str(pid);s=(p/'status').read_text();fstatus={x.split(':',1)[0]:x.split(':',1)[1].strip() for x in s.splitlines() if ':' in x};d={'pid':pid,'uid':[int(v) for v in fstatus['Uid'].split()],'comm':(p/'comm').read_text().strip(),'state':fstatus['State'],'cgroup':(p/'cgroup').read_text().strip(),'starttime':(p/'stat').read_text().rsplit(') ',1)[1].split()[19],'identity_state':'inaccessible-live','error':{'errno':e.errno,'filename':e.filename}}
++       except (OSError,ValueError,UnicodeError,KeyError,IndexError) as e:
++        r['identityErrors'].append({'pid':pid,'stage':'stopped-gate','errorType':type(e).__name__,'errno':getattr(e,'errno',None),'filename':getattr(e,'filename',None),'retryAllowed':False})
++        raise
+        if bs is None and d.get('starttime'):bs=d['starttime']
+        ob['process']={k:v for k,v in d.items() if k!='environment'}
+        snap={'pidfd_supported':True,'unit_owned':st['LoadState']=='loaded','cgroup_owned':st['ControlGroup'].endswith('/'+unit) and '0::'+st['ControlGroup'] in d.get('cgroup','').splitlines(),'controls_match':ctl==expected,'bookends_match':all(sha(root/p)==h for p,h in plan['dirtySourceBookends'].items()),'resource_floors':resources()['memAvailableBytes']>=6*1024**3,'unit_terminal':st['ActiveState'] in ['inactive','failed'],'known_tool':classify(pid,d.get('comm',''),d.get('exe',''),d.get('argv',[]),set()).startswith(('conflict:','ambiguous:')),'identity_state':d['identity_state'],'same_uid':d.get('uid')==[os.getuid()]*4,'exact_gate_executable':d.get('exe')=='/usr/bin/bash','exact_gate_argv':d.get('argv')==gargs,'main_pid_starttime_match':pid==bound and d.get('starttime')==bs,'sole_gate_member':members==[str(pid)],'pidfd_bound_alive':not poller.poll(0),'stopped_state':d.get('state','').split()[0] in ['T','t']}
+        decision=gate_decision(snap,elapsed,r['released']);ob.update(snapshot=snap,decision=decision);r['observations'].append(ob)
+-       if decision.startswith('abort:'):raise RuntimeError(decision)
++       if not decision.startswith('release-once:'):raise RuntimeError('gate-identity-rejected:'+decision)
+        if decision.startswith('release-once:'):
+-        again=observe_owned(pid, "stopped-gate-reread");assert observation_key(again)==observation_key(d) and state()==st and not poller.poll(0);assert all(d['environment'].get(k)==v for k,v in transport['environment'].items());assert not any(k.startswith('BASH_FUNC_') for k in d['environment']) and not any(k in d['environment'] for k in ['JAVA_OPTS','GRADLE_OPTS','_JAVA_OPTIONS','JDK_JAVA_OPTIONS'])
++        again=observe_owned(pid, "stopped-gate-reread");assert observation_key(again)==observation_key(d) and state()==st and not poller.poll(0);assert again["state"].split()[0] in ["T","t"] and (cg/"cgroup.procs").read_text().split()==[str(pid)];assert all(d['environment'].get(k)==v for k,v in transport['environment'].items());assert not any(k.startswith('BASH_FUNC_') for k in d['environment']) and not any(k in d['environment'] for k in ['JAVA_OPTS','GRADLE_OPTS','_JAVA_OPTIONS','JDK_JAVA_OPTIONS'])
++        check_wrapper_environment(d,config);check_wrapper_environment(again,config)
+         bookends();aliases_unchanged();assert limits(cg)==expected and resources()['memAvailableBytes']>=6*1024**3
+         for p,v in native['partialBaselineRechecked'].items():assert sha(root/p)==v['sha256']
+         config.update(gate_pid=pid,gate_starttime=bs,cgroup=d['cgroup']);pid_starttimes[pid]=bs;r['released']=True;r['pidfdSignalCount']=1;r['verifiedStoppedIdentity']={k:v for k,v in d.items() if k!='environment'};signal.pidfd_send_signal(fd,signal.SIGCONT,None,0)
+@@ -971,16 +1613,40 @@
+        if time.monotonic()-lastcheck>.25:bookends();r['generatedInventoryLive']=generated();lastcheck=time.monotonic()
+        if cg.exists():
+         try:
+-         current_controls,current_peak,current_members=sample_live_owned_cgroup()
+-         assert current_controls==expected;peak=max(peak,current_peak)
+-         for pid in current_members:
+-          if pid not in r['observedPids']:r['observedPids'].append(pid)
+-          try:d=observe_owned(int(pid), "monitor-initial")
+-          except (FileNotFoundError,ProcessLookupError):continue
+-          except PermissionError as e:r['identityErrors'].append({'pid':pid,'errno':e.errno,'filename':e.filename});raise
+-          safe={k:v for k,v in d.items() if k!='environment'};r['latestOwnedObservation']=safe
+-          kind=dispatch_owned_process(d,observe_owned,stable_read,config,pid_starttimes);key=(pid,d['exe'],tuple(d['argv']))
+-          if key not in seen:seen.add(key);r['observedProcesses'].append({'elapsedSeconds':time.monotonic()-start,'kind':kind,**safe})
++         freezer_token=None
++         try:
++          freezer_token=begin_frozen_observation()
++          current_controls,current_peak,current_members=sample_live_owned_cgroup()
++          assert current_controls==expected;peak=max(peak,current_peak)
++          assert sorted(current_members)==freezer_token["members"],"frozen-member-inventory-raced"
++          for pid in current_members:
++           if pid not in r['observedPids']:r['observedPids'].append(pid)
++           d=observe_owned(int(pid), "monitor-initial")
++           safe={k:v for k,v in d.items() if k!='environment'};r['latestOwnedObservation']=safe
++           kind=dispatch_owned_process(d,observe_owned,stable_read,config,pid_starttimes);key=(pid,d['exe'],tuple(d['argv']))
++           if key not in seen:seen.add(key);r['observedProcesses'].append({'elapsedSeconds':time.monotonic()-start,'kind':kind,**safe})
++          finish_frozen_observation(freezer_token)
++         except RetiredOwnedCgroup:
++          if positively_retired_owned_payload():raise
++          raise ValueError("unproved-payload-retirement-during-frozen-observation")
++         except FileNotFoundError as freezer_error:
++          control_paths={str(cg)}|{str(cg/name) for name in set(expected)|{
++              "memory.peak","cgroup.procs","cgroup.threads","cgroup.freeze","cgroup.events","cgroup.type"}}
++          if freezer_error.filename in control_paths and wait_for_terminal_owned_retirement():
++           raise RetiredOwnedCgroup("owned payload retired; no failed identity snapshot accepted")
++          failure={"stage":"failed-no-thaw","errorType":type(freezer_error).__name__,
++                   "error":str(freezer_error),"failedMonotonic":time.monotonic()}
++          if freezer_token is not None:freezer_token.update(failure)
++          r["freezerFailure"]=failure
++          raise ValueError("frozen-owned-observation-failed") from freezer_error
++         except BaseException as freezer_error:
++          failure={"stage":"failed-no-thaw","errorType":type(freezer_error).__name__,
++                   "error":str(freezer_error),"failedMonotonic":time.monotonic()}
++          if freezer_token is not None:freezer_token.update(failure)
++          r["freezerFailure"]=failure
++          raise ValueError("frozen-owned-observation-failed") from freezer_error
++        except TerminalBeforeRead:
++            continue
+         except RetiredOwnedCgroup:
+          break
+         except FileNotFoundError:
+@@ -996,6 +1662,11 @@
+     finally:
+         if fd is not None:
+             os.close(fd)
++        for handle in owned_observation_handles.values():
++            os.close(handle["procfd"])
++            os.close(handle["pidfd"])
++        r["observationDescriptorsClosed"] = True
++        owned_observation_handles.clear()
+     try:
+         if proc is not None:
+             try:
+@@ -1023,14 +1694,24 @@
+         r["normalServiceOutcomeConfirmed"] = exact_normal_service(text)
+         r["rawCommandSuccess"] = abort is None and r["normalServiceOutcomeConfirmed"]
+         r["generatedFiles"] = {**inventory(root / "app/.cxx"), **inventory(root / "app/build/intermediates/cxx")}
+-        r["nonProbeObjectOrSharedOutputs"] = nonprobe_outputs()
++        try:
++            r["nonProbeObjectOrSharedOutputs"] = nonprobe_outputs()
++        except (ValueError, OSError) as error:
++            if isinstance(error, TimeoutError):
++                raise
++            r["nonProbeObjectOrSharedOutputs"] = None
++            r["nonProbeOutputInspectionError"] = {
++                "errorType": type(error).__name__, "error": str(error)}
++            r["finalGuardErrors"].append({
++                "stage": "final-output-inventory", "guard": "nonProbeOutputClosure",
++                "error": type(error).__name__ + ": " + str(error)})
+         r["newOrChangedGeneratedBytes"] = sum(v[0] for p, v in r["generatedFiles"].items() if output_before.get(p) != v)
+         r["finalRetiredOutputBaseline"] = {p: {"bytes": v[0], "sha256": sha(root / p)} for p, v in r["generatedFiles"].items()}
+         r["finalRetiredOutputCount"] = len(r["finalRetiredOutputBaseline"])
+         r["finalRetiredOutputBytes"] = sum(v["bytes"] for v in r["finalRetiredOutputBaseline"].values())
+         r["previousPartialComparison"] = {"removed": [p for p in native["partialBaselineRechecked"] if p not in r["finalRetiredOutputBaseline"]], "newOrChanged": [p for p, v in r["finalRetiredOutputBaseline"].items() if native["partialBaselineRechecked"].get(p) != v]}
+         guards_pass = final_checks("final-evidence")
+-        candidate = r["rawCommandSuccess"] and guards_pass and not r["nonProbeObjectOrSharedOutputs"]
++        candidate = r["rawCommandSuccess"] and guards_pass and r["nonProbeObjectOrSharedOutputs"] == []
+         r.update(status="PENDING_FINALIZATION" if candidate else "FAILED", qualificationCandidate=candidate, configureSuccess=False, qualified=False, totalWindowSeconds=budget("receipt-preparation") - admission["windowStartMonotonic"], qualificationRequires="matching exact completion + emitted completion + actual caller exit0 before deadline")
+         receipt_hash = persist_once(receipt, encode_record(r, "final-receipt"), "xb", "final-receipt")
+         sealed = final_checks("receipt-readback-seal")
+@@ -1076,6 +1757,18 @@
+     raise SystemExit(code)
+ 
+ def verify_finalized_window(receipt_bytes, completion_bytes, emitted_lines, actual_caller_exit, expected_unit, expected_controller_sha256):
++    def valid_freezer_evidence(value):
++        requested = value["freezerRequestedCycles"]
++        completed = value["freezerCompletedCycles"]
++        rows = value["freezerObservations"]
++        dropped = value["freezerObservationsDropped"]
++        return (type(requested) is int and type(completed) is int
++                and requested > 0 and completed == requested
++                and type(dropped) is int and dropped == max(0, requested - 128)
++                and isinstance(rows, list) and len(rows) == min(requested, 128)
++                and all(row["stage"] in {"thawed", "retired-after-thaw",
++                                        "payload-retired-no-snapshot"} for row in rows))
++
+     import json,hashlib,math
+     try:
+         receipt = json.loads(receipt_bytes)
+@@ -1087,8 +1780,9 @@
+                 and receipt["normalServiceOutcomeConfirmed"] is True and receipt["forcedStop"] is False and receipt["interventions"] == []
+                 and receipt["configureSuccess"] is False and receipt["qualified"] is False and receipt["finalGuardErrors"] == []
+                 and len(receipt["finalGuardPasses"]) == 1 and receipt["finalGuardPasses"][0]["stage"] == "final-evidence"
+-                and set(receipt["finalGuardPasses"][0]["checks"]) == {"source47", "sourceFreeze", "input14", "nativeInventory", "head", "index", "version", "aliasBindings", "resourceFloors", "generatedCaps", "unitRetired", "knownCgroupRetired", "ownedPidsRetired", "clientRetired", "noProjectObjects", "exactTasks", "gateAndControls", "bothAbiMetadata"}
++                and set(receipt["finalGuardPasses"][0]["checks"]) == {"source47", "sourceFreeze", "input14", "nativeInventory", "head", "index", "version", "aliasBindings", "resourceFloors", "generatedCaps", "unitRetired", "knownCgroupRetired", "ownedPidsRetired", "clientRetired", "exactProjectOutputs", "exactTasks", "gateAndControls", "bothAbiMetadata", "frozenOwnedSnapshots"}
+                 and all(value is True for value in receipt["finalGuardPasses"][0]["checks"].values())
++                and valid_freezer_evidence(receipt)
+                 and completion["schema"] == "photon-configure-finalization-v1"
+                 and set(completion) == {"schema", "unit", "receiptSha256", "controllerSha256", "status", "qualificationCandidate", "actualCallerExitRequired", "deadlineMonotonic", "preparedMonotonic", "failureGuards"}
+                 and completion["unit"] == expected_unit and completion["status"] == "COMPLETE"

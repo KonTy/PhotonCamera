@@ -1,0 +1,74 @@
+"""Preserve current sealed B8/P states before the reviewed authoring-guard-only correction."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+F = Path(__file__).parent
+assert sys.argv[1:] in ([], ["--guard42"])
+GUARD42 = sys.argv[1:] == ["--guard42"]
+OUT = F / ("shared-authoring-guard-intermediate42" if GUARD42 else "shared-authoring-guard-before-correction")
+assert not OUT.exists(), "AUTHORING_GUARD_PRESERVATION_ALREADY_EXISTS"
+roots = {
+    "B8": (F / "cooperative-retirement-bridge-8", "control.json",
+           "6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6"),
+    "P02": (F / "cooperative-retirement-producer-control-02", "source-seal.json",
+            "a86db63503cb85d82ef277864278c69f5666b4ce9a5be936e404d8d176773ffb"),
+}
+if GUARD42:
+    roots = {"B8": (F / "cooperative-retirement-bridge-8", "control.json",
+                    "40e19e73089ae66b075cace3b0ad0bf689fefd50b121efd8ba060527582f89ea")}
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+items = []
+for label, (root, seal, expected) in roots.items():
+    assert sha(root / seal) == expected
+    rows = json.loads((root / "control-manifest.json").read_text())["files"]
+    for row in rows:
+        path = root / row["path"]
+        assert sha(path) == row["sha256"]
+    names = {row["path"] for row in rows} | {"control-manifest.json", seal}
+    if label == "B8":
+        names.add("shared-authoring-guard-source-completion.json" if GUARD42 else
+                  "shared-correction-source-completion.json")
+    items.extend((label, root / name) for name in sorted(names))
+if not GUARD42:
+    items.append(("P02_COMPLETION", F / "producer02-shared-adoption-source-completion.json"))
+OUT.mkdir()
+(OUT / "objects").mkdir()
+records = []
+for label, path in items:
+    assert not path.is_symlink() and path.resolve(strict=True) == path
+    before = path.stat()
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    after = path.stat()
+    stable = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_size", "st_mtime_ns", "st_ctime_ns")
+    assert all(getattr(before, name) == getattr(after, name) for name in stable)
+    target = OUT / "objects" / (digest + ".source")
+    if not target.exists():
+        with target.open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        target.chmod(0o400)
+    assert sha(target) == digest
+    records.append({"scope": label, "original_path": str(path), "origin": str(target),
+                    "sha256": digest, "bytes": before.st_size,
+                    "original_mode": f"{before.st_mode & 0o7777:04o}", "archive_mode": "0400",
+                    "original_stat": {name: getattr(before, name) for name in stable}})
+index = OUT / "reconstruction-index.json"
+with index.open("x") as stream:
+    json.dump({"state": "EXACT_PREAUTHORING_GUARD_CORRECTION_SOURCE_PRESERVATION",
+               "records": records, "core_reimport": False, "runtime_authority": False}, stream,
+              indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+index.chmod(0o400)
+print(json.dumps({"index": str(index), "sha256": sha(index), "records": len(records)}))

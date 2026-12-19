@@ -1,0 +1,45 @@
+--- current330/producer.init.gradle
++++ private04/producer.init.gradle
+@@ -6,6 +6,7 @@
+ import org.gradle.api.tasks.compile.JavaCompile
+ import org.gradle.api.tasks.testing.Test
+ import org.gradle.api.internal.project.ProjectInternal
++import org.gradle.internal.component.external.model.ModuleComponentArtifactIdentifier
+ import java.nio.file.Files
+ import java.nio.file.StandardCopyOption
+ import java.security.MessageDigest
+@@ -418,14 +419,27 @@
+                             }
+                         }
+                         collectFacet("${phase}.externalArtifacts") {
+-                            configuration.resolvedConfiguration.lenientConfiguration.artifacts.each { artifact ->
+-                                if (artifact.id.componentIdentifier instanceof ModuleComponentIdentifier) {
+-                                    row.externalArtifacts.add([component: artifact.id.componentIdentifier.displayName,
+-                                            artifact: artifact.id.displayName, name: artifact.name, type: artifact.type,
+-                                            extension: artifact.extension, classifier: artifact.classifier,
+-                                            originalFile: artifact.file.absolutePath,
+-                                            selection: 'ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED'])
++                            // Filter components BEFORE selecting artifacts; project outputs use the typed views below.
++                            def originals = configuration.incoming.artifactView { spec ->
++                                spec.lenient = false
++                                spec.componentFilter { component -> component instanceof ModuleComponentIdentifier }
++                            }
++                            def dependencies = originals.artifacts.artifactFiles.buildDependencies.getDependencies(null)*.path
++                            if (!expected.keySet().containsAll(dependencies)) {
++                                throw new GradleException('ORIGINAL_VIEW_REQUIRES_UNREVIEWED_PRODUCER')
++                            }
++                            originals.artifacts.artifacts.each { artifact ->
++                                def identifier = artifact.id
++                                if (!(identifier instanceof ModuleComponentArtifactIdentifier) ||
++                                        !(identifier.componentIdentifier instanceof ModuleComponentIdentifier)) {
++                                    throw new GradleException('ORIGINAL_ARTIFACT_IDENTITY_NOT_MODULE_ARTIFACT')
+                                 }
++                                def artifactName = identifier.name
++                                row.externalArtifacts.add([component: identifier.componentIdentifier.displayName,
++                                        artifact: identifier.displayName, name: artifactName.name, type: artifactName.type,
++                                        extension: artifactName.extension, classifier: artifactName.classifier,
++                                        originalFile: artifact.file.absolutePath,
++                                        selection: 'ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED'])
+                             }
+                         }
+                         policy.transformed_views.findAll { it.configuration == name }.each { requested ->

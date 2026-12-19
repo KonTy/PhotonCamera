@@ -1,0 +1,10 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source05/adapter/linux_parent_visibility_adapter.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source06/adapter/linux_parent_visibility_adapter.py
+@@ -58,6 +58,7 @@
+         self.current_role = None
+         self.receipts = {}
+         self.done = False
++        self.guard.bind_descriptor_ownership(self.owned, self.borrowed)
+ 
+     def remaining(self):
+         # The injected guard must enforce the original deadline and inherited caps, not reset a timer.

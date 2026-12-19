@@ -1,0 +1,31 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source06/adapter/qualified_capture_guard.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source07/adapter/qualified_capture_guard.py
+@@ -56,18 +56,27 @@
+         return descriptors | self.shared_borrowed
+ 
+     def claim_cap_descriptor(self, fd, borrowed):
++        current_borrowed = None
++        current_roster_failure = None
++        try:
++            current_borrowed = self.borrowed_descriptors()
++        except BaseException as error:
++            current_roster_failure = {"type": type(error).__name__, "message": str(error)}
+         reason = None
+         if type(fd) is not int:
+             reason = "NONEXACT_INTEGER"
+         elif not 2 < fd <= 2147483647:
+             reason = "LOW_NEGATIVE_OR_OUT_OF_RANGE"
+-        elif fd in borrowed or fd in self.shared_borrowed:
++        elif current_roster_failure is not None:
++            reason = "CURRENT_BORROWED_ROSTER_REFUSED_AFTER_OPEN"
++        elif fd in borrowed or fd in current_borrowed or fd in self.shared_borrowed:
+             reason = "BORROWED_ALIAS"
+         elif fd in self.shared_acquired or fd in self.cap_owned:
+             reason = "ALREADY_ACQUIRED_ALIAS"
+         if reason is not None:
+             record = {"phase": "cap_descriptor_acquisition", "reason": reason,
+                       "returned_type": type(fd).__name__, "fd": fd if type(fd) is int else None,
++                      "current_roster_failure": current_roster_failure,
+                       "ownership": "UNTRUSTED_NOT_USED_OR_CLOSED",
+                       "pending": "REQUIRES_SEPARATE_OWNERSHIP_RESOLUTION_NO_AUTOMATIC_CLEANUP"}
+             self.descriptor_refusals.append(record)

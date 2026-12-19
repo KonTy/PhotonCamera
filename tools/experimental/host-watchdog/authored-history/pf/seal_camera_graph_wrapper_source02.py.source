@@ -1,0 +1,166 @@
+"""Seal two scoped Source corrections plus future bytecode refusal; preserve rejected predecessor."""
+import ast
+import difflib
+import json
+import os
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+OUT = F / "camera-source10-graph-wrapper-source02"
+OLD = F / "camera-source10-graph-wrapper-source01"
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+CANONICAL_NAME = "run-camera-source10-graph-once-01.py"
+
+
+def method_map(raw):
+    text = raw.decode()
+    return {node.name: (ast.dump(node), ast.get_source_segment(text, node))
+            for node in ast.walk(ast.parse(text)) if isinstance(node, ast.FunctionDef)}
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(ROOT / CANONICAL_NAME)
+    preservation_raw, preservation_pin = read(OUT / "preservation02.json")
+    assert preservation_pin["sha256"] == "04c410f85347e17154bff5b8149d425b202b5374e4685e61a48f918a6e19559e"
+    preservation = json.loads(preservation_raw)
+    assert len(preservation["direct_pins"]) == 900
+    pins = {}
+    for pin in preservation["direct_pins"]:
+        assert read(pin["path"])[1] == pin
+        pins[pin["path"]] = pin
+    for row in preservation["records"]:
+        original = {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+        assert read(row["path"])[1] == original
+        assert read(row["archive"]["path"])[1] == row["archive"]
+        pins[original["path"]] = original
+        pins[row["archive"]["path"]] = row["archive"]
+    supplement_raw, supplement_pin = read(OUT / "root-instruction-supplement/preservation.json")
+    assert supplement_pin["sha256"] == "0e72c6d120c44e7bb32dd1f5716186766979572510f528fa81f23ac51ac0de7c"
+    supplement = json.loads(supplement_raw)
+    for row in supplement["records"]:
+        assert read(row["archive"]["path"])[1] == row["archive"]
+        if not Path(row["path"]).is_relative_to(OUT):
+            original = {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+            assert read(row["path"])[1] == original
+            pins[original["path"]] = original
+        pins[row["archive"]["path"]] = row["archive"]
+    status = json.loads(read(OUT / "models-03.json")[0])
+    assert status == {"state": "PASS_SOURCE_MODELS_ONLY", "tests": 39, "failures": 0,
+                      "errors": 0, "skips": 0, "actual_invocation_or_capacity_or_graph": False}
+    old_wrapper, old_wrapper_pin = read(OLD / CANONICAL_NAME)
+    new_wrapper = read(OUT / CANONICAL_NAME)[0]
+    before, after = method_map(old_wrapper), method_map(new_wrapper)
+    changed_methods = {name for name in before if before[name] != after[name]}
+    assert changed_methods == {"validate_authorization", "load_contracts", "preflight", "acquire", "invocation"}
+    added_methods = set(after) - set(before)
+    assert added_methods == {"validate_wrapper_review", "refuse_canonical_bytecode"}
+    before_tests = method_map(read(OLD / "test_graph_wrapper_source.py")[0])
+    after_tests = method_map(read(OUT / "test_graph_wrapper_source.py")[0])
+    old27 = {name for name in before_tests if name.startswith("test_")}
+    assert len(old27) == 27 and all(before_tests[name] == after_tests[name] for name in old27)
+    source02_methods = method_map(read(OUT / "test_source02_corrections.py")[0])
+    assert len([name for name in source02_methods if name.startswith("test_")]) == 12
+    for name in ("graph_contract.py", "graph_metadata_validator.py", "retirement_provenance.py"):
+        assert read(OUT / "prior-art" / name)[0] == read(OLD / "prior-art" / name)[0]
+    patch = []
+    for name in (CANONICAL_NAME, "test_graph_wrapper_source.py", "run_source_models.py", "contract01.json"):
+        old_raw = read(OLD / name)[0]
+        new_raw = read(OUT / name)[0]
+        patch.extend(difflib.unified_diff(old_raw.decode().splitlines(True), new_raw.decode().splitlines(True),
+                                         fromfile="frozen-Source01/" + name, tofile="private-Source02/" + name))
+    publish(OUT / "source01-to-source02.patch", "".join(patch).encode())
+    for path in sorted(OUT.rglob("*")):
+        if path.is_file():
+            raw, pin = read(path)
+            if path.suffix == ".py":
+                ast.parse(raw)
+                compile(raw, str(path), "exec")
+            if pin["mode"] != "0400":
+                os.chmod(path, 0o400)
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            pin = read(path)[1]
+            pins[pin["path"]] = pin
+    pins[str(Path(__file__).resolve())] = read(Path(__file__).resolve())[1]
+    for pin in preservation["direct_pins"]:
+        assert read(pin["path"])[1] == pin
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    wrapper_pin = read(OUT / CANONICAL_NAME)[1]
+    contract_pin = read(OUT / "contract01.json")[1]
+    rows = [{"path": str(path.relative_to(OUT)), **{key: read(path)[1][key]
+             for key in ("sha256", "bytes", "mode")}}
+            for path in sorted(OUT.rglob("*")) if path.is_file()]
+    publish(OUT / "source-manifest02.json", json_bytes({
+        "state": "PRIVATE_SOURCE02_WRAPPER_AND_REGRESSION_METADATA_ONLY",
+        "files": rows, "wrapper": wrapper_pin, "runtime_authority": False}))
+    manifest_pin = read(OUT / "source-manifest02.json")[1]
+    pins[manifest_pin["path"]] = manifest_pin
+    packet = {
+        "state": "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE02_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY",
+        "wrapper": wrapper_pin, "contract": contract_pin, "manifest": manifest_pin,
+        "canonical_wrapper_destination": str(ROOT / CANONICAL_NAME),
+        "canonical_destination_lstat": "ABSENT_UNADOPTED_NOT_COPIED",
+        "preservation": preservation_pin, "Root_instruction_supplement": supplement_pin,
+        "frozen_Source01_wrapper": old_wrapper_pin,
+        "frozen_Source01_and_C38f5": "NOT_ACCEPTED_UNCHANGED_NO_RETROACCEPTANCE",
+        "Root_rejected_installation_candidate": {
+            "path": supplement["records"][0]["path"], "sha256": supplement["records"][0]["sha256"],
+            "bytes": supplement["records"][0]["bytes"], "mode": supplement["records"][0]["mode"],
+            "state": "PRESERVED_REJECTED_NONADMITTING_HISTORY"},
+        "direct_pins": list(pins.values()), "unique_direct_pins": len(pins), "private_manifest_files": len(rows),
+        "SOURCE_models": status, "original27_methods": "EXACT_METHOD_BYTES_AST_LOGIC_IDENTITIES_RETAINED",
+        "necessary_fixture_delta": "Only version-bound authorization field and accepting review/packet fixture plus FakeRuntime no-op cache-refusal event; frozen01 untouched.",
+        "new_source_models": 12,
+        "generated_countermodels": [
+            "Same six-module poisoned source-loader model: frozen01 SHA-bound Source marker0 executes cached marker1; Source02 bypasses path/cache loader and executes acquired marker0.",
+            "Same wrong-state/wrong-wrapper generic PASS model: frozen01 acquires/exit0; Source02 rejects before release clock/current1270/actor.",
+            "Wrong review packet path/SHA/length/mode/state/wrapper/destination all reject preclock.",
+            "Dummy canonical __pycache__ and legacy adjacent pyc/pyo presence refuses before preflight/acquire; no binary created/read/deleted.",
+        ],
+        "changed_wrapper_methods": sorted(changed_methods),
+        "added_wrapper_methods": sorted(added_methods),
+        "unchanged_wrapper_methods": sorted(set(before) - changed_methods),
+        "source_execution": "compile+exec only exact acquired fullhashFD9 Source bytes, proper filename/module/package/spec, load order and postpins, no loader.exec_module",
+        "local_import_audit": supplement["pinned_source_import_audit"],
+        "import_scope_limit": "Only retained pinned adjacent source read; six local helper dependencies already preloaded; stdlib/runtime dynamic module closure not newly qualified.",
+        "unchanged_discover_CLI": "Exact maintainedargv/canonical Source10 imports retained; -B cannot disallow bytecode reads.",
+        "new_future_presence_grant": "Explicit canonical_helper_bytecode_presence_check_authority:true in unissued Root auth required for19 exact canonical lstat paths only.",
+        "bytecode_refusal": "Before preflight/immediatepreacquire/postclosure refuse any __pycache__ path or9 adjacenthelper pyc/pyo, even emptycache; no deletion/broadening/bodyread.",
+        "bytecode_refusal_timing_limit": "Point-in-time absence only; no atomic concurrent-creation prevention or actual runtime-import proof.",
+        "dedicated_future_C_record": {
+            "state": "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE02_CONFORMANCE_ONLY",
+            "result": "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS",
+            "wrapper": "Exact packet.wrapper pin including SHA/path/bytes/mode; compared to supplied wrapperSHA",
+            "packet": "Exact future reviewed Source02 packet pin path/SHA/bytes/mode matching auth-bound suppliedpacketSHA",
+            "current_record": "UNISSUED_NO_GUESSED_ACTUAL_HASH_OR_VERDICT"},
+        "existing_gates": "Oneuse/currentpins/Rootgrants/rawerrorretention/deadline/owner/closure/P4GiB_Root512MiB_fresh9+512_reserve5/sharedlane unchanged except explicit cachepresence gate",
+        "current_Source10_1270_cache_SDK_kernel_resource_clock_actor_device_operations": False,
+        "canonical_Source10_old_D07_09_Pproducer03_allfailed_evidence": "UNCHANGED",
+        "source_review_order": "After C already-active actualParent09 admitting review",
+        "source_adoption_graph_input_runtime_resource_authority": False,
+    }
+    publish(OUT / "source-preparation02.json", json_bytes(packet))
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    require_absent(ROOT / CANONICAL_NAME)
+    publish(OUT / "final-readback02.json", json_bytes({
+        "state": "PRIVATE_GRAPH_WRAPPER_SOURCE02_FSYNC_FD_PATH9_READBACK_NO_ADOPTION_OR_ACTUAL_GRANT",
+        "packet": read(OUT / "source-preparation02.json")[1], "wrapper": wrapper_pin,
+        "manifest": manifest_pin, "verified_unique_direct_pins": len(pins),
+        "SOURCE_models": status, "actual_runtime_authority": False}))
+    print(json.dumps({"packet": read(OUT / "source-preparation02.json")[1],
+                      "readback": read(OUT / "final-readback02.json")[1],
+                      "wrapper": wrapper_pin, "manifest": manifest_pin,
+                      "contract": contract_pin, "unique_pins": len(pins), "private_files": len(rows)}))
+
+
+if __name__ == "__main__":
+    main()

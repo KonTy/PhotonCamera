@@ -1,0 +1,29 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source02/stage/job.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/stage/job.py
+@@ -167,7 +167,7 @@
+ def gradle_command(work, plan):
+     argv = plan["gradle_argv"]
+     policy = json.loads((control.BASE / "task-policy.json").read_text())
+-    graph_contract.validate_plan(plan, policy, control.INTENDED_BASE)
++    graph_contract.validate_plan(plan, policy, control.INTENDED_BASE, control.work_source11_context(work))
+     task_index = argv.index(policy["selected_task"]) if policy["selected_task"] in argv else -1
+     expected_tail = [policy["selected_task"]]
+     for selected in plan["selected_test_classes"]:
+@@ -247,7 +247,7 @@
+                     "NO_EXACT_SINGLE_INTENTIONAL_STOP_IN_RAW_LOG")
+     policy = json.loads((control.BASE / "task-policy.json").read_text())
+     plan = json.loads((control.BASE / "plan.json").read_text())
+-    graph_contract.validate_report(report, policy, token, plan)
++    graph_contract.validate_report(report, policy, token, plan, control.work_source11_context(work))
+     return report
+ 
+ 
+@@ -367,7 +367,7 @@
+         "observation_sha256": control.digest(work / "reports/discovery-observation.json"),
+         "plan_sha256": control.digest(control.BASE / "plan.json"),
+         "source_manifest_sha256": plan["source_manifest_sha256"],
+-        "current_P_control_manifest_sha256": plan["current_control_manifest_sha256"],
++        "current_P_control_manifest_sha256": graph_contract.current_control_sha(control.work_source11_context(work)),
+         "observed_task_count": report["observedTaskCount"],
+         "input_readiness": False, "output_readiness": False,
+         "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",

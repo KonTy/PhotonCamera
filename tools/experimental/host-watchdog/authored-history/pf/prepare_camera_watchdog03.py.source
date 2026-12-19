@@ -1,0 +1,72 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+OLD = F + "camera-source11-composition-source07/"
+W = F + "camera-observer-deadline-watchdog-source01/"
+H = F + "camera-observer-deadline-watchdog-source02/"
+tool = F + "prepare_camera_guard07.py"
+with open(tool, "rb") as stream:
+    raw = stream.read(16777217)
+assert len(raw) <= 16777216
+tree = ast.parse(raw)
+nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ("read", "emit")]
+assert len(nodes) == 2
+scope = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+exec(compile(ast.Module(body=nodes, type_ignores=[]), tool + ":METADATA_ONLY_DEFINITIONS", "exec"), scope)
+read, emit = scope["read"], scope["emit"]
+packet_raw, packet_pin = read(OLD + "source-preparation07.json", {
+    "sha256": "23eeb5c4d64e12fd2f9681253cef3fd80f02b11925ca8976874d6870516d544a", "bytes": 7742, "mode": "0400"})
+p = json.loads(packet_raw)
+manifest_raw, manifest_pin = read(p["manifest"]["path"], p["manifest"])
+m = json.loads(manifest_raw)
+readback_pin = read(OLD + "final-readback07.json", {
+    "sha256": "c40d1d4176f9f05f04073fd67c8f52f1da692d3ddeb9d80fc31d6d84731a3c08", "bytes": 1705, "mode": "0400"})[1]
+extras = [read(F + name)[1] for name in (
+    "camera-guard07-postreadback-proof.json", "verify_camera_guard07.py",
+    "guard07-sealing01.stdout.log", "guard07-sealing01.stderr.log",
+    "guard07-postverify01.stdout.log", "guard07-postverify01.stderr.log",
+    "preserve_watchdog_priority07.py")]
+direct = {}
+for pin in m["direct_predecessor_pins"] + m["files"] + [packet_pin, manifest_pin, readback_pin] + extras:
+    assert pin["path"] not in direct or direct[pin["path"]] == pin
+    direct[pin["path"]] = pin
+for pin in direct.values():
+    read(pin["path"], pin)
+pair_names = ("predecessor_archive_pairs", "inherited_pairs06", "inherited_pairs05", "inherited_pairs04",
+              "inherited_pairs03", "inherited_pairs02", "watchdog_inherited_pairs01", "watchdog_pause_partial_pairs")
+for name in pair_names:
+    for pair in m[name]:
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+held = m["held_Sourcecopy"]
+assert read(held["original"]["path"], held["original"])[0] == read(held["archive"]["path"], held["archive"])[0]
+os.mkdir(H, 0o700)
+os.mkdir(H + "preimages", 0o700)
+os.mkdir(H + "source", 0o700)
+pairs = []
+for index, pin in enumerate(m["files"] + [packet_pin, manifest_pin, readback_pin] + extras):
+    archive = emit(H + "preimages/%04d-%s.retained" % (index, pin["path"].rsplit("/", 1)[1]),
+                   read(pin["path"], pin)[0], True)
+    pairs.append({"original": pin, "archive": archive})
+preservation = emit(H + "preservation02.json", {
+    "state": "SOURCE07_AND_SOURCE01_WATCHDOG_PARTIAL_PRESERVED_BEFORE_EXCLUSIVE_SOURCE02_CONTINUATION",
+    "direct_pins": list(direct.values()), "pairs": pairs,
+    "inherited_pair_groups": {name: m[name] for name in pair_names},
+    "held_Sourcecopy": held, "Source07_C_review": None,
+    "original_preparers01_02_and_Source01_partial": "UNCHANGED_PATH_BYTES_MODES_STATS_UNEXECUTED",
+    "Root_context_parent_namespace_privilege_source_deadline_lifetime_authority": "UNISSUED_NO_FROZEN06_REINTERPRETATION",
+    "actual_after": None, "Sourcecopy": "HELD", "actual_watchdog_capture_or_permission": False,
+})
+for name in ("deadline_watchdog.py", "linux_watchdog_platform.py", "watchdog_native.c"):
+    emit(H + "source/" + name, read(W + "source/" + name)[0], True)
+    os.chmod(H + "source/" + name, 0o600)
+os.chmod(__file__, 0o400)
+emit(H + "preservation-preparer02.json", {
+    "tool": read(__file__)[1], "metadata_function_Source": read(tool)[1], "preservation": preservation})
+print(json.dumps({"direct": len(direct), "archives": len(pairs),
+                  "state": "PRIVATE_SOURCE02_CONTINUATION_PRESERVED_NOT_EXECUTED_OR_QUALIFIED"}))

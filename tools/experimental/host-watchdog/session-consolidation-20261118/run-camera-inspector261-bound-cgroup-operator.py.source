@@ -1,0 +1,57 @@
+import ast
+import hashlib
+import pathlib
+
+
+BASE_SHA256 = "53a5e336725ecfbde0e519f95aae08a1e653ac1ad1bc716b77e4fa67b5b0847b"
+BASE = pathlib.Path(__file__).with_name("run-camera-inspector261-operator.py")
+
+
+def expected_cgroup(artifact, unit):
+    assignments = [
+        node for node in ast.parse(artifact["completeOuterDriverSource"]).body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == "cgroup"
+    ]
+    if len(assignments) != 1:
+        raise ValueError("Frozen driver must declare exactly one derived unit cgroup")
+    node = assignments[0]
+    value = node.value
+    expected = ast.parse(
+        'pathlib.Path("/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice") / unit',
+        mode="eval",
+    ).body
+    if ast.dump(value) != ast.dump(expected):
+        raise ValueError("Frozen driver unit cgroup derivation differs from reviewed expression")
+    namespace = {"pathlib": pathlib, "unit": unit}
+    exec(compile(ast.Module(body=[node], type_ignores=[]),
+                 "<actual-frozen-driver-cgroup-derivation-only>", "exec"), namespace)
+    return namespace["cgroup"]
+
+
+def build_operator_tree():
+    source = BASE.read_bytes()
+    if hashlib.sha256(source).hexdigest() != BASE_SHA256:
+        raise ValueError("Historical pre-anchor failure operator changed")
+    tree = ast.parse(source)
+    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "admit"]
+    if len(functions) != 1:
+        raise ValueError("Expected exactly one external admission function")
+    assignments = [
+        node for node in functions[0].body if isinstance(node, ast.Assign)
+        and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == "exact_group"
+    ]
+    if len(assignments) != 1:
+        raise ValueError("Expected exactly one erroneous external cgroup assignment")
+    old = ast.parse('pathlib.Path("/sys/fs/cgroup") / cfg["cgroup"].lstrip("/")', mode="eval").body
+    if ast.dump(assignments[0].value) != ast.dump(old):
+        raise ValueError("Historical cgroup assertion input differs")
+    assignments[0].value = ast.parse("expected_cgroup(artifact, UNIT)", mode="eval").body
+    return ast.fix_missing_locations(tree)
+
+
+if __name__ == "__main__":
+    exec(compile(build_operator_tree(), "<pinned-operator-with-frozen-derived-cgroup>", "exec"), globals())

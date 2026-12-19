@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "kind": "camera-preview-zero-frame-watchdog",
+  "incident": {
+    "installedDiagnosticCandidate": 27333,
+    "observedBlackState": {
+      "pid": 11423,
+      "cameraRoute": "2",
+      "activeCameraClients": 0,
+      "allCameraDevicesClosed": true,
+      "lastProviderCrash": "2026-11-22T21:38:32-08:00",
+      "ui": "foreground SurfaceView remained black because no active stream/frame existed",
+      "handback": "force-stop, Home, OLED asleep"
+    },
+    "providerProbeResults": [
+      {
+        "variant": "BARE_PREVIEW",
+        "appPid": 10900,
+        "template": "PREVIEW",
+        "surfaces": [
+          "TextureView"
+        ],
+        "sessionParameters": false,
+        "afOverride": "NONE",
+        "camera2Connect": true,
+        "providerFailure": "camPDInit SIGSEGV before configure",
+        "configureFailed": true,
+        "cameraError": 4
+      },
+      {
+        "variant": "AF_OFF_PREVIEW",
+        "appPid": 11169,
+        "template": "PREVIEW",
+        "surfaces": [
+          "TextureView"
+        ],
+        "sessionParameters": true,
+        "afOverride": "AF_OFF, IDLE, no regions, face detection off",
+        "controlMode": "AUTO",
+        "camera2Connect": true,
+        "providerFailure": "camPDInit SIGSEGV before configure",
+        "configureFailed": true,
+        "cameraError": 4
+      },
+      {
+        "variant": "CONTROL_OFF_PREVIEW",
+        "appPid": 11423,
+        "template": "PREVIEW",
+        "surfaces": [
+          "TextureView"
+        ],
+        "sessionParameters": true,
+        "afOverride": "AF_OFF, IDLE, no regions, face detection off",
+        "controlMode": "OFF",
+        "camera2Connect": true,
+        "providerFailure": "camPDInit SIGSEGV before configure",
+        "configureFailed": true,
+        "cameraError": 4,
+        "blackSurfaceObserved": true
+      }
+    ],
+    "causalConclusion": "All three minimal/AF-free/control-free request forms reach the physical2 provider and crash in camPDInit before session configure. This is below Photon request-key policy; the black state is a missing/restarted provider plus stale no-frame SurfaceView, not a benign crop or an EIS issue."
+  },
+  "fix": {
+    "watchdog": {
+      "timeoutMs": 4000,
+      "arms": "after successful preview session configure and before repeating request",
+      "disarms": "first owned TotalCaptureResult or rendered SurfaceTexture timestamp",
+      "staleTokens": "rejected by open token and exact CameraCaptureSession identity",
+      "timeoutAction": "cancel watchdog, close failed session through normal lens-switch teardown, latch exact failed route, enqueue camera3 exactly once, show explicit fallback toast",
+      "neverRetries": [
+        "2",
+        "0",
+        "0-2",
+        "0#2"
+      ]
+    },
+    "diagnosticIsolation": {
+      "buildConfig": "CAMERA_PROVIDER_PROBE",
+      "productionValue": false,
+      "safeSimulationVariant": "SIMULATED_BLACK_RECOVERY",
+      "simulationCamera": "3"
+    },
+    "sourceFiles": [
+      "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraProviderProbe.java",
+      "app/src/main/java/com/particlesdevs/photoncamera/capture/PreviewFrameWatchdog.java",
+      "app/src/main/java/com/particlesdevs/photoncamera/capture/PreviewFallbackLatch.java",
+      "app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java",
+      "app/src/main/java/com/particlesdevs/photoncamera/ui/camera/views/viewfinder/GLPreview.java",
+      "app/src/main/java/com/particlesdevs/photoncamera/ui/camera/views/viewfinder/MainRenderer.java",
+      "app/build.gradle"
+    ],
+    "testFiles": [
+      "app/src/test/java/com/particlesdevs/photoncamera/capture/CameraProviderProbeTest.java",
+      "app/src/test/java/com/particlesdevs/photoncamera/capture/PreviewFrameWatchdogTest.java",
+      "app/src/test/java/com/particlesdevs/photoncamera/capture/PreviewFallbackLatchTest.java"
+    ]
+  },
+  "safeLiveSimulation": {
+    "candidate": 27334,
+    "variant": "SIMULATED_BLACK_RECOVERY",
+    "sourceCameraId": "3",
+    "failedRouteNamedToWatchdog": "2",
+    "initialPid": 12198,
+    "initialCameraId": "3",
+    "watchdogArmedAt": "2026-11-22T22:08:36.147-08:00",
+    "timeoutAt": "2026-11-22T22:08:40.147-08:00",
+    "fallbackRequestedAt": "2026-11-22T22:08:40.149-08:00",
+    "fallbackCameraConnectAt": "2026-11-22T22:08:40.573-08:00",
+    "fallbackCameraId": "3",
+    "finalPid": 12198,
+    "camera2Connects": 0,
+    "camera3Connects": 2,
+    "providerSigsegv": 0,
+    "appFatal": 0,
+    "selectedUiLens": "0.6x",
+    "visiblePreviewRestored": true
+  },
+  "production": {
+    "candidate": 27335,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727335-release.apk",
+    "apkSha256": "59e1615c7973f736562e664b9033e6c06d7441592bfb7f61b893ea3b7f56bfc9",
+    "apkSizeBytes": 72935029,
+    "sourceAnchor": "5f715d90ec73956c2abefcc2f20e6e0f9a97819d",
+    "trackedApkInputSha256": "72630f26a150f619f3ff403a54c2b82cc471af71346e515da021d89939699fe3",
+    "trackedApkInputPaths": 104,
+    "untrackedApkInputSha256": "7524d8705696fc4e893067eda4244d9451e90165c88c55be794f92e6b3e260c9",
+    "untrackedApkInputPaths": 384,
+    "cameraProviderProbeBuildConfig": false,
+    "certificateSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a"
+    ],
+    "nativeLibraries": 17,
+    "nativeMemberManifestSha256": "dbfed1aae9f392d28cd1ddc41de7406fb8d90f5431f621c68bba59ac51924b70",
+    "normalLaunch": {
+      "pid": 12610,
+      "cameraId": "3",
+      "selectedUiLens": "0.6x",
+      "camera2Connects": 0,
+      "providerOrAppCrash": 0,
+      "visiblePreview": true
+    },
+    "handback": {
+      "installedVersion": 27335,
+      "uid": 10194,
+      "firstInstallTimeRetained": true,
+      "dataDirRetained": true,
+      "appPid": null,
+      "cameraClients": 0,
+      "wakefulness": "Asleep",
+      "thermalStatus": 0
+    }
+  },
+  "tests": {
+    "focusedPerVariant": {
+      "previewFrameWatchdog": 5,
+      "previewFallbackLatch": 3,
+      "cameraProviderProbe": 2,
+      "cameraProviderRouteGuard": 2,
+      "routeAndProviderRecoverySelectors": 95
+    },
+    "full": {
+      "debug": {
+        "tests": 1411,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 16
+      },
+      "release": {
+        "tests": 1411,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 16
+      }
+    }
+  },
+  "qualification": "PASS_BOUNDED_ZERO_FRAME_RECOVERY_ON_SAFE_CAMERA3_AND_PRODUCTION_NORMAL_LAUNCH",
+  "notProven": [
+    "physical camera2/PDAF repair",
+    "working1x on this ROM",
+    "moving walk/run/hike Super Steady quality"
+  ]
+}

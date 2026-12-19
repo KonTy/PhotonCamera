@@ -1,0 +1,230 @@
+import difflib
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import stat
+import subprocess
+
+ROOT = pathlib.Path("__CANONICAL_CAMERA_SOURCE__")
+FILES = pathlib.Path(__file__).parent
+OUT = pathlib.Path(__file__).with_suffix("")
+FROZEN = FILES / "depth-imaging-refresh-review-23"
+DOCS = FILES / "qualification-docs-34"
+BASE = "c8ce961b8581fa0aed22d744f6875c18c93e437e"
+JAVA = "app/src/main/java/com/particlesdevs/photoncamera/"
+TEST = "app/src/test/java/com/particlesdevs/photoncamera/"
+NEW = JAVA + "ui/camera/QuickControlsViewport.java"
+LAYOUT_TEST = TEST + "ui/camera/LandscapeCameraLayoutTest.java"
+
+
+def pin(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def method(text, name):
+    match = re.search(r"^    (?:@Test\s+)?(?:private|public).*?\b" + re.escape(name) + r"\(", text, re.M)
+    assert match, name
+    brace = text.index("{", match.end())
+    depth, end = 1, brace + 1
+    while depth:
+        if text[end] == "{":
+            depth += 1
+        elif text[end] == "}":
+            depth -= 1
+        end += 1
+    return text[match.start():end]
+
+
+assert {path.name for path in OUT.iterdir()} == {"handoff.md"}
+assert pin(FROZEN / "source-review-receipt.json") == "e646951e8cb818de9700a4122a3ae121701b7bc6446a9ae63f8c483aaaeeec7e"
+assert pin(FROZEN / "full-source-bindings.json") == "7e7c5ebfe961963babe91a1b3bf7da2fa156cfb0ebf359863f4c69637933441a"
+assert pin(DOCS / "docs-only-receipt.json") == "275174d9d6a5d793609b38224319a2324ca04ae72b523e695a31dffd434ba35a"
+preimage = json.loads((FROZEN / "full-source-bindings.json").read_text())
+preimage["README.md"] = "e3f692dc20b92e4bd198b1959c811ede2b292185fa59bab6e43615c83024a8de"
+assert pin(DOCS / "README.after") == preimage["README.md"]
+assert len(preimage) == 1149
+expected_delta = {
+    "README.md", JAVA + "ui/camera/CameraLayout.java",
+    JAVA + "ui/camera/CameraFragment.java", LAYOUT_TEST,
+}
+bindings = {path: pin(ROOT / path) for path in preimage}
+changed = {path for path in preimage if bindings[path] != preimage[path]}
+assert changed == expected_delta, changed
+bindings[NEW] = pin(ROOT / NEW)
+assert len(bindings) == 1150
+previous_receipt = json.loads((FROZEN / "source-review-receipt.json").read_text())
+paths = set(previous_receipt["complete_candidate_paths_relative_to_head"]) | changed | {NEW}
+assert len(paths) == 19
+new_imaging = TEST + "api/CameraImagingEligibilityTest.java"
+assert set(git("diff", "--name-only", "-z").decode().split("\0")) - {""} == paths - {NEW, new_imaging}
+assert set(git("ls-files", "--others", "--exclude-standard", "-z").decode().split("\0")) - {""} == {NEW, new_imaging}
+assert git("rev-parse", "HEAD").decode().strip() == BASE
+assert git("branch", "--show-current").decode().strip() == "dev"
+assert not git("diff", "--cached", "--name-only")
+index = ROOT / git("rev-parse", "--git-path", "index").decode().strip()
+assert pin(index) == "0040020ee569ea48b70ad98ca5a6a6b5aabf8ebeb9dc8dfd08a15fda295bf1b9"
+
+immutable = {
+    str(path): pin(path)
+    for folder in ("depth-imaging-review-20", "depth-imaging-access-correction-22",
+                   "depth-imaging-refresh-review-23", "qualification-docs-34")
+    for path in (FILES / folder).rglob("*") if path.is_file()
+}
+device_files = pathlib.Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+for relative, digest in {
+    "canonical-device-go40/stopped-core-ui-outcome.json": "425881d415a1b9620e234332f56aabc5b0b851e723ceec5b1090f6c87ed00f20",
+    "canonical-device-go40-r2/ui-fn-then-manual-open.json": "defe50ad33e307685ed3763c9f86217324048d42d643f9e0884653fa2794d8d6",
+}.items():
+    path = device_files / relative
+    assert pin(path) == digest
+    immutable[str(path)] = digest
+for path, digest in previous_receipt["protected_body_sha256_unchanged"].items():
+    source, name = path.split("::")
+    body = method((ROOT / source).read_text(), name)
+    assert hashlib.sha256(body.encode()).hexdigest() == digest
+quick = TEST + "ui/camera/CameraQuickControlsTest.java"
+assert bindings[quick] == preimage[quick]
+for path in preimage:
+    if path.startswith("app/src/test/") and path != LAYOUT_TEST:
+        assert bindings[path] == preimage[path]
+old_layout = git("show", BASE + ":" + LAYOUT_TEST).decode()
+old_names = re.findall(r"@Test\s+public void (\w+)\(", old_layout)
+assert len(old_names) == 8
+preserved_layout = {}
+for name in old_names:
+    if name == "openFnOwnsOverlappingLensHitTargetAndClosingRestoresChromeLayer":
+        continue
+    old_body = method(old_layout, name)
+    assert old_body == method((ROOT / LAYOUT_TEST).read_text(), name)
+    preserved_layout[name] = hashlib.sha256(old_body.encode()).hexdigest()
+
+selectors = dict(previous_receipt["proposed_selectors_not_run"])
+selectors["layout_hit_test_sdk35_fresh_jvm"] = {
+    "com.particlesdevs.photoncamera.ui.camera.LandscapeCameraLayoutTest": 12,
+}
+selectors["manual_geometry_fresh_jvm"] = {
+    "com.particlesdevs.photoncamera.ui.camera.ManualToggleGeometryTest": 5,
+}
+test_names = {}
+for group in selectors.values():
+    for selector, count in group.items():
+        path = ROOT / ("app/src/test/java/" + selector.replace(".", "/") + ".java")
+        names = re.findall(r"@Test\s+public void (\w+)\(", path.read_text())
+        assert len(names) == count and len(set(names)) == count, (selector, len(names))
+        test_names[selector] = names
+assert sum(sum(group.values()) for group in selectors.values()) == 98
+subprocess.run(["git", "diff", "--check"], cwd=ROOT, check=True)
+
+patch = git("diff", "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", BASE)
+delta = ""
+for path in sorted(changed):
+    if path == "README.md":
+        before = (DOCS / "README.after").read_text()
+    elif (FROZEN / "source" / path).exists():
+        before = (FROZEN / "source" / path).read_text()
+    else:
+        before = git("show", BASE + ":" + path).decode()
+    assert hashlib.sha256(before.encode()).hexdigest() == preimage[path]
+    after = (ROOT / path).read_text()
+    delta += "".join(difflib.unified_diff(before.splitlines(True), after.splitlines(True),
+                                        fromfile="a/" + path, tofile="b/" + path))
+for path in (new_imaging, NEW):
+    addition = subprocess.run(
+        ["git", "diff", "--no-index", "--binary", "--full-index",
+         "--src-prefix=a/", "--dst-prefix=b/", "/dev/null", path],
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    assert addition.returncode == 1, addition.stderr.decode()
+    patch += addition.stdout
+    if path == NEW:
+        delta += addition.stdout.decode()
+(OUT / "source.patch").write_bytes(patch)
+(OUT / "delta-from-docs34.patch").write_text(delta)
+for name in ("source.patch", "delta-from-docs34.patch"):
+    subprocess.run(["git", "apply", "--reverse", "--check", str(OUT / name)], cwd=ROOT, check=True)
+pins = {}
+for path in sorted(paths):
+    source = ROOT / path
+    assert stat.S_IMODE(source.stat().st_mode) == 0o644
+    if path not in (NEW, new_imaging):
+        assert git("ls-tree", BASE, "--", path).decode().split()[0] == "100644"
+    destination = OUT / "source" / path
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    assert pin(destination) == bindings[path]
+    pins[path] = {"sha256": bindings[path], "mode": "100644", "bytes": source.stat().st_size}
+for name, data in {
+    "preimage-bindings-docs34.json": preimage,
+    "full-source-bindings.json": bindings,
+    "historical-evidence-bindings.json": immutable,
+    "selector-test-names.json": test_names,
+}.items():
+    (OUT / name).write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+assert all(pin(pathlib.Path(path)) == digest for path, digest in immutable.items())
+assert {path: pin(ROOT / path) for path in bindings} == bindings
+assert pin(index) == "0040020ee569ea48b70ad98ca5a6a6b5aabf8ebeb9dc8dfd08a15fda295bf1b9"
+receipt = {
+    "status": "SOURCE_AND_PROPOSED_HIT_TEST_REGRESSIONS_FROZEN_NOT_COMPILED_OR_RUN",
+    "head_unchanged": BASE,
+    "branch_unchanged": "dev",
+    "index_unchanged_sha256": pin(index),
+    "staged_delta_empty": True,
+    "preimage": "Frozen23 full1149 inputs plus exact accepted docs34 README only, verified before first edit",
+    "preimage_binding_count": len(preimage),
+    "preimage_existing_bindings_changed": len(changed),
+    "preimage_existing_bindings_unchanged": len(preimage) - len(changed),
+    "new_source_input": NEW,
+    "candidate_binding_count": len(bindings),
+    "complete_source_paths_relative_to_head": pins,
+    "overlay_delta_paths": {
+        path: {"before_sha256": preimage.get(path), "after_sha256": bindings[path], "mode": "100644"}
+        for path in sorted(changed | {NEW})
+    },
+    "source_patch_sha256": pin(OUT / "source.patch"),
+    "overlay_delta_patch_sha256": pin(OUT / "delta-from-docs34.patch"),
+    "full_source_bindings_sha256": pin(OUT / "full-source-bindings.json"),
+    "preimage_bindings_sha256": pin(OUT / "preimage-bindings-docs34.json"),
+    "historical_evidence_bindings_sha256": pin(OUT / "historical-evidence-bindings.json"),
+    "handoff_sha256": pin(OUT / "handoff.md"),
+    "selector_names_sha256": pin(OUT / "selector-test-names.json"),
+    "root_cause": "Fn's bottom-biased viewport extends beneath independent manual/lens controls while viewfinder subtree is elevated8dp; enabled manual node can be intercepted",
+    "repair": "Bound same scroll viewport to largest free full-width image band below header excluding transformed visible manual/lens/zoom/settings bounds; update after manual correction before draw; cancel stale draw until re-layout",
+    "no_room": "Temporarily INVISIBLE scroll viewport below48dp usable height; descendants not exposed; Fn logically open, existing Back priority retained; restore when room returns",
+    "no_new_close_policy": True,
+    "no_settings_camera_or_capture_owner_mutation_in_geometry": True,
+    "old_fn_interception_test": "Replaced with disjoint Fn/lens actual dispatch plus retained close-layer assertions; old test expected the conflicting behavior",
+    "seven_other_layout_test_bodies_unchanged": preserved_layout,
+    "protected_fn_monitor_and_original_quick12_body_pins_unchanged": previous_receipt["protected_body_sha256_unchanged"],
+    "all_quick17_and_other_existing_test_files_unchanged": True,
+    "all_depth_and_presentation_source_unchanged_except_fragment_predraw_geometry_hook": True,
+    "proposed_selectors_not_run": selectors,
+    "proposed_total_cases_not_run": 98,
+    "previous81_host_success": "Applies only to prior frozen23 candidate, NOT this new fix",
+    "static_checks": [
+        "Exact expected existing/new paths and1149 preimage relationship",
+        "1150candidate bindings rehashed/copied with exact100644 modes",
+        "diff --check; full/delta reverse-apply --check without applying",
+        "Protected regression bodies/source and all original Quick17 bytes unchanged",
+        "Selector names/counts; all historical freeze/docs/device evidence hashes unchanged",
+        "HEAD/index unchanged and empty staged delta",
+    ],
+    "not_performed": ["Compile", "Gradle/JUnit/test execution", "build/native", "version/APK", "phone/USB/UI actions", "settings changes", "Git mutation/publication", "cleanup"],
+    "qualification": "Parent source review and separate sole-builder GO required; no host or handset resolution claimed",
+}
+(OUT / "source-review-receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+print(json.dumps({
+    "directory": str(OUT),
+    "receipt_sha256": pin(OUT / "source-review-receipt.json"),
+    "complete_patch_sha256": receipt["source_patch_sha256"],
+    "overlay_delta_patch_sha256": receipt["overlay_delta_patch_sha256"],
+    "full_source_bindings_sha256": receipt["full_source_bindings_sha256"],
+    "handoff_sha256": receipt["handoff_sha256"],
+    "candidate_inputs": len(bindings),
+    "proposed_cases_not_run": 98,
+}, indent=2))

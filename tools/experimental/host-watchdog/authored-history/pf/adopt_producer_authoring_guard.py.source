@@ -1,0 +1,87 @@
+"""Repin only guarded B8 controls, without replaying source composition or imports."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+F = Path(__file__).parent
+P = F / "cooperative-retirement-producer-control-02"
+B8 = F / "cooperative-retirement-bridge-8"
+INDEX = F / "shared-authoring-guard-before-correction/reconstruction-index.json"
+DONE = P / "shared-authoring-guard-binding-completion.json"
+sys.path.insert(0, str(B8))
+from authoring_io import open_authoring_target, validate_authoring_target
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+assert not DONE.exists(), "GUARD_ONLY_PRODUCER_REPIN_ALREADY_CONSUMED"
+assert sha(INDEX) == "2e16b7454206f36864586f4a98d792ba60a16c171ace258d9958744c47aafd75"
+rows = {row["original_path"]: row for row in json.loads(INDEX.read_text())["records"]}
+for name in ("source-manifest.json", "plan.json", "predecessor.json",
+             "implementation-contract.json", "canonical-state.json"):
+    path = P / name
+    assert sha(path) == rows[str(path)]["sha256"]
+    validate_authoring_target(path)
+for row in rows.values():
+    assert sha(Path(row["origin"])) == row["sha256"]
+completion_path = B8 / "shared-authoring-guard-final-source-completion.json"
+completion = json.loads(completion_path.read_text())
+assert completion["control_sha256"] == sha(B8 / "control.json")
+assert completion["runtime_authority"] is False
+control = json.loads((B8 / "control.json").read_text())
+assert control["authoring_guard_only"] is True
+assert control["source_binding"] == "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0"
+assert control["coverage_binding"] == "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956"
+predecessor = json.loads((P / "predecessor.json").read_text())
+overrides = {}
+for path, previous in predecessor["pins"].items():
+    target = Path(path)
+    if target.is_relative_to(B8):
+        assert rows[path]["sha256"] == previous
+        if sha(target) != previous:
+            overrides[path] = {"before_sha256": previous, "after_sha256": sha(target),
+                               "preserved_origin": rows[path]["origin"]}
+        predecessor["pins"][path] = sha(target)
+    else:
+        assert sha(target) == previous
+predecessor["pins"][str(completion_path)] = sha(completion_path)
+guard = {
+    "state": "SOURCE_AUTHORING_GUARD_ONLY_NO_CORE_REIMPORT_OR_BINDING_REPLAY",
+    "preservation_path": str(INDEX), "preservation_sha256": sha(INDEX),
+    "before_P02_seal_sha256": rows[str(P / "source-seal.json")]["sha256"],
+    "before_B8_control_sha256": rows[str(B8 / "control.json")]["sha256"],
+    "B8_control_sha256": sha(B8 / "control.json"),
+    "B8_completion_sha256": sha(completion_path), "overrides": overrides,
+    "source_binding_unchanged": control["source_binding"],
+    "coverage_binding_unchanged": control["coverage_binding"], "core_reimport": False,
+    "runtime_authority": False,
+}
+shared = predecessor["shared_adoption"]
+shared["authoring_guard"] = guard
+shared["B8_control_sha256"] = guard["B8_control_sha256"]
+shared["B8_completion_sha256"] = guard["B8_completion_sha256"]
+for path, row in shared["historical_reference_overrides"].items():
+    row["after_sha256"] = sha(Path(path))
+contract = json.loads((P / "implementation-contract.json").read_text())
+contract["shared_adoption"] = shared
+state = json.loads((P / "canonical-state.json").read_text())
+state["shared_adoption"] = shared
+for name, value in (("predecessor.json", predecessor), ("implementation-contract.json", contract),
+                    ("canonical-state.json", state)):
+    with open_authoring_target(P / name) as stream:
+        stream.write((json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+        stream.flush()
+        os.fsync(stream.fileno())
+receipt = {"state": "EXPLICIT_GUARD_ONLY_METADATA_REPIN_SOURCE_ONLY", "guard": guard,
+           "pins": {name: sha(P / name) for name in ("predecessor.json", "implementation-contract.json",
+                                                    "canonical-state.json")},
+           "runtime_authority": False}
+with open_authoring_target(DONE, True) as stream:
+    stream.write((json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode())
+    stream.flush()
+    os.fsync(stream.fileno())
+print(json.dumps({"completion_sha256": sha(DONE), "guard": guard}, sort_keys=True))

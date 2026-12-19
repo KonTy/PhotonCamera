@@ -14,11 +14,12 @@
             >
 
         <com.particlesdevs.photoncamera.ui.camera.views.modeswitcher.wefika.horizontalpicker.HorizontalPicker
-                android:layout_width="500dp"
+                android:layout_width="match_parent"
                 android:padding="@dimen/mode_switcher_padding"
                 android:layout_height="wrap_content"
-                android:textColor="@color/White"
-                app:selectedColor="?colorControlActivated"
+                android:textColor="@color/cam_on_surface_variant"
+                app:selectedColor="?attr/colorOnPrimaryContainer"
+                app:selectedBackgroundColor="?attr/colorPrimaryContainer"
                 android:textSize="@dimen/mode_chip_text_size"
                 app:sideItems="2"
                 android:marqueeRepeatLimit="-1"
@@ -28,6 +29,6 @@
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                tools:background="@color/GreyDis"/>
+                tools:background="@android:color/black"/>
     </androidx.constraintlayout.widget.ConstraintLayout>
 </layout>

@@ -1,0 +1,252 @@
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import sys
+import io
+import zipfile
+
+ADB = ["adb", "-s", "3B164H00N0900000"]
+if "--bound-sdk-server" in sys.argv[2:]:
+    overrides = [
+        name for name in os.environ
+        if name.startswith(("ADB_", "ANDROID_ADB_", "LD_", "PYTHON")) or name == "ANDROID_SERIAL"]
+    assert not overrides, "Unreviewed SDK/interpreter environment overrides: " + repr(overrides)
+    ADB = ["@HOME@/Android/Sdk/platform-tools/adb", "-H", "127.0.0.1", "-P", "5037",
+           "-s", "3B164H00N0900000"]
+PACKAGE = sys.argv[1] if len(sys.argv) > 1 else "com.particlesdevs.photoncamera"
+assert PACKAGE in {"com.particlesdevs.photoncamera", "com.particlesdevs.photoncamera.videotest"}
+
+
+def device(*args):
+    return subprocess.check_output(ADB + list(args), timeout=90)
+
+
+apk_path = device("shell", "pm", "path", PACKAGE).decode().strip()
+assert apk_path.startswith("package:") and "\n" not in apk_path
+apk = device("exec-out", "cat", apk_path.removeprefix("package:"))
+eocd = apk.rfind(b"PK\x05\x06")
+assert eocd >= 0 and eocd + 22 + struct.unpack_from("<H", apk, eocd + 20)[0] == len(apk)
+central = struct.unpack_from("<I", apk, eocd + 16)[0]
+assert apk[central - 16:central] == b"APK Sig Block 42"
+block_size = struct.unpack_from("<Q", apk, central - 24)[0]
+start = central - block_size - 8
+assert struct.unpack_from("<Q", apk, start)[0] == block_size
+
+
+def lp(data, offset=0):
+    length = struct.unpack_from("<I", data, offset)[0]
+    end = offset + 4 + length
+    assert end <= len(data)
+    return data[offset + 4:end], end
+
+
+offset = start + 8
+certificates = []
+while offset < central - 24:
+    length, kind = struct.unpack_from("<QI", apk, offset)
+    value = apk[offset + 12:offset + 8 + length]
+    if kind == 0x7109871A:
+        signers, _ = lp(value)
+        pos = 0
+        while pos < len(signers):
+            signer, pos = lp(signers, pos)
+            signed, _ = lp(signer)
+            _, cert_pos = lp(signed)
+            certs, _ = lp(signed, cert_pos)
+            cert, _ = lp(certs)
+            certificates.append(hashlib.sha256(cert).hexdigest())
+    offset += 8 + length
+assert certificates == ["255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956"]
+apk_hash = hashlib.sha256(apk).hexdigest()
+legacy_test = PACKAGE == "com.particlesdevs.photoncamera.videotest"
+diagnostic_only = "--describe-retirement" in sys.argv[2:]
+if legacy_test:
+    assert apk_hash == "b5cc18d4ded353d4356b171a123a4ab2ffaa4724f05f6156eab52749a5e78571"
+    with zipfile.ZipFile(io.BytesIO(apk)) as archive:
+        dex = [archive.read(name) for name in archive.namelist()
+               if name.startswith("classes") and name.endswith(".dex")]
+        assert dex
+        assert not any(b"Lcom/particlesdevs/photoncamera/capture/RawCaptureOwner;" in data for data in dex)
+        assert not any(b"recordingPrepared" in data for data in dex)
+print(json.dumps({"package": PACKAGE, "installed_apk_sha256": apk_hash,
+                  "installed_signer_sha256": certificates}))
+del apk
+if "--signer-only" in sys.argv[2:]:
+    sys.exit(0)
+
+heap_path = "/data/local/tmp/photon-camera-idle-418c2fba.hprof"
+if "--heap-path" in sys.argv[2:]:
+    index = sys.argv.index("--heap-path")
+    assert index + 1 < len(sys.argv)
+    heap_path = sys.argv[index + 1]
+    assert heap_path.startswith("/data/local/tmp/photon-camera-") and heap_path.endswith(".hprof")
+    assert "/" not in heap_path.removeprefix("/data/local/tmp/")
+heap = device("exec-out", "cat", heap_path)
+header = heap.index(0) + 1
+id_size = struct.unpack_from(">I", heap, header)[0]
+assert id_size in (4, 8)
+sizes = {2: id_size, 4: 1, 5: 2, 6: 4, 7: 8, 8: 1, 9: 2, 10: 4, 11: 8}
+strings, names, classes, instances = {}, {}, {}, {}
+position = header + 12
+
+
+def number(data, pos, size):
+    return int.from_bytes(data[pos:pos + size], "big")
+
+
+def parse_heap(data):
+    pos = 0
+
+    def read(size):
+        nonlocal pos
+        value = number(data, pos, size)
+        pos += size
+        assert pos <= len(data)
+        return value
+
+    def field_value(kind):
+        return read(sizes[kind])
+
+    roots = {0xFF: id_size, 0x01: 2 * id_size, 0x02: id_size + 8,
+             0x03: id_size + 8, 0x04: id_size + 4, 0x05: id_size,
+             0x06: id_size + 4, 0x07: id_size, 0x08: id_size + 8,
+             0x89: id_size, 0x8A: id_size, 0x8B: id_size, 0x8C: id_size,
+             0x8D: id_size, 0x8E: id_size + 8, 0x90: id_size, 0xFE: id_size + 4}
+    while pos < len(data):
+        tag = read(1)
+        if tag in roots:
+            read(roots[tag])
+        elif tag == 0x20:
+            cid = read(id_size)
+            read(4)
+            parent = read(id_size)
+            read(5 * id_size + 4)
+            for _ in range(read(2)):
+                read(2)
+                field_value(read(1))
+            static = {}
+            for _ in range(read(2)):
+                name, kind = read(id_size), read(1)
+                static[name] = field_value(kind)
+            fields = [(read(id_size), read(1)) for _ in range(read(2))]
+            classes[cid] = (parent, static, fields)
+        elif tag == 0x21:
+            oid = read(id_size)
+            read(4)
+            cid, length = read(id_size), read(4)
+            instances[oid] = (cid, bytes(data[pos:pos + length]))
+            pos += length
+        elif tag == 0x22:
+            read(id_size + 4)
+            length = read(4)
+            read(id_size)
+            pos += length * id_size
+        elif tag in (0x23, 0xC3):
+            read(id_size + 4)
+            length, kind = read(4), read(1)
+            if tag == 0x23:
+                pos += length * sizes[kind]
+        else:
+            raise ValueError(f"Unknown heap record {tag:#x} at {pos}")
+        assert pos <= len(data)
+
+
+while position < len(heap):
+    tag = heap[position]
+    length = number(heap, position + 5, 4)
+    data = memoryview(heap)[position + 9:position + 9 + length]
+    if tag == 1:
+        strings[number(data, 0, id_size)] = bytes(data[id_size:]).decode("utf-8", errors="replace")
+    elif tag == 2:
+        names[number(data, 4, id_size)] = number(data, 8 + id_size, id_size)
+    elif tag in (0x0C, 0x1C):
+        parse_heap(data)
+    position += 9 + length
+assert position == len(heap)
+
+
+def class_name(cid):
+    return strings[names[cid]].replace("/", ".")
+
+
+def values(oid):
+    cid, data = instances[oid]
+    result, pos = {}, 0
+    while cid:
+        parent, _, fields = classes[cid]
+        for name, kind in fields:
+            size = sizes[kind]
+            result[strings[name]] = number(data, pos, size)
+            pos += size
+        cid = parent
+    assert pos == len(data)
+    return result
+
+
+targets = {
+    "com.particlesdevs.photoncamera.capture.RawCaptureOwner":
+        ["current"],
+    "com.particlesdevs.photoncamera.capture.CaptureController":
+        ["isProcessing", "burst", "onUnlimited", "mIsRecordingVideo", "mVideoAttempt",
+         "mRawCaptureOwner", "mZslCapturing", "mCameraDevice", "mCaptureSession"],
+    "com.particlesdevs.photoncamera.processing.processor.RawVideoProcessor":
+        ["isRecording", "writeExecutor", "mcrawEncodeExecutor", "mcrawWriter",
+         "pendingWrites", "mcrawHeldImages", "mcrawAudioActive", "recordingPrepared",
+         "apvEncoder", "gyroStarted", "finalizationFailure"],
+    "com.particlesdevs.photoncamera.util.FlacAudioRecorder":
+        ["audioRecord", "outputFos", "recordThread", "recording", "nativeCtx", "pcmSink"],
+}
+observed = set()
+if legacy_test:
+    del targets["com.particlesdevs.photoncamera.capture.RawCaptureOwner"]
+    targets["com.particlesdevs.photoncamera.capture.CaptureController"].remove("mRawCaptureOwner")
+    targets["com.particlesdevs.photoncamera.processing.processor.RawVideoProcessor"].remove("recordingPrepared")
+for cid, (_, static, _) in classes.items():
+    name = class_name(cid)
+    if name not in targets:
+        continue
+    observed.add(name)
+    output = {"class": name, "static": {strings[k]: v for k, v in static.items()
+                                      if strings[k] in targets[name]}, "instances": []}
+    for oid, (instance_class, _) in instances.items():
+        if instance_class != cid:
+            continue
+        all_values = values(oid)
+        selected = {k: v for k, v in all_values.items() if k in targets[name]}
+        for key in ("pendingWrites", "mcrawHeldImages", "finalizationFailure"):
+            if selected.get(key):
+                selected[key] = values(selected[key])["value"]
+        if name.endswith("RawCaptureOwner"):
+            selected.update({key: all_values[key] for key in ("reader", "finish", "closeReader", "state")})
+            selected["stateOrdinal"] = values(all_values["state"])["ordinal"]
+            selected["object_id"] = oid
+        output["instances"].append(selected)
+    print(json.dumps(output))
+    if diagnostic_only:
+        continue
+    if name.endswith("RawCaptureOwner"):
+        assert output["static"] == {"current": 0}
+        for owner in output["instances"]:
+            assert owner["stateOrdinal"] == 4, "RAW owner has not retired"
+            assert all(owner[key] == 0 for key in ("reader", "finish", "closeReader"))
+    else:
+        if not name.endswith("FlacAudioRecorder"):
+            assert output["instances"], f"Missing live state: {name}"
+        assert all(set(instance) | set(output["static"]) == set(targets[name])
+                   for instance in output["instances"]), f"Missing required ownership fields: {name}"
+        assert all(value == 0 for value in output["static"].values())
+        for instance in output["instances"]:
+            for key, value in instance.items():
+                if key == "mcrawAudioActive":
+                    assert value in (0, 1)
+                elif key == "mRawCaptureOwner" and value:
+                    owner = values(value)
+                    assert values(owner["state"])["ordinal"] == 4
+                    assert all(owner[field] == 0 for field in ("reader", "finish", "closeReader"))
+                else:
+                    assert value == 0, (name, key, value)
+assert observed == set(targets), "Missing required loaded ownership classes"
+print(json.dumps({"diagnostic_only": True, "idle_not_asserted": True} if diagnostic_only
+                 else {"live_recording_and_processing_idle": True}))

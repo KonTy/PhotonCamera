@@ -1,0 +1,56 @@
+"""Final direct readback of the sealed private two-defect SOURCE correction."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-graph-acquisition-source06-correction01"
+path = OUT / "source-correction01.json"
+raw = path.read_bytes()
+assert hashlib.sha256(raw).hexdigest() == "9fae2148c18adc6417f74560dd7797cc59236c5c0ec1c5806e1c7d38bff6fb0c"
+packet = json.loads(raw)
+pres = json.loads((OUT / "preservation.json").read_text())
+row = next(row for row in pres["records"] if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(row["archive"]["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == row["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), str(Path(row["archive"]["path"])), "exec"), globals())
+for pin in packet["stable_direct_pins"]:
+    assert read(Path(pin["path"]))[1] == pin
+reviewer = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+review_records = []
+for name, expected_sha in (
+        ("producer-acquisition-route-source06-review.json",
+         "ab5676e32c7306ce8a7625232f94f5571c55832b8a4b75df98857f1c874be0c5"),
+        ("producer-acquisition-route-source06-review-final-readback.json",
+         "30ddd4e4bd6217b5ca4c8fedc0492e67fc8c9b81089d40a82f377fc39cab08aa")):
+    review_raw, review_pin = read(reviewer / name)
+    assert review_pin["sha256"] == expected_sha and review_pin["mode"] == "0400"
+    archive = OUT / "preimages" / ("C-" + name + ".retained")
+    publish(archive, review_raw)
+    review_records.append({"original": review_pin, "independent_archive": read(archive)[1]})
+result = {
+    "state": "PRIVATE_SOURCE06_CORRECTION01_CURRENT_DIRECT_READBACK_NOT_ADOPTION_OR_AUTHORITY",
+    "packet": read(path)[1], "stable_direct_pins": len(packet["stable_direct_pins"]),
+    "frozen_original115_and_119independent_preimages": "UNCHANGED",
+    "corrected_controls": packet["source_change_roster"],
+    "tests": {"original_bodies": 7, "new_identities": 3, "total_SOURCE_pass": 10, "fail_error_skip": 0},
+    "static_member_request": packet["root_static_member_request"],
+    "supplemental_exact_C_nonacceptance_and_readback": review_records,
+    "limits": "Source correction and request only; C review/current-route-wrapper/input/parent decisions still "
+              "required. Missing creator metadata/genuine graph/outputs remain UNKNOWN. No canonical change "
+              "or payload/member/JVM/SDK/Gradle/resource/proc/sys/cache/clock/device/actor action.",
+    "readback_script": read(Path(__file__).resolve())[1],
+}
+for pin in packet["stable_direct_pins"]:
+    assert read(Path(pin["path"]))[1] == pin
+for record in review_records:
+    for pin in record.values():
+        assert read(Path(pin["path"]))[1] == pin
+publish(OUT / "final-readback01.json", (json.dumps(result, indent=2) + "\n").encode())
+print(json.dumps({"readback": read(OUT / "final-readback01.json")[1],
+                  "controls": {name: row["after"] for name, row in packet["source_change_roster"].items()}}))

@@ -1,0 +1,160 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-late-journal80-observation01/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 16777216
+        raw = b""
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            raw += b
+            assert len(raw) <= 16777216
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for k in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if k in expected:
+                assert pin[k] == expected[k], (path, k)
+    return raw, pin
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2, allow_nan=False) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(D + name)[1]
+
+
+def unique(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("DUPLICATE_KEY:" + key)
+        out[key] = value
+    return out
+
+
+def constant(value):
+    raise ValueError("NONSTANDARD_CONSTANT:" + value)
+
+
+raw, observation_pin = read(D + "observation80.json", {
+    "sha256": "6048463f237c121dbc986a4b267f6f5004ba6e038dc14b468252a4d0c1c86143",
+    "bytes": 7544, "mode": "0400"})
+observation = json.loads(raw)
+first_raw, first_pin = read(observation["FIRST"]["path"], observation["FIRST"])
+first = json.loads(first_raw)
+assert len(first["pairs"]) == 9
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+assert observation["argv"] == ["/usr/bin/journalctl", "--user", "-u", scope["unit"], "--no-pager",
+                               "--all", "-ojson", "-n1000", scope["journal_boot_field_literal"]]
+assert observation["journal_queries"] == 1
+stdout_raw, stdout_pin = read(observation["stdout"]["path"], observation["stdout"])
+stderr_raw, stderr_pin = read(observation["stderr"]["path"], observation["stderr"])
+assert len(stdout_raw) <= 8388608
+lines = stdout_raw.splitlines(keepends=True)
+rows, parse_errors = [], []
+offset = 0
+for number, raw_line in enumerate(lines, 1):
+    record = {"line": number, "raw_byte_offset": offset,
+              "raw_line_utf8": None, "whole_row": None, "error": None}
+    offset += len(raw_line)
+    try:
+        line = raw_line.decode("utf-8", "strict")
+        record["raw_line_utf8"] = line
+        row = json.loads(line, object_pairs_hook=unique, parse_constant=constant)
+        if type(row) is not dict:
+            raise ValueError("EXACT_OBJECT_ROW_REQUIRED")
+    except UnicodeDecodeError as exc:
+        record["error"] = {"type": "UTF8_ERROR", "start": exc.start, "end": exc.end,
+                           "reason": exc.reason, "raw_line_hex": raw_line.hex()}
+    except json.JSONDecodeError as exc:
+        record["error"] = {"type": "JSON_ERROR", "message": exc.msg,
+                           "char": exc.pos, "byte": len(line[:exc.pos].encode()),
+                           "line": exc.lineno, "column": exc.colno}
+    except ValueError as exc:
+        record["error"] = {"type": "STRICT_ROW_ERROR", "message": str(exc)}
+    else:
+        record["whole_row"] = row
+        target = row.get("USER_UNIT", row.get("_SYSTEMD_USER_UNIT"))
+        unit_match = type(target) is str and target == scope["unit"]
+        boot_match = row.get("_BOOT_ID") == scope["journal_boot_field_literal"].split("=", 1)[1]
+        invocation = row.get("USER_INVOCATION_ID", row.get("_SYSTEMD_INVOCATION_ID"))
+        invocation_match = type(invocation) is str and invocation == scope["before_InvocationID"]
+        trusted_manager = (row.get("_COMM") == "systemd" and row.get("_EXE") == "/usr/lib/systemd/systemd"
+                           and row.get("_UID") == "1000" and row.get("_SYSTEMD_USER_UNIT") == "init.scope"
+                           and row.get("_SYSTEMD_UNIT") == "user@1000.service")
+        # Startup job done is not service retirement. Only terminal event IDs with result fields qualify.
+        terminal_ids = {"7ad2d189f7e94e70a38c781354912448", "9d1aaa27d60140bd96365438aad20286",
+                        "be02cf6855d2428ba40df7e9d022f03d"}
+        event = row.get("MESSAGE_ID")
+        terminal_result_fields = {key: row[key] for key in ("RESULT", "UNIT_RESULT", "SERVICE_RESULT", "EXIT_CODE", "EXIT_STATUS")
+                                  if key in row}
+        terminal = event in terminal_ids and bool(terminal_result_fields)
+        record["predicates"] = {
+            "target_unit_field": "USER_UNIT" if "USER_UNIT" in row else "_SYSTEMD_USER_UNIT",
+            "unit_match": unit_match, "boot_match": boot_match,
+            "invocation_field": "USER_INVOCATION_ID" if "USER_INVOCATION_ID" in row else "_SYSTEMD_INVOCATION_ID",
+            "invocation_match": invocation_match, "trusted_manager_metadata": trusted_manager,
+            "event_id": event, "terminal_result_fields": terminal_result_fields,
+            "terminal_event_and_result": terminal,
+            "sameID_terminal_support": unit_match and boot_match and invocation_match and trusted_manager and terminal}
+        record["refusal"] = ("OFF_UNIT_OR_OFF_BOOT_REFUSED" if not unit_match or not boot_match
+                             else None)
+    if record["error"]:
+        parse_errors.append({"line": number, "error": record["error"]})
+    rows.append(record)
+off_scope = [r["line"] for r in rows if r.get("refusal")]
+support = [r["line"] for r in rows if r.get("predicates", {}).get("sameID_terminal_support")]
+state = ("LATE_NEXT_TERMINAL_SAMEID_RECORD_SUPPORTED_NOT_RETRO78"
+         if observation["exit"] == 0 and len(rows) <= 1000 and not parse_errors and not off_scope and support
+         else "HELD_NO_SUFFICIENT_TERMINAL_SAMEID_ROW")
+assessment = {
+    "state": state, "observation": observation_pin, "FIRST": first_pin,
+    "stdout": stdout_pin, "stderr": stderr_pin, "actual_exit": observation["exit"],
+    "strict_rows": rows, "actual_row_count": len(rows), "parse_errors": parse_errors,
+    "off_unit_or_boot_refused_rows": off_scope, "supported_terminal_row_lines": support,
+    "scope": {"unit": scope["unit"], "before_InvocationID": scope["before_InvocationID"],
+              "original_boot_id_UUID_verbatim": scope["original_boot_id_UUID_verbatim"],
+              "journal_boot_field_literal": scope["journal_boot_field_literal"]},
+    "live_journal_queries_by_assessor": 0, "old78_false_flags": "UNCHANGED",
+    "late_only_not_original_postexit_capture_or_fullretroPASS": True,
+    "message_substring_command_exit_nonterminal_not_retirement_proof": True,
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False}
+os.chmod(__file__, 0o400)
+assessment["operator"] = read(__file__)[1]
+pin = emit("assessment80.json", assessment)
+print(json.dumps({"assessment": pin, "state": state, "rows": len(rows),
+                  "parse_errors": len(parse_errors), "supporting_terminal_rows": support}, indent=2))

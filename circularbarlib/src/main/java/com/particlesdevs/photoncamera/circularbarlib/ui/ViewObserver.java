@@ -30,6 +30,7 @@ public class ViewObserver implements Observer {
     private final TextView expOption;
     private final TextView evOption;
     private final TextView focusOption;
+    private final TextView wbOption;
     private final List<TextView> textViews;
     private final OrientationEventListener orientationEventListener;
     private final LinearLayout buttonsContainer;
@@ -45,7 +46,8 @@ public class ViewObserver implements Observer {
         expOption = findViewById(R.id.exposure_option_tv);
         evOption = findViewById(R.id.ev_option_tv);
         focusOption = findViewById(R.id.focus_option_tv);
-        textViews = Arrays.asList(isoOption, evOption, expOption, focusOption);
+        wbOption = findViewById(R.id.wb_option_tv);
+        textViews = Arrays.asList(isoOption, evOption, expOption, focusOption, wbOption);
         orientationEventListener = new OrientationEventListener(activity.getBaseContext()) {
             private static final int ROT_DUR = 350;
             private int prevOrientation = OrientationEventListener.ORIENTATION_UNKNOWN;
@@ -75,7 +77,7 @@ public class ViewObserver implements Observer {
                     prevOrientation = currentOrientation;
                     if (currentOrientation != OrientationEventListener.ORIENTATION_UNKNOWN) {
                         Binding.rotateKnobView(knobView, rotation);
-                        Binding.rotateViewGroupChild(buttonsContainer, rotation, ROT_DUR);
+                        Binding.rotateManualOptionContent(buttonsContainer, rotation, ROT_DUR);
                     }
                 }
             }
@@ -98,6 +100,28 @@ public class ViewObserver implements Observer {
         return activity.findViewById(id);
     }
 
+    /**
+     * The selection pill is the background of the (unrotated) cell around the
+     * label, so the cell mirrors the label's selected state.
+     */
+    private void setOptionSelected(TextView textView, boolean selected) {
+        textView.setSelected(selected);
+        if (textView.getParent() instanceof View) {
+            ((View) textView.getParent()).setSelected(selected);
+        }
+    }
+
+    /**
+     * The remembered control (inner ruler) mirrors its label's activated state
+     * onto the cell, where the same pill draws as a thin ring.
+     */
+    private void setOptionRemembered(TextView textView, boolean remembered) {
+        textView.setActivated(remembered);
+        if (textView.getParent() instanceof View) {
+            ((View) textView.getParent()).setActivated(remembered);
+        }
+    }
+
 
     @Override
     public void update(Observable o, Object arg) {
@@ -109,10 +133,11 @@ public class ViewObserver implements Observer {
                         Binding.resetKnob(knobView, knobModel.isKnobResetCalled());
                         break;
                     case VISIBILITY:
-                        Binding.setKnobVisibility(knobView, knobModel.isKnobVisible());
+                        Binding.setKnobVisibility(manualMode, knobView, knobModel.isKnobVisible());
                         break;
                     case MANUAL_MODEL:
-                        Binding.setModelToKnob(knobView, knobModel.getManualModel());
+                    case SECONDARY_MODEL:
+                        Binding.setModelToKnob(knobView, knobModel.getManualModel(), knobModel.getSecondaryManualModel());
                         break;
                 }
             }
@@ -131,6 +156,9 @@ public class ViewObserver implements Observer {
                     case FOCUS_TEXT:
                         focusOption.setText(manualModeModel.getFocusText());
                         break;
+                    case WB_TEXT:
+                        wbOption.setText(manualModeModel.getWbText());
+                        break;
                     case EV_LISTENER:
                         evOption.setOnClickListener(manualModeModel.getEvTextClicked());
                         break;
@@ -143,16 +171,15 @@ public class ViewObserver implements Observer {
                     case ISO_LISTENER:
                         isoOption.setOnClickListener(manualModeModel.getIsoTextClicked());
                         break;
+                    case WB_LISTENER:
+                        wbOption.setOnClickListener(manualModeModel.getWbTextClicked());
+                        break;
                     case SELECTED_TV:
                         View v = findViewById(manualModeModel.getSelectedTextViewId());
-                        if (v != null) {
-                            for (TextView textView : textViews) {
-                                textView.setSelected(v.equals(textView));
-                            }
-                        } else {
-                            for (TextView textView : textViews) {
-                                textView.setSelected(false);
-                            }
+                        View remembered = findViewById(manualModeModel.getSecondaryTextViewId());
+                        for (TextView textView : textViews) {
+                            setOptionSelected(textView, v != null && v.equals(textView));
+                            setOptionRemembered(textView, remembered != null && remembered.equals(textView));
                         }
                         break;
                     case PANEL_VISIBILITY:

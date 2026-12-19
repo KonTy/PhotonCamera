@@ -1,0 +1,152 @@
+from dataclasses import dataclass
+from typing import Callable, Protocol
+import re
+
+MANAGER_PATH = "/org/freedesktop/systemd1"
+MANAGER_INTERFACE = "org.freedesktop.systemd1.Manager"
+
+
+class BoundaryError(Exception):
+    pass
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise BoundaryError(message)
+
+
+def exact_text(value: object, limit: int) -> bool:
+    return type(value) is str and 0 < len(value.encode("utf-8", "strict")) <= limit and "\0" not in value
+
+
+def exact_positive(value: object) -> bool:
+    return type(value) is int and 0 < value <= 9223372036854775807
+
+
+def unique_name(value: object) -> bool:
+    return exact_text(value, 255) and re.fullmatch(r":[0-9]+\.[0-9]+", value) is not None
+
+
+def new_unit_name(value: object) -> bool:
+    return type(value) is str and re.fullmatch(r"photon-owned-[a-z0-9-]{1,100}\.service", value) is not None
+
+
+@dataclass(frozen=True)
+class ConnectionIdentity:
+    client_unique_name: str
+    outer_pid: int
+    outer_start_ticks: int
+    boot_uuid: str
+    qualification_receipt_sha256: str
+
+
+@dataclass(frozen=True)
+class Reply:
+    signature: str
+    body: tuple[object, ...]
+    sender: str
+    connection: ConnectionIdentity
+
+
+class PersistentUserBus(Protocol):
+    """A future-qualified, exclusively outer-owned, nonreconnecting transport."""
+
+    def identity(self) -> ConnectionIdentity: ...
+    def call(self, destination: str, path: str, interface: str, member: str,
+             signature: str, body: tuple[object, ...], timeout_ms: int,
+             allow_interactive_authorization: bool) -> Reply: ...
+    def close_owned(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class TransportPermit:
+    receipt_sha256: str
+    expected_connection: ConnectionIdentity
+    expected_manager_unique_name: str
+    required_method_signatures: tuple[tuple[str, str, str], ...]
+
+
+class ManagerReference:
+    def __init__(self, bus: PersistentUserBus, permit: TransportPermit):
+        self.bus = bus
+        self.permit = permit
+        self.manager_owner = permit.expected_manager_unique_name
+        self.reference_unit: str | None = None
+        self.reference_path: str | None = None
+        self.reference_acquired = False
+        self.reference_pending = False
+        self.closed = False
+
+    def check_connection(self) -> None:
+        require(not self.closed, "outer connection already closed")
+        identity = self.bus.identity()
+        require(type(identity) is ConnectionIdentity and identity == self.permit.expected_connection,
+                "persistent connection identity/lifetime changed")
+        require(unique_name(identity.client_unique_name) and unique_name(self.manager_owner),
+                "exact unique client/manager names required")
+        require(exact_positive(identity.outer_pid) and exact_positive(identity.outer_start_ticks),
+                "exact outer PID/start identity required")
+        require(type(identity.boot_uuid) is str and
+                re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", identity.boot_uuid) is not None,
+                "exact original boot UUID required")
+        require(type(self.permit.receipt_sha256) is str and
+                re.fullmatch(r"[0-9a-f]{64}", self.permit.receipt_sha256) is not None and
+                identity.qualification_receipt_sha256 == self.permit.receipt_sha256,
+                "separate current transport/ownership qualification required")
+        require(self.permit.required_method_signatures ==
+                (("GetUnit", "s", "o"), ("RefUnit", "s", ""), ("UnrefUnit", "s", "")),
+                "qualified Manager method signatures missing")
+
+    def _call(self, member: str, unit: str, expected_signature: str, timeout_ms: int) -> Reply:
+        self.check_connection()
+        require(new_unit_name(unit),
+                "exact newly owned service name required")
+        require(type(timeout_ms) is int and 0 < timeout_ms <= 5000, "bounded per-call timeout required")
+        reply = self.bus.call(self.manager_owner, MANAGER_PATH, MANAGER_INTERFACE,
+                              member, "s", (unit,), timeout_ms, allow_interactive_authorization=False)
+        self.check_connection()
+        require(type(reply) is Reply and reply.connection == self.permit.expected_connection and
+                reply.sender == self.manager_owner and reply.signature == expected_signature and
+                type(reply.body) is tuple, "typed same-connection/same-manager reply required")
+        return reply
+
+    def get_unit(self, unit: str, timeout_ms: int) -> str:
+        reply = self._call("GetUnit", unit, "o", timeout_ms)
+        require(len(reply.body) == 1 and exact_text(reply.body[0], 512) and
+                re.fullmatch(r"/org/freedesktop/systemd1/unit/[A-Za-z0-9_]+", reply.body[0]) is not None,
+                "exact unit object path required")
+        return reply.body[0]
+
+    def acquire(self, unit: str, path: str, next_timeout: Callable[[], int]) -> None:
+        require(self.reference_unit is None and not self.reference_pending,
+                "one new reference only; no retry or borrowed reference")
+        require(self.get_unit(unit, next_timeout()) == path, "pre-reference unit path changed")
+        self.reference_unit = unit
+        self.reference_path = path
+        # A sent method with a lost/malformed reply can have acquired a reference.
+        self.reference_pending = True
+        reply = self._call("RefUnit", unit, "", next_timeout())
+        require(reply.body == (), "RefUnit must return an empty successful reply")
+        self.reference_acquired = True
+        self.reference_pending = False
+        require(self.get_unit(unit, next_timeout()) == path, "post-reference unit path changed")
+
+    def require_held(self, unit: str, path: str) -> None:
+        self.check_connection()
+        require(self.reference_acquired and self.reference_unit == unit and self.reference_path == path,
+                "exact acquired reference not held on persistent connection")
+
+    def release_owned(self, timeout_ms: int) -> None:
+        require(self.reference_acquired and self.reference_unit is not None,
+                "do not unref an unacquired/borrowed/ambiguous reference")
+        self.reference_pending = True
+        # Never retry UnrefUnit; a lost reply leaves the count ambiguous.
+        self.reference_acquired = False
+        reply = self._call("UnrefUnit", self.reference_unit, "", timeout_ms)
+        require(reply.body == (), "UnrefUnit must return an empty successful reply")
+        self.reference_pending = False
+
+    def close_owned(self) -> None:
+        require(not self.closed, "one owned connection close only")
+        self.closed = True
+        self.bus.close_owned()

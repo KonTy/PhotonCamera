@@ -1,0 +1,147 @@
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+
+
+OUT = pathlib.Path(__file__).parent
+ADB = ["@HOME@/Android/Sdk/platform-tools/adb", "-s", "3B164H00N0900000"]
+PACKAGE = "com.particlesdevs.photoncamera"
+LEGACY = [
+    PACKAGE + suffix for suffix in (
+        ".eightkconfig", ".nighttest", ".nighttest.test", ".videotest", ".videotest.test")
+]
+
+
+def text(*args):
+    return subprocess.check_output(ADB + list(args), timeout=45).decode("utf-8", "strict")
+
+
+def idle():
+    camera = text("shell", "dumpsys", "media.camera").split("== Camera service events log")[0]
+    audio = text("shell", "dumpsys", "media.audio_policy")
+    calls = re.findall(r"mCallState=(\d+)", text("shell", "dumpsys", "telephony.registry"))
+    processes = text("shell", "ps", "-A", "-o", "PID,NAME,ARGS")
+    assert "Active Camera Clients:\n[]" in camera, "Camera client active"
+    assert re.search(r"^\s*Inputs \(0\):\s*$", audio, re.M), "Audio input active"
+    assert calls and set(calls) == {"0"}, "Call status is not proven idle"
+    rows = processes.splitlines()
+    assert rows and rows[0].split()[:2] == ["PID", "NAME"]
+    for row in rows[1:]:
+        fields = row.split(maxsplit=2)
+        assert len(fields) == 3 and fields[0].isdigit()
+        names = [fields[1], fields[2].split()[0]]
+        assert not any(name == PACKAGE or name.startswith(PACKAGE + ".")
+                       or name.startswith(PACKAGE + ":") for name in names), (
+                           "Camera-family process may own a writer: " + row)
+    assert not any(marker in processes for marker in ("CodecCapabilitiesProbe", "screenrecord"))
+    return {"camera": camera, "audio": audio, "calls": calls, "processes": processes}
+
+
+def main():
+    global ADB
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--report", required=True)
+    parser.add_argument("--revision", choices=("lifecycle01", "p21003"), default="lifecycle01")
+    parser.add_argument("--bound-sdk-server", action="store_true")
+    args = parser.parse_args()
+    assert re.fullmatch(r"[a-z0-9-]+\.json", args.report)
+    destination = OUT / args.report
+    assert not destination.exists()
+    report = {
+        "scope": "Read-only exact test-phone identity, package and idle/writer census",
+        "observedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "sourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+        "phoneDataModified": False,
+        "revision": args.revision,
+        "boundSdkServer": args.bound_sdk_server,
+        "freshOuterHostForeignServerAdmissionRequiredBeforeInvocation": True,
+    }
+    try:
+        if args.bound_sdk_server:
+            overrides = [
+                name for name in os.environ
+                if name.startswith(("ADB_", "ANDROID_ADB_", "LD_", "PYTHON"))
+                or name == "ANDROID_SERIAL"]
+            assert not overrides, "Unreviewed SDK/interpreter environment overrides: " + repr(overrides)
+            ADB = ["@HOME@/Android/Sdk/platform-tools/adb", "-H", "127.0.0.1", "-P", "5037",
+                   "-s", "3B164H00N0900000"]
+            report["actualSdkPrefix"] = ADB
+        assert text("get-state").strip() == "device"
+        assert text("shell", "getprop", "ro.serialno").strip() == "3B164H00N0900000"
+        assert text("shell", "getprop", "ro.product.model").strip() == "PMA110"
+        assert text("shell", "am", "get-current-user").strip() == "0"
+        boot = text("shell", "cat", "/proc/sys/kernel/random/boot_id").strip()
+        assert re.fullmatch(r"[0-9a-f-]{36}", boot)
+        report["bootId"] = boot
+        report["idleBefore"] = idle()
+        listing = text("shell", "pm", "list", "packages", "--user", "0", "-U", PACKAGE)
+        packages = {}
+        for line in listing.splitlines():
+            match = re.fullmatch(r"package:(\S+) uid:(\d+)", line)
+            assert match, "Unrecognized package/UID listing"
+            assert match[1] not in packages
+            packages[match[1]] = int(match[2])
+        assert PACKAGE in packages and packages[PACKAGE] == 10194
+        report["familyPackageUids"] = packages
+        report["packages"] = {}
+        for package in [PACKAGE] + LEGACY:
+            if package not in packages:
+                report["packages"][package] = {"installedForUser0": False}
+                continue
+            uid = packages[package]
+            assert package == PACKAGE or uid != packages[PACKAGE], "Shared canonical UID"
+            assert text("shell", "run-as", package, "id", "-u").strip() == str(uid)
+            dump = text("shell", "dumpsys", "package", package)
+            versions = re.findall(r"^\s*versionCode=(\d+)\b", dump, re.M)
+            assert len(versions) == 1
+            apk = text("shell", "pm", "path", package).strip()
+            assert apk.startswith("package:") and "\n" not in apk
+            apk = apk.removeprefix("package:")
+            digest = text("shell", "sha256sum " + shlex.quote(apk)).split()[0]
+            assert re.fullmatch(r"[0-9a-f]{64}", digest)
+            if package == PACKAGE:
+                assert versions == ["27235"]
+                expected = (
+                    "4ac23c8d90dcaa5b9b2d148e3a0f2c3faed536ed4d616e3249d1208a7617da4c"
+                    if args.revision == "p21003" else
+                    "52e337a3d73dd833164edb0ceef0a21d1d0d26edad5256a08f6ff9c1d58854e6")
+                assert digest == expected, "Installed APK differs from the explicitly selected revision"
+            report["packages"][package] = {
+                "installedForUser0": True, "uid": uid, "versionCode": int(versions[0]),
+                "installedApkSha256": digest, "packageDump": dump,
+            }
+        signer_argv = [sys.executable, str(OUT / "inspect-camera.py"), PACKAGE, "--signer-only"]
+        if args.bound_sdk_server:
+            signer_argv[1:1] = ["-I", "-B"]
+            signer_argv.append("--bound-sdk-server")
+        signer = json.loads(subprocess.check_output(signer_argv, timeout=90))
+        assert signer["installed_apk_sha256"] == report["packages"][PACKAGE]["installedApkSha256"]
+        report["canonicalSigner"] = signer
+        report["idleAfter"] = idle()
+        assert text("shell", "cat", "/proc/sys/kernel/random/boot_id").strip() == boot
+        report["passed"] = True
+    except Exception as error:
+        report["passed"] = False
+        report["failure"] = {"type": type(error).__name__, "message": str(error)}
+        raise
+    finally:
+        with destination.open("x") as stream:
+            json.dump(report, stream, indent=2)
+            stream.write("\n")
+    print(json.dumps({
+        "report": str(destination), "passed": report["passed"],
+        "installedFamilyPackages": sorted(report["familyPackageUids"]),
+        "canonicalUid": report["packages"][PACKAGE]["uid"],
+        "phoneDataModified": False,
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()

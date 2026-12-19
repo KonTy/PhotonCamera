@@ -1,0 +1,331 @@
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import pathlib
+import shlex
+import subprocess
+import sys
+import tempfile
+from unittest import mock
+
+
+ROOT = pathlib.Path(__file__).parent
+SOURCE = ROOT / "exercise-camera-apv.py"
+PACKAGE = "com.particlesdevs.photoncamera"
+ADB = ["adb", "-s", "3B164H00N0900000"]
+MANIFEST = pathlib.Path(
+    "@PRESERVED_ROOT@/PhotonCamera/device-data-27235-preinstall/manifest.json")
+REJECTION = "RAW APV requires fixed30fps and unbinned RAW input"
+CASES = [
+    ("legacy-normal", "normal", "lifecycle01", {}, True),
+    ("legacy-home", "home", "lifecycle01", {}, True),
+    ("current-normal-zero-failed-drops", "normal", "lifecycle02", {}, True),
+    ("current-home-zero-failed-drops", "home", "lifecycle02", {}, True),
+    ("current-repeated-invalid-start", "invalid", "lifecycle02", {}, True),
+    ("current-optional-tuning-warning", "normal", "lifecycle02", {"optional_warning": True}, True),
+    ("invalid-optional-tuning-warning", "invalid", "lifecycle02", {"optional_warning": True}, True),
+    ("current-missing-timing", "normal", "lifecycle02", {"missing_timing": True}, False),
+    ("current-failed-drop", "normal", "lifecycle02", {"failed_drops": 1}, False),
+    ("current-wrong-reader", "normal", "lifecycle02", {"wrong_reader": True}, False),
+    ("current-encode-failure", "normal", "lifecycle02", {"encode_failure": True}, False),
+    ("current-unrelated-exception", "normal", "lifecycle02", {"exception": True}, False),
+    ("current-no-output", "normal", "lifecycle02", {"no_output": True}, False),
+    ("invalid-unrelated-exception", "invalid", "lifecycle02", {"exception": True}, False),
+    ("invalid-other-apv-error", "invalid", "lifecycle02", {"other_apv_error": True}, False),
+    ("invalid-fatal-rejection-line", "invalid", "lifecycle02", {"fatal_rejection": True}, False),
+    ("invalid-wrong-exception-class", "invalid", "lifecycle02", {"wrong_rejection": True}, False),
+    ("invalid-cancelled-unretired-work", "invalid", "lifecycle02", {"cancelled_work": True}, False),
+    ("invalid-no-repeated-rejection", "invalid", "lifecycle02", {"no_repeat": True}, False),
+    ("invalid-non-idle-ui", "invalid", "lifecycle02", {"non_idle": True}, False),
+    ("normal-ambiguous-writer", "normal", "lifecycle02", {"unknown_writer": True}, False),
+    ("home-ambiguous-writer", "home", "lifecycle02", {"unknown_writer": True}, False),
+    ("cleanup-camera-still-active", "normal", "lifecycle02", {"busy_cleanup": True}, False),
+    ("admission-camera-process", "normal", "lifecycle02", {"active_process": True}, False),
+    ("admission-active-audio", "normal", "lifecycle02", {"active_audio": True}, False),
+    ("admission-active-call", "normal", "lifecycle02", {"active_call": True}, False),
+    ("admission-apk-mismatch", "normal", "lifecycle02", {"wrong_apk": True}, False),
+    ("preference-write-failure", "normal", "lifecycle02", {"write_failure": True}, False),
+]
+
+
+def exercise(case, source):
+    name, mode, revision, options, should_succeed = case
+    with tempfile.TemporaryDirectory(prefix="photon-apv-observer-fixture-") as directory:
+        output = pathlib.Path(directory)
+        virtual_source = output / SOURCE.name
+        main = "shared_prefs/" + PACKAGE + "_preferences.xml"
+        initial = {
+            main: (
+                b'<map><string name="pref_rawvideo_container_key">mcraw</string>'
+                b'<string name="pref_camera_mode_key">5</string>'
+                b'<string name="pref_fps_preview_key">2</string>'
+                b'<string name="pref_rawvideo_downscale_4x_key">0</string></map>')
+        }
+        initial.update({
+            "shared_prefs/synthetic" + str(index) + ".xml":
+                ('<map><string name="synthetic">' + str(index) + '</string></map>').encode()
+            for index in range(6)
+        })
+        preferences = dict(initial)
+        records = []
+        reads = {virtual_source: source}
+        for index, (path, data) in enumerate(initial.items()):
+            obj = output / ("synthetic-object-" + str(index))
+            reads[obj] = data
+            records.append({
+                "scope": "private", "path": path, "preserved_object": str(obj),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            })
+        reads[MANIFEST] = json.dumps({"records": records}).encode()
+        reads[output / ("camera-27235-" + revision + "-install.json")] = json.dumps({
+            "identityAfter": {"version": 27235}, "signerUnchanged": True,
+            "installedSha256": "a" * 64,
+        }).encode()
+        state = {
+            "clock": 0.0, "taps": 0, "closed": False, "forceStops": 0,
+            "forceStopsAfterCapture": 0, "writes": 0, "unknownIo": [],
+        }
+
+        def unexpected(operation):
+            state["unknownIo"].append(operation)
+            raise AssertionError("Unexpected fixture I/O: " + repr(operation))
+
+        def read_bytes(path):
+            if path not in reads:
+                return unexpected(("read_bytes", str(path)))
+            return reads[path]
+
+        def sleep(seconds):
+            state["clock"] += seconds
+
+        def logcat():
+            lines = []
+            prefix = "11-10 09:55:00.001 1234 1234 "
+            if revision == "lifecycle02":
+                lines.append(prefix + "D CaptureController: RAW APV readers: rawMaxImages=3"
+                             + (" previewMaxImages=2" if options.get("wrong_reader")
+                                else " previewMaxImages=3"))
+            if mode == "invalid":
+                count = min(state["taps"], 1) if options.get("no_repeat") else state["taps"]
+                severity = "FATAL " if options.get("fatal_rejection") else "E "
+                exception = ("java.lang.RuntimeException" if options.get("wrong_rejection")
+                             else "java.lang.IllegalArgumentException")
+                lines.extend(
+                    prefix + severity + "CaptureController: " + exception + ": "
+                    + REJECTION for _ in range(count))
+                if options.get("other_apv_error"):
+                    lines.append(prefix + "E RawVideoProcessor: RAW APV encoder could not be opened")
+                if options.get("cancelled_work"):
+                    lines.append(prefix + "D RawVideoProcessor: RAW APV frame cancelled:"
+                                 " sourceTimestamp=1000000000; reason=retirement; not encoded")
+            else:
+                count = 45 if mode == "normal" else 3
+                for index in range(count):
+                    stamp = 1_000_000_000 + index * 33_333_333
+                    if revision == "lifecycle02" and not (
+                            options.get("missing_timing") and index == 0):
+                        lines.append(
+                            prefix + "D RawApvEncoder: RAW APV timing: sourceTimestamp="
+                            + str(stamp) + " uploadAndSetupWallNs=1000"
+                            " colorAndSubmitWallNs=2000 codecDrainWallNs=3000")
+                    line = (
+                        prefix + "D RawVideoProcessor: RAW APV frame: sourceTimestamp="
+                        + str(stamp) + " frames=" + str(index + 1)
+                        + " bytes=" + str((index + 1) * 1000))
+                    if revision == "lifecycle02":
+                        line += " queueWaitWallNs=0 metadataWaitWallNs=2000"
+                    lines.append(line)
+                if options.get("encode_failure"):
+                    lines.append(prefix + "E RawVideoProcessor: RAW APV calibrated frame encode failed")
+                if state["closed"] and not options.get("unknown_writer"):
+                    line = (
+                        prefix + "D RawVideoProcessor: RAW APV retired: frames="
+                        + str(count) + " bytes=" + str(count * 1000)
+                        + " cancelledAtRetirement=0")
+                    if revision == "lifecycle02":
+                        line += (
+                            " notReadyDrops=0 queueFullDrops=0 failedDrops="
+                            + str(options.get("failed_drops", 0)))
+                    lines.append(line + "; audio=FLAC-sidecar")
+            if options.get("exception"):
+                lines.append(prefix + "E OtherComponent: java.lang.RuntimeException: synthetic failure")
+            if options.get("optional_warning"):
+                lines.append(
+                    prefix + "W DocumentFile: Failed query: java.lang.IllegalArgumentException: "
+                    "Failed to determine if primary:DCIM/PhotonCamera/Tuning/DeviceSpecific.txt "
+                    "is child of primary:DCIM: java.io.FileNotFoundException: Missing file for "
+                    "primary:DCIM/PhotonCamera/Tuning/DeviceSpecific.txt at "
+                    "/storage/emulated/0/DCIM/PhotonCamera/Tuning/DeviceSpecific.txt")
+            return "\n".join(lines) + "\n"
+
+        def check_output(command, **kwargs):
+            if command == [sys.executable, str(output / "inspect-camera.py"), PACKAGE, "--signer-only"]:
+                return json.dumps({
+                    "installed_apk_sha256": ("b" if options.get("wrong_apk") else "a") * 64,
+                }).encode()
+            if command == [sys.executable, str(output / "camera-ui.py")]:
+                description = ("Stop recording" if mode == "invalid" and state["taps"]
+                               and options.get("non_idle") else "Record video")
+                nodes = [
+                    {"text": "RAW input, 30 fps"},
+                    {"resource-id": PACKAGE + ":id/shutter_button", "clickable": "true",
+                     "enabled": "true", "bounds": "[100,200][200,300]",
+                     "content-desc": description},
+                ]
+                return ("\n".join(map(repr, nodes)) + "\n").encode()
+            if command[:len(ADB)] != ADB:
+                return unexpected(command)
+            args = command[len(ADB):]
+            if args[:1] == ["exec-out"]:
+                parts = shlex.split(args[1])
+                if parts[:3] != ["run-as", PACKAGE, "cat"] or len(parts) != 4:
+                    return unexpected(command)
+                return preferences[parts[3]]
+            if args[:1] != ["shell"]:
+                return unexpected(command)
+            args = args[1:]
+            if args == ["getprop", "ro.serialno"]:
+                return b"3B164H00N0900000\n"
+            if args == ["dumpsys", "media.camera"]:
+                busy = bool(options.get("busy_cleanup") and state["closed"])
+                return ("Active Camera Clients:\n" + ("[synthetic client]" if busy else "[]")
+                        + "\n== Camera service events log\n").encode()
+            if args == ["dumpsys", "media.audio_policy"]:
+                return b"Inputs (1):\n" if options.get("active_audio") else b"Inputs (0):\n"
+            if args == ["dumpsys", "telephony.registry"]:
+                return b"mCallState=1\n" if options.get("active_call") else b"mCallState=0\n"
+            if args == ["dumpsys", "thermalservice"]:
+                return b"Thermal Status: 0\n"
+            if args == ["cat", "/proc/meminfo"]:
+                return b"MemAvailable: 5242880 kB\n"
+            if args == ["ps", "-A", "-o", "PID,NAME,ARGS"]:
+                value = "PID NAME ARGS\n1 init /system/bin/init\n"
+                if options.get("active_process"):
+                    value += "1234 " + PACKAGE + ":writer " + PACKAGE + ":writer\n"
+                return value.encode()
+            if args == ["find /sdcard/DCIM/Camera /sdcard/DCIM/PhotonCamera"
+                        " -type f -name RAW_APV.mp4"]:
+                if state["taps"] and mode != "invalid" and not options.get("no_output"):
+                    return b"/sdcard/DCIM/PhotonCamera/SYNTHETIC/RAW_APV.mp4\n"
+                return b""
+            if args == ["am", "force-stop", PACKAGE]:
+                state["forceStops"] += 1
+                state["forceStopsAfterCapture"] += bool(state["taps"])
+                return b""
+            if args == ["date '+%m-%d %H:%M:%S.000'"]:
+                return b"11-10 09:55:00.000\n"
+            if args == ["input", "keyevent", "3"]:
+                state["closed"] = True
+                return b""
+            if args in (["input", "keyevent", "224"], ["input", "keyevent", "223"],
+                        ["wm", "dismiss-keyguard"]):
+                return b""
+            if args == ["am", "start", "-W", "-a", "android.intent.action.MAIN",
+                        "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000",
+                        "-n", PACKAGE + "/.ui.SplashActivity"]:
+                return b"Status: ok\n"
+            if args == ["pidof", PACKAGE]:
+                return b"1234\n"
+            if len(args) == 1 and args[0].startswith("logcat -d -v threadtime -T "):
+                return logcat().encode()
+            if args == ["dumpsys", "meminfo", PACKAGE]:
+                return b"Synthetic fixture memory; not a runtime measurement\n"
+            if args == ["input", "tap", "150", "250"]:
+                state["taps"] += 1
+                if mode == "normal" and state["taps"] == 2:
+                    state["closed"] = True
+                return b""
+            return unexpected(command)
+
+        def run(command, **kwargs):
+            if command[:len(ADB) + 2] != ADB + ["shell", "-T"]:
+                return unexpected(command)
+            parts = shlex.split(command[-1])
+            if parts[:4] != ["run-as", PACKAGE, "sh", "-c"] or len(parts) != 5:
+                return unexpected(command)
+            inner = shlex.split(parts[-1])
+            if inner[:2] != ["cat", ">"] or len(inner) != 3:
+                return unexpected(command)
+            preferences[inner[2]] = kwargs["input"]
+            state["writes"] += 1
+            if options.get("write_failure") and state["writes"] == 1:
+                raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 0)
+
+        namespace = {"__name__": "__main__", "__file__": str(virtual_source)}
+        failure = None
+        with contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(sys, "argv", [str(SOURCE), mode, "entry01", revision]), \
+                mock.patch.object(pathlib.Path, "read_bytes", read_bytes), \
+                mock.patch("subprocess.check_output", check_output), \
+                mock.patch("subprocess.run", run), \
+                mock.patch("subprocess.Popen", side_effect=lambda *a, **k:
+                           unexpected(("Popen", repr(a)))), \
+                mock.patch("time.monotonic", lambda: state["clock"]), \
+                mock.patch("time.sleep", sleep):
+            try:
+                exec(compile(source, str(SOURCE), "exec"), namespace)
+            except Exception as error:
+                failure = {"type": type(error).__name__, "message": str(error)}
+        report_path = output / "camera-27235-apv-entry01.json"
+        record = json.loads(report_path.read_text()) if report_path.exists() else {}
+        invariants = {
+            "noUnmodelledIo": not state["unknownIo"],
+            "durableFixtureReportMatchesFinalRecord": (
+                bool(record) and record == json.loads(json.dumps(namespace["record"]))),
+            "exactMaintainedSourceIdentity": record.get("exerciseSourceSha256")
+                == hashlib.sha256(source).hexdigest(),
+            "expectedExit": (failure is None) == should_succeed,
+        }
+        ambiguous_invalid = mode == "invalid" and any(options.get(key) for key in (
+            "exception", "other_apv_error", "fatal_rejection", "wrong_rejection",
+            "cancelled_work", "no_repeat"))
+        if options.get("unknown_writer") or options.get("busy_cleanup") or ambiguous_invalid:
+            invariants["ambiguousWriterNotForceStopped"] = state["forceStopsAfterCapture"] == 0
+            invariants["ambiguousWriterNotOverwritten"] = state["writes"] == 1
+            invariants["cleanupFailureSurfaced"] = bool(record.get("retirementOrRestorationFailure"))
+        elif state["writes"]:
+            invariants["allSyntheticPreferencesRestored"] = preferences == initial
+        if name.startswith("admission-"):
+            invariants["admissionDeniedBeforeModification"] = (
+                state["forceStops"] == state["writes"] == state["taps"] == 0)
+        return {
+            "case": name, "passed": all(invariants.values()), "invariants": invariants,
+            "observedFailure": failure,
+            "applicationFlowPassed": record.get("applicationFlowPassed"),
+            "expectedInvalidStartRejected": record.get("expectedInvalidStartRejected"),
+            "explicitApvErrorCount": len(record.get("explicitApvErrors", [])),
+        }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--report", required=True)
+    args = parser.parse_args()
+    name = pathlib.Path(args.report)
+    assert name.name == args.report and name.suffix == ".json"
+    source = SOURCE.read_bytes()
+    cases = [exercise(case, source) for case in CASES]
+    report = {
+        "scope": "Complete maintained observer entry point with fail-closed synthetic device I/O only",
+        "harnessSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+        "sourceSha256": hashlib.sha256(source).hexdigest(),
+        "caseCount": len(cases), "passed": all(case["passed"] for case in cases),
+        "realDeviceContacted": False, "canonicalApplicationExecuted": False,
+        "lifecycle02RuntimeQualified": False, "cases": cases,
+    }
+    with (ROOT / name).open("x") as stream:
+        json.dump(report, stream, indent=2)
+        stream.write("\n")
+    print(json.dumps({
+        "report": args.report, "sourceSha256": report["sourceSha256"],
+        "passed": report["passed"], "caseCount": len(cases),
+        "failedCases": [case["case"] for case in cases if not case["passed"]],
+    }, indent=2))
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

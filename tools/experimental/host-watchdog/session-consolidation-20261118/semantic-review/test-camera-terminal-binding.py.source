@@ -1,0 +1,1527 @@
+import ast
+import json
+import pathlib
+import types
+import sys
+from camera_observation_freezer import correct_observation_freezer, correct_terminal_freeze_failure
+from camera_gate_readiness import correct_gate_readiness, correct_normal_service_format
+
+artifact = json.loads((pathlib.Path(__file__).parent / "native-build-controller-19.json").read_text())
+tree = ast.parse(artifact["entrypointSource"])
+nodes = [node for node in tree.body[0].body
+         if isinstance(node, (ast.FunctionDef, ast.ClassDef))
+         and node.name in {"TerminalBeforeRead", "terminal_boundary_decision",
+                           "before_process_read", "bound_process_view"}]
+
+
+class Path:
+    def __init__(self, value):
+        self.value = str(value)
+
+    def __truediv__(self, value):
+        return Path(self.value + "/" + str(value))
+
+    def __str__(self):
+        return self.value
+
+    def read_text(self):
+        events.append(("read", self.value))
+        if self.value == "/proc/self/fdinfo/50":
+            return "Pid:\t" + str(bound_pid) + "\n"
+        if self.value == "/proc/self/fd/51/stat":
+            return "123 (clang) R " + "0 " * 18 + "5"
+        if self.value == "/proc/123/stat":
+            if numeric_start is None:
+                raise FileNotFoundError(self.value)
+            return "123 (clang) Z " + "0 " * 18 + numeric_start
+        raise AssertionError(self.value)
+
+
+class Poll:
+    def register(self, *args):
+        events.append(("register", args))
+
+    def poll(self, timeout):
+        events.append(("poll", terminal))
+        return [(50, 1)] if terminal else []
+
+
+class OS:
+    O_RDONLY = 0
+    O_DIRECTORY = 1
+    O_CLOEXEC = 2
+
+    def pidfd_open(self, pid, flags):
+        events.append(("pidfd", pid))
+        return 50
+
+    def open(self, path, flags):
+        events.append(("directory", path))
+        return 51
+
+    def close(self, fd):
+        events.append(("close", fd))
+
+
+passed = []
+cases = ["bound-live", "known-terminal-before-read", "unknown-terminal-denied",
+         "reuse-denied", "binding-dead-denied", "binding-wrong-pid-denied",
+         "descriptor-cap-denied"]
+for case in cases:
+    events = []
+    terminal = False
+    bound_pid = 123
+    numeric_start = "5"
+    namespace = {"pathlib": types.SimpleNamespace(Path=Path),
+                 "select": types.SimpleNamespace(poll=Poll, POLLIN=1),
+                 "os": OS(), "owned_observation_handles": {},
+                 "pid_starttimes": {}, "r": {}}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]),
+                 "<actual-controller19-binding>", "exec"), namespace)
+    if case == "binding-dead-denied":
+        terminal = True
+    if case == "binding-wrong-pid-denied":
+        bound_pid = 999
+    if case == "descriptor-cap-denied":
+        namespace["owned_observation_handles"] = {i: {} for i in range(200, 328)}
+    denied = terminal_event = False
+    try:
+        path, handle = namespace["bound_process_view"](123)
+        assert case not in {"binding-dead-denied", "binding-wrong-pid-denied",
+                            "descriptor-cap-denied"}
+        assert events[0] == ("pidfd", 123) and events[1] == ("directory", "/proc/123")
+        assert ("read", "/proc/123/stat") not in events
+        if case != "bound-live":
+            terminal = True
+            if case != "unknown-terminal-denied":
+                namespace["pid_starttimes"][123] = "5"
+            if case == "reuse-denied":
+                numeric_start = "6"
+            namespace["before_process_read"](123, handle, "nested-status")
+    except namespace["TerminalBeforeRead"]:
+        terminal_event = True
+    except ValueError:
+        denied = True
+    assert terminal_event == (case == "known-terminal-before-read"), case
+    assert denied == (case in {"unknown-terminal-denied", "reuse-denied",
+                              "binding-dead-denied", "binding-wrong-pid-denied",
+                              "descriptor-cap-denied"}), case
+    if terminal_event:
+        assert not namespace["owned_observation_handles"]
+        assert events[-2:] == [("close", 51), ("close", 50)]
+    passed.append(case)
+print(json.dumps({"actualAssembledBindingCases": passed,
+                  "terminalDecisionCases": len(artifact["terminalBeforeReadCases"]),
+                  "realProcessActions": 0}))
+
+import copy
+import hashlib
+import inspect
+import io
+import os
+import signal
+import stat
+import subprocess
+
+out = pathlib.Path(__file__).parent
+revision = sys.argv[1] if len(sys.argv) in {2, 3} else "27"
+assert revision.isdigit()
+paths = [out / (prefix + revision + ".json")
+         for prefix in ("native-build-controller-", "apv-helper-controller-")]
+paths = [path for path in paths if path.is_file()]
+assert len(paths) == 1
+candidate = json.loads(paths[0].read_text())
+is_junit = "classpathDirectories" in candidate["frozenInputs"]["configuration"].get("helperStage", {})
+is_native = paths[0].name.startswith("native-build-controller-")
+is_configure_only = candidate.get("configureOnlyVersionRefresh") is True
+is_native_build = candidate.get("nativeBuildVersionRefresh") is True
+is_native_package = candidate.get("nativePackageVersionRefresh") is True
+is_native_java = candidate.get("nativeJavaRefresh") is True
+is_modern_delivery = is_native_build or is_native_package or is_native_java
+is_apk_inspection = candidate.get("canonicalApkInspection") is True
+is_encoded_decode = candidate["frozenInputs"]["configuration"].get("helperStage", {}).get("encodedFullDecode") is True
+is_java_compile = is_native and int(revision) >= 41 and not is_native_build
+is_packaging = is_native and ":app:packageDebug" in candidate["frozenInputs"]["command"]
+is_strip_alias = is_packaging and int(revision) >= 44
+assert is_native or is_junit or is_apk_inspection or is_encoded_decode or revision in {"27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "45", "78", "82", "86", "89", "90", "91", "92", "93", "97", "98", "99", "100", "101", "102"}
+stem = candidate["durablePaths"]["receipt"].removesuffix(".json")
+prefix = "native-build-" if is_native else "apv-helper-compile-"
+assert stem.startswith(prefix) and stem.removeprefix(prefix).isdigit()
+stage = stem.removeprefix(prefix)
+assert candidate["exactInvocationArgv"][:3] == [
+    "/usr/bin/python3", "-c", candidate["exactInvocationSource"]]
+assert candidate["durablePaths"] == {
+    "pending": stem + ".pending.json",
+    "receipt": stem + ".json",
+    "completion": stem + ".completion.json",
+    "log": stem + ".log"}
+old = json.loads((out / ("native-build-controller-19.json" if is_native else "apv-helper-controller-23.json")).read_text())
+def function_asts(value):
+    return {node.name: ast.dump(node, include_attributes=False)
+            for node in ast.parse(value["entrypointSource"]).body[0].body
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+expected_asts = function_asts(old)
+if revision in {"29", "31"}:
+    amended = copy.deepcopy(old)
+    assert amended["entrypointSource"].count("path.stat().st_size > 256 * 1024") == 1
+    amended["entrypointSource"] = amended["entrypointSource"].replace(
+        "path.stat().st_size > 256 * 1024", "path.stat().st_size > 4 * 1024 * 1024", 1)
+    expected_asts = function_asts(amended)
+if is_native or is_junit or is_apk_inspection or is_encoded_decode or revision in {"32", "33", "34", "35", "36", "45", "78", "82", "86", "89", "90", "91", "92", "93", "97", "98", "99", "100", "101", "102"}:
+    amended = copy.deepcopy(old)
+    if is_native:
+        amended["entrypointSource"] = correct_gate_readiness(amended["entrypointSource"])
+        amended["entrypointSource"] = amended["entrypointSource"].replace(
+            '"noProjectObjects"', '"exactProjectOutputs"', 1)
+    amended["entrypointSource"] = correct_observation_freezer(amended["entrypointSource"])
+    expected_asts = function_asts(amended)
+if "normalServiceFormats" in candidate:
+    amended = copy.deepcopy(old)
+    amended["entrypointSource"] = correct_normal_service_format(amended["entrypointSource"])
+    expected_asts["exact_normal_service"] = function_asts(amended)["exact_normal_service"]
+if candidate.get("terminalFreezeFailureProof"):
+    amended = copy.deepcopy(old)
+    if is_native:
+        amended["entrypointSource"] = amended["entrypointSource"].replace(
+            '"noProjectObjects"', '"exactProjectOutputs"', 1)
+    amended["entrypointSource"] = correct_observation_freezer(amended["entrypointSource"])
+    amended["entrypointSource"] = correct_terminal_freeze_failure(amended["entrypointSource"])
+    expected_asts["begin_frozen_observation"] = function_asts(amended)["begin_frozen_observation"]
+if candidate.get("terminalGateRetirementProof"):
+    from camera_observation_freezer import correct_terminal_gate_retirement
+    amended["entrypointSource"] = correct_terminal_gate_retirement(amended["entrypointSource"])
+    corrected = function_asts(amended)
+    for name in ("state", "terminal_owned_transition", "terminal_owned_remaining",
+                 "require_terminal_owned_unit", "wait_for_terminal_owned_retirement",
+                 "positively_retired_owned_payload", "begin_frozen_observation",
+                 "finish_frozen_observation"):
+        expected_asts[name] = corrected[name]
+if (candidate["frozenInputs"]["configuration"].get("helperStage", {}).get("hostDecoderBuild")
+        or candidate["frozenInputs"]["configuration"].get("helperStage", {}).get("encodedFullDecode")
+        or candidate["frozenInputs"]["configuration"].get("helperStage", {}).get("encodedPartitionDecode")):
+    amended = copy.deepcopy(old)
+    amended["entrypointSource"] = amended["entrypointSource"].replace(
+        "path.stat().st_size > 256 * 1024", "path.stat().st_size > 4 * 1024 * 1024", 1)
+    expected_asts["project_elf_outputs"] = function_asts(amended)["project_elf_outputs"]
+candidate_asts = function_asts(candidate)
+if is_junit:
+    assert candidate_asts.pop("test_classpath_unchanged")
+    assert candidate_asts.pop("project_elf_outputs") != expected_asts.pop("project_elf_outputs")
+if is_java_compile or is_native_build:
+    for changed in (("dispatch_owned_process",) if is_native_build
+                    else ("dispatch_owned_process", "project_elf_outputs")):
+        assert candidate_asts.pop(changed) != expected_asts.pop(changed)
+if is_configure_only or is_modern_delivery:
+    assert candidate_asts.pop("inspect_both_abi_metadata") != expected_asts.pop("inspect_both_abi_metadata")
+if "javaForkImagePolicy" in candidate:
+    assert candidate_asts.pop("validate_exact_java_fork_image")
+if "cmakeHostQueryPolicy" in candidate:
+    assert candidate_asts.pop("validate_exact_cmake_host_query")
+if "cmakeGenerationPhasePolicy" in candidate:
+    assert candidate_asts.pop("bind_probe_configuration")
+    for changed in ("produce_probe", "bind_canonical_cmake_cwd"):
+        assert candidate_asts.pop(changed) != expected_asts.pop(changed)
+if "staticCxxProbeLinkPolicy" in candidate:
+    assert candidate_asts.pop("configure_native_action") != expected_asts.pop("configure_native_action")
+assert candidate_asts == expected_asts
+if is_configure_only:
+    prior = json.loads((out / "native-build-controller-105.json").read_text())
+    amended = copy.deepcopy(prior)
+    marker = "    def project_elf_outputs():\n"
+    amended["entrypointSource"] = amended["entrypointSource"].replace(marker, marker + (
+        '        for name, digest in config["project"]["configureOnlyOutputSha256"].items():\n'
+        '            if sha(pathlib.Path(name)) != digest:\n'
+        '                raise ValueError("configure-mutated-project-output:" + name)\n'), 1)
+    marker = '            rules = take_metadata(relative + "/CMakeFiles/rules.ninja")\n'
+    amended["entrypointSource"] = amended["entrypointSource"].replace(marker, marker + (
+        '            import shlex\n'
+        '            version_definitions = [token for line in ninja.splitlines()\n'
+        '                if line.lstrip().startswith("DEFINES = ")\n'
+        '                for token in shlex.split(line.split("=", 1)[1])\n'
+        '                if token.startswith("-DVERSION_BUILD=")]\n'
+        '            expected_version = \'-DVERSION_BUILD="\' + str(config["nativeVersionBuild"]) + \'"\'\n'
+        '            if not version_definitions or set(version_definitions) != {expected_version}:\n'
+        '                raise ValueError("native-version-definitions-unproved:" + abi)\n'), 1)
+    if "exactResourceDirRouting" in candidate:
+        marker = '        elif "project" in config and (exe in set(config["native"]["aliases"].values())'
+        amended["entrypointSource"] = amended["entrypointSource"].replace(marker, (
+            '        elif (argv == [config["native"]["bin"] + "/clang++", "-print-resource-dir"]\n'
+            '              and exe == config["native"]["aliases"][argv[0]]\n'
+            '              and cwd == config["root"] + "/app"):\n'
+            '            check_wrapper_environment(p, config, probe=True)\n'
+            '            result = classify_owned_native(p, read, config["native"])\n'
+            + marker), 1)
+    if "javaForkImagePolicy" in candidate:
+        author = ast.parse((out / "advance-camera-controller.py").read_text())
+        constants = [node for node in author.body if isinstance(node, ast.Assign)
+                     and any(isinstance(target, ast.Name) and target.id == "JAVA_FORK_ROLE_SOURCE"
+                             for target in node.targets)]
+        assert len(constants) == 1
+        role_source = ast.literal_eval(constants[0].value)
+        amended["entrypointSource"] = amended["entrypointSource"].replace(
+            "    def dispatch_owned_process(", role_source + "    def dispatch_owned_process(", 1)
+        marker = '        if exe == config["java_exe"]:\n            if argv == config["java_wrapper_argv"]'
+        amended["entrypointSource"] = amended["entrypointSource"].replace(marker, (
+            '        if exe == config["java_exe"]:\n'
+            '            if config.get("javaForkImageRole") is True and p["comm"] == "Exec process":\n'
+            '                validate_exact_java_fork_image(p, read_process, config, seen)\n'
+            '                result = "allow:exact-java-fork-image"\n'
+            '            elif argv == config["java_wrapper_argv"]'), 1)
+        marker = '        elif observation_key(reread) != observation_key(p):\n'
+        amended["entrypointSource"] = amended["entrypointSource"].replace(marker, (
+            '        elif result == "allow:exact-java-fork-image":\n'
+            '            validate_exact_java_fork_image(reread, read_process, config, seen)\n'
+            '            if observation_key(reread) != observation_key(p) or reread["comm"] != p["comm"]:\n'
+            '                raise ValueError("java-fork-image-identity-raced")\n'
+            + marker), 1)
+        marker = "    def project_elf_outputs():\n"
+        amended["entrypointSource"] = amended["entrypointSource"].replace(marker, marker + (
+            '        for name in config["project"]["configureOnlyAbsentOutputs"]:\n'
+            '            path = pathlib.Path(name)\n'
+            '            if path.exists() or path.is_symlink():\n'
+            '                raise ValueError("configure-recreated-absent-project-output:" + name)\n'), 1)
+        marker = '        for name, digest in config["project"]["configureOnlyOutputSha256"].items():\n'
+        amended["entrypointSource"] = amended["entrypointSource"].replace(
+            marker, '        absent_optional = set()\n' + marker + (
+                '            if name in config["project"]["configureOnlyRemovableObjects"]:\n'
+                '                path = pathlib.Path(name)\n'
+                '                if path.is_symlink():\n'
+                '                    raise ValueError("configure-optional-object-symlink:" + name)\n'
+                '                if not path.exists():\n'
+                '                    absent_optional.add(name)\n'
+                '                    continue\n'), 1)
+        marker = '        for name, record in config["project"]["outputs"].items():\n            path = pathlib.Path(name)\n'
+        amended["entrypointSource"] = amended["entrypointSource"].replace(marker, marker + (
+            '            if name in absent_optional:\n'
+            '                if path.exists() or path.is_symlink():\n'
+            '                    raise ValueError("configure-optional-object-state-raced:" + name)\n'
+            '                continue\n'), 1)
+    if "configureOnlyProbeRouting" in candidate:
+        marker = '        elif "project" in config and (exe in set(config["native"]["aliases"].values())'
+        amended["entrypointSource"] = amended["entrypointSource"].replace(marker, (
+            '        elif not config.get("configureOnlyProbeRouting", False) and "project" in config and (exe in set(config["native"]["aliases"].values())'), 1)
+        marker = '        elif exe in set(config["native"]["aliases"].values()):\n'
+        amended["entrypointSource"] = amended["entrypointSource"].replace(marker, marker + (
+            '            if config.get("configureOnlyProbeRouting", False) and argv[1:] == ["-print-resource-dir"]:\n'
+            '                raise ValueError("unapproved-exact-configure-resource-query")\n'), 1)
+    if "cmakeHostQueryPolicy" in candidate:
+        author = ast.parse((out / "advance-camera-controller.py").read_text())
+        constants = [node for node in author.body if isinstance(node, ast.Assign)
+                 and any(isinstance(target, ast.Name) and target.id == "CMAKE_HOST_QUERY_SOURCE"
+                         for target in node.targets)]
+        assert len(constants) == 1
+        role_source = ast.literal_eval(constants[0].value)
+        amended["entrypointSource"] = amended["entrypointSource"].replace(
+            "    def dispatch_owned_process(", role_source + "    def dispatch_owned_process(", 1)
+        marker = '        elif exe == config["androidCompile"]["aapt2"]:\n'
+        amended["entrypointSource"] = amended["entrypointSource"].replace(marker, (
+            '        elif "cmakeHostQuery" in config and (\n'
+            '                (exe == config["shell_exe"] and argv in config["cmakeHostQuery"]["shellForms"])\n'
+            '                or (exe == config["cmakeHostQuery"]["uname"] and argv and argv[0] == exe)):\n'
+            '            validate_exact_cmake_host_query(p, read_process, read, config, seen)\n'
+            '            result = "allow:exact-cmake-host-query"\n' + marker), 1)
+        marker = '        elif observation_key(reread) != observation_key(p):\n'
+        amended["entrypointSource"] = amended["entrypointSource"].replace(marker, (
+            '        elif result == "allow:exact-cmake-host-query":\n'
+            '            validate_exact_cmake_host_query(reread, read_process, read, config, seen)\n'
+            '            if observation_key(reread) != observation_key(p) or reread["comm"] != p["comm"]:\n'
+            '                raise ValueError("cmake-host-query-identity-raced")\n' + marker), 1)
+    if "cmakeGenerationPhasePolicy" in candidate:
+        author = ast.parse((out / "advance-camera-controller.py").read_text())
+        corrector = [node for node in author.body
+                     if isinstance(node, ast.FunctionDef) and node.name == "correct_probe_generation_context"]
+        assert len(corrector) == 1
+        correction_namespace = {}
+        exec(compile(ast.Module(body=corrector, type_ignores=[]),
+                     "<maintained-generation-context-correction>", "exec"), correction_namespace)
+        amended["entrypointSource"] = correction_namespace["correct_probe_generation_context"](
+            amended["entrypointSource"])
+    if "staticCxxProbeLinkPolicy" in candidate:
+        corrector = [node for node in author.body
+                     if isinstance(node, ast.FunctionDef) and node.name == "correct_probe_static_cxx_link"]
+        assert len(corrector) == 1
+        exec(compile(ast.Module(body=corrector, type_ignores=[]),
+                     "<maintained-static-cxx-correction>", "exec"), correction_namespace)
+        amended["entrypointSource"] = correction_namespace["correct_probe_static_cxx_link"](
+            amended["entrypointSource"])
+    assert function_asts(candidate) == function_asts(amended)
+    assert candidate["frozenInputs"]["configuration"]["project"]["commands"] == []
+    assert candidate["frozenInputs"]["configuration"]["project"]["driverQueries"] == []
+if is_modern_delivery:
+    prior = json.loads((out / ("native-build-controller-145.json" if is_native_java else
+                              "native-build-controller-139.json" if is_native_build
+                              else "native-build-controller-144.json")).read_text())
+    if candidate.get("terminalFreezeFailureProof"):
+        prior["entrypointSource"] = correct_terminal_freeze_failure(prior["entrypointSource"])
+    if candidate.get("terminalGateRetirementProof"):
+        prior["entrypointSource"] = correct_terminal_gate_retirement(prior["entrypointSource"])
+    actual, expected = function_asts(candidate), function_asts(prior)
+    actual.pop("project_elf_outputs")
+    expected.pop("project_elf_outputs")
+    assert actual == expected
+    prior = json.loads((out / ("native-build-controller-105.json" if is_native_java else
+                              "native-build-controller-19.json" if is_native_build
+                              else "native-build-controller-76.json")).read_text())
+    assert function_asts(candidate)["project_elf_outputs"] == function_asts(prior)["project_elf_outputs"]
+if "javaCompileOutputClaims" in candidate and not is_configure_only and not is_native_build:
+    prior = json.loads((out / "native-build-controller-104.json").read_text())
+    amended = copy.deepcopy(prior)
+    marker = '        package = config["androidPackage"]\n'
+    assert amended["entrypointSource"].count(marker) == 1
+    amended["entrypointSource"] = amended["entrypointSource"].replace(marker, (
+        '        if ":app:packageDebug" not in plan["expectedTaskWhitelist"]:\n'
+        '            return True\n' + marker), 1)
+    assert function_asts(candidate) == function_asts(amended)
+namespace = {}
+preparation = candidate["fakePreparationSource"]
+preparation = preparation.replace(
+    'artifact["finalizationFakeIoBaseSource"]+"\n"+artifact["finalizationFakeIoSource"]',
+    'artifact["finalizationFakeIoBaseSource"]+"\\n"+artifact["finalizationFakeIoSource"]')
+ns = dict(json=json, pathlib=pathlib, types=types, io=io, hashlib=hashlib,
+          copy=copy, os=os, signal=signal, subprocess=subprocess, stat=stat,
+          inspect=inspect)
+fake_artifact = copy.deepcopy(candidate)
+for key in ["finalizationFakeIoBaseSource", "finalizationFakeIoSource"]:
+    fake_artifact[key] = fake_artifact[key].replace(
+        "photon-configure-only-ca36eff3-10.service",
+        ("photon-native-build-ca36eff3-" if is_native else "photon-apv-compile-ca36eff3-") + stage + ".service").replace(
+        "native-configure-only-10", stem).replace(
+        "only-10", "compile-" + stage)
+exec(compile(preparation, "<existing-fake-preparation>", "exec"), ns)
+fake_namespace = ns["prepare_fake_namespace"](fake_artifact, out)
+if is_configure_only:
+    native = candidate["frozenInputs"]["configuration"]["native"]
+    for name, digest in native["trusted_source_sha256"].items():
+        if name.startswith(native["modules"] + "/"):
+            data = pathlib.Path(name).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == digest, name
+            fake_namespace["fixture"][name] = data
+if is_native:
+    for name, digest in candidate["frozenInputs"]["configuration"]["project"]["proofs"].items():
+        data = pathlib.Path(name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == digest, name
+        fake_namespace["fixture"][name] = data
+if is_packaging:
+    import zipfile
+    for form in candidate["frozenInputs"]["configuration"]["androidPackage"]["stripForms"]:
+        proof = form["inputProof"]
+        if "sourcePath" in proof:
+            data = pathlib.Path(proof["sourcePath"]).read_bytes()
+        else:
+            with zipfile.ZipFile(proof["archive"]) as archive:
+                data = archive.read(proof["entry"])
+        assert hashlib.sha256(data).hexdigest() == proof["sha256"]
+        fake_namespace["fixture"][form["input"]] = data
+opaque_sizes = {}
+for name, data in list(fake_namespace["fixture"].items()):
+    if (is_configure_only or is_native_java) and name in candidate["frozenInputs"]["configuration"]["project"]["outputs"]:
+        continue
+    if len(data) > 1024 * 1024 and pathlib.Path(name).suffix in {".jar", ".o", ".bin", ".apk"}:
+        token = ("opaque-verified-fake-input:" + name).encode()
+        opaque_sizes[name] = len(data)
+        fake_namespace["hash_overrides"][token] = hashlib.sha256(data).hexdigest()
+        fake_namespace["fixture"][name] = token
+entrypoint = {}
+exec(compile(candidate["entrypointSource"], "<complete-corrected-helper-entrypoint>", "exec"), entrypoint)
+
+
+def helper_runtime(mode):
+    runtime = fake_namespace["FinalizationFake"]("normal")
+    runtime.gate_reads = 0
+    runtime.environment_reads = 0
+    runtime.pending_environment_reads = 0
+    runtime.fd_pids = {}
+    runtime.seen_pidfds = 0
+    runtime.probed_pending = False
+    runtime.frozen = False
+    runtime.freeze_commands = 0
+    runtime.thaw_commands = 0
+    runtime.running_environment_reads = 0
+    runtime.frozen_procs_reads = 0
+    runtime.frozen_threads_reads = 0
+    runtime.payload_retired = False
+    runtime.binding_pending = False
+    runtime.binding_poll_calls = 0
+    runtime.binding_state_reads = 0
+    runtime.binding_state_timeouts = []
+    runtime.failed_environment_reads = 0
+    runtime.resource_dir_cmdline_reads = 0
+    runtime.fork_parent_cmdline_reads = 0
+    runtime.fork_parent_environment_reads = 0
+    runtime.fork_child_cmdline_reads = 0
+    runtime.fork_child_stat_reads = 0
+    runtime.native_source_reads = 0
+    runtime.host_query_cmdline_reads = 0
+    runtime.host_parent_environment_reads = 0
+    runtime.cmake_cwd_reads = 0
+    runtime.cmake_observed_cwds = set()
+    config = candidate["frozenInputs"]["configuration"]
+    original_processes = runtime.processes
+    original_read = runtime.read
+    original_stat = runtime.stat
+    original_exists = runtime.exists
+    original_check = runtime.capabilities["subprocess"].check_output
+    original_open = runtime.capabilities["os"].open
+    original_run = runtime.capabilities["subprocess"].run
+    original_popen = runtime.capabilities["subprocess"].Popen
+    runtime.capabilities["subprocess"].PIPE = subprocess.PIPE
+    class StreamingHash:
+        def __init__(self, data=b""):
+            self.buffer = io.BytesIO()
+            self.hasher = hashlib.sha256()
+            self.update(data)
+        def update(self, data):
+            self.buffer.write(data)
+            self.hasher.update(data)
+        def hexdigest(self):
+            return runtime.hashes.get(self.buffer.getvalue(), self.hasher.hexdigest())
+    runtime.capabilities["hashlib"] = types.SimpleNamespace(sha256=StreamingHash)
+    runtime.links["/bin"] = "/usr/bin"
+    if "/bin/sh" in runtime.links:
+        runtime.links["/usr/bin/sh"] = runtime.links["/bin/sh"]
+    def resolve(path, strict=False):
+        pending = list(pathlib.PurePosixPath(str(path)).parts[1:])
+        resolved = []
+        followed = 0
+        while pending:
+            component = pending.pop(0)
+            if component == "..":
+                resolved = resolved[:-1]
+                continue
+            name = "/" + "/".join(resolved + [component])
+            if name in runtime.links:
+                followed += 1
+                if followed > 40:
+                    raise ValueError("fake-symlink-cycle")
+                target = pathlib.PurePosixPath(runtime.links[name])
+                if target.is_absolute():
+                    resolved = []
+                    pending = list(target.parts[1:]) + pending
+                else:
+                    pending = list(target.parts) + pending
+            else:
+                resolved.append(component)
+        return runtime.Path("/" + "/".join(resolved))
+    runtime.Path.resolve = resolve
+    if "/bin/sh" in runtime.links:
+        assert str(runtime.Path("/bin/sh").resolve()) == "/usr/bin/bash"
+        assert runtime.links["/bin/sh"] == "bash"
+    runtime.links["/fake-cycle"] = "/fake-cycle"
+    try:
+        runtime.Path("/fake-cycle").resolve()
+    except ValueError as error:
+        assert str(error) == "fake-symlink-cycle"
+    else:
+        raise AssertionError("Fake symlink cycle accepted")
+    del runtime.links["/fake-cycle"]
+    native_form = None
+    native_files = {}
+    generation = mode.startswith("frozen-cmake-generation-")
+    missing_generated = []
+    runtime.native_files_applied = False
+    if mode.startswith("frozen-native-") or generation:
+        native = config["native"]
+        abi = "armeabi-v7a" if "-arm32" in mode else "arm64-v8a"
+        lang = "CXX" if "-CXX" in mode else "C"
+        base = native["abi_roots"][abi]
+        driver = native["bin"] + ("/clang++" if lang == "CXX" else "/clang")
+        filename = "CMakeCXXCompilerId.cpp" if lang == "CXX" else "CMakeCCompilerId.c"
+        if mode.startswith("frozen-native-id-"):
+            cwd = base + "/CMakeFiles/3.22.1-g37088a8/CompilerId" + lang
+            src = cwd + "/" + filename
+            data = ("fake canonical compiler ID " + lang).encode()
+            native_files[src] = data
+            runtime.hashes[data] = native["compiler_id_sha256"][lang]
+            args = [driver, "-g", "-DANDROID", "-fdata-sections", "-ffunction-sections",
+                    "-funwind-tables", "-fstack-protector-strong", "-no-canonical-prefixes",
+                    "-D_FORTIFY_SOURCE=2", "-Wformat", "-Werror=format-security", "-c",
+                    "--target=" + native["platforms"][abi]["target"], filename]
+        else:
+            cwd = base + "/CMakeFiles/CMakeTmp"
+            target = "cmTC_abcde"
+            filename = "CMakeCXXCompilerABI.cpp" if lang == "CXX" else "CMakeCCompilerABI.c"
+            src = native["modules"] + "/" + filename
+            if mode.startswith("frozen-native-working-") or generation and "-working-" in mode:
+                filename = "testCXXCompiler.cxx" if lang == "CXX" else "testCCompiler.c"
+                src = cwd + "/" + filename
+            identity = ("generated:" + filename if mode.startswith("frozen-native-working-") or generation and "-working-" in mode
+                        else src)
+            data = ("fake canonical probe source " + identity).encode()
+            native_files[src] = data
+            runtime.hashes[data] = native["trusted_source_sha256"][identity]
+            for key, suffix in (("cmake", "/CMakeLists.txt"), ("ninja", "/build.ninja"),
+                                ("rules", "/CMakeFiles/rules.ninja")):
+                text = native["templates"][key].replace(native["template_cwd"], cwd)
+                text = text.replace(native["template_target"], target)
+                text = text.replace(native["modules"] + "/CMakeCCompilerABI.c", src)
+                text = text.replace("CMakeCCompilerABI.c", filename)
+                if lang == "CXX":
+                    for old, new in (("CMAKE_TRY_COMPILE C)", "CMAKE_TRY_COMPILE CXX)"),
+                                     ("CMAKE_C_FLAGS", "CMAKE_CXX_FLAGS"),
+                                     ("C_COMPILER__", "CXX_COMPILER__"),
+                                     ("C_EXECUTABLE_LINKER__", "CXX_EXECUTABLE_LINKER__"),
+                                     ("compiling C files", "compiling CXX files"),
+                                     ("linking C executable", "linking CXX executable"),
+                                     ("Building C object", "Building CXX object"),
+                                     ("Linking C executable", "Linking CXX executable"),
+                                     (native["bin"] + "/clang ", native["bin"] + "/clang++ ")):
+                        text = text.replace(old, new)
+                text = text.replace("aarch64-none-linux-android26", native["platforms"][abi]["target"])
+                native_files[cwd + suffix] = text.encode()
+            if generation:
+                missing_generated = [cwd + "/build.ninja", cwd + "/CMakeFiles/rules.ninja"]
+                if mode.endswith("-missing-rules"):
+                    missing_generated = [cwd + "/CMakeFiles/rules.ninja"]
+                for name in missing_generated:
+                    native_files.pop(name, None)
+                if mode.endswith("-instruction"):
+                    native_files[cwd + "/CMakeLists.txt"] += b"\nexecute_process(COMMAND /foreign)\n"
+                if mode.endswith("-unsafe-flags"):
+                    native_files[cwd + "/CMakeLists.txt"] = native_files[cwd + "/CMakeLists.txt"].replace(
+                        b'set(CMAKE_C_FLAGS "', b'set(CMAKE_C_FLAGS "-fplugin=/foreign ')
+                if mode.endswith("-foreign-source"):
+                    native_files[cwd + "/CMakeLists.txt"] = native_files[cwd + "/CMakeLists.txt"].replace(
+                        src.encode(), (config["root"] + "/app/src/main/cpp/native-engine.cpp").encode())
+            obj = cwd + "/CMakeFiles/" + target + ".dir/" + filename + ".o"
+            args = [driver, "--target=" + native["platforms"][abi]["target"], "-c", src, "-o", obj]
+            if mode.startswith("frozen-native-link-"):
+                args = [driver, "--target=" + native["platforms"][abi]["target"], obj, "-o", cwd + "/" + target]
+        native_form = {"exe": native["aliases"][driver], "argv": args, "cwd": cwd,
+                       "comm": "clang++" if lang == "CXX" else "clang"}
+        runtime.native_probe_source = src
+        if mode.endswith("-source-drift"):
+            native_files[src] = b"foreign source"
+        if not generation and mode.endswith("-foreign-source"):
+            args[args.index("-c") + 1] = config["root"] + "/app/src/main/cpp/native-engine.cpp"
+        if mode.endswith("-foreign-output"):
+            args[args.index("-o") + 1] = cwd + "/project.o"
+        if mode.endswith("-foreign-object"):
+            args[2] = config["project"]["configureOnlyRemovableObjects"][0]
+        if mode.endswith("-rule-drift"):
+            native_files[cwd + "/CMakeFiles/rules.ninja"] += b"\nforeign rule\n"
+        if mode.startswith("frozen-native-ninja-"):
+            ninja = pathlib.PurePath(config["cmake_commands"][0][0]).parent / "ninja"
+            native_form.update(exe=str(ninja), argv=[str(ninja), target], comm="ninja")
+        if mode.startswith("frozen-native-shell-"):
+            import shlex
+            link = [driver, "--target=" + native["platforms"][abi]["target"], obj, "-o", cwd + "/" + target]
+            native_form.update(exe=config["shell_exe"], argv=[
+                config["shell_exe"], "-c", ": && " + shlex.join(link) + " && :"], comm="bash")
+        if mode.startswith("frozen-native-project-ninja-"):
+            ninja = str(pathlib.PurePath(config["cmake_commands"][0][0]).parent / "ninja")
+            native_form.update(exe=ninja, argv=[ninja, "-j2", "-C", base, "allocator"],
+                               cwd=base, comm="ninja")
+        if mode.startswith("frozen-native-lld-"):
+            argv = list(candidate["staticCxxProbeLinkPolicy"]["retainedArgv"])
+            old_target = argv[argv.index("-o") + 1]
+            old = native["platforms"]["arm64-v8a"]
+            platform = native["platforms"][abi]
+            pairs = [(old["machine"], platform["machine"]),
+                     (old["loader"], platform["loader"]),
+                     ("CMakeCXXCompilerABI.cpp.o", filename + ".o"),
+                     (old_target, target)]
+            pairs += list(zip(old["ndk_dirs"], platform["ndk_dirs"]))
+            pairs += list(zip(old["ndk_inputs"], platform["ndk_inputs"]))
+            for before, after in pairs:
+                argv = [arg.replace(before, after) for arg in argv]
+            if abi == "armeabi-v7a":
+                argv.remove("--fix-cortex-a53-843419")
+            position = argv.index("-Bstatic")
+            if mode.endswith("-missing-dynamic"):
+                del argv[position + 2]
+            if mode.endswith("-foreign-library"):
+                argv[position + 1] = "-lforeign"
+            if mode.endswith("-duplicate"):
+                argv[position:position] = ["-Bstatic", "-lc++", "-Bdynamic"]
+            if mode.endswith("-standalone"):
+                argv[position:position + 3] = ["-Bdynamic"]
+            if mode.endswith("-reversed"):
+                argv[position:position + 3] = ["-Bdynamic", "-lc++", "-Bstatic"]
+            if mode.endswith("-foreign-option"):
+                argv.append("-Bsymbolic")
+            if mode.endswith("-foreign-search"):
+                argv.insert(position, "-L/foreign")
+            if mode.endswith("-foreign-output"):
+                argv[argv.index("-o") + 1] = "/foreign/project.so"
+            if mode.endswith("-compiler"):
+                argv[0] = native["bin"] + "/clang++"
+            native_form.update(exe=native["aliases"][argv[0]], argv=argv,
+                               comm="clang++" if mode.endswith("-compiler") else "ld.lld")
+
+    def processes():
+        base = original_processes()[900001]
+        if runtime.phase == "gate":
+            return {900001: base}
+        if runtime.phase == "running" and not runtime.native_files_applied:
+            if native_form is not None and cwd.endswith("/CMakeFiles/CMakeTmp"):
+                for name in list(runtime.files):
+                    if name.startswith(cwd + "/"):
+                        del runtime.files[name]
+            runtime.files.update(native_files)
+            for name in missing_generated:
+                runtime.files.pop(name, None)
+            runtime.native_files_applied = True
+        forms = ([{"exe": config["native"]["aliases"].get(record["argv"][0], record["argv"][0]),
+                   "argv": record["argv"], "cwd": record["cwd"]}
+                  for record in config["project"]["commands"][:2]]
+                 if is_native else config["helperStage"]["forms"])
+        if is_native_build and mode.startswith("frozen-project-"):
+            kind = next((name for name in ("compile-driver", "compiler-internal", "link-driver", "linker", "link-shell")
+                         if "-" + name + "-" in mode), "compile-driver")
+            abi = "armeabi-v7a" if "-arm32" in mode else "arm64-v8a"
+            records = [row for row in config["project"]["commands"] if row["kind"] == kind
+                       and row["cwd"] == config["native"]["abi_roots"][abi]]
+            if mode.endswith("-old-version"):
+                records = [row for row in records if any("VERSION_BUILD" in arg for arg in row["argv"])]
+            forms = [{"exe": config["shell_exe"] if row["kind"] == "link-shell"
+                      else config["native"]["aliases"][row["argv"][0]],
+                      "argv": list(row["argv"]), "cwd": row["cwd"]}
+                     for row in records[:2]]
+            assert forms
+            if mode.endswith("-foreign-cwd"):
+                forms[0]["cwd"] = "/foreign"
+            if mode.endswith("-foreign-argv"):
+                forms[0]["argv"].append("--foreign")
+            if mode.endswith("-old-version"):
+                forms[0]["argv"] = [arg.replace('VERSION_BUILD="27235"', 'VERSION_BUILD="27232"')
+                                    for arg in forms[0]["argv"]]
+            if mode.endswith("-source-drift"):
+                name = next(name for name in config["project"]["proofs"]
+                            if name.endswith((".cpp", ".cxx", ".cc")))
+                runtime.files[name] = b"foreign project source"
+        if mode in {"frozen-host-linker-direct", "frozen-host-linker-inherited-underscore"}:
+            forms = [forms[0], next(form for form in forms if form["argv"][0] == "/usr/bin/ld")]
+        if mode in {"frozen-raw-decoder", "frozen-raw-decoder-foreign-input"}:
+            forms = [forms[0], next(form for form in forms if "--inspect" in form["argv"])]
+        if mode in {"frozen-encoded-decoder", "frozen-encoded-decoder-foreign-input"}:
+            forms = [forms[0], forms[-1]]
+        if mode.startswith("frozen-encoded-form-"):
+            forms = [forms[0], forms[int(mode.split("-")[3])]]
+        if is_java_compile:
+            forms = [{"exe": config["androidCompile"]["aapt2"],
+                      "argv": config["androidCompile"]["argv"]}] * 2
+        if is_packaging:
+            strip_forms = config["androidPackage"]["stripForms"]
+            forms = [{"exe": config["androidPackage"]["strip"], "argv": form["argv"]}
+                     for form in (strip_forms[0], strip_forms[-1])]
+            if is_strip_alias:
+                for form in forms:
+                    form.update(cwd=config["root"] + "/app", comm="llvm-strip")
+        if is_configure_only:
+            command = config["cmake_commands"][int(mode == "normal-cmake-second-abi")]
+            daemon_cwd = next(path for path in config["daemon_cwds"] if "/daemon/8.11.1" in path)
+            forms = [{"exe": config["java_exe"], "argv": config["java_wrapper_argv"], "cwd": config["root"]},
+                     {"exe": config["java_exe"], "argv": config["java_daemon_argv"], "cwd": daemon_cwd},
+                     {"exe": command[0], "argv": command, "cwd": config["root"] + "/app"}]
+            if mode == "frozen-project-compilation":
+                forms[2] = prior["frozenInputs"]["configuration"]["project"]["commands"][0]
+            if mode.startswith("frozen-resource-dir"):
+                driver = config["native"]["bin"] + "/clang++"
+                forms[2] = {"exe": config["native"]["aliases"][driver],
+                            "argv": [driver, "-print-resource-dir"],
+                            "cwd": config["root"] + "/app", "comm": "clang++"}
+                if mode == "frozen-resource-dir-flags":
+                    forms[2]["argv"].append("--version")
+                if mode == "frozen-resource-dir-cwd":
+                    forms[2]["cwd"] = "/foreign"
+                if mode == "frozen-resource-dir-c-alias":
+                    forms[2]["argv"][0] = config["native"]["bin"] + "/clang"
+            if mode == "frozen-jspawnhelper":
+                argv = candidate["javaForkLaunchPolicy"]["retainedObservedArgv"]
+                forms[2] = {"exe": argv[0], "argv": argv, "cwd": config["root"],
+                            "comm": "jspawnhelper"}
+            if mode.startswith("frozen-fork-image"):
+                forms[1]["cwd"] = config["root"]
+                forms[2] = {**forms[1], "comm": "Exec process"}
+                if mode == "frozen-fork-image-cwd":
+                    forms[2]["cwd"] = "/foreign"
+                if mode == "frozen-fork-image-argv":
+                    forms[2]["argv"] = forms[2]["argv"] + ["--foreign"]
+                if mode == "frozen-fork-image-comm":
+                    forms[2]["comm"] = "java"
+            if generation:
+                index = int(abi == "armeabi-v7a")
+                forms[2] = {"exe": config["cmake_commands"][index][0],
+                            "argv": config["cmake_commands"][index], "cwd": cwd}
+                if mode.endswith("-cross") and runtime.cmake_cwd_reads > 0:
+                    forms[2]["cwd"] = config["root"] + "/app"
+                if mode.endswith("-cross-abi"):
+                    forms[2]["argv"] = config["cmake_commands"][1 - index]
+                if mode.endswith("-foreign-cwd"):
+                    forms[2]["cwd"] = config["root"] + "/app/CMakeTmp"
+                if mode.endswith(("-premature-compiler", "-missing-rules")):
+                    forms.append(native_form)
+            elif native_form is not None:
+                index = int(abi == "armeabi-v7a")
+                forms[2] = {"exe": config["cmake_commands"][index][0],
+                            "argv": config["cmake_commands"][index], "cwd": config["root"] + "/app"}
+                forms.append(native_form)
+            if mode.startswith("frozen-host-query-"):
+                query = config["cmakeHostQuery"]
+                flag = "-r" if "-release" in mode else "-m"
+                shell = {"exe": config["shell_exe"], "comm": "sh",
+                         "argv": ["/bin/sh", "-c", "/usr/bin/uname " + flag + "  2>&1"],
+                         "cwd": config["root"] + "/app"}
+                uname = {"exe": query["uname"], "comm": "uname",
+                         "argv": [query["uname"], flag], "cwd": config["root"] + "/app"}
+                if mode.startswith("frozen-host-query-direct"):
+                    forms.append(uname)
+                elif mode.startswith("frozen-host-query-nested"):
+                    forms += [shell, uname]
+                else:
+                    forms.append(shell)
+                if mode.endswith("-cwd"):
+                    forms[-1]["cwd"] = "/foreign"
+                if mode.endswith("-injection"):
+                    forms[-1]["argv"][-1] += "; /bin/true"
+                if mode.endswith("-flag"):
+                    forms[-1]["argv"][-1] = "-a"
+        if mode == "frozen-resource-cwd":
+            forms = [{"exe": config["androidCompile"]["aapt2"],
+                      "argv": config["androidCompile"]["argv"], "cwd": "/foreign"}] * 2
+        result = {}
+        count = len(forms) if mode.startswith("frozen-host-query-") else 4 if native_form is not None else 3 if is_configure_only else 2
+        for index, form in enumerate(forms[:count]):
+            node = copy.deepcopy(base)
+            parent = 42 if index == 0 else 900000 + index if is_configure_only else 900001
+            node.update(pid=900001 + index, ppid=parent,
+                        starttime=str(10000 + index), state="S (sleeping)",
+                        exe=form["exe"], argv=form["argv"],
+                        cwd=form.get("cwd", config["root"]),
+                        comm=form.get("comm", pathlib.Path(form["exe"]).name))
+            node["environment"]["_"] = (config["shell_exe"] if is_java_compile
+                or is_native_build else form["argv"][0])
+            if is_native_build and mode.endswith("-foreign-underscore"):
+                node["environment"]["_"] = "/foreign"
+            if index >= 3 and mode.startswith("frozen-host-query-"):
+                node["environment"]["_"] = form["argv"][0]
+            if index == 3 and mode.startswith("frozen-host-query-"):
+                if mode.endswith("-parent"):
+                    node["ppid"] = 900001
+                if mode.endswith("-environment"):
+                    node["environment"]["LD_PRELOAD"] = "/foreign"
+            if index == 2 and mode.startswith("frozen-fork-image"):
+                if mode == "frozen-fork-image-parent":
+                    node["ppid"] = 900001
+                if mode == "frozen-fork-image-self-parent":
+                    node["ppid"] = node["pid"]
+                if mode == "frozen-fork-image-before-parent":
+                    node["starttime"] = "9999"
+                if mode == "frozen-fork-image-environment":
+                    node["environment"]["SHLVL"] = "2"
+            if index == 0 and mode == "frozen-fork-option-missing":
+                node["environment"]["JAVA_TOOL_OPTIONS"] = "-XX:ActiveProcessorCount=2"
+            if index == 0 and mode == "frozen-fork-option-foreign":
+                node["environment"]["JAVA_TOOL_OPTIONS"] = "-XX:ActiveProcessorCount=2 -Djdk.lang.Process.launchMechanism=POSIX_SPAWN"
+            if mode == "frozen-raw-decoder-foreign-input" and index == 1:
+                node["argv"] = node["argv"][:-1] + ["/foreign/unreviewed.mcraw"]
+            if (mode == "frozen-encoded-decoder-foreign-input"
+                    or (mode.startswith("frozen-encoded-form-") and mode.endswith("-foreign-input"))) and index == 1:
+                node["argv"] = node["argv"].copy()
+                position = node["argv"].index("-i") + 1 if "-i" in node["argv"] else -1
+                node["argv"][position] = "/foreign/unreviewed.mp4"
+            if mode == "frozen-host-linker-inherited-underscore" and index == 1:
+                node["environment"]["_"] = "/usr/bin/clang++"
+            result[node["pid"]] = node
+        return result
+    runtime.processes = processes
+    original_transform = runtime.transform_write
+    def transform_write(path, data):
+        if is_native and path.endswith(stem + ".log"):
+            data = "Running as unit: " + runtime.unit + "\n" + data
+            if is_java_compile:
+                data = "\n".join(line for line in data.splitlines()
+                                 if not line.startswith("> Task")) + "\n"
+                tasks = list(candidate["frozenInputs"]["plan"]["expectedTaskWhitelist"])
+                if mode == "task-extra":
+                    tasks.append(":app:unreviewed")
+                if mode == "task-missing":
+                    tasks.pop()
+                data += "".join("> Task " + task + "\n" for task in tasks)
+            else:
+                data += "> Task :app:buildCMakeDebug[arm64-v8a]\n> Task :app:buildCMakeDebug[armeabi-v7a]\n"
+        elif path.endswith("compile-" + stage + ".log"):
+            data = "\n".join(line for line in data.splitlines()
+                             if not line.startswith("> Task")) + "\n"
+        return original_transform(path, data)
+    runtime.transform_write = transform_write
+
+    def read(path):
+        binary = (config["cmake_commands"][0][0] if is_configure_only
+                  else config["androidPackage"]["stripForms"][0]["argv"][0] if is_packaging
+                  else config["androidCompile"]["aapt2"] if is_java_compile else "")
+        if (is_java_compile and mode == "frozen-binary-drift" and path == binary
+                and (runtime.phase == "running" or (is_configure_only and runtime.phase == "retired"))):
+            return b"foreign-binary"
+        if is_packaging and runtime.phase == "running" and mode == "frozen-strip-input-drift" and path == config["androidPackage"]["stripForms"][0]["input"]:
+            return b"foreign-native-input"
+        if path.startswith("/proc/self/fdinfo/"):
+            return ("Pid:\t" + str(runtime.fd_pids[int(path.rsplit("/", 1)[1])]) + "\n").encode()
+        if path.startswith("/proc/self/fd/"):
+            fd, suffix = path.removeprefix("/proc/self/fd/").split("/", 1)
+            path = runtime.fds[int(fd)][0] + "/" + suffix
+        if generation and path == "/proc/900003/environ" and mode.endswith("-unreadable"):
+            raise PermissionError(13, "fake generating CMake identity denied", path)
+        if runtime.phase == "running" and mode.startswith("frozen-host-query-"):
+            if path == "/proc/900004/cmdline":
+                runtime.host_query_cmdline_reads += 1
+                if mode.endswith("-race") and runtime.host_query_cmdline_reads >= 2:
+                    return original_read(path) + b"--foreign-reread\0"
+            if path == "/proc/900004/environ" and mode.endswith("-unreadable"):
+                raise PermissionError(13, "fake mandatory query environment denied", path)
+            if path == "/proc/900003/environ":
+                runtime.host_parent_environment_reads += 1
+                if mode.endswith("-parentdenied") and runtime.host_parent_environment_reads >= 3:
+                    raise PermissionError(13, "fake query parent environment denied", path)
+        if (native_form is not None and runtime.native_files_applied
+                and path == runtime.native_probe_source):
+            runtime.native_source_reads += 1
+            if mode.endswith("-source-race") and runtime.native_source_reads >= 2:
+                return b"foreign reread source"
+        if native_form is not None and path == "/proc/900004/environ" and mode.endswith("-unreadable"):
+            raise PermissionError(13, "fake native probe identity denied", path)
+        if runtime.phase == "running" and mode.startswith("frozen-fork-image"):
+            if path == "/proc/900002/cmdline":
+                runtime.fork_parent_cmdline_reads += 1
+                if mode == "frozen-fork-image-parent-race" and runtime.fork_parent_cmdline_reads >= 4:
+                    return original_read(path) + b"--foreign-parent-reread\0"
+            if path == "/proc/900002/environ":
+                runtime.fork_parent_environment_reads += 1
+                if (mode == "frozen-fork-image-parent-unreadable"
+                        and runtime.fork_parent_environment_reads >= 3):
+                    raise PermissionError(13, "fake mandatory parent environment denied", path)
+            if path == "/proc/900003/environ" and mode == "frozen-fork-image-unreadable":
+                raise PermissionError(13, "fake mandatory fork environment denied", path)
+            if path == "/proc/900003/cmdline":
+                runtime.fork_child_cmdline_reads += 1
+                if mode == "frozen-fork-image-race" and runtime.fork_child_cmdline_reads >= 2:
+                    return original_read(path) + b"--foreign-child-reread\0"
+            if path == "/proc/900003/stat":
+                runtime.fork_child_stat_reads += 1
+                if mode == "frozen-fork-image-pidreuse" and runtime.fork_child_stat_reads >= 3:
+                    return original_read(path).replace(b"10002", b"10999")
+        if runtime.phase == "running" and path.startswith("/proc/900003/"):
+            if mode == "frozen-resource-dir-race" and path.endswith("/cmdline"):
+                runtime.resource_dir_cmdline_reads += 1
+                if runtime.resource_dir_cmdline_reads >= 2:
+                    return original_read(path) + b"--unreviewed-reread\0"
+            if mode == "frozen-resource-dir-environment" and path.endswith("/environ"):
+                raise PermissionError(13, "fake exact query environment denied", path)
+            if mode == "frozen-resource-dir-uid" and path.endswith("/status"):
+                return original_read(path).replace(b"Uid:\t1000\t1000\t1000\t1000",
+                                                  b"Uid:\t1001\t1001\t1001\t1001")
+        if (mode.startswith("retired-") and runtime.frozen and runtime.freeze_commands >= 2
+                and path.endswith("/memory.max") and mode not in {
+                    "retired-identity-missing", "retired-environment-denied"}):
+            runtime.payload_retired = True
+            raise FileNotFoundError(2, "fake known cgroup retired", path)
+        if path.endswith("/cgroup.type"):
+            return b"threaded" if mode == "freeze-threaded" else b"domain"
+        if (mode == "binding-terminal-control-drift" and runtime.binding_pending
+                and path.endswith("/cpu.max")):
+            runtime.payload_retired = True
+            return b"199999 100000"
+        if path.endswith("/cgroup.freeze"):
+            return b"1" if runtime.frozen or mode == "freeze-initial-frozen" else b"0"
+        if path.endswith("/cgroup.events"):
+            if mode == "freeze-malformed-events":
+                return b"populated 1\nfrozen 0\nfrozen 1\n"
+            frozen = runtime.frozen
+            if mode == "freeze-timeout":
+                frozen = False
+            if mode == "thaw-event-stuck" and runtime.thaw_commands:
+                frozen = True
+            return ("populated 1\nfrozen " + str(int(frozen)) + "\n").encode()
+        if path.endswith("/cgroup.threads"):
+            runtime.frozen_threads_reads += 1
+            members = list(runtime.processes())
+            if mode == "freeze-thread-raced" and runtime.frozen_threads_reads % 2 == 0:
+                members.append(max(members) + 1)
+            return "\n".join(map(str, members)).encode()
+        if path.endswith("/cgroup.procs"):
+            if runtime.phase == "running":
+                if runtime.frozen:
+                    runtime.frozen_procs_reads += 1
+                    if mode == "freeze-members-raced" and runtime.frozen_procs_reads >= 2:
+                        members = list(runtime.processes())
+                        return "\n".join(map(str, members + [max(members) + 1])).encode()
+                return "\n".join(map(str, runtime.processes())).encode()
+            if mode == "foreign-member" and runtime.phase == "gate":
+                return b"900001\n900002"
+        if path.endswith("/status") and runtime.phase == "gate":
+            runtime.gate_reads += 1
+            value = original_read(path)
+            pending = mode == "pending-then-stopped" and runtime.gate_reads <= 2 or mode == "never-stopped"
+            if pending:
+                runtime.probed_pending = True
+                return value.replace(b"T (stopped)", b"D (disk sleep)")
+            if mode == "terminal-state":
+                return value.replace(b"T (stopped)", b"Z (zombie)")
+            if mode == "reread-resumed" and runtime.gate_reads >= 3:
+                return value.replace(b"T (stopped)", b"R (running)")
+            if mode == "snapshot-resumed" and runtime.gate_reads >= 2:
+                return value.replace(b"T (stopped)", b"R (running)")
+            if mode == "foreign-uid":
+                return value.replace(b"1000\t1000\t1000\t1000", b"0\t0\t0\t0")
+            return value
+        if path.endswith("/status") and runtime.phase == "running" and mode == "freeze-external-thaw":
+            runtime.frozen = False
+        if path.endswith("/environ") and runtime.phase == "running":
+            runtime.running_environment_reads += 1
+            if runtime.frozen and runtime.freeze_commands >= 2 and mode in {
+                    "retired-identity-missing", "retired-environment-denied"}:
+                runtime.payload_retired = True
+                runtime.failed_environment_reads += 1
+                error = PermissionError if mode == "retired-environment-denied" else FileNotFoundError
+                raise error(13 if error is PermissionError else 2, "fake failed process identity", path)
+            if mode == "frozen-environment-denied":
+                raise PermissionError(13, "fake frozen live environment remains unreadable", path)
+        if path.endswith("/cmdline") and runtime.phase == "running" and mode == "frozen-argv-drift":
+            return original_read(path) + b"foreign\0"
+        if path.endswith("/comm") and runtime.phase == "running" and mode == "frozen-strip-comm-drift":
+            return b"foreign\n"
+        if path.endswith("/cmdline") and runtime.phase == "running" and mode == "frozen-strip-alias-direct":
+            return original_read(path).replace(b"/llvm-strip\0", b"/llvm-objcopy\0", 1)
+        if path.endswith("/status") and runtime.phase == "running" and mode == "frozen-cwd-foreign":
+            runtime.foreign_cwd = True
+        if path.endswith("/stat") and runtime.phase == "running" and mode == "frozen-pidreuse":
+            return original_read(path).replace(b"10000", b"10099")
+        if path.endswith("/cpu.max") and runtime.frozen and mode == "freeze-control-drift":
+            return b"300000 100000"
+        if path.endswith("/environ") and runtime.phase == "gate":
+            runtime.environment_reads += 1
+            if mode in {"never-stopped", "pending-then-stopped"} and runtime.gate_reads <= 2:
+                runtime.pending_environment_reads += 1
+            if mode == "environment-denied":
+                raise PermissionError(13, "fake mandatory identity access denied", path)
+            if mode == "environment-empty":
+                return b""
+            if mode == "environment-extra":
+                return original_read(path) + b"LD_PRELOAD=/foreign\0"
+        if path.endswith("/stat") and runtime.phase == "gate" and mode == "reread-pidreuse" and runtime.gate_reads >= 3:
+            return original_read(path).replace(b"10000", b"10001")
+        if path.endswith("/cmdline") and runtime.phase == "gate" and mode == "foreign-argv":
+            return original_read(path) + b"foreign\0"
+        return original_read(path)
+    runtime.read = read
+    def readlink(path):
+        path = str(path)
+        if path.startswith("/proc/self/fd/"):
+            fd, suffix = path.removeprefix("/proc/self/fd/").split("/", 1)
+            path = runtime.fds[int(fd)][0] + "/" + suffix
+        if path.endswith("/cwd") and getattr(runtime, "foreign_cwd", False):
+            return "/foreign"
+        result = fake_namespace["FakeRuntime"].readlink(runtime, path)
+        if generation and path == "/proc/900003/cwd":
+            runtime.cmake_cwd_reads += 1
+            runtime.cmake_observed_cwds.add(str(result))
+        return result
+    runtime.capabilities["os"].readlink = readlink
+    def fake_stat(path):
+        if runtime.payload_retired:
+            if path.startswith("/sys/fs/cgroup/"):
+                if mode in {"freeze-terminal-cgroup-remains", "binding-terminal-cgroup-remains"}:
+                    return types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o755)
+                if mode == "binding-terminal-delayed" and runtime.binding_state_reads <= 3:
+                    return types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o755)
+                raise FileNotFoundError(2, "fake retired cgroup", path)
+            if path.startswith("/proc/") and path.removeprefix("/proc/").isdigit():
+                retained_pid = "/900001" if mode in {"freeze-terminal-pids-remain", "binding-terminal-pids-remain"} else "/900002"
+                if mode not in {"retired-pids-remain", "freeze-terminal-pids-remain", "binding-terminal-pids-remain"} or not path.endswith(retained_pid):
+                    raise FileNotFoundError(2, "fake retired pid", path)
+                return types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o555)
+        if path.endswith("/environ"):
+            return types.SimpleNamespace(st_dev=1, st_ino=12, st_size=100,
+                                         st_mtime_ns=1, st_mode=stat.S_IFREG | 0o400,
+                                         st_uid=1000, st_gid=1000)
+        value = original_stat(path)
+        if is_native and runtime.phase == "retired" and mode == "output-oversize" and path == next(iter(config["project"]["outputs"])):
+            value.st_size = 257 * 1024 * 1024
+        if path in opaque_sizes:
+            value.st_size = opaque_sizes[path]
+        return value
+    runtime.stat = fake_stat
+    def check(command, **kwargs):
+        value = original_check(command, **kwargs)
+        if (mode.startswith("binding-terminal-") and runtime.phase == "running"
+                and runtime.thaw_commands and not runtime.binding_pending
+                and command[:3] == ["systemctl", "--user", "show"]):
+            runtime.binding_pending = True
+            if mode == "binding-terminal-live-root":
+                runtime.payload_retired = True
+        if mode == "unit-raced" and runtime.gate_reads and runtime.phase == "gate" and command[:3] == ["systemctl", "--user", "show"]:
+            value = value.replace("MainPID=900001", "MainPID=900002")
+        if mode == "freeze-unit-raced" and runtime.frozen and command[:3] == ["systemctl", "--user", "show"]:
+            value = value.replace("MainPID=900001", "MainPID=900002")
+        if runtime.payload_retired and runtime.phase != "retired" and command[:3] == ["systemctl", "--user", "show"]:
+            state = {"LoadState": "loaded", "ActiveState": "inactive",
+                     "ControlGroup": "", "MainPID": "0"}
+            runtime.binding_state_reads += int(mode.startswith("binding-terminal-"))
+            if (mode.startswith("binding-terminal-") and runtime.phase == "running"
+                    and runtime.binding_poll_calls >= 2):
+                runtime.binding_state_timeouts.append(kwargs["timeout"])
+            if mode == "binding-terminal-state-unreadable" or (
+                    mode == "binding-terminal-second-state-unreadable"
+                    and runtime.binding_state_reads == 2):
+                raise PermissionError(13, "fake mandatory terminal unit state denied")
+            if mode in {"retired-unit-active", "freeze-terminal-unit-active", "binding-terminal-unit-active"}:
+                return value
+            if mode in {"retired-unit-failed", "freeze-terminal-unit-failed", "binding-terminal-unit-failed"}:
+                state["ActiveState"] = "failed"
+            if mode == "binding-terminal-delayed" and runtime.binding_state_reads <= 3:
+                state.update(ActiveState="deactivating",
+                             ControlGroup="/user.slice/user-1000.slice/user@1000.service/app.slice/" + runtime.unit)
+            if mode == "binding-terminal-reanimated":
+                if runtime.binding_state_reads == 1:
+                    state.update(ActiveState="deactivating",
+                                 ControlGroup="/user.slice/user-1000.slice/user@1000.service/app.slice/" + runtime.unit)
+                else:
+                    return value
+            if mode == "binding-terminal-foreign-unit" or (
+                    mode == "binding-terminal-foreign-transient" and runtime.binding_state_reads == 1):
+                state.update(MainPID="900004", ControlGroup="/foreign")
+            value = "\n".join(key + "=" + item for key, item in state.items()) + "\n"
+        return value
+    runtime.capabilities["subprocess"].check_output = check
+    def pidfd_open(pid, flags):
+        runtime.seen_pidfds += 1
+        fd = 99999 if runtime.seen_pidfds == 1 else 99999 + runtime.seen_pidfds
+        runtime.fd_pids[fd] = pid
+        return fd
+    runtime.capabilities["os"].pidfd_open = pidfd_open
+    runtime.capabilities["os"].O_CLOEXEC = os.O_CLOEXEC
+    class GatePoll:
+        def register(self, fd, flags):
+            self.fd = fd
+        def poll(self, timeout):
+            if (runtime.binding_pending and runtime.phase == "running"
+                    and self.fd == 99999 and mode not in {
+                        "binding-terminal-live-root", "binding-terminal-control-drift"}):
+                runtime.binding_poll_calls += 1
+                if runtime.binding_poll_calls >= 2:
+                    runtime.payload_retired = True
+            if runtime.payload_retired and mode not in {"retired-live-root", "freeze-terminal-live-root", "binding-terminal-live-root"} and self.fd == 99999:
+                return [(self.fd, 1)]
+            if mode == "freeze-pidfd-terminal" and runtime.frozen and self.fd == 99999:
+                return [(self.fd, 1)]
+            return [(self.fd, 1)] if mode == "pidfd-terminal" and runtime.gate_reads else []
+    runtime.capabilities["select"].poll = GatePoll
+    original_ensure_metadata = runtime.ensure_final_metadata
+    def ensure_outputs():
+        if runtime.phase != "retired" or runtime.metadata_ready:
+            return
+        if is_native:
+            original_ensure_metadata()
+            for path, record in config["project"]["outputs"].items():
+                if is_configure_only:
+                    continue
+                if (is_native_package or is_native_java) and path in candidate["frozenInputs"]["plan"]["sourceFreeze"]:
+                    continue
+                header = bytearray(64)
+                header[:6] = bytes([127, 69, 76, 70, 2 if record["abi"] == "arm64-v8a" else 1, 1])
+                header[16:18] = (3 if record["kind"] == "shared" else 1).to_bytes(2, "little")
+                header[18:20] = (183 if record["abi"] == "arm64-v8a" else 40).to_bytes(2, "little")
+                runtime.files[path] = bytes(header)
+            outputs = config["project"]["outputs"]
+            extra = next(iter(config["native"]["abi_roots"].values())) + "/foreign.o"
+            if is_configure_only or is_modern_delivery:
+                for base in config["native"]["abi_roots"].values():
+                    version = config["nativeVersionBuild"] - int(mode == "output-old-native-version")
+                    line = '  DEFINES = -DVERSION_BUILD=\\"' + str(version) + '\\"\n'
+                    runtime.files[base + "/build.ninja"] += line.encode()
+        else:
+            for path, prefix in config["helperStage"]["outputs"].items():
+                runtime.files[path] = bytes.fromhex(prefix) + b"synthetic-output"
+            outputs = config["helperStage"]["outputs"]
+            extra = config["helperStage"]["directory"] + "/foreign"
+        runtime.metadata_ready = True
+        if is_java_compile:
+            for path in config["androidCompile"]["classOutputs"]:
+                runtime.files[path] = bytes.fromhex("cafebabe") + b"fake-class"
+        if is_packaging:
+            package = config["androidPackage"]
+            runtime.files[package["apk"]] = b"PK\x03\x04" + b"fake-apk"
+            runtime.files[package["metadata"]] = json.dumps({
+                "applicationId": "com.particlesdevs.photoncamera", "variantName": "debug",
+                "elements": [{"versionCode": config["androidPackage"].get("versionCode", 27232), "versionName": "0.97", "filters": [],
+                              "outputFile": pathlib.Path(package["apk"]).name}]}).encode()
+            if mode == "output-package-foreign":
+                runtime.files[package["metadata"]] = runtime.files[package["metadata"]].replace(
+                    b"com.particlesdevs.photoncamera", b"com.foreign.app")
+        paths = ([config["androidPackage"]["apk"]] if is_packaging else
+                 list(config["androidCompile"]["classOutputs"] if is_java_compile else outputs))
+        if mode == "output-oversize":
+            runtime.files[paths[0]] = b"x" * (4 * 1024 * 1024 + 1)
+        elif mode == "output-prefix":
+            runtime.files[paths[0]] = b"wrong-format"
+        elif mode == "output-missing":
+            del runtime.files[paths[0]]
+        elif mode == "output-extra":
+            runtime.files[extra] = b"foreign"
+        elif mode == "output-native-mutated":
+            native_output = next(iter(config["project"]["outputs"]))
+            runtime.files[native_output] += b"mutated"
+        elif mode == "output-absent-recreated":
+            runtime.files[config["project"]["configureOnlyAbsentOutputs"][0]] = b"unreviewed-project-output"
+        elif mode == "output-absent-symlink":
+            runtime.links[config["project"]["configureOnlyAbsentOutputs"][0]] = "/foreign"
+        elif mode == "output-configure-removed":
+            del runtime.files[config["project"]["configureOnlyRemovableObjects"][0]]
+        elif mode == "output-configure-object-changed":
+            runtime.files[config["project"]["configureOnlyRemovableObjects"][0]] += b"changed"
+        elif mode == "output-configure-object-symlink":
+            name = config["project"]["configureOnlyRemovableObjects"][0]
+            del runtime.files[name]
+            runtime.links[name] = "/foreign"
+        elif mode == "output-configure-shared-missing":
+            name = next(name for name, value in config["project"]["outputs"].items()
+                        if value["kind"] == "shared")
+            del runtime.files[name]
+        elif mode == "output-host-query-alias-drift":
+            runtime.links["/bin/sh"] = "/foreign"
+            runtime.links["/usr/bin/sh"] = "/foreign"
+    runtime.ensure_final_metadata = ensure_outputs
+    if "normalServiceFormats" in candidate:
+        original_read_text = runtime.Path.read_text
+        runtime.service_format_mutated = False
+        def read_text(path, *args, **kwargs):
+            text = original_read_text(path, *args, **kwargs)
+            if (str(path) != str(out / (stem + ".log")) or runtime.service_format_mutated
+                    or not (mode.startswith("service-") or mode == "normal-invocation")):
+                return text
+            invocation = "f9a806684a8c47008e84beedc7fb6600"
+            unit_line = "Running as unit: " + runtime.unit
+            if mode == "normal-invocation":
+                text = text.replace(unit_line + "\n", unit_line + "; invocation ID: " + invocation + "\n")
+            elif mode == "service-invalid-id":
+                text = text.replace(unit_line + "\n", unit_line + "; invocation ID: invalid\n")
+            elif mode == "service-missing-id":
+                text = text.replace(unit_line + "\n", unit_line + "; invocation ID: \n")
+            elif mode == "service-duplicate-unit":
+                text = text.replace(unit_line + "\n", unit_line + "\n" + unit_line + "\n")
+            elif mode == "service-foreign-unit":
+                text = text.replace(unit_line, "Running as unit: foreign.service; invocation ID: " + invocation)
+            elif mode == "service-term":
+                text = text.replace("code=exited, status=0/SUCCESS", "code=killed, status=15/TERM")
+            elif mode == "service-default-success":
+                text = "\n".join(line for line in text.splitlines()
+                                 if not line.strip().startswith("Main processes terminated with:")) + "\n"
+            elif mode == "service-duplicate-exit":
+                text += "\nMain processes terminated with: code=killed, status=15/TERM\n"
+            runtime.files[str(path)] = text.encode()
+            runtime.service_format_mutated = True
+            return text
+        runtime.Path.read_text = read_text
+    original_iterdir = runtime.Path.iterdir
+    def iterdir(path):
+        if str(path).startswith("/sys/fs/cgroup/"):
+            return [types.SimpleNamespace(is_dir=lambda: True)] if mode == "freeze-child-cgroup" else []
+        if not is_native and str(path) == config["helperStage"]["directory"]:
+            return [runtime.Path(name) for name in config["helperStage"]["outputs"]
+                    if name in runtime.files] + (
+                        [runtime.Path(str(path) + "/foreign")]
+                        if mode == "output-extra" and runtime.metadata_ready else [])
+        return original_iterdir(path)
+    runtime.Path.iterdir = iterdir
+    if is_junit:
+        original_rglob = runtime.Path.rglob
+        directory = next(name for name, files in config["helperStage"]["classpathDirectories"].items() if files)
+        def rglob(path, pattern):
+            entries = list(original_rglob(path, pattern))
+            if runtime.metadata_ready and str(path) == directory:
+                if mode == "output-classpath-extra":
+                    extra = str(path) + "/foreign.class"
+                    runtime.files[extra] = b"foreign"
+                    entries.append(runtime.Path(extra))
+                elif mode == "output-classpath-missing":
+                    entries = [entry for entry in entries if str(entry) != config["helperStage"]["classpathDirectories"][directory][0]]
+            return entries
+        runtime.Path.rglob = rglob
+    def run(command, **kwargs):
+        if command[:3] == ["systemctl", "--user", "freeze"]:
+            assert command == ["systemctl", "--user", "freeze", runtime.unit]
+            runtime.freeze_commands += 1
+            runtime.events.append(("fake-owned-freeze", runtime.unit))
+            if mode == "freeze-command-denied":
+                raise subprocess.CalledProcessError(1, command)
+            if mode.startswith("freeze-terminal-"):
+                runtime.payload_retired = True
+                raise subprocess.CalledProcessError(1, command, output=b"", stderr=b"fake already retired")
+            runtime.frozen = True
+            runtime.frozen_procs_reads = runtime.frozen_threads_reads = 0
+            return types.SimpleNamespace(returncode=0)
+        if command[:3] == ["systemctl", "--user", "thaw"]:
+            assert command == ["systemctl", "--user", "thaw", runtime.unit]
+            runtime.thaw_commands += 1
+            runtime.events.append(("fake-owned-thaw", runtime.unit))
+            if mode == "thaw-command-denied":
+                raise subprocess.CalledProcessError(1, command)
+            runtime.frozen = False
+            return types.SimpleNamespace(returncode=0)
+        if command[:3] == ["systemctl", "--user", "stop"]:
+            runtime.frozen = False
+            runtime.payload_retired = False
+        return original_run(command, **kwargs)
+    runtime.capabilities["subprocess"].run = run
+    runtime.capabilities["subprocess"].CalledProcessError = subprocess.CalledProcessError
+    def exists(path):
+        if is_junit and mode == "output-classpath-absent" and runtime.metadata_ready:
+            if path == config["helperStage"]["absentClasspath"][0]:
+                return True
+        if runtime.payload_retired:
+            if path.startswith("/sys/fs/cgroup/"):
+                return False
+            if path.startswith("/proc/") and path.removeprefix("/proc/").isdigit():
+                retained_pid = "/900001" if mode in {"freeze-terminal-pids-remain", "binding-terminal-pids-remain"} else "/900002"
+                return mode in {"retired-pids-remain", "freeze-terminal-pids-remain", "binding-terminal-pids-remain"} and path.endswith(retained_pid)
+        return original_exists(path)
+    runtime.exists = exists
+    def popen(*args, **kwargs):
+        client = original_popen(*args, **kwargs)
+        if mode.startswith(("retired-", "freeze-terminal-", "binding-terminal-")):
+            original_poll = client.poll
+            original_wait = client.wait
+            def poll():
+                if runtime.phase == "running":
+                    return None
+                return original_poll()
+            def wait(timeout):
+                if runtime.payload_retired:
+                    runtime.phase = "retired"
+                return original_wait(timeout)
+            client.poll, client.wait = poll, wait
+        return client
+    runtime.capabilities["subprocess"].Popen = popen
+    return runtime
+
+
+gate_cases = []
+cases = ["normal", "pending-then-stopped", "never-stopped", "terminal-state",
+             "foreign-member", "unit-raced", "pidfd-terminal", "foreign-uid",
+             "environment-denied", "environment-empty", "environment-extra",
+             "reread-resumed", "snapshot-resumed", "reread-pidreuse", "foreign-argv",
+             "output-oversize", "output-prefix", "output-missing", "output-extra"]
+if is_native or is_junit or is_apk_inspection or is_encoded_decode or revision in {"32", "33", "34", "35", "36", "45", "78", "82", "86", "89", "90", "91", "92", "93", "97", "98", "99", "100", "101", "102"}:
+    cases += ["freeze-command-denied", "freeze-timeout", "freeze-malformed-events",
+              "freeze-unit-raced", "freeze-members-raced", "freeze-thread-raced",
+              "freeze-external-thaw", "frozen-environment-denied", "frozen-argv-drift",
+              "frozen-pidreuse", "thaw-command-denied", "thaw-event-stuck",
+              "freeze-control-drift", "freeze-child-cgroup", "freeze-initial-frozen",
+              "freeze-threaded", "freeze-pidfd-terminal"]
+if is_native or is_junit or is_apk_inspection or is_encoded_decode or revision in {"36", "45", "78", "82", "86", "89", "90", "91", "92", "93", "97", "98", "99", "100", "101", "102"}:
+    cases += ["retired-cgroup-client-pending", "retired-live-root", "retired-pids-remain",
+              "retired-unit-active", "retired-unit-failed", "retired-identity-missing",
+              "retired-environment-denied"]
+if is_java_compile:
+    cases += ["task-extra", "frozen-binary-drift", "frozen-cwd-foreign"]
+    if candidate["frozenInputs"]["plan"]["expectedTaskWhitelist"]:
+        cases += ["task-missing"]
+if is_configure_only:
+    cases += ["normal-cmake-second-abi", "output-old-native-version",
+              "output-native-mutated", "frozen-project-compilation"]
+if "exactResourceDirRouting" in candidate and not is_modern_delivery:
+    cases += ["frozen-resource-dir", "frozen-resource-dir-flags", "frozen-resource-dir-cwd",
+              "frozen-resource-dir-c-alias", "frozen-resource-dir-race",
+              "frozen-resource-dir-environment", "frozen-resource-dir-uid"]
+if "javaForkLaunchPolicy" in candidate and not is_modern_delivery:
+    expected = "-XX:ActiveProcessorCount=2 -Djdk.lang.Process.launchMechanism=FORK"
+    assert candidate["frozenInputs"]["configuration"]["expected_environment"]["JAVA_TOOL_OPTIONS"] == expected
+    assert candidate["frozenInputs"]["transport"]["environment"]["JAVA_TOOL_OPTIONS"] == expected
+    assert candidate["exactCommand"].count("JAVA_TOOL_OPTIONS=" + expected) == 1
+    cases += ["frozen-fork-option-missing", "frozen-fork-option-foreign", "frozen-jspawnhelper"]
+if "javaForkImagePolicy" in candidate and not is_modern_delivery:
+    cases += ["frozen-fork-image", "frozen-fork-image-parent", "frozen-fork-image-self-parent",
+              "frozen-fork-image-before-parent", "frozen-fork-image-cwd", "frozen-fork-image-argv",
+              "frozen-fork-image-comm", "frozen-fork-image-environment", "frozen-fork-image-unreadable",
+              "frozen-fork-image-parent-unreadable", "frozen-fork-image-parent-race",
+              "frozen-fork-image-race", "frozen-fork-image-pidreuse",
+              "output-absent-recreated", "output-absent-symlink", "output-configure-removed",
+              "output-configure-object-changed", "output-configure-object-symlink",
+              "output-configure-shared-missing"]
+native_positive = set()
+if "configureOnlyProbeRouting" in candidate and not is_modern_delivery:
+    native_positive = {
+        "frozen-native-" + operation + "-" + abi + "-" + lang
+        for operation in ("id", "abi", "working") for abi in ("arm64", "arm32")
+        for lang in ("C", "CXX")}
+    native_positive.update({"frozen-native-ninja-arm64-C", "frozen-native-shell-arm32-CXX",
+                            "frozen-native-link-arm64-C"})
+    cases += sorted(native_positive)
+    cases += ["frozen-native-id-arm64-C-source-drift", "frozen-native-id-arm32-CXX-source-race",
+              "frozen-native-abi-arm64-C-foreign-source", "frozen-native-abi-arm32-CXX-foreign-output",
+              "frozen-native-link-arm64-C-foreign-object", "frozen-native-abi-arm64-C-rule-drift",
+              "frozen-native-project-ninja-arm64-C", "frozen-native-abi-arm64-C-unreadable"]
+static_link_positive = set()
+if "staticCxxProbeLinkPolicy" in candidate and not is_modern_delivery:
+    static_link_positive = {"frozen-native-lld-" + abi + "-CXX" for abi in ("arm64", "arm32")}
+    cases += sorted(static_link_positive)
+    cases += ["frozen-native-lld-arm64-CXX-" + failure for failure in (
+        "missing-dynamic", "foreign-library", "duplicate", "standalone", "reversed",
+        "foreign-option", "foreign-search", "foreign-output", "compiler", "rule-drift")]
+    cases += ["frozen-native-lld-arm64-C"]
+generation_positive = set()
+if "cmakeGenerationPhasePolicy" in candidate and not is_modern_delivery:
+    generation_positive = {
+        "frozen-cmake-generation-" + operation + "-" + abi + "-" + lang + "-" + observation
+        for operation in ("abi", "working") for abi in ("arm64", "arm32")
+        for lang in ("C", "CXX") for observation in ("stable", "cross")}
+    cases += sorted(generation_positive)
+    cases += ["frozen-cmake-generation-abi-arm64-C-" + failure for failure in (
+        "source-drift", "source-race", "instruction", "unsafe-flags", "foreign-source",
+        "cross-abi", "foreign-cwd", "premature-compiler", "missing-rules", "unreadable")]
+host_query_positive = set()
+if "cmakeHostQueryPolicy" in candidate and not is_modern_delivery:
+    host_query_positive = {"frozen-host-query-" + kind + "-" + flag
+                           for kind in ("shell", "direct", "nested")
+                           for flag in ("machine", "release")}
+    cases += sorted(host_query_positive)
+    cases += ["frozen-host-query-shell-cwd", "frozen-host-query-shell-injection",
+              "frozen-host-query-direct-flag", "frozen-host-query-shell-parent",
+              "frozen-host-query-shell-environment", "frozen-host-query-shell-unreadable",
+              "frozen-host-query-shell-parentdenied", "frozen-host-query-shell-race",
+              "output-host-query-alias-drift"]
+project_positive = set()
+if is_native_build:
+    project_positive = {"frozen-project-" + kind + "-" + abi for kind in (
+        "compile-driver", "compiler-internal", "link-driver", "linker", "link-shell")
+        for abi in ("arm64", "arm32")}
+    cases += sorted(project_positive)
+    cases += ["frozen-project-compile-driver-arm64-" + failure
+              for failure in ("foreign-cwd", "foreign-argv", "old-version", "source-drift")]
+    cases += ["frozen-project-link-shell-arm64-foreign-underscore"]
+if candidate.get("terminalFreezeFailureProof"):
+    cases += ["freeze-terminal-proved", "freeze-terminal-live-root", "freeze-terminal-cgroup-remains",
+              "freeze-terminal-pids-remain", "freeze-terminal-unit-active", "freeze-terminal-unit-failed"]
+    cases += ["binding-terminal-proved", "binding-terminal-delayed", "binding-terminal-live-root",
+              "binding-terminal-cgroup-remains", "binding-terminal-pids-remain",
+              "binding-terminal-unit-active", "binding-terminal-unit-failed",
+              "binding-terminal-foreign-unit", "binding-terminal-foreign-transient",
+              "binding-terminal-control-drift", "binding-terminal-state-unreadable",
+              "binding-terminal-second-state-unreadable", "binding-terminal-reanimated"]
+if is_packaging:
+    cases += ["frozen-strip-input-drift", "output-package-foreign"]
+if is_strip_alias:
+    cases += ["frozen-strip-comm-drift", "frozen-strip-alias-direct"]
+if is_junit:
+    cases += ["output-classpath-extra", "output-classpath-missing", "output-classpath-absent"]
+if "rejectedResourceDaemon" in candidate["entrypointSource"]:
+    cases += ["frozen-resource-cwd"]
+if "normalServiceFormats" in candidate:
+    cases += ["normal-invocation", "service-invalid-id", "service-missing-id",
+              "service-duplicate-unit", "service-foreign-unit", "service-term",
+              "service-default-success", "service-duplicate-exit"]
+if candidate["frozenInputs"]["configuration"].get("helperStage", {}).get("hostDecoderBuild"):
+    cases += ["frozen-host-linker-direct", "frozen-host-linker-inherited-underscore"]
+if (candidate["frozenInputs"]["configuration"].get("helperStage", {}).get("streamedDataHashBookends")
+        and not candidate["frozenInputs"]["configuration"].get("helperStage", {}).get("encodedFullDecode")
+        and not candidate["frozenInputs"]["configuration"].get("helperStage", {}).get("encodedPartitionDecode")):
+    cases += ["frozen-raw-decoder", "frozen-raw-decoder-foreign-input"]
+if is_encoded_decode or revision in {"97", "98", "99", "100", "101", "102"}:
+    cases += ["frozen-encoded-decoder", "frozen-encoded-decoder-foreign-input"]
+if is_encoded_decode:
+    for index in range(1, len(candidate["frozenInputs"]["configuration"]["helperStage"]["forms"])):
+        cases += [f"frozen-encoded-form-{index}", f"frozen-encoded-form-{index}-foreign-input"]
+if len(sys.argv) == 3:
+    cases = [case for case in cases if case.startswith(sys.argv[2])]
+    assert cases, "No matching fake cases"
+for case in cases:
+    runtime = helper_runtime(case)
+    admission = {"admitted": True, "unit": runtime.unit, "windowStartMonotonic": 100.,
+                 "controllerSha256": candidate["entrypointSha256"]}
+    try:
+        entrypoint["configure_caller"](admission, runtime.capabilities)
+    except SystemExit as result:
+        actual_exit = result.code
+    receipt_path = str(out / (stem + ".json"))
+    assert receipt_path in runtime.files, (
+        case, actual_exit, runtime.emitted[-3:], runtime.events[-3:])
+    record = json.loads(runtime.files[receipt_path])
+    if is_configure_only and case == "frozen-binary-drift":
+        assert any(row["guard"] == "sourceFreeze" for row in record["finalGuardErrors"])
+    if case == "normal" and "javaCompileOutputClaims" in candidate:
+        assert candidate["frozenInputs"]["configuration"]["androidPackage"]["apk"] not in runtime.files
+    if case == "frozen-resource-cwd":
+        rejected = record["rejectedResourceDaemon"]
+        assert rejected["diagnosticOnly"] and rejected["environmentValidated"] is False
+        expected = candidate["frozenInputs"]["configuration"]
+        assert rejected["cwd"] != expected["root"] and rejected["argv"] == expected["androidCompile"]["argv"]
+    positive = case in native_positive or case in host_query_positive or case in generation_positive or case in static_link_positive or case in project_positive or case in {"normal", "freeze-terminal-proved", "normal-cmake-second-abi", "frozen-resource-dir", "frozen-fork-image",
+                       "output-configure-removed",
+                       "normal-invocation", "pending-then-stopped",
+                       "retired-cgroup-client-pending", "frozen-host-linker-direct", "frozen-raw-decoder",
+                       "frozen-encoded-decoder", "binding-terminal-proved",
+                       "binding-terminal-delayed"} or (
+                           case.startswith("frozen-encoded-form-") and not case.endswith("-foreign-input"))
+    assert actual_exit == (0 if positive else 1), (
+        case, record.get("abortReason"), record.get("finalGuardErrors"), record.get("freezerFailure"))
+    resumes = [event for event in runtime.events if event[0] == "fake-single-pidfd-resume"]
+    after_release_failure = case.startswith(("output-", "freeze-", "frozen-", "thaw-", "retired-", "task-", "service-", "binding-terminal-"))
+    assert len(resumes) == int(positive or after_release_failure), case
+    assert runtime.pending_environment_reads == 0, case
+    if case in {"environment-denied", "environment-empty"}:
+        assert runtime.environment_reads == 1, case
+    if case in {"foreign-uid", "foreign-argv", "snapshot-resumed"}:
+        assert runtime.environment_reads == 1, case
+    if case in {"never-stopped", "terminal-state", "foreign-member", "unit-raced", "pidfd-terminal"}:
+        assert runtime.environment_reads == 0, case
+    completion = runtime.files[str(out / (stem + ".completion.json"))]
+    emitted = [line for line in runtime.emitted if line.startswith("PHOTON_CONFIGURE_FINALIZATION=")]
+    qualified = entrypoint["verify_finalized_window"](
+        runtime.files[receipt_path], completion, emitted, actual_exit,
+        runtime.unit, candidate["entrypointSha256"])
+    assert qualified == positive, (case, record.get("abortReason"), record.get("finalGuardErrors"))
+    if case == "freeze-terminal-proved":
+        assert record["freezeCommandFailedAfterProvenPayloadRetirement"]["returncode"] == 1
+        assert record["payloadRetirementBeforeClientCompletion"]["failedIdentitySnapshotAccepted"] is False
+        assert runtime.running_environment_reads == 0
+    if case in {"binding-terminal-proved", "binding-terminal-delayed"}:
+        proof = record["payloadRetirementBeforeClientCompletion"]
+        trace = record["terminalOwnedTransition"]
+        assert proof["failedIdentitySnapshotAccepted"] is False
+        assert proof["allObservedNumericPidsPositivelyAbsent"] is True
+        assert proof["knownCgroupPositivelyAbsent"] is True
+        assert trace["fullRetirementProvedMonotonic"] <= trace["deadlineMonotonic"]
+        assert trace["deadlineMonotonic"] - trace["beganMonotonic"] <= 2
+        assert runtime.thaw_commands == 1 and runtime.freeze_commands == 1
+        if case == "binding-terminal-delayed":
+            assert runtime.binding_state_reads >= 5
+    if case in {"binding-terminal-foreign-unit", "binding-terminal-foreign-transient",
+                "binding-terminal-unit-failed", "binding-terminal-reanimated"} and candidate.get("terminalGateRetirementProof"):
+        assert record["freezerFailure"]["error"] == "terminal-owned-unit-invalid-or-reanimated"
+    if case.startswith("binding-terminal-") and candidate.get("terminalGateRetirementProof"):
+        assert all(0 < timeout <= 2 for timeout in runtime.binding_state_timeouts), (
+            case, runtime.binding_state_timeouts)
+        if case in {"binding-terminal-state-unreadable", "binding-terminal-second-state-unreadable"}:
+            assert record["freezerFailure"]["errorType"] == "PermissionError"
+        if case == "binding-terminal-control-drift":
+            assert record["freezerBindingFailure"]["operand"] == "controls"
+            assert "terminalOwnedTransition" not in record
+    if case in generation_positive:
+        assert any(path.endswith("/CMakeFiles/CMakeTmp") for path in runtime.cmake_observed_cwds), (
+            case, runtime.cmake_observed_cwds, record.get("latestOwnedObservation"))
+        if case.endswith("-cross"):
+            assert candidate["frozenInputs"]["configuration"]["root"] + "/app" in runtime.cmake_observed_cwds, case
+    if (is_native or is_junit or is_apk_inspection or is_encoded_decode or revision in {"32", "33", "34", "35", "36", "45", "78", "82", "86", "89", "90", "91", "92", "93", "97", "98", "99", "100", "101", "102"}) and positive:
+        assert record["freezerRequestedCycles"] > 0
+        assert record["freezerRequestedCycles"] == record["freezerCompletedCycles"]
+    if case == "frozen-environment-denied":
+        assert runtime.running_environment_reads == 1
+        assert runtime.thaw_commands == 0
+    if case == "retired-cgroup-client-pending":
+        proof = record["payloadRetirementBeforeClientCompletion"]
+        assert proof["actualClientExitAtProof"] is None
+        assert proof["failedIdentitySnapshotAccepted"] is False
+    if case in {"retired-identity-missing", "retired-environment-denied"}:
+        assert runtime.failed_environment_reads == 1
+    if case in {"frozen-fork-image-parent-unreadable", "frozen-fork-image-parent-race"}:
+        assert record["latestOwnedObservation"]["pid"] == 900003, case
+    gate_cases.append({"name": case, "actualFakeCallerExit": actual_exit,
+                       "fakeResumes": len(resumes), "environmentReads": runtime.environment_reads,
+                       "qualified": qualified, "freezeCommands": runtime.freeze_commands,
+                       "thawCommands": runtime.thaw_commands, "realProcessActions": 0})
+    print(json.dumps({"completedFakeCase": case, "qualified": qualified}), flush=True)
+print(json.dumps({"sameCompleteEntrypointGateCases": gate_cases,
+                  "allPriorPredicateAstsMatchReviewedCorrections": True,
+                  "allUnrelatedPredicateAstsUnchanged": True,
+                  "terminalGateRetirementCorrection": candidate.get("terminalGateRetirementProof") is True,
+                  "exactSyntheticDecoderOutputCapMiB": 4 if revision in {"29", "31"} else 0}))

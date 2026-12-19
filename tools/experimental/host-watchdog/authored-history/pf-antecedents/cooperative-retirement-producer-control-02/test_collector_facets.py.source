@@ -1,0 +1,303 @@
+"""Actual CLI/worker/proofs under existing in-memory boundaries; not Groovy qualification."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import unittest
+
+import test_integrated_cli as integrated
+
+B = Path(__file__).parent
+JAVA = ":app:processDebugUnitTestJavaRes"
+PUBLIC = ":circularbarlib:packageDebugResources"
+
+
+class PartialWorker(integrated.Integrated):
+    def prepare(self):
+        super().prepare()
+        self.actual = json.loads(integrated.REAL["read_text"](
+            B.parent / "producer02-intermediates-01-existing-output-diagnostic.json"))
+        name = "collector-optional-source-evidence.json"
+        data = integrated.REAL["read_bytes"](B / name)
+        self.fs.put(B / name, data)
+        manifest = json.loads(self.fs.read(B / "control-manifest.json"))
+        manifest["files"].append({"path": name, "sha256": integrated.digest(data),
+                                  "bytes": len(data), "mode": "0600"})
+        self.fs.json(B / "control-manifest.json", manifest)
+        self.release["control_manifest_sha256"] = integrated.digest(self.fs.read(B / "control-manifest.json"))
+        self.fs.json(Path("/fixture/release.json"), self.release)
+
+    def __init__(self, change=None):
+        super().__init__("success")
+        self.change = change
+
+    def gradle_fixture(self):
+        child = super().gradle_fixture()
+        fs, work = self.fs, self.fs.work
+        report = json.loads(fs.read(work / "reports/producer-observation.json"))
+        policy = json.loads(fs.read(B / "producer-policy.json"))
+        source_proof = json.loads(fs.read(B / "collector-optional-source-evidence.json"))
+        writer = source_proof["SDK_common_MergedResourceWriter"]
+        fs.json(B / "collector-optional-source-evidence.json", source_proof)
+        actual_events = {e["task"]: e for e in self.actual["task_completion_events"]}
+        absent = [r for r in self.actual["declared_output_occurrence_facts"]
+                  if r["state"] == "ABSENT_DECLARED_NOT_PRODUCED"]
+        self.assert_identity(len(absent) == 14, "actual-fourteen-absence-shape")
+        for row, event in zip(report["tasks"], report["taskEvents"]):
+            task = event["task"]
+            event.update({key: actual_events[task][key] for key in
+                          ("executed", "noSource", "didWork", "skipped", "upToDate", "skipMessage")})
+            missing = [str(work / Path(r["path"]).relative_to(self.actual["work"]))
+                       for r in absent if r["task"] == task]
+            if missing:
+                row["outputs"] = event["outputs"] = missing
+                event["declaredOutputsBefore"] = list(missing)
+            optional = row.get("optional_output_policy")
+            if optional:
+                rule = policy["optional_output_policies"][optional]
+                root = work / "build" / task.split(":")[1] / rule["output_relative_by_task"][task]
+                row["outputs"] = event["outputs"] = [str(root)]
+                event["declaredOutputsBefore"] = [str(root)]
+                source = {"declares_source_files": True, "gradle_source_files": [], "kotlin_sources": None}
+                event["emptySourceEvidence"] = {"before": copy.deepcopy(source), "after": copy.deepcopy(source)}
+                evidence = {"source": source, "copy_source_files": [], "output_directory": str(root)}
+                event["optionalOutputEvidence"] = {"before": copy.deepcopy(evidence), "after": copy.deepcopy(evidence)}
+            elif task == PUBLIC:
+                evidence = {"public_file": missing[0], "xml_input_complete": True,
+                            "writer_implementation": {"archive_sha256": writer["retained_archive_sha256"],
+                                                      "class_sha256": writer["class_sha256"]},
+                            "resource_xml_inputs": [], "public_nodes": 0}
+                event["optionalOutputEvidence"] = {"before": copy.deepcopy(evidence), "after": copy.deepcopy(evidence)}
+        events = {e["task"]: e for e in report["taskEvents"]}
+        report["taskEvents"] = [events[e["task"]] for e in self.actual["task_completion_events"]]
+        failure = {
+            "type": "org.gradle.api.internal.tasks.DefaultTaskContainer$TaskCreationException",
+            "message": "Could not create task ':app:testDebugUnitTest'.",
+            "messageTruncated": False, "stack": ["SYNTHETIC collector frame"], "stackTruncated": False,
+            "cause": {"type": "fixture.Cause", "message": "synthetic cause, actual P01 cause remains UNKNOWN",
+                      "cause": None, "suppressed": []},
+            "suppressed": [{"type": "fixture.Suppressed", "message": "synthetic retained suppression",
+                            "cause": None, "suppressed": []}], "suppressedTruncated": False}
+        first = {"phase": "testDebugUnitTest.realization", "failure": failure}
+        report.update(state="PRODUCER_BINDING_COLLECTION_FAILED", failure=failure,
+                      firstCollectionFailure=first, collectionFailures=[first],
+                      collectionFacets=[
+                          {"phase": first["phase"], "state": "FAILED", "failure": failure},
+                          {"phase": "testDebugUnitTest.classpath", "state": "UNREACHED_DEPENDENCY_FAILED",
+                           "dependency": first["phase"]},
+                          {"phase": "testDebugUnitTest.testClassesDirs", "state": "UNREACHED_DEPENDENCY_FAILED",
+                           "dependency": first["phase"]},
+                          {"phase": ":app:compileDebugJavaWithJavac.classpath", "state": "OBSERVED"},
+                          {"phase": ":app:compileDebugUnitTestJavaWithJavac.classpath", "state": "OBSERVED"},
+                          {"phase": "unitResourceArchive", "state": "OBSERVED"},
+                          {"phase": ":app:debugUnitTestCompileClasspath.externalArtifacts", "state": "OBSERVED"}])
+        old_bindings = report["classpathBindings"]
+        report["classpathBindings"] = [
+            {**old_bindings[0], "label": ":app:compileDebugJavaWithJavac.classpath"},
+            {**old_bindings[1], "label": ":app:compileDebugUnitTestJavaWithJavac.classpath"}]
+        report["unresolved"] = [{"project": ":", "configuration": "debugCompileClasspath",
+                                "state": "ABSENT_OR_NOT_RESOLVABLE"}]
+        self.generated = report
+        if self.change is not None:
+            self.change(work, fs, report)
+        fs.json(work / "reports/producer-observation.json", report)
+        return child
+
+
+class FullWorkerPartialFixtures(unittest.TestCase):
+    def run_partial(self, change=None):
+        result = PartialWorker(change).execute()
+        self.assertEqual(result.exit, 2)
+        self.assertEqual(result.gates, [60, 120, 100])
+        self.assertIn("validate_production", result.calls)
+        self.assertNotIn("hash_producer_evidence", result.calls)
+        self.assertFalse(result.fs.exists(result.fs.work / "final.json"))
+        self.assertFalse(result.fs.exists(result.fs.work / "producer-output-bindings.json"))
+        self.assertFalse(result.fs.exists(result.fs.work / "selected-artifact-hashes.json"))
+        self.assertFalse(result.fs.exists(result.fs.work / "reports/task-execution-refused.json"))
+        self.result = result
+        return json.loads(result.fs.read(result.fs.work / "producer-partial-output-evidence.json"))
+
+    def test_actual_cli_full_worker_preserves_independent_outputs_and_originals_but_still_fails(self):
+        value = self.run_partial()
+        self.assertEqual(value["state"], "FAILED_COLLECTION_PARTIAL_EVIDENCE_NOT_BINDING_ACCEPTANCE")
+        self.assertEqual(value["task_completion_events"], 59)
+        events = self.result.generated["taskEvents"]
+        self.assertEqual(sum(e["didWork"] for e in events), 43)
+        self.assertEqual(sum(e["noSource"] for e in events), 7)
+        self.assertEqual(sum(e["upToDate"] for e in events), 7)
+        self.assertEqual(sum(e["skipMessage"] == "SKIPPED" for e in events), 2)
+        self.assertEqual(len(value["output_refusals"]), 1)
+        self.assertEqual(value["output_refusals"][0]["task"], PUBLIC)
+        self.assertEqual(value["test_runtime_classpath"], "UNKNOWN_UNOBSERVED_NOT_WAIVED")
+        self.assertFalse(value["dynamic_closure_complete"])
+        self.assertEqual(value["tests_executed"], 0)
+        self.assertTrue(any(row["task"] == ":app:packageDebugUnitTestForUnitTest" and row["files"]
+                            for row in value["outputs"]))
+        selected = json.loads(self.result.fs.read(self.result.fs.work / "partial-selected-artifact-hashes.json"))
+        self.assertEqual(selected["occurrence_count"], 2)
+        self.assertEqual(selected["repeated_occurrences"], 1)
+        self.assertEqual(sum("ABSENT" in row["state"] for row in value["outputs"]), 14)
+        self.assertTrue(any(row["state"].startswith("DECLARED_OUTPUT_ABSENT_ALLOWED_NO_SOURCE")
+                            and row["files"] == [] and row["produced"] is False for row in value["outputs"]))
+        self.assertEqual(value["configuration_unresolved"], self.result.generated["unresolved"])
+        self.assertEqual(value["observed_classpath_bindings"], self.result.generated["classpathBindings"])
+
+    def test_first_phase_cause_suppressed_chain_and_unreached_test_facets_retained_exactly(self):
+        value = self.run_partial()
+        self.assertEqual(value["firstCollectionFailure"], self.result.generated["firstCollectionFailure"])
+        self.assertEqual(value["collectionFailures"], self.result.generated["collectionFailures"])
+        self.assertEqual(value["collectionFacets"], self.result.generated["collectionFacets"])
+        self.assertEqual(value["firstCollectionFailure"]["failure"]["cause"]["type"], "fixture.Cause")
+        self.assertEqual(value["firstCollectionFailure"]["failure"]["suppressed"][0]["type"], "fixture.Suppressed")
+
+    def test_multiple_independent_facet_failures_preserve_first_and_later_observations(self):
+        def change(work, fs, report):
+            failure = {"phase": ":app:debugRuntimeClasspath.components",
+                       "failure": {"type": "fixture.ResolutionFailure", "message": "synthetic failure"}}
+            report["collectionFailures"].append(failure)
+            report["collectionFacets"].append({**failure, "state": "FAILED"})
+            report["collectionFacets"].append({"phase": ":app:debugRuntimeClasspath.externalArtifacts",
+                                              "state": "OBSERVED"})
+        value = self.run_partial(change)
+        self.assertEqual(len(value["collectionFailures"]), 2)
+        self.assertEqual(value["firstCollectionFailure"]["phase"], "testDebugUnitTest.realization")
+        self.assertEqual(value["collectionFacets"][-1]["state"], "OBSERVED")
+
+    def test_original_selection_conflict_retains_output_hashes_and_first_collection_failure(self):
+        def change(work, fs, report):
+            report["configurations"][0]["externalArtifacts"][1]["artifact"] = "conflicting-selection.jar"
+        value = self.run_partial(change)
+        self.assertEqual(value["output_inventory_state"], "HASHED_TASK_OUTPUT_FACTS_ONLY_NOT_ACCEPTANCE")
+        self.assertEqual(value["selected_originals_state"], "FAILED")
+        self.assertIn("CONFLICT", value["selected_originals_failure"])
+        self.assertEqual(value["firstCollectionFailure"], self.result.generated["firstCollectionFailure"])
+
+    def test_missing_required_unit_archive_remains_explicitly_absent_unqualified(self):
+        def change(work, fs, report):
+            fs.data.pop(Path(report["unitResourceArchive"]))
+        value = self.run_partial(change)
+        row = next(r for r in value["outputs"] if r["task"] == ":app:packageDebugUnitTestForUnitTest")
+        self.assertEqual(row["state"], "DECLARED_OUTPUT_ABSENT_REQUIRED_OR_UNPROVEN")
+        self.assertIn("NO_REVIEWED_EMPTY_SOURCE_OUTPUT_POLICY", row["refusals"])
+        self.assertEqual(row["files"], [])
+        self.assertFalse(row["produced"])
+        self.assertIn(row, value["output_refusals"])
+
+    def test_unbound_first_failure_refuses_partial_proof_before_hashing(self):
+        def change(work, fs, report):
+            report["collectionFacets"][0]["phase"] = "not-the-recorded-first-phase"
+        result = PartialWorker(change).execute()
+        self.assertEqual(result.exit, 2)
+        self.assertFalse(result.fs.exists(result.fs.work / "producer-partial-output-evidence.json"))
+        self.assertFalse(result.fs.exists(result.fs.work / "final.json"))
+
+    def test_two_exact_java_resource_no_source_outputs_are_not_fabricated(self):
+        value = self.run_partial()
+        rows = [r for r in value["outputs"] if r.get("absence_policy") == "JAVA_RESOURCE_NO_SOURCE_V1"]
+        self.assertEqual({r["task"] for r in rows}, {JAVA, ":circularbarlib:processDebugJavaRes"})
+        self.assertTrue(all(r["refusals"] == [] and r["files"] == [] and r["produced"] is False for r in rows))
+
+    def test_java_resource_new_source_wrong_skip_property_or_selected_requirement_refused(self):
+        for field in ("new-source", "skip", "property", "required"):
+            def change(work, fs, report):
+                event = next(e for e in report["taskEvents"] if e["task"] == JAVA)
+                if field == "new-source":
+                    event["optionalOutputEvidence"]["after"]["copy_source_files"] = ["/fixture/new.txt"]
+                elif field == "skip":
+                    event.update(noSource=False, skipMessage="UP-TO-DATE")
+                elif field == "property":
+                    for phase in ("before", "after"):
+                        event["optionalOutputEvidence"][phase]["output_directory"] = "/fixture/foreign"
+                else:
+                    report["classpathBindings"].append({"label": "required", "files": event["outputs"]})
+            with self.subTest(field=field):
+                value = self.run_partial(change)
+                row = next(r for r in value["outputs"] if r["task"] == JAVA)
+                self.assertTrue(row["refusals"])
+                self.assertIn(row, value["output_refusals"])
+                self.assertFalse(row["produced"])
+
+    def test_public_file_public_symbols_unknown_writer_unknown_inputs_and_required_file_refused(self):
+        for field in ("public-nodes", "writer", "incomplete", "wrong-property", "required"):
+            def change(work, fs, report):
+                event = next(e for e in report["taskEvents"] if e["task"] == PUBLIC)
+                for phase in ("before", "after"):
+                    evidence = event["optionalOutputEvidence"][phase]
+                    if field == "public-nodes":
+                        evidence["public_nodes"] = 1
+                    elif field == "writer":
+                        evidence["writer_implementation"]["class_sha256"] = "0" * 64
+                    elif field == "incomplete":
+                        evidence["xml_input_complete"] = False
+                    elif field == "wrong-property":
+                        evidence["public_file"] = "/fixture/foreign.txt"
+                if field == "required":
+                    report["classpathBindings"].append({"label": "required", "files": event["outputs"]})
+            with self.subTest(field=field):
+                value = self.run_partial(change)
+                row = next(r for r in value["outputs"] if r["task"] == PUBLIC)
+                self.assertTrue(row["refusals"])
+                self.assertIn("NO_REVIEWED_EMPTY_SOURCE_OUTPUT_POLICY", row["refusals"])
+                self.assertIn(row, value["output_refusals"])
+
+    def test_other_missing_library_output_and_wrong_optional_path_are_never_waived(self):
+        for field in ("required-other", "wrong-optional-path"):
+            def change(work, fs, report):
+                row = next(r for r in report["tasks"] if r["path"] == JAVA)
+                event = next(e for e in report["taskEvents"] if e["task"] == JAVA)
+                bad = str(work / "build/app/not-the-java-resource-property")
+                if field == "required-other":
+                    event["outputs"].append(bad)
+                    row["outputs"] = event["declaredOutputsBefore"] = list(event["outputs"])
+                else:
+                    row["outputs"] = event["outputs"] = event["declaredOutputsBefore"] = [bad]
+            with self.subTest(field=field):
+                value = self.run_partial(change)
+                self.assertEqual(value["output_inventory_state"], "FAILED")
+                self.assertIn("OPTIONAL_OUTPUT_NOT_EXACT", value["output_inventory_failure"])
+                self.assertEqual(value["selected_originals_state"], "HASHED_RETURNED_OCCURRENCES_ONLY_NOT_CLOSURE")
+
+
+class CollectorSourceFixtures(unittest.TestCase):
+    def test_actual_init_has_bounded_public_cause_capture_and_independent_persisted_facets(self):
+        source = (B / "producer.init.gradle").read_text()
+        for token in ("getCause()", "getSuppressed()", "new IdentityHashMap()", "remaining = 32",
+                      "depth >= 8", ".take(2048)", ".take(16)", ".take(4)",
+                      "firstCollectionFailure", "UNREACHED_DEPENDENCY_FAILED", "collectFacet",
+                      "'unitResourceArchive'", ".components", ".externalArtifacts", ".unresolvedOriginals"):
+            self.assertIn(token, source)
+        before = source.index("writeReport('producer-observation.json', observation)",
+                              source.index("def collectFacet"))
+        self.assertLess(before, source.index("collect()", before))
+        self.assertIn("observation.collectionFailures.empty ?", source)
+        self.assertIn("PRODUCER_BINDING_COLLECTION_FAILED", source)
+        self.assertIn("PRODUCER_TEST_EXECUTION_FORBIDDEN", source)
+        self.assertIn("task instanceof Test", source)
+        self.assertNotIn("task.execute", source)
+        self.assertNotIn("findByPath(it.path)", source)
+        self.assertNotIn('collectFacet("${it.path}', source)
+        self.assertEqual(source.count("findByPath(wanted.path)"), 3)
+        self.assertIn("}.each { wanted ->", source)
+
+    def test_java_source_backing_and_library_optional_annotation_never_waives_missing_public_file(self):
+        source = (B / "producer.init.gradle").read_text()
+        for token in ("task.getSource()", "task.outDirectory.get()", "optionalOutputEvidence"):
+            self.assertIn(token, source)
+        evidence = json.loads((B / "collector-optional-source-evidence.json").read_text())
+        self.assertIn("skipWhenEmpty()", evidence["Gradle_AbstractCopyTask"]["source_excerpt"])
+        self.assertEqual(evidence["SDK_common_MergedResourceWriter"]["version"], "31.10.1")
+        self.assertFalse(evidence["SDK_common_MergedResourceWriter"]["absence_permission"])
+        self.assertEqual(set(json.loads((B / "producer-policy.json").read_text())["optional_output_policies"]),
+                         {"JAVA_RESOURCE_NO_SOURCE_V1"})
+        self.assertIn("@get:Optional", (B / "agp-source/com/android/build/gradle/tasks/MergeResources.kt").read_text())
+
+    def test_preserved_actual_p01_reports_remain_historical_not_new_source_qualification(self):
+        index = json.loads((B / "provenance/reviewed-canonical123/reconstruction-index.json").read_text())
+        self.assertEqual(index["old_control_records"], 123)
+        for row in index["consumed_existing_evidence_pins"]:
+            self.assertEqual(hashlib.sha256(Path(row["path"]).read_bytes()).hexdigest(), row["sha256"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

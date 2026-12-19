@@ -1,0 +1,71 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+OLD = F + "camera-observer-deadline-watchdog-source02/"
+H = F + "camera-observer-deadline-watchdog-source03/"
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+tool = F + "prepare_camera_guard07.py"
+raw = open(tool, "rb").read(16777217)
+assert len(raw) <= 16777216
+nodes = [node for node in ast.parse(raw).body if isinstance(node, ast.FunctionDef) and node.name in ("read", "emit")]
+assert len(nodes) == 2
+scope = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+exec(compile(ast.Module(body=nodes, type_ignores=[]), tool + ":BOUNDED_METADATA_ONLY", "exec"), scope)
+read, emit = scope["read"], scope["emit"]
+p_raw, p_pin = read(OLD + "preservation02.json")
+p = json.loads(p_raw)
+records = [
+    ("source07-final02.json", "aa9cc52c602d5544d129f07c06baffb9b35df21bb0ceedec7636517541ba764d", 266236),
+    ("source07-review02.json", "c25fd0da4a021aae64b808032ab20074070ab16516a1a7ad1ee600a386e5d340", 13086612),
+    ("source07-models02.json", "0f3a7c05d5e930ff3933f8ed2d93904495130d4ce7a09c09050e16eb1f2cb864", 509797),
+    ("source07-readback02.json", "19344954fdf9757fe3a73b850a6291b62ee0181dec823a2a3473bc40ede8d089", 739),
+    ("source07-tool-readback02.json", "07ff37e65e6a696af5f8b2c74a533bedf2c64552b06bbccf93e21a052c8ffe3f", 59007),
+]
+c_pins = [read(C + name, {"sha256": sha, "bytes": size, "mode": "0400"})[1] for name, sha, size in records]
+current_paths = [OLD + name for name in (
+    "source/deadline_watchdog.py", "source/linux_watchdog_platform.py", "source/watchdog_native.c",
+    "models01.json", "models01.stdout.log", "models01.stderr.log", "preservation02.json",
+    "preservation-preparer02.json")]
+current_paths.extend([F + "watchdog02-selected-models.py", F + "prepare_camera_watchdog03.py"])
+current = [read(path)[1] for path in current_paths]
+models = json.loads(read(OLD + "models01.json")[0])
+assert models["cases"] == models["passed"] == 156
+direct = {pin["path"]: pin for pin in p["direct_pins"] + current + c_pins}
+for pair in p["pairs"]:
+    direct[pair["archive"]["path"]] = pair["archive"]
+for pin in direct.values():
+    read(pin["path"], pin)
+all_groups = {"Source02_preimages": p["pairs"], **p["inherited_pair_groups"]}
+for pairs in all_groups.values():
+    for pair in pairs:
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+os.mkdir(H, 0o700)
+os.mkdir(H + "preimages", 0o700)
+os.mkdir(H + "source", 0o700)
+pairs = []
+for index, pin in enumerate([pair["archive"] for pair in p["pairs"]] + current + c_pins):
+    archive = emit(H + "preimages/%04d-%s.retained" % (index, pin["path"].rsplit("/", 1)[1]),
+                   read(pin["path"], pin)[0], True)
+    pairs.append({"original": pin, "archive": archive})
+preservation = emit(H + "preservation03.json", {
+    "state": "SOURCE02_DRAFT_156_PASS_MODELS_AND_C07_FIVE_EXACT_RECORDS_PRESERVED_AT_NEXT_BOUNDARY",
+    "direct_pins": list(direct.values()), "pairs": pairs, "inherited_pair_groups": all_groups,
+    "held_Sourcecopy": p["held_Sourcecopy"], "C07": c_pins,
+    "C07_conformance": "BOUNDED_SOURCE_ONLY_NOT_ACCEPTANCE_OR_RUNTIME_AND_NO_COUNT_TRANSFER",
+    "Root07_metadata_proof": "REPORTED71931937/A4380B70_NOT_INGESTED_NO_UNKNOWN_FILENAME_GUESSED",
+    "original01_02_preparers_and_prior03_draft": "UNCHANGED_PATH_BYTES_MODE_STAT_UNEXECUTED",
+    "Source02_models": "156_SYNTHETIC_ONLY_NO_TRANSFER_TO_NEW_CORE_MODELS",
+    "actual_after": None, "Sourcecopy": "HELD", "actual_watchdog_or_permission": False})
+for name in ("deadline_watchdog.py", "linux_watchdog_platform.py", "watchdog_native.c"):
+    emit(H + "source/" + name, read(OLD + "source/" + name)[0], True)
+    os.chmod(H + "source/" + name, 0o600)
+os.chmod(__file__, 0o400)
+emit(H + "preservation-preparer03.json", {"tool": read(__file__)[1], "preservation": preservation})
+print(json.dumps({"direct": len(direct), "archives": len(pairs), "C07": 5,
+                  "prior156": "PRESERVED_NOT_TRANSFERRED", "actual_runtime": False}))

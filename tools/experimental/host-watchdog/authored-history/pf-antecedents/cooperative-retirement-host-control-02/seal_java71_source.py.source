@@ -1,0 +1,179 @@
+"""Seal the existing Host02 SOURCE adoption, not an input-admission or runtime receipt."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+BASE = Path(__file__).parent
+F = BASE.parent
+B8 = F / "cooperative-retirement-bridge-8"
+P = F / "cooperative-retirement-producer-control-02"
+INDEX = F / "host02-before-java71-source-adoption/reconstruction-index.json"
+DONE = BASE / "java71-source-completion.json"
+assert sys.argv[1:] in ([], ["--copy-guard-correction"]), "UNREVIEWED_HOST_SOURCE_SEAL_MODE"
+COPY_GUARD = sys.argv[1:] == ["--copy-guard-correction"]
+GUARD_INDEX = F / "host02-java71-before-copy-guard-correction/reconstruction-index.json"
+if COPY_GUARD:
+    DONE = BASE / "java71-copy-guard-source-completion.json"
+sys.path.insert(0, str(B8))
+from authoring_io import open_authoring_target, validate_authoring_target
+
+
+def sha(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def save(name, value):
+    path = BASE / name
+    overwrite = COPY_GUARD and name in ("java71-control-manifest.json", "java71-host-control.json")
+    if overwrite:
+        assert sha(path) == guard_records[name]["sha256"], "UNPRESERVED_SOURCE_GUARD_SEAL_PREIMAGE"
+    else:
+        assert not path.exists() and not path.is_symlink(), "SOURCE_SEAL_OUTPUT_ALREADY_EXISTS:" + name
+    with open_authoring_target(path, not overwrite) as stream:
+        stream.write((value if isinstance(value, str) else json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert not DONE.exists(), "HOST02_JAVA71_SOURCE_SEAL_ALREADY_PUBLISHED"
+if COPY_GUARD:
+    assert sha(GUARD_INDEX) == "347464138d329e55f43b8d71cef38c89087f946946bd65f726495593fa470e41"
+    guard_records = {row["path"]: row for row in json.loads(GUARD_INDEX.read_text())["records"]}
+    for row in guard_records.values():
+        assert sha(Path(row["origin"])) == row["sha256"]
+    for name in ("source-manifest.json", "plan.json", "java71-source-adoption.json",
+                 "java71-source-authoring-completion.json", "java71-predecessor-boundary.json", "control.py"):
+        assert sha(BASE / name) == guard_records[name]["sha256"], "COPY_GUARD_STAGE_EXCEEDED_SCOPE"
+assert sha(INDEX) == "4755421786b9264ebb68532db76c7bd922dba75bba82d6559482c4c9cad63632"
+index = json.loads(INDEX.read_text())
+old = {row["path"]: row for row in index["records"] if row["scope"] == "HOST02_PREIMAGE"}
+for row in index["records"]:
+    assert sha(Path(row["origin"])) == row["sha256"]
+    assert Path(row["origin"]).stat().st_mode & 0o7777 == 0o400
+    if row["scope"] == "CURRENT_FROZEN_CONTEXT":
+        assert sha(Path(row["original_path"])) == row["sha256"]
+changed = {"control.py", "job.py", "source-manifest.json", "plan.json"}
+for name, row in old.items():
+    if name not in changed:
+        assert sha(BASE / name) == row["sha256"], "UNAUTHORIZED_HOST02_PREIMAGE_CHANGE:" + name
+source = json.loads((BASE / "source-manifest.json").read_text())
+assert len(source["files"]) == 1227
+assert sha(BASE / "source-manifest.json") == sha(P / "source-manifest.json") == (
+    "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8")
+for row in source["files"]:
+    origin = Path(row["origin"])
+    assert origin.resolve(strict=True) == origin and not origin.is_symlink()
+    assert sha(origin) == row["sha256"] and origin.stat().st_size == row["bytes"]
+    assert f"{origin.stat().st_mode & 0o7777:04o}" == row["mode"]
+for row in index["historical_source_context"]:
+    origin = Path(row["origin"])
+    assert sha(origin) == row["sha256"]
+    assert origin.stat().st_mode & 0o7777 == row["stat"]["st_mode"] & 0o7777
+plan = json.loads((BASE / "plan.json").read_text())
+adoption = json.loads((BASE / "java71-source-adoption.json").read_text())
+assert plan["expected_test_identities"] == adoption["expected_test_identities"]
+assert len(plan["expected_test_identities"]) == 71 and plan["expected_suites"] == 6
+assert adoption["runtime_authority"] is False and adoption["selected_test_graph_state"] == "UNKNOWN_NOT_ADOPTED"
+assert sha(BASE / "offline-inputs.json") == old["offline-inputs.json"]["sha256"]
+assert sha(BASE / "host.init.gradle") == old["host.init.gradle"]["sha256"]
+assert sha(BASE / "test_pure_controls.py") == old["test_pure_controls.py"]["sha256"]
+grammar = {}
+for path in BASE.glob("*.py"):
+    ast.parse(path.read_text(), filename=str(path))
+    grammar[path.name] = sha(path)
+LOG = BASE / ("java71-copy-guard-source-pure.log" if COPY_GUARD else "java71-source-pure-first.log")
+test_count = 22 if COPY_GUARD else 20
+log = LOG.read_text()
+assert f"Ran {test_count} tests" in log and log.rstrip().endswith("OK")
+save("java71-copy-guard-fixtures.json" if COPY_GUARD else "java71-source-fixtures.json", {
+    "state": "SOURCE_PURE_SYNTHETIC_PASS_NOT_JAVA_OR_RUNTIME",
+    "tests": test_count, "original10_fixture_source": "BYTE_EXACT", "new_source_fixtures": test_count - 10,
+    "log_sha256": sha(LOG),
+    "real_Popen_SDK_admission_clock_resource_phone_actions": 0,
+    "originalJava71": "UNRUN", "runtime50": "UNRUN", "owner17": "UNSEALED_UNKNOWN"})
+save("java71-copy-guard-grammar.json" if COPY_GUARD else "java71-grammar.json",
+     {"scope": "PYTHON_SOURCE_AST_ONLY", "files": grammar})
+delta = []
+for name in sorted(changed):
+    delta.extend(difflib.unified_diff(Path(old[name]["origin"]).read_text().splitlines(True),
+                                    (BASE / name).read_text().splitlines(True),
+                                    fromfile="PRESERVED_HISTORICAL_HOST02/" + name,
+                                    tofile="SAME_HOST02_CURRENT_SOURCE_ADOPTION/" + name))
+if COPY_GUARD:
+    for name in ("job.py", "test_source_adoption.py", "seal_java71_source.py"):
+        delta.extend(difflib.unified_diff(Path(guard_records[name]["origin"]).read_text().splitlines(True),
+                                        (BASE / name).read_text().splitlines(True),
+                                        fromfile="PRESERVED35/" + name, tofile="CURRENT_HOST02_COPY_GUARD/" + name))
+save("java71-copy-guard.patch" if COPY_GUARD else "java71-source-adoption.patch", "".join(delta))
+DELTA_NAME = "java71-copy-guard-delta.json" if COPY_GUARD else "java71-source-delta.json"
+save(DELTA_NAME, {
+    "state": "HISTORICAL_TO_CURRENT_SOURCE_ROSTER_BINDING_COPY_PROPOSAL_ONLY",
+    "preservation_sha256": sha(INDEX),
+    "copy_guard_preservation_sha256": sha(GUARD_INDEX) if COPY_GUARD else None,
+    "provisional35_sha256": guard_records["java71-host-control.json"]["sha256"] if COPY_GUARD else None,
+    "changed_existing": {name: {"before": old[name]["sha256"], "after": sha(BASE / name)}
+                         for name in sorted(changed)},
+    "unchanged_original": {name: row["sha256"] for name, row in old.items() if name not in changed},
+    "original10_fixture_file_byte_exact": True,
+    "source71_roster": "SAME_ORIGINAL7FILES_6SUITES_71IDENTITIES_UNRUN",
+    "P_B8_E_shared4_mutations": 0, "P_Host02_predecessor_boundary": sha(BASE / "java71-predecessor-boundary.json"),
+    "complete_input_and_actual_graph_adoption": "NOT_AUTHORIZED_NOT_PERFORMED",
+    "authoring_helpers": {"path": str(B8 / "authoring_io.py"), "sha256": sha(B8 / "authoring_io.py")},
+    "remaining_blockers": adoption["remaining_blockers"]})
+records = []
+for path in sorted(BASE.iterdir()):
+    if not path.is_file() or path.name in ("java71-control-manifest.json", "java71-host-control.json",
+                                          DONE.name):
+        continue
+    validate_authoring_target(path)
+    records.append({"path": path.name, "sha256": sha(path), "bytes": path.stat().st_size,
+                    "mode": f"{path.stat().st_mode & 0o7777:04o}",
+                    "role": "HISTORICAL_NOT_CURRENT_ACCEPTANCE" if path.name in (
+                        "host-control.json", "control-manifest.json", "grammar.json", "pure-fixtures.json",
+                        "pure-fixtures.log", "01-to-02.patch") else "CURRENT_SOURCE_ADOPTION_INPUT"})
+save("java71-control-manifest.json", {"state": "CURRENT_JAVA71_SOURCE_ONLY", "files": records})
+receipt = {
+    "state": "SOURCE_JAVA71_ADOPTION_PROPOSAL_PENDING_C_PARENT_REVIEW_NOT_INPUT_OR_RUNTIME_ACCEPTANCE",
+    "sole_maintained_route": str(BASE / "control.py"), "route_mode": "java",
+    "preservation": {"path": str(INDEX), "sha256": sha(INDEX)},
+    "historical43db_and_old_manifest": "BYTE_EXACT_PREDECESSOR_ONLY_CURRENT_ROUTE_USES_JAVA71_MANIFEST",
+    "current_control_manifest_sha256": sha(BASE / "java71-control-manifest.json"),
+    "controls": len(records), "source_manifest_sha256": sha(BASE / "source-manifest.json"),
+    "source_files": 1227, "selected_suites": 6, "selected_java_tests": 71, "original_java_files": 7,
+    "code_binding": adoption["code_binding"], "coverage_binding": adoption["coverage_binding"],
+    "plan_sha256": sha(BASE / "plan.json"), "adoption_sha256": sha(BASE / "java71-source-adoption.json"),
+    "boundary_sha256": sha(BASE / "java71-predecessor-boundary.json"),
+    "delta_sha256": sha(BASE / DELTA_NAME),
+    "pure_source_fixtures": test_count, "pure_log_sha256": sha(LOG),
+    "copy_guard_preservation_sha256": sha(GUARD_INDEX) if COPY_GUARD else None,
+    "provisional35_receipt_sha256": guard_records["java71-host-control.json"]["sha256"] if COPY_GUARD else None,
+    "complete_inputs": "UNKNOWN_UNADMITTED", "selected_test_graph": "UNKNOWN_NOT_ADOPTED",
+    "runtime_authority": False, "defaultOFF_min26": "UNCHANGED", "owner17": "UNSEALED_UNKNOWN",
+    "Java71": "UNRUN", "runtime50": "UNRUN", "original156": "UNCHANGED_NOT_CREDITED",
+    "fresh_release": None, "new_repair_clock_resource_kernel_or_device_qualification": False,
+    "remaining_blockers": adoption["remaining_blockers"],
+}
+save("java71-host-control.json", receipt)
+save(DONE.name, {"state": "EXCLUSIVE_SOURCE_ONLY_FSYNCED_READBACK",
+                 "host_control_sha256": sha(BASE / "java71-host-control.json"),
+                 "control_manifest_sha256": sha(BASE / "java71-control-manifest.json"),
+                 "runtime_authority": False})
+for row in records:
+    assert sha(BASE / row["path"]) == row["sha256"]
+for row in json.loads((P / "control-manifest.json").read_text())["files"]:
+    assert sha(P / row["path"]) == row["sha256"]
+for row in json.loads((B8 / "control-manifest.json").read_text())["files"]:
+    assert sha(B8 / row["path"]) == row["sha256"]
+print(json.dumps({"receipt": str(BASE / "java71-host-control.json"),
+                  "receipt_sha256": sha(BASE / "java71-host-control.json"),
+                  "manifest_sha256": sha(BASE / "java71-control-manifest.json"),
+                  "completion_sha256": sha(DONE), "controls": len(records),
+                  "runtime_authority": False}, sort_keys=True))

@@ -1,0 +1,67 @@
+import hashlib
+import os
+from pathlib import Path
+import stat
+import sys
+import types
+
+PARENT = Path(__file__).resolve().parent
+SOURCE = PARENT / "camera-native-fixture-qualification-04.py"
+SHA = "a6daf44b25fe95d9eca2b98858ff4066d4310f5e515ac363396df1c8584558a5"
+LEAD = Path("__PRIVATE_SESSION_STATE__/27980962-5210-468f-af97-d16e38e36863/files")
+WINDOW = PARENT / "camera-native-window-05"
+
+
+def load():
+    fd = os.open(SOURCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid() or before.st_size != 10242:
+            raise RuntimeError("FROZEN_SOURCE_TYPE_SIZE")
+        raw = bytearray()
+        while len(raw) < before.st_size:
+            block = os.read(fd, before.st_size - len(raw))
+            if not block:
+                raise RuntimeError("FROZEN_SOURCE_SHORT_READ")
+            raw.extend(block)
+        fields = lambda x: (x.st_dev, x.st_ino, x.st_mode, x.st_uid, x.st_gid,
+                            x.st_size, x.st_mtime_ns, x.st_ctime_ns)
+        if fields(before) != fields(os.fstat(fd)) or fields(before) != fields(SOURCE.lstat()):
+            raise RuntimeError("FROZEN_SOURCE_CHANGED")
+    finally:
+        os.close(fd)
+    if hashlib.sha256(raw).hexdigest() != SHA:
+        raise RuntimeError("FROZEN_SOURCE_HASH")
+    module = types.ModuleType("fresh_window05")
+    module.__file__ = str(SOURCE)
+    exec(compile(bytes(raw), str(SOURCE), "exec"), module.__dict__)
+    return module
+
+
+def run(actor, stage, digest):
+    if actor not in ("parent", "lead") or stage not in ("before", "after"):
+        raise RuntimeError("EXACT_ACTOR_STAGE")
+    module = load()
+    module.BASE = WINDOW
+    module.CLOSE = WINDOW / "camera-native-platform-fixture-window-close-04.json"
+    grant = WINDOW / "camera-native-platform-fixture-window-grant-04.json"
+    lease = module.Lease(grant, digest)
+    output_base = WINDOW if actor == "parent" else LEAD / "camera-native-window-05"
+    info = output_base.lstat()
+    module.require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()
+                   and stat.S_IMODE(info.st_mode) == 0o700, "OWN_OUTPUT_NAMESPACE")
+
+    def admitted(path, sha):
+        module.require(path == grant and sha == digest, "EXACT_AUTHENTICATED_LEASE")
+        lease.step()
+        return lease
+
+    module.Lease = admitted
+    module.BASE = output_base
+    module.qualify(stage, grant, digest)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        raise SystemExit("EXACT_ARGUMENTS")
+    run(*sys.argv[1:])

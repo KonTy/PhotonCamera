@@ -1,0 +1,725 @@
+--- ACCEPTED154/source-manifest.json
++++ MAINTAINED02/source-manifest.json
+@@ -59,11 +59,11 @@
+       "sha256": "db0e5051c44a303dc858e21aaa70f33ec3f7fcc0bdcc633e422b163ee051ad3b"
+     },
+     {
+-      "bytes": 95151,
++      "bytes": 96303,
+       "mode": "0644",
+       "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-overlay/README.md",
+       "path": "README.md",
+-      "sha256": "815b950a353b78b12e952f2d3e0fb9a3b36b04862c3a9e4c584e6c150f9ccc50"
++      "sha256": "de21a82728d251bdc1a353bf7ac0d2a0e300cc63f629b16713de93efebfe1a7e"
+     },
+     {
+       "bytes": 619,
+@@ -3034,11 +3034,11 @@
+       "sha256": "f642a031a4d43fe8113fc6f0b7cb7a0c6669e3f13932c939a07c257fe5b059ce"
+     },
+     {
+-      "bytes": 44083,
+-      "mode": "0644",
+-      "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-7/source/app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java",
++      "bytes": 44132,
++      "mode": "0644",
++      "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-overlay/app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java",
+       "path": "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java",
+-      "sha256": "86b10514f8d9e2fb62c63e4d1b8bade2ebb0a8fe733a33b47f2df4dd70957b04"
++      "sha256": "a062890406a60cadb454b55801ee9b4a25e50dfce450e8c96d77850daa4c5180"
+     },
+     {
+       "bytes": 461694,
+@@ -3073,7 +3073,7 @@
+       "mode": "0644",
+       "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-overlay/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java",
+       "path": "app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java",
+-      "sha256": "9841725f6e3f114b9ef0e2a208096d958dc616ca7506fd202c81a08ae472010d"
++      "sha256": "175da053263ff8aa08c784bc6cdb2f6410c22e4b9a6aa3f3a67fd5373f07ed84"
+     },
+     {
+       "bytes": 2927,
+@@ -5568,32 +5568,32 @@
+       "sha256": "524362c90856cc67e671ee8ea4343b08a5444ba1cf3b2b1a6df92eb8a374d0d0"
+     },
+     {
+-      "bytes": 14705,
++      "bytes": 17751,
+       "mode": "0644",
+       "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-overlay/app/src/main/java/qualified/retirement/RetirementFileStorage.java",
+       "path": "app/src/main/java/qualified/retirement/RetirementFileStorage.java",
+-      "sha256": "504b85c458d7d16d8bdb6e830beb72eedbfaefd340d79bdf651a3737ef8917f6"
+-    },
+-    {
+-      "bytes": 1081,
+-      "mode": "0644",
+-      "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-7/source/app/src/main/java/qualified/retirement/RetirementProcessIdentity.java",
++      "sha256": "7f8c58988a8aa27015c4be078c4596b3d41601731a68d4281a340f9087f54f28"
++    },
++    {
++      "bytes": 1210,
++      "mode": "0600",
++      "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-overlay/app/src/main/java/qualified/retirement/RetirementProcessIdentity.java",
+       "path": "app/src/main/java/qualified/retirement/RetirementProcessIdentity.java",
+-      "sha256": "d8975476723778a3bd200dc8c084a70d33bf88a2a72be964e3d5311f7097c3dd"
+-    },
+-    {
+-      "bytes": 3602,
+-      "mode": "0644",
+-      "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-7/source/app/src/main/java/qualified/retirement/RetirementPublication.java",
++      "sha256": "66a055bb3368897268eaf1e23f347f60516d5a033bdff41f27596b0e3534f10f"
++    },
++    {
++      "bytes": 6651,
++      "mode": "0600",
++      "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-overlay/app/src/main/java/qualified/retirement/RetirementPublication.java",
+       "path": "app/src/main/java/qualified/retirement/RetirementPublication.java",
+-      "sha256": "e0aea149b0ba97b3ef0e435a0cc8dd219709587b5b08b5ff03d503a0608be774"
+-    },
+-    {
+-      "bytes": 12908,
++      "sha256": "ec39a11542298e0e24718494541e6db5133c92de98c67768a0bcc1b263e03cba"
++    },
++    {
++      "bytes": 16925,
+       "mode": "0600",
+       "origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-overlay/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java",
+       "path": "app/src/main/java/qualified/retirement/ScopedRetirementTracker.java",
+-      "sha256": "863441e5780f9fb4107a48c618f8d7ad150b922e1df5b1f63cdcb9e0a6ad319c"
++      "sha256": "4e0c55f88017c2b9efa8a9f8a4e8bb8d46c13ab394006dbdbb68d858b06c0b2d"
+     },
+     {
+       "bytes": 310,
+--- ACCEPTED154/plan.json
++++ MAINTAINED02/plan.json
+@@ -32,8 +32,8 @@
+     "-PcameraShutterGeometryCache=false",
+     "-PcameraInitialVideoRequestBatch=false",
+     "-PcameraCooperativeRetirement=true",
+-    "-PcameraRetirementSourceSha256=df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
+-    "-PcameraRetirementCoverageSha256=b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239",
++    "-PcameraRetirementSourceSha256=fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++    "-PcameraRetirementCoverageSha256=25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
+     ":app:compileDebugUnitTestJavaWithJavac",
+     ":app:compileDebugUnitTestKotlin",
+     ":app:bundleDebugClassesToRuntimeJar",
+--- ACCEPTED154/predecessor.json
++++ MAINTAINED02/predecessor.json
+@@ -1,14 +1,4 @@
+ {
+-  "collector_source_proposal": {
+-    "state": "SAME02_SOURCE_ONLY_PENDING_PARENT_REVIEW_NO_NEW_RUNTIME_AUTHORITY",
+-    "reviewed123_seal": "7e027bb29007c59f2d840c8dec4903c56e7769bf9e7f9f9fe00584dbafa1599c",
+-    "inert_reviewed123_reconstruction": "provenance/reviewed-canonical123/reconstruction-index.json",
+-    "consumed_parent_result": "65498d226bd20ffd3da626a34c1a92a4b76458b2f3c1e771e60211b9f740d72c",
+-    "consumed_parent_completion": "da7c3fad78e6317cbb921d01acd1dc0c3153d55f2694b4be8654abed5725d021",
+-    "actual_producer": "BUILD SUCCESSFUL;59 completions,43didWork,7UP-TO-DATE,7NO-SOURCE,2SKIPPED. Collector first failed Test realization; its nested cause and subsequent bindings remained UNKNOWN. This source proposal does not retroactively supply them.",
+-    "evidence": "Original consumed reports/logs/raw/outputs/private-seed differences and all original source/input bindings are retained unchanged, with direct receipt pins and layered inert reconstruction for superseded controls/docs.",
+-    "authority": "Original producer02-intermediates-01 release consumed and exact-retired. No retry, remaining-clock, new budget/controller/unit/Gradle/JVM/native/package/Test/device grant."
+-  },
+   "actual06_review": {
+     "all_repeat_selection_metadata_equal": true,
+     "artifact_occurrences": 287,
+@@ -257,14 +247,26 @@
+     "sealed02_reconstruction": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-producer-control-02/provenance/sealed-producer02/reconstruction-index.json",
+     "user_directed": "Always prioritize integrated testing."
+   },
++  "collector_source_proposal": {
++    "actual_producer": "BUILD SUCCESSFUL;59 completions,43didWork,7UP-TO-DATE,7NO-SOURCE,2SKIPPED. Collector first failed Test realization; its nested cause and subsequent bindings remained UNKNOWN. This source proposal does not retroactively supply them.",
++    "authority": "Original producer02-intermediates-01 release consumed and exact-retired. No retry, remaining-clock, new budget/controller/unit/Gradle/JVM/native/package/Test/device grant.",
++    "consumed_parent_completion": "da7c3fad78e6317cbb921d01acd1dc0c3153d55f2694b4be8654abed5725d021",
++    "consumed_parent_result": "65498d226bd20ffd3da626a34c1a92a4b76458b2f3c1e771e60211b9f740d72c",
++    "evidence": "Original consumed reports/logs/raw/outputs/private-seed differences and all original source/input bindings are retained unchanged, with direct receipt pins and layered inert reconstruction for superseded controls/docs.",
++    "inert_reviewed123_reconstruction": "provenance/reviewed-canonical123/reconstruction-index.json",
++    "reviewed123_seal": "7e027bb29007c59f2d840c8dec4903c56e7769bf9e7f9f9fe00584dbafa1599c",
++    "state": "SAME02_SOURCE_ONLY_PENDING_PARENT_REVIEW_NO_NEW_RUNTIME_AUTHORITY"
++  },
+   "pins": {
+     "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-7/control.json": "2b879ea4329d65761523851cd8e2977f8c5ebdd4bef39e11d298862e301770ee",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/code-inputs.json": "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control-manifest.json": "ea7564c9a430e0bb202a28f2e8883d8363711d83309e6fbf48aa0d9987b32fd4",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/coverage-inputs.json": "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-manifest.json": "5d03dd2dc840fc74411a7c00e7381cc7f035781f424915f7c4759cee8c193303",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-origins.json": "91b37aedc3aa02d175d8dcb327ffb565d76a534a86122064e874c952eae24cdf",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/code-inputs.json": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control-manifest.json": "d6a365262129cbed56f12c41f6fabfdd1c1996b5bb563130f4a7919bdb71975b",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/coverage-inputs.json": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/shared-authoring-guard-final-source-completion.json": "90d51ab4ea501b405e72b663f79855fd168f70f959d3fe68437b747d4b91a283",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/shared-correction-source-completion.json": "64b312967cf5184e83fd9bfb3c1bea5ca655689d8041c46c255775c48972f8a5",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-manifest.json": "19172aac2aa78c306dc9ec8d8d74843c894ee8b819cf45d1e8c359c30ecc2ff4",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-origins.json": "97256eae85dec2452503704cb4b51b31492bc20550a7f18350a16bf20b449a3d",
+     "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-01/control-manifest.json": "f5d61cf1a9a2735021d168a0e8ca489e27bdcdd99f60413d4cb2af45c49f5325",
+     "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-01/discovery-control.json": "5664467810632134b5b895332ed6771e098e0146f06e6dcc4edcd666b85cf42b",
+     "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-02/control-manifest.json": "a100d298cefefaec0d3c0840263041808aa0589e16a4b9620087ad7b0713db7b",
+@@ -435,5 +437,148 @@
+     "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer2_task_state_source.py": "fab04e12bbce7ab5bc6ba97bf151d4294cc1cb177c08d9607536c760023cb793",
+     "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/qualify_producer2_empty_sources.py": "2205e4470ee282930004f0a7dce2b8862dabadb2ea713606ec5c3d0b2eda6651"
+   },
++  "shared_adoption": {
++    "B8_completion_sha256": "90d51ab4ea501b405e72b663f79855fd168f70f959d3fe68437b747d4b91a283",
++    "B8_control_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++    "B8_correction_preservation": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-first-shared-adoption-provenance/reconstruction-index.json",
++    "B8_correction_preservation_sha256": "3d331f8df02cc87bbfe75567c1b323ebbac8bd9a7a7bce8f1ddf4a3b61176b07",
++    "B8_preservation": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/reconstruction-index.json",
++    "B8_preservation_sha256": "3ab9445767cc09dafe1d60e285f8d8b067b19db634376d9a67573330d3648dbc",
++    "SDK_seed_runtime_requalification": false,
++    "authoring_guard": {
++      "B8_completion_sha256": "90d51ab4ea501b405e72b663f79855fd168f70f959d3fe68437b747d4b91a283",
++      "B8_control_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++      "before_B8_control_sha256": "6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6",
++      "before_P02_seal_sha256": "a86db63503cb85d82ef277864278c69f5666b4ce9a5be936e404d8d176773ffb",
++      "core_reimport": false,
++      "coverage_binding_unchanged": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++      "overrides": {
++        "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control-manifest.json": {
++          "after_sha256": "d6a365262129cbed56f12c41f6fabfdd1c1996b5bb563130f4a7919bdb71975b",
++          "before_sha256": "87a28320921f6eb8770c4ca2cc592336164747d8e8d5784c0322f82a928edf12",
++          "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/shared-authoring-guard-before-correction/objects/87a28320921f6eb8770c4ca2cc592336164747d8e8d5784c0322f82a928edf12.source"
++        },
++        "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json": {
++          "after_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++          "before_sha256": "6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6",
++          "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/shared-authoring-guard-before-correction/objects/6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6.source"
++        }
++      },
++      "preservation_path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/shared-authoring-guard-before-correction/reconstruction-index.json",
++      "preservation_sha256": "2e16b7454206f36864586f4a98d792ba60a16c171ace258d9958744c47aafd75",
++      "runtime_authority": false,
++      "source_binding_unchanged": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++      "state": "SOURCE_AUTHORING_GUARD_ONLY_NO_CORE_REIMPORT_OR_BINDING_REPLAY"
++    },
++    "authority_pins": [
++      {
++        "bytes": 7628,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-core-handoff-02.json",
++        "sha256": "8fd0f4a4b5be75a423f84a80484f8e8a4e7dc97412466eb89362b5e511b26325"
++      },
++      {
++        "bytes": 911850,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-shared-provenance.json",
++        "sha256": "89d6022b7e08b5b59c935b9565dec924f4bb07f1bb91daaee1c517149ea0d2a1"
++      },
++      {
++        "bytes": 9714,
++        "mode": "0400",
++        "path": "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-shared-contract.json",
++        "sha256": "3bf7728ff91b59dcee5a4f88d0ae4f36fbf99e37dd1b691ba49a0521c8907f91"
++      },
++      {
++        "bytes": 2401,
++        "mode": "0400",
++        "path": "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-shared-signatures.json",
++        "sha256": "8d809b3b6e735d3aa785a7499f833d773a6bc90857eac4ffe39704b9e5262b66"
++      },
++      {
++        "bytes": 6250,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-core-handoff.json",
++        "sha256": "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f"
++      },
++      {
++        "bytes": 9490,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-core-a521-preservation.json",
++        "sha256": "4c87b92f60e34c4961ec75b27db29eed36313fab522da8e87a555a33c2325195"
++      }
++    ],
++    "collector_semantics": "UNCHANGED",
++    "coverage_binding": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++    "graph59_VM_caps_clock_input_use_Host02": "UNCHANGED",
++    "historical_reference_overrides": {
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/code-inputs.json": {
++        "after_sha256": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++        "before_sha256": "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control-manifest.json": {
++        "after_sha256": "d6a365262129cbed56f12c41f6fabfdd1c1996b5bb563130f4a7919bdb71975b",
++        "before_sha256": "ea7564c9a430e0bb202a28f2e8883d8363711d83309e6fbf48aa0d9987b32fd4",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/ea7564c9a430e0bb202a28f2e8883d8363711d83309e6fbf48aa0d9987b32fd4.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json": {
++        "after_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++        "before_sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/coverage-inputs.json": {
++        "after_sha256": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++        "before_sha256": "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-manifest.json": {
++        "after_sha256": "19172aac2aa78c306dc9ec8d8d74843c894ee8b819cf45d1e8c359c30ecc2ff4",
++        "before_sha256": "5d03dd2dc840fc74411a7c00e7381cc7f035781f424915f7c4759cee8c193303",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/5d03dd2dc840fc74411a7c00e7381cc7f035781f424915f7c4759cee8c193303.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-origins.json": {
++        "after_sha256": "97256eae85dec2452503704cb4b51b31492bc20550a7f18350a16bf20b449a3d",
++        "before_sha256": "91b37aedc3aa02d175d8dcb327ffb565d76a534a86122064e874c952eae24cdf",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/91b37aedc3aa02d175d8dcb327ffb565d76a534a86122064e874c952eae24cdf.source"
++      }
++    },
++    "imports": {
++      "RetirementFileStorage.java": {
++        "bytes": 17751,
++        "mode": "0644",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/RetirementFileStorage.java",
++        "sha256": "7f8c58988a8aa27015c4be078c4596b3d41601731a68d4281a340f9087f54f28"
++      },
++      "RetirementProcessIdentity.java": {
++        "bytes": 1210,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/RetirementProcessIdentity.java",
++        "sha256": "66a055bb3368897268eaf1e23f347f60516d5a033bdff41f27596b0e3534f10f"
++      },
++      "RetirementPublication.java": {
++        "bytes": 6651,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/RetirementPublication.java",
++        "sha256": "ec39a11542298e0e24718494541e6db5133c92de98c67768a0bcc1b263e03cba"
++      },
++      "ScopedRetirementTracker.java": {
++        "bytes": 16925,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/ScopedRetirementTracker.java",
++        "sha256": "4e0c55f88017c2b9efa8a9f8a4e8bb8d46c13ab394006dbdbb68d858b06c0b2d"
++      }
++    },
++    "new_runtime_authority": false,
++    "old154_preservation_sha256": "c8ebd651f5157ae1e89abbbb48a8da7b0b547704c038e5be2d55703d93af55b0",
++    "old154_seal": "9bdea2767b65c790ea3646edaab86756060bb2ae61ba4af42ddd833dc601f900",
++    "original71": "BYTE_EXACT_UNRUN",
++    "owners17": "UNSEALED_UNKNOWN",
++    "requirements50": "UNRUN",
++    "source_binding": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++    "state": "SOURCE_ONLY_SHARED_E_BYTES_AND_BINDINGS_PENDING_PARENT_REVIEW",
++    "supersedes_E_handoff": "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f",
++    "withdrawn_B8_completion_sha256": "6b174401d21a848dea61f87b7d7afb652683a6739e804f683574f549b44f339c"
++  },
+   "state": "SOURCE_ONLY_NO_RELEASE_NO_WORK_NO_CACHECOPY"
+ }
+--- ACCEPTED154/implementation-contract.json
++++ MAINTAINED02/implementation-contract.json
+@@ -1,19 +1,7 @@
+ {
+-  "collector_source_proposal": {
+-    "status": "SAME_CANONICAL02_SOURCE_ONLY_DEFAULT_HOLD_PENDING_PARENT_REVIEW",
+-    "supersedes": "Current collector/error-evidence expectations only. The original reviewed123 controls/docs and consumed P01 result remain reconstructed inertly; historical integration assertions below describe their original acceptance.",
+-    "collection": "Keep actual Test task realization and execution guards. Persist STARTED and final state for each independently obtainable Java/Kotlin/classpath/configuration/original/selected-view/unit-resource facet. Failed Test realization explicitly leaves Test classpath/testClassesDirs UNREACHED_DEPENDENCY_FAILED. No replacement binding is declared equivalent to Test runtime inputs.",
+-    "failure": "Preserve the first exact collection phase and bounded public Throwable cause/suppressed graph:32 identities,depth8,message2048,type512,16 stack frames of512 characters,4 suppressed nodes per parent,explicit cycle/truncation markers. Any failed facet retains an overall failed collector result.",
+-    "partial_proof": "The actual worker invokes shared output/original hash helpers for a signed failed-collector report with an exact successful59-task completion roster. Both inventories persist their own failures independently; no ordinary final or producer-output-bindings acceptance is emitted. Raw observed binding/configuration metadata remains distinctly unqualified. Original Test runtime/full Host02 inputs remain UNKNOWN.",
+-    "absence": "Existing9Kotlin and2shader declared absence candidates retain their strict actual NO-SOURCE proof. Add only two exact ProcessJavaResTask output properties, requiring actual NO-SOURCE and empty registered Gradle skip-source union plus public CopySpec getSource before/after, unchanged graph/output declarations and exact implementation fingerprints. Every absent record remains ordered, files=[],produced=false. No required selected classpath/classes/archive/transform input can be waived.",
+-    "library_public_file": "Exact retained AGP @Optional and SDK-common conditional public-node writer are documented source facts, not sufficient proof of a concrete complete ResourceMerger/incremental/preprocessor execution state. public.txt remains unwaived; no XML-source scan is substituted for that missing execution evidence.",
+-    "fixtures": "Preserve all92 identities and88 byte-exact bodies. Three existing work-absence assertions now allow only the already consumed producer02-intermediates-01; their historical68 byte-exact assertion permits only those documented coupled changes.13 new source/pure fixtures reuse the maintained actual CLI/helper/worker MemoryFS boundary, actual retained59 completion statuses/order and14 absent-output paths; class/JAR/Gradle/raw/runtime data are synthetic.",
+-    "unchanged": "All1227/source/code/coverage/71case/50requirement/17owner/59task/plan/VM/cap/originalclock/fresh9/reserve5/input-use/final/retirement/Test/native/deployable-package guards remain unchanged. DefaultsOFF/minSdk26. No new controller/app/cache/work variant, runtime authority, seed/output modification or deletion.",
+-    "limits": "Actual consumed TaskCreationException nested cause remains UNKNOWN. Pure Python/source/mock results are not Groovy/JVM/Gradle/mount/kernel/device/Android or full dynamic closure qualification."
+-  },
+   "bindings": {
+-    "code": "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
+-    "coverage": "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239",
++    "code": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++    "coverage": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
+     "source8_files": 1220,
+     "total": 1227,
+     "unchanged_extra_test_files": 7
+@@ -47,6 +35,18 @@
+     "source": "Existing accepted bridge8/common-core composition plus unchanged original app tests; same1227/code/coverage. No alternate app or new source successor directory.",
+     "status": "SOURCE_READY_DEFAULT_HOLD_PARENT_REVIEW_REQUIRED",
+     "unchanged": "Runtime guards/caps/clock/copy/final/owner/Host02/defaultOFF/min26/71UNRUN/50UNRUN/17UNKNOWN/full-closure=false; the SOURCE collector proposal above precisely documents the only coupled prior-fixture expectation changes."
++  },
++  "collector_source_proposal": {
++    "absence": "Existing9Kotlin and2shader declared absence candidates retain their strict actual NO-SOURCE proof. Add only two exact ProcessJavaResTask output properties, requiring actual NO-SOURCE and empty registered Gradle skip-source union plus public CopySpec getSource before/after, unchanged graph/output declarations and exact implementation fingerprints. Every absent record remains ordered, files=[],produced=false. No required selected classpath/classes/archive/transform input can be waived.",
++    "collection": "Keep actual Test task realization and execution guards. Persist STARTED and final state for each independently obtainable Java/Kotlin/classpath/configuration/original/selected-view/unit-resource facet. Failed Test realization explicitly leaves Test classpath/testClassesDirs UNREACHED_DEPENDENCY_FAILED. No replacement binding is declared equivalent to Test runtime inputs.",
++    "failure": "Preserve the first exact collection phase and bounded public Throwable cause/suppressed graph:32 identities,depth8,message2048,type512,16 stack frames of512 characters,4 suppressed nodes per parent,explicit cycle/truncation markers. Any failed facet retains an overall failed collector result.",
++    "fixtures": "Preserve all92 identities and88 byte-exact bodies. Three existing work-absence assertions now allow only the already consumed producer02-intermediates-01; their historical68 byte-exact assertion permits only those documented coupled changes.13 new source/pure fixtures reuse the maintained actual CLI/helper/worker MemoryFS boundary, actual retained59 completion statuses/order and14 absent-output paths; class/JAR/Gradle/raw/runtime data are synthetic.",
++    "library_public_file": "Exact retained AGP @Optional and SDK-common conditional public-node writer are documented source facts, not sufficient proof of a concrete complete ResourceMerger/incremental/preprocessor execution state. public.txt remains unwaived; no XML-source scan is substituted for that missing execution evidence.",
++    "limits": "Actual consumed TaskCreationException nested cause remains UNKNOWN. Pure Python/source/mock results are not Groovy/JVM/Gradle/mount/kernel/device/Android or full dynamic closure qualification.",
++    "partial_proof": "The actual worker invokes shared output/original hash helpers for a signed failed-collector report with an exact successful59-task completion roster. Both inventories persist their own failures independently; no ordinary final or producer-output-bindings acceptance is emitted. Raw observed binding/configuration metadata remains distinctly unqualified. Original Test runtime/full Host02 inputs remain UNKNOWN.",
++    "status": "SAME_CANONICAL02_SOURCE_ONLY_DEFAULT_HOLD_PENDING_PARENT_REVIEW",
++    "supersedes": "Current collector/error-evidence expectations only. The original reviewed123 controls/docs and consumed P01 result remain reconstructed inertly; historical integration assertions below describe their original acceptance.",
++    "unchanged": "All1227/source/code/coverage/71case/50requirement/17owner/59task/plan/VM/cap/originalclock/fresh9/reserve5/input-use/final/retirement/Test/native/deployable-package guards remain unchanged. DefaultsOFF/minSdk26. No new controller/app/cache/work variant, runtime authority, seed/output modification or deletion."
+   },
+   "meaningful_changes": [
+     "No task name/prefix blanket waiver: exact graph/path/type, loaded implementation archive+class fingerprints, source semantics, unchanged action identity and private declared outputs all checked.",
+@@ -239,6 +239,149 @@
+     "retained": "1227/code/coverage/defaultOFF/min26/71UNRUN/50UNRUN/17UNKNOWN, Host02 gate and full-closure false; original resource/copy/clock/raw-final/owner protocols unchanged."
+   },
+   "scope": "SOURCE_ONLY_BRIDGE8_UNIT_INTERMEDIATE_PRODUCER_AND_SELECTED_CLASSPATH_BINDING_CONTROL",
++  "shared_adoption": {
++    "B8_completion_sha256": "90d51ab4ea501b405e72b663f79855fd168f70f959d3fe68437b747d4b91a283",
++    "B8_control_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++    "B8_correction_preservation": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-first-shared-adoption-provenance/reconstruction-index.json",
++    "B8_correction_preservation_sha256": "3d331f8df02cc87bbfe75567c1b323ebbac8bd9a7a7bce8f1ddf4a3b61176b07",
++    "B8_preservation": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/reconstruction-index.json",
++    "B8_preservation_sha256": "3ab9445767cc09dafe1d60e285f8d8b067b19db634376d9a67573330d3648dbc",
++    "SDK_seed_runtime_requalification": false,
++    "authoring_guard": {
++      "B8_completion_sha256": "90d51ab4ea501b405e72b663f79855fd168f70f959d3fe68437b747d4b91a283",
++      "B8_control_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++      "before_B8_control_sha256": "6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6",
++      "before_P02_seal_sha256": "a86db63503cb85d82ef277864278c69f5666b4ce9a5be936e404d8d176773ffb",
++      "core_reimport": false,
++      "coverage_binding_unchanged": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++      "overrides": {
++        "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control-manifest.json": {
++          "after_sha256": "d6a365262129cbed56f12c41f6fabfdd1c1996b5bb563130f4a7919bdb71975b",
++          "before_sha256": "87a28320921f6eb8770c4ca2cc592336164747d8e8d5784c0322f82a928edf12",
++          "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/shared-authoring-guard-before-correction/objects/87a28320921f6eb8770c4ca2cc592336164747d8e8d5784c0322f82a928edf12.source"
++        },
++        "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json": {
++          "after_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++          "before_sha256": "6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6",
++          "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/shared-authoring-guard-before-correction/objects/6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6.source"
++        }
++      },
++      "preservation_path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/shared-authoring-guard-before-correction/reconstruction-index.json",
++      "preservation_sha256": "2e16b7454206f36864586f4a98d792ba60a16c171ace258d9958744c47aafd75",
++      "runtime_authority": false,
++      "source_binding_unchanged": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++      "state": "SOURCE_AUTHORING_GUARD_ONLY_NO_CORE_REIMPORT_OR_BINDING_REPLAY"
++    },
++    "authority_pins": [
++      {
++        "bytes": 7628,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-core-handoff-02.json",
++        "sha256": "8fd0f4a4b5be75a423f84a80484f8e8a4e7dc97412466eb89362b5e511b26325"
++      },
++      {
++        "bytes": 911850,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-shared-provenance.json",
++        "sha256": "89d6022b7e08b5b59c935b9565dec924f4bb07f1bb91daaee1c517149ea0d2a1"
++      },
++      {
++        "bytes": 9714,
++        "mode": "0400",
++        "path": "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-shared-contract.json",
++        "sha256": "3bf7728ff91b59dcee5a4f88d0ae4f36fbf99e37dd1b691ba49a0521c8907f91"
++      },
++      {
++        "bytes": 2401,
++        "mode": "0400",
++        "path": "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-shared-signatures.json",
++        "sha256": "8d809b3b6e735d3aa785a7499f833d773a6bc90857eac4ffe39704b9e5262b66"
++      },
++      {
++        "bytes": 6250,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-core-handoff.json",
++        "sha256": "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f"
++      },
++      {
++        "bytes": 9490,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-core-a521-preservation.json",
++        "sha256": "4c87b92f60e34c4961ec75b27db29eed36313fab522da8e87a555a33c2325195"
++      }
++    ],
++    "collector_semantics": "UNCHANGED",
++    "coverage_binding": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++    "graph59_VM_caps_clock_input_use_Host02": "UNCHANGED",
++    "historical_reference_overrides": {
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/code-inputs.json": {
++        "after_sha256": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++        "before_sha256": "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control-manifest.json": {
++        "after_sha256": "d6a365262129cbed56f12c41f6fabfdd1c1996b5bb563130f4a7919bdb71975b",
++        "before_sha256": "ea7564c9a430e0bb202a28f2e8883d8363711d83309e6fbf48aa0d9987b32fd4",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/ea7564c9a430e0bb202a28f2e8883d8363711d83309e6fbf48aa0d9987b32fd4.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json": {
++        "after_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++        "before_sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/coverage-inputs.json": {
++        "after_sha256": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++        "before_sha256": "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-manifest.json": {
++        "after_sha256": "19172aac2aa78c306dc9ec8d8d74843c894ee8b819cf45d1e8c359c30ecc2ff4",
++        "before_sha256": "5d03dd2dc840fc74411a7c00e7381cc7f035781f424915f7c4759cee8c193303",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/5d03dd2dc840fc74411a7c00e7381cc7f035781f424915f7c4759cee8c193303.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-origins.json": {
++        "after_sha256": "97256eae85dec2452503704cb4b51b31492bc20550a7f18350a16bf20b449a3d",
++        "before_sha256": "91b37aedc3aa02d175d8dcb327ffb565d76a534a86122064e874c952eae24cdf",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/91b37aedc3aa02d175d8dcb327ffb565d76a534a86122064e874c952eae24cdf.source"
++      }
++    },
++    "imports": {
++      "RetirementFileStorage.java": {
++        "bytes": 17751,
++        "mode": "0644",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/RetirementFileStorage.java",
++        "sha256": "7f8c58988a8aa27015c4be078c4596b3d41601731a68d4281a340f9087f54f28"
++      },
++      "RetirementProcessIdentity.java": {
++        "bytes": 1210,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/RetirementProcessIdentity.java",
++        "sha256": "66a055bb3368897268eaf1e23f347f60516d5a033bdff41f27596b0e3534f10f"
++      },
++      "RetirementPublication.java": {
++        "bytes": 6651,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/RetirementPublication.java",
++        "sha256": "ec39a11542298e0e24718494541e6db5133c92de98c67768a0bcc1b263e03cba"
++      },
++      "ScopedRetirementTracker.java": {
++        "bytes": 16925,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/ScopedRetirementTracker.java",
++        "sha256": "4e0c55f88017c2b9efa8a9f8a4e8bb8d46c13ab394006dbdbb68d858b06c0b2d"
++      }
++    },
++    "new_runtime_authority": false,
++    "old154_preservation_sha256": "c8ebd651f5157ae1e89abbbb48a8da7b0b547704c038e5be2d55703d93af55b0",
++    "old154_seal": "9bdea2767b65c790ea3646edaab86756060bb2ae61ba4af42ddd833dc601f900",
++    "original71": "BYTE_EXACT_UNRUN",
++    "owners17": "UNSEALED_UNKNOWN",
++    "requirements50": "UNRUN",
++    "source_binding": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++    "state": "SOURCE_ONLY_SHARED_E_BYTES_AND_BINDINGS_PENDING_PARENT_REVIEW",
++    "supersedes_E_handoff": "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f",
++    "withdrawn_B8_completion_sha256": "6b174401d21a848dea61f87b7d7afb652683a6739e804f683574f549b44f339c"
++  },
+   "specific_remaining_unknowns": [
+     "Bridge8's actual producer graph and public API/loaded origin fingerprint behavior are unexecuted.",
+     "07 six configuration failures and17 unbuilt project outputs are not repaired by07 hashes or by this source packet.",
+--- ACCEPTED154/canonical-state.json
++++ MAINTAINED02/canonical-state.json
+@@ -1,12 +1,12 @@
+ {
+   "Host02_gate": "UNCHANGED",
+   "collector_proposal": {
++    "consumed_producer02_intermediates_01": "Parent independently closed actual59 successful completions followed by collector FAIL; original cause/bindings remain UNKNOWN, no retry or remaining-clock authority.",
+     "contract": "implementation-contract.json#collector_source_proposal",
++    "library_public_file_absence": "UNWAIVED_REQUIRED_OR_UNPROVEN",
+     "reviewed123_reconstruction": "provenance/reviewed-canonical123/reconstruction-index.json",
+     "reviewed123_seal": "7e027bb29007c59f2d840c8dec4903c56e7769bf9e7f9f9fe00584dbafa1599c",
+-    "consumed_producer02_intermediates_01": "Parent independently closed actual59 successful completions followed by collector FAIL; original cause/bindings remain UNKNOWN, no retry or remaining-clock authority.",
+-    "validation": "SOURCE/pure105; prior92 identities retained,88 bodies unchanged,4 precisely coupled expectations. No Groovy/JVM/runtime/full-input qualification.",
+-    "library_public_file_absence": "UNWAIVED_REQUIRED_OR_UNPROVEN"
++    "validation": "SOURCE/pure105; prior92 identities retained,88 bodies unchanged,4 precisely coupled expectations. No Groovy/JVM/runtime/full-input qualification."
+   },
+   "dynamic_closure_complete": false,
+   "historical_producer01": {
+@@ -22,5 +22,148 @@
+   "maintained_path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-producer-control-02",
+   "other_active_producer_paths": [],
+   "runtime_authority": false,
++  "shared_adoption": {
++    "B8_completion_sha256": "90d51ab4ea501b405e72b663f79855fd168f70f959d3fe68437b747d4b91a283",
++    "B8_control_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++    "B8_correction_preservation": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-first-shared-adoption-provenance/reconstruction-index.json",
++    "B8_correction_preservation_sha256": "3d331f8df02cc87bbfe75567c1b323ebbac8bd9a7a7bce8f1ddf4a3b61176b07",
++    "B8_preservation": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/reconstruction-index.json",
++    "B8_preservation_sha256": "3ab9445767cc09dafe1d60e285f8d8b067b19db634376d9a67573330d3648dbc",
++    "SDK_seed_runtime_requalification": false,
++    "authoring_guard": {
++      "B8_completion_sha256": "90d51ab4ea501b405e72b663f79855fd168f70f959d3fe68437b747d4b91a283",
++      "B8_control_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++      "before_B8_control_sha256": "6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6",
++      "before_P02_seal_sha256": "a86db63503cb85d82ef277864278c69f5666b4ce9a5be936e404d8d176773ffb",
++      "core_reimport": false,
++      "coverage_binding_unchanged": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++      "overrides": {
++        "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control-manifest.json": {
++          "after_sha256": "d6a365262129cbed56f12c41f6fabfdd1c1996b5bb563130f4a7919bdb71975b",
++          "before_sha256": "87a28320921f6eb8770c4ca2cc592336164747d8e8d5784c0322f82a928edf12",
++          "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/shared-authoring-guard-before-correction/objects/87a28320921f6eb8770c4ca2cc592336164747d8e8d5784c0322f82a928edf12.source"
++        },
++        "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json": {
++          "after_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++          "before_sha256": "6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6",
++          "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/shared-authoring-guard-before-correction/objects/6ab8554ac5222d9d71e00514ce9916a3186cbd4d178f56052541b6ebb47b0bb6.source"
++        }
++      },
++      "preservation_path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/shared-authoring-guard-before-correction/reconstruction-index.json",
++      "preservation_sha256": "2e16b7454206f36864586f4a98d792ba60a16c171ace258d9958744c47aafd75",
++      "runtime_authority": false,
++      "source_binding_unchanged": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++      "state": "SOURCE_AUTHORING_GUARD_ONLY_NO_CORE_REIMPORT_OR_BINDING_REPLAY"
++    },
++    "authority_pins": [
++      {
++        "bytes": 7628,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-core-handoff-02.json",
++        "sha256": "8fd0f4a4b5be75a423f84a80484f8e8a4e7dc97412466eb89362b5e511b26325"
++      },
++      {
++        "bytes": 911850,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-shared-provenance.json",
++        "sha256": "89d6022b7e08b5b59c935b9565dec924f4bb07f1bb91daaee1c517149ea0d2a1"
++      },
++      {
++        "bytes": 9714,
++        "mode": "0400",
++        "path": "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-shared-contract.json",
++        "sha256": "3bf7728ff91b59dcee5a4f88d0ae4f36fbf99e37dd1b691ba49a0521c8907f91"
++      },
++      {
++        "bytes": 2401,
++        "mode": "0400",
++        "path": "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-shared-signatures.json",
++        "sha256": "8d809b3b6e735d3aa785a7499f833d773a6bc90857eac4ffe39704b9e5262b66"
++      },
++      {
++        "bytes": 6250,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-core-handoff.json",
++        "sha256": "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f"
++      },
++      {
++        "bytes": 9490,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/bootstrap-core-a521-preservation.json",
++        "sha256": "4c87b92f60e34c4961ec75b27db29eed36313fab522da8e87a555a33c2325195"
++      }
++    ],
++    "collector_semantics": "UNCHANGED",
++    "coverage_binding": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++    "graph59_VM_caps_clock_input_use_Host02": "UNCHANGED",
++    "historical_reference_overrides": {
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/code-inputs.json": {
++        "after_sha256": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++        "before_sha256": "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control-manifest.json": {
++        "after_sha256": "d6a365262129cbed56f12c41f6fabfdd1c1996b5bb563130f4a7919bdb71975b",
++        "before_sha256": "ea7564c9a430e0bb202a28f2e8883d8363711d83309e6fbf48aa0d9987b32fd4",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/ea7564c9a430e0bb202a28f2e8883d8363711d83309e6fbf48aa0d9987b32fd4.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json": {
++        "after_sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++        "before_sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/coverage-inputs.json": {
++        "after_sha256": "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++        "before_sha256": "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-manifest.json": {
++        "after_sha256": "19172aac2aa78c306dc9ec8d8d74843c894ee8b819cf45d1e8c359c30ecc2ff4",
++        "before_sha256": "5d03dd2dc840fc74411a7c00e7381cc7f035781f424915f7c4759cee8c193303",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/5d03dd2dc840fc74411a7c00e7381cc7f035781f424915f7c4759cee8c193303.source"
++      },
++      "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/source-origins.json": {
++        "after_sha256": "97256eae85dec2452503704cb4b51b31492bc20550a7f18350a16bf20b449a3d",
++        "before_sha256": "91b37aedc3aa02d175d8dcb327ffb565d76a534a86122064e874c952eae24cdf",
++        "preserved_origin": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/bridge8-before-shared-adoption-provenance/objects/91b37aedc3aa02d175d8dcb327ffb565d76a534a86122064e874c952eae24cdf.source"
++      }
++    },
++    "imports": {
++      "RetirementFileStorage.java": {
++        "bytes": 17751,
++        "mode": "0644",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/RetirementFileStorage.java",
++        "sha256": "7f8c58988a8aa27015c4be078c4596b3d41601731a68d4281a340f9087f54f28"
++      },
++      "RetirementProcessIdentity.java": {
++        "bytes": 1210,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/RetirementProcessIdentity.java",
++        "sha256": "66a055bb3368897268eaf1e23f347f60516d5a033bdff41f27596b0e3534f10f"
++      },
++      "RetirementPublication.java": {
++        "bytes": 6651,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/RetirementPublication.java",
++        "sha256": "ec39a11542298e0e24718494541e6db5133c92de98c67768a0bcc1b263e03cba"
++      },
++      "ScopedRetirementTracker.java": {
++        "bytes": 16925,
++        "mode": "0600",
++        "path": "__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15/source/app-common/src/main/java/qualified/retirement/ScopedRetirementTracker.java",
++        "sha256": "4e0c55f88017c2b9efa8a9f8a4e8bb8d46c13ab394006dbdbb68d858b06c0b2d"
++      }
++    },
++    "new_runtime_authority": false,
++    "old154_preservation_sha256": "c8ebd651f5157ae1e89abbbb48a8da7b0b547704c038e5be2d55703d93af55b0",
++    "old154_seal": "9bdea2767b65c790ea3646edaab86756060bb2ae61ba4af42ddd833dc601f900",
++    "original71": "BYTE_EXACT_UNRUN",
++    "owners17": "UNSEALED_UNKNOWN",
++    "requirements50": "UNRUN",
++    "source_binding": "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++    "state": "SOURCE_ONLY_SHARED_E_BYTES_AND_BINDINGS_PENDING_PARENT_REVIEW",
++    "supersedes_E_handoff": "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f",
++    "withdrawn_B8_completion_sha256": "6b174401d21a848dea61f87b7d7afb652683a6739e804f683574f549b44f339c"
++  },
+   "state": "SOURCE_READY_CANONICAL_DEFAULT_HOLD_PENDING_PARENT_REVIEW"
+ }
+--- ACCEPTED154/test_producer_controls.py
++++ MAINTAINED02/test_producer_controls.py
+@@ -379,8 +379,8 @@
+         for row in tests:
+             self.assertEqual(actual[row["path"]], row)
+         args = load("plan.json")["gradle_argv"]
+-        self.assertIn("-PcameraRetirementSourceSha256=df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6", args)
+-        self.assertIn("-PcameraRetirementCoverageSha256=b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239", args)
++        self.assertIn("-PcameraRetirementSourceSha256=fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0", args)
++        self.assertIn("-PcameraRetirementCoverageSha256=25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956", args)
+         text = Path(actual["app/build.gradle"]["origin"]).read_text()
+         self.assertIn("minSdkVersion 26", text)
+         self.assertIn("gradleProperty('cameraCooperativeRetirement').getOrElse('false')", text)
+--- ACCEPTED154/test_absent_outputs.py
++++ MAINTAINED02/test_absent_outputs.py
+@@ -241,7 +241,8 @@
+                        for node in ast.walk(ast.parse((B / name).read_text())) if isinstance(node, ast.FunctionDef)}
+                 self.assertEqual(old.keys(), new.keys())
+                 coupled = {"test_no_release_no_unit_preflight_or_popen",
+-                           "test_no_packet_setup_or_release_and_every_python_source_parses"}
++                           "test_no_packet_setup_or_release_and_every_python_source_parses",
++                           "test_bridge8_exact_composition_and_original_tests_new_build_pins_defaults"}
+                 for method in old.keys() - coupled:
+                     self.assertEqual(old[method], new[method], method)
+             else:
+@@ -249,9 +250,34 @@
+ 
+     def test_original_runtime_resource_owner_final_protocol_functions_unchanged(self):
+         for name in ("supervise.py", "nested_launch.py", "profile.json", "parent-policy.json",
+-                     "cache-copy-inputs.json", "source-manifest.json", "implementation-origins.json",
++                     "cache-copy-inputs.json", "implementation-origins.json",
+                      "transform-semantics.json", "v3_helpers.py", "delegation.py"):
+             self.assertEqual((B / name).read_bytes(), (OLD / name).read_bytes(), name)
++        original = json.loads((OLD / "source-manifest.json").read_text())
++        current = json.loads((B / "source-manifest.json").read_text())
++        self.assertEqual({key: value for key, value in current.items() if key != "files"},
++                         {key: value for key, value in original.items() if key != "files"})
++        before = {row["path"]: row for row in original["files"]}
++        after = {row["path"]: row for row in current["files"]}
++        self.assertEqual(before.keys(), after.keys())
++        self.assertEqual(len(after), 1227)
++        authorized = {"README.md",
++                      "app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java",
++                      "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java",
++                      *("app/src/main/java/qualified/retirement/" + name for name in (
++                          "ScopedRetirementTracker.java", "RetirementFileStorage.java",
++                          "RetirementPublication.java", "RetirementProcessIdentity.java"))}
++        self.assertEqual({name for name in before if before[name] != after[name]}, authorized)
++        for name in before.keys() - authorized:
++            self.assertEqual(before[name], after[name], name)
++        origins = json.loads((B.parent / "cooperative-retirement-bridge-8/source-origins.json").read_text())["files"]
++        for name in authorized:
++            self.assertEqual(after[name]["origin"],
++                             str(B.parent / "cooperative-retirement-bridge-8/source-overlay" / name))
++            self.assertEqual(after[name]["origin"], origins[name]["path"])
++            self.assertEqual(after[name]["sha256"], origins[name]["sha256"])
++            self.assertEqual(after[name]["bytes"], origins[name]["bytes"])
++            self.assertEqual(after[name]["mode"], f"{Path(after[name]['origin']).stat().st_mode & 0o7777:04o}")
+         for name, changes in (("job.py", {"run"}), ("control.py", {"launch"})):
+             old, new = previous.functions(OLD / name), previous.functions(B / name)
+             self.assertEqual(set(old), set(new))

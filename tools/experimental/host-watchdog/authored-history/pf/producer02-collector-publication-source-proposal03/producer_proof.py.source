@@ -1,0 +1,525 @@
+"""Bounded producer receipts and actual selected classpath bindings; never test readiness."""
+import json
+import hashlib
+import os
+from pathlib import Path
+import stat
+import struct
+import zipfile
+
+import control
+from v3_helpers import write
+
+
+def read_owned_json(path):
+    from job import stat_identity
+    control.require(path.parent.resolve(strict=True) == path.parent and
+                    path.resolve(strict=True) == path, "EVIDENCE_JSON_REDIRECTED")
+    before = path.lstat()
+    control.require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and
+                    before.st_uid == os.geteuid(), "EVIDENCE_JSON_NOT_OWNED_SINGLE_LINK_REGULAR")
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        control.require(stat_identity(os.fstat(descriptor)) == stat_identity(before),
+                        "EVIDENCE_JSON_OPEN_CHANGED")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            value = json.load(stream)
+        control.require(stat_identity(os.fstat(descriptor)) == stat_identity(before) and
+                        stat_identity(path.lstat()) == stat_identity(before),
+                        "EVIDENCE_JSON_CHANGED_WHILE_READING")
+        return value
+    finally:
+        os.close(descriptor)
+
+
+def publish_owned_evidence(work, name, value):
+    control.require(name in ("producer-collection-failure.json", "producer-partial-output-evidence.json",
+                            "partial-selected-artifact-hashes.json", "final.json") and
+                    work.resolve(strict=True) == work, "UNREVIEWED_FAILURE_EVIDENCE_DESTINATION")
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    parent = os.open(work, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    descriptor = None
+    try:
+        actual_parent = os.fstat(parent)
+        control.require((actual_parent.st_dev, actual_parent.st_ino) ==
+                        (work.lstat().st_dev, work.lstat().st_ino) and
+                        actual_parent.st_uid == os.geteuid(), "FAILURE_EVIDENCE_PARENT_CHANGED")
+        descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                             os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+        created = os.fstat(descriptor)
+        linked = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        control.require(stat.S_ISREG(created.st_mode) and created.st_nlink == 1 and
+                        created.st_uid == os.geteuid() and
+                        (created.st_dev, created.st_ino) == (linked.st_dev, linked.st_ino),
+                        "FAILURE_EVIDENCE_NOT_EXCLUSIVE_OWNED_FILE")
+        with os.fdopen(descriptor, "wb", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(descriptor)
+        os.fsync(parent)
+        control.require(work.resolve(strict=True) == work and
+                        (work.lstat().st_dev, work.lstat().st_ino) ==
+                        (actual_parent.st_dev, actual_parent.st_ino) and
+                        (os.stat(name, dir_fd=parent, follow_symlinks=False).st_dev,
+                         os.stat(name, dir_fd=parent, follow_symlinks=False).st_ino) ==
+                        (created.st_dev, created.st_ino), "FAILURE_EVIDENCE_PUBLICATION_PATH_CHANGED")
+    finally:
+        try:
+            if descriptor is not None:
+                os.close(descriptor)
+        finally:
+            os.close(parent)
+
+
+def validate_command(plan, base):
+    policy = json.loads((base / "producer-policy.json").read_text())
+    argv = plan["gradle_argv"]
+    roots = policy["requested_tasks"]
+    first = next((index for index, value in enumerate(argv) if value.startswith(":")), -1)
+    control.require(plan["mode"] == "produce" and plan["dynamic_closure_complete"] is False and
+                    plan["requested_tasks"] == roots and first >= 0 and argv[first:] == roots and
+                    argv.count("-I") == 1 and argv[argv.index("-I") + 1] == str(base / "producer.init.gradle") and
+                    all(value in argv for value in ("--offline", "--no-daemon", "--no-parallel", "--max-workers=1",
+                        "--no-configuration-cache", "--no-build-cache", "--no-problems-report",
+                        "-Dorg.gradle.jvmargs=-Xmx1024m", "-Pkotlin.compiler.execution.strategy=in-process",
+                        "-Pandroid.builder.sdkDownload=false", "-Porg.gradle.java.installations.auto-download=false")) and
+                    not any(value in ("-x", "--dry-run", "--tests") or value.startswith(
+                        ("--exclude-task", "--init-script")) for value in argv),
+                    "NOT_EXACT_OFFLINE_PRODUCER_INVOCATION")
+    # Pin all non-task arguments too: no arbitrary property or second root can expand scope.
+    expected = json.loads((base / "plan.json").read_text())["gradle_argv"]
+    control.require(argv == expected, "PRODUCER_COMMAND_NOT_SEALED_PLAN")
+    return argv
+
+
+def validate_graph(tasks, policy):
+    expected = {row["path"]: row for row in policy["tasks"]}
+    origins = json.loads((control.BASE / "implementation-origins.json").read_text())["archives"]
+    control.require(len(expected) == 59 and len(tasks) == len(expected) and
+                    len({row["path"] for row in tasks}) == len(tasks),
+                    "PRODUCER_GRAPH_ROSTER_SIZE_OR_DUPLICATE")
+    for row in tasks:
+        wanted = expected.get(row["path"])
+        control.require(wanted is not None and row["type"] == wanted["type"] and
+                        row["implementation_class"] == wanted["implementation_class"] and
+                        row["semantic_role"] == wanted["semantic_role"] and
+                        row.get("absent_output_policy") == wanted.get("absent_output_policy") and
+                        row.get("optional_output_policy") == wanted.get("optional_output_policy"),
+                        "UNREVIEWED_TASK_OR_IMPLEMENTATION_NOT_ALLOWED")
+        control.require(row.get("implementation_verified") is True,
+                        "IMPLEMENTATION_CLASS_ARCHIVE_NOT_VERIFIED")
+        implementation = row["implementation"]
+        member = wanted["implementation_class"].replace(".", "/") + ".class"
+        control.require(implementation["member"] == member and any(
+            origin["sha256"] == implementation["sha256"] and
+            origin["classes"].get(member) == implementation["class_sha256"]
+            for origin in origins), "TASK_IMPLEMENTATION_PROOF_HASH_NOT_REVIEWED")
+        if wanted["execution"] == "NO_ACTION_ANCHOR":
+            control.require(row["original_action_count"] == 0, "LIFECYCLE_ANCHOR_HAS_ACTIONS")
+        if wanted["execution"] == "EMPTY_SHADER_SKIP_ONLY":
+            control.require(row["shader_source_files"] == [], "NATIVE_SHADER_INPUT_REFUSED")
+
+
+def validate_production(work, code, token):
+    path = work / "reports/producer-observation.json"
+    if not path.is_file() or path.is_symlink():
+        write(work / "producer-report-absent.json", {
+            "state": "FAIL_NO_PRODUCER_REPORT", "launcher_exit": code, "token": token,
+            "producer_outputs_and_classpaths": "UNKNOWN", "dynamic_closure_complete": False,
+            "tests_executed": 0, "nested_preflight_present": (work / "nested-launch-preflight.json").is_file(),
+        })
+        raise control.Hold("PRODUCER_OR_CONFIGURATION_REPORT_ABSENT_UNKNOWN")
+    report = read_owned_json(path)
+    if report.get("state") == "PRODUCER_BINDING_COLLECTION_FAILED":
+        retain_failed_collection(work, report, code, token)
+        raise control.Hold("PRODUCER_BINDING_COLLECTION_FAILED_FIRST_FAILURE_RETAINED")
+    control.require(code == 0 and report["token"] == token and report["mode"] == "produce" and
+                    report["state"] == "PRODUCERS_FINISHED_BINDINGS_OBSERVED_NOT_CLOSURE" and
+                    report["testsExecuted"] == 0 and report["dynamicClosureComplete"] is False and
+                    report["excludedTasks"] == [] and report["failure"] is None,
+                    "PRODUCER_FAILURE_OR_INCOMPLETE_REPORT")
+    policy = json.loads((control.BASE / "producer-policy.json").read_text())
+    validate_graph(report["tasks"], policy)
+    expected = {row["path"]: row for row in policy["tasks"]}
+    control.require(len(report["taskEvents"]) == len(expected) and
+                    {row["task"] for row in report["taskEvents"]} == set(expected),
+                    "PRODUCER_TASK_COMPLETION_RECEIPTS_MISSING_OR_DUPLICATED")
+    for event in report["taskEvents"]:
+        control.require(event["failure"] is None, "PRODUCER_TASK_FAILED")
+        if expected[event["task"]]["execution"] == "EMPTY_SHADER_SKIP_ONLY":
+            control.require(event["skipped"] is True and event["skipMessage"] == "NO-SOURCE" and
+                            event["didWork"] is False, "NATIVE_SHADER_WAS_NOT_NO_SOURCE")
+    from job import validate_mounts
+    validate_mounts(work, report["mountInfo"])
+    control.require(not (work / "reports/task-execution-refused.json").exists(),
+                    "PRODUCER_FORBIDDEN_TASK_ATTEMPT_RECORDED")
+    return report
+
+
+def within(path, root):
+    return path == root or path.is_relative_to(root)
+
+
+def stable_file(work, path, roots):
+    from job import stat_identity
+    control.remaining(work, 100)
+    control.require(path.is_absolute() and any(within(path, root) for root in roots) and
+                    path.resolve(strict=True) == path and not path.is_symlink(),
+                    "PRODUCER_PROOF_PATH_OUTSIDE_REVIEWED_ROOT_OR_REDIRECTED")
+    before = path.lstat()
+    control.require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and
+                    before.st_uid == os.geteuid(), "PRODUCER_PROOF_NOT_OWNED_SINGLE_LINK_REGULAR")
+    value = control.digest(path)
+    after = path.lstat()
+    control.require(stat_identity(before) == stat_identity(after), "PRODUCER_OUTPUT_CHANGED_WHILE_HASHING")
+    return {"path": str(path), "sha256": value, "bytes": before.st_size,
+            "stat_before": list(stat_identity(before)), "stat_after": list(stat_identity(after))}
+
+
+def output_files(work, root):
+    control.require(within(root, work / "build") and root.resolve(strict=True) == root,
+                    "OUTPUT_ROOT_NOT_PRIVATE_OR_REDIRECTED")
+    if root.is_file():
+        return [root]
+    control.require(root.is_dir() and not root.is_symlink(), "OUTPUT_NOT_FILE_OR_DIRECTORY")
+    files = []
+    def traversal_failure(error):
+        raise error
+    for directory, directories, names in os.walk(root, followlinks=False, onerror=traversal_failure):
+        control.remaining(work, 100)
+        directories.sort()
+        for name in directories + names:
+            path = Path(directory) / name
+            control.require(not path.is_symlink(), "PRODUCER_OUTPUT_TREE_SYMLINK")
+        files.extend(Path(directory) / name for name in sorted(names))
+        control.require(len(files) <= 100000, "PRODUCER_OUTPUT_TREE_COUNT_EXCEEDED")
+    return files
+
+
+def validate_unit_archive_names(names):
+    control.require(len(names) <= 100000 and len(names) == len(set(names)), "UNIT_RESOURCE_ARCHIVE_ENTRY_COUNT_OR_DUPLICATE")
+    for name in names:
+        path = Path(name)
+        lowered = name.lower()
+        control.require(not path.is_absolute() and ".." not in path.parts and "\\" not in name and
+                        (name in ("AndroidManifest.xml", "resources.arsc", "resources.pb") or
+                         name.startswith(("res/", "assets/"))) and
+                        not lowered.endswith((".dex", ".so", ".class", ".jar", ".rsa", ".dsa", ".sf")),
+                        "UNIT_RESOURCE_ARCHIVE_CONTAINS_UNREVIEWED_CODE_NATIVE_OR_SIGNATURE")
+    control.require("AndroidManifest.xml" in names and
+                    any(name in names for name in ("resources.arsc", "resources.pb")),
+                    "UNIT_RESOURCE_ARCHIVE_MISSING_MANIFEST_OR_RESOURCES")
+
+
+def validate_unsigned_zip(stream):
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(max(0, size - 65557))
+    tail = stream.read()
+    index = tail.rfind(b"PK\x05\x06")
+    control.require(index >= 0 and len(tail) - index >= 22, "UNIT_ARCHIVE_EOCD_ABSENT")
+    _, disk, directory_disk, entries_disk, entries, length, offset, comment = struct.unpack(
+        "<4s4H2LH", tail[index:index + 22])
+    control.require(disk == directory_disk == 0 and entries_disk == entries and
+                    entries < 65535 and length < 0xffffffff and offset < 0xffffffff and
+                    len(tail) - index == 22 + comment and offset + length <= size,
+                    "UNIT_ARCHIVE_UNREVIEWED_MULTIDISK_ZIP64_OR_LAYOUT")
+    if offset >= 16:
+        stream.seek(offset - 16)
+        control.require(stream.read(16) != b"APK Sig Block 42", "UNIT_ARCHIVE_APK_SIGNING_BLOCK_FORBIDDEN")
+
+
+def absent_output_record(work, event, name, report, policy):
+    root = Path(name)
+    control.require(root.is_absolute() and not root.is_symlink() and root.resolve(strict=False) == root,
+                    "ABSENT_OUTPUT_PATH_NOT_CANONICAL_OR_SYMLINK")
+    try:
+        root.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise control.Hold("ABSENT_OUTPUT_PATH_CHANGED_OR_NOT_ABSENT")
+    wanted = next((row for row in policy["tasks"] if row["path"] == event["task"]), None)
+    identifier = (wanted.get("absent_output_policy") or wanted.get("optional_output_policy")) if wanted is not None else None
+    record = {"task": event["task"], "declared": name, "files": [], "produced": False,
+              "state": "DECLARED_OUTPUT_ABSENT_REQUIRED_OR_UNPROVEN",
+              "absence_policy": identifier, "refusals": [],
+              "absence_check": "CANONICAL_NON_SYMLINK_LSTAT_ENOENT"}
+    if identifier is None:
+        record["refusals"].append("NO_REVIEWED_EMPTY_SOURCE_OUTPUT_POLICY")
+        return record
+    rules = {**policy["absent_output_policies"], **policy.get("optional_output_policies", {})}
+    rule = rules[identifier]
+    if "output_relative_by_task" in rule:
+        expected_output = work / "build" / event["task"].split(":")[1] / rule["output_relative_by_task"][event["task"]]
+        control.require(root == expected_output, "OPTIONAL_OUTPUT_NOT_EXACT_DECLARED_PROPERTY_PATH")
+    control.require(wanted["implementation_class"] == rule["implementation_class"] and
+                    event["task"] in rule["tasks"],
+                    "ABSENCE_POLICY_NOT_EXACT_TASK_AND_IMPLEMENTATION")
+    validate_graph(report["tasks"], policy)
+    graph_row = next(row for row in report["tasks"] if row["path"] == event["task"])
+    evidence = event.get("emptySourceEvidence")
+    record.update(policy_sha256=control.digest(control.BASE / "producer-policy.json"),
+                  source_semantics=rule, implementation=graph_row["implementation"],
+                  completion={key: event.get(key) for key in
+                              ("executed", "skipped", "skipMessage", "noSource", "didWork", "failure")},
+                  empty_source_evidence=evidence,
+                  declared_outputs_graph=graph_row.get("outputs"),
+                  declared_outputs_before=event.get("declaredOutputsBefore"),
+                  declared_outputs_after=event["outputs"])
+    if not (event.get("executed") is True and event.get("skipped") is True and event.get("noSource") is True and
+            event.get("skipMessage") == "NO-SOURCE" and event.get("didWork") is False and
+            "failure" in event and event["failure"] is None):
+        record["refusals"].append("NOT_ACTUAL_SUCCESSFUL_NO_SOURCE_COMPLETION")
+    if not (graph_row.get("outputs") == event.get("declaredOutputsBefore") == event["outputs"]
+            and name in event["outputs"]):
+        record["refusals"].append("DECLARED_OUTPUT_SHAPE_NOT_BOUND_BEFORE_AND_AFTER")
+    for phase in ("before", "after"):
+        observed = evidence.get(phase) if isinstance(evidence, dict) else None
+        if not (isinstance(observed, dict) and observed.get("declares_source_files") is True and
+                observed.get("gradle_source_files") == [] and
+                (rule["implementation_class"] != "org.jetbrains.kotlin.gradle.tasks.KotlinCompile" or
+                 observed.get("kotlin_sources") == [])):
+            record["refusals"].append("MISSING_OR_NONEMPTY_SOURCE_EVIDENCE_" + phase.upper())
+    optional = event.get("optionalOutputEvidence")
+    if identifier in policy.get("optional_output_policies", {}):
+        record["optional_output_evidence"] = optional
+        before = optional.get("before") if isinstance(optional, dict) else None
+        after = optional.get("after") if isinstance(optional, dict) else None
+        if not isinstance(before, dict) or before != after:
+            record["refusals"].append("OPTIONAL_PROPERTY_INPUT_EVIDENCE_NOT_BOUND_BEFORE_AND_AFTER")
+        elif not (before.get("copy_source_files") == [] and before.get("output_directory") == name and
+                  isinstance(evidence, dict) and before.get("source") == evidence.get("before")):
+            record["refusals"].append("JAVA_RESOURCE_COPY_SOURCE_OR_OUTPUT_PROPERTY_NOT_BOUND")
+    required = [(binding["label"], entry) for binding in report["classpathBindings"]
+                for entry in binding["files"] if within(Path(entry), root)]
+    required += [("unitResourceArchive", report["unitResourceArchive"])] if report.get("unitResourceArchive") and within(
+        Path(report["unitResourceArchive"]), root) else []
+    required += [("transformedArtifact", row["file"]) for row in report["transformedArtifacts"]
+                 if within(Path(row["file"]), root)]
+    record["required_selected_bindings"] = required
+    if required:
+        record["refusals"].append("REQUIRED_SELECTED_INPUT_CANNOT_BE_WAIVED")
+    if not record["refusals"]:
+        record["state"] = "DECLARED_OUTPUT_ABSENT_ALLOWED_NO_SOURCE_NOT_PRODUCED"
+    return record
+
+
+def hash_output_rows(work, report):
+    output_rows, unresolved = [], []
+    produced = {}
+    produced_directories = {}
+    policy = json.loads((control.BASE / "producer-policy.json").read_text())
+    for event_index, event in enumerate(report["taskEvents"], 1):
+        for output_index, name in enumerate(event["outputs"], 1):
+            root = Path(name)
+            control.require(within(root, work / "build" / event["task"].split(":")[1]),
+                            "TASK_OUTPUT_OUTSIDE_OWN_PROJECT_BUILD")
+            if not root.exists():
+                absent = absent_output_record(work, event, name, report, policy)
+                absent.update(task_event_occurrence=event_index, output_occurrence=output_index)
+                output_rows.append(absent)
+                if absent["refusals"]:
+                    unresolved.append(absent)
+                continue
+            files = output_files(work, root)
+            if root.is_dir():
+                produced_directories.setdefault(root, []).append(event["task"])
+            output_rows.append({"task": event["task"], "declared": name,
+                                "state": "ACTUAL_TASK_RETURNED_OUTPUT_TREE",
+                                "task_event_occurrence": event_index, "output_occurrence": output_index,
+                                "files": [stable_file(work, path, [work / "build"]) for path in files]})
+            for path in files:
+                owners = produced.setdefault(str(path), [])
+                if event["task"] not in owners:
+                    owners.append(event["task"])
+    return output_rows, unresolved, produced, produced_directories
+
+
+def retain_failed_collection(work, report, code, token):
+    control.require(code == 0 and report.get("state") == "PRODUCER_BINDING_COLLECTION_FAILED" and
+                    report.get("token") == token and report.get("mode") == "produce" and
+                    report.get("testsExecuted") == 0 and report.get("dynamicClosureComplete") is False and
+                    report.get("excludedTasks") == [] and isinstance(report.get("failure"), dict) and
+                    isinstance(report.get("collectionFacets"), list) and report["collectionFacets"] and
+                    isinstance(report.get("collectionFailures"), list) and report["collectionFailures"] and
+                    report.get("firstCollectionFailure") == report["collectionFailures"][0] and
+                    report["firstCollectionFailure"]["failure"] == report["failure"] and
+                    any(facet.get("phase") == report["firstCollectionFailure"]["phase"] and
+                        facet.get("state") in ("FAILED", "OBSERVED_WITH_FAILURES")
+                        for facet in report["collectionFacets"]),
+                    "FAILED_COLLECTION_CONTEXT_OR_FIRST_FAILURE_NOT_BOUND")
+    policy = json.loads((control.BASE / "producer-policy.json").read_text())
+    validate_graph(report["tasks"], policy)
+    control.require(len(report["taskEvents"]) == 59 and
+                    {row["task"] for row in report["taskEvents"]} == {row["path"] for row in policy["tasks"]} and
+                    all(row.get("executed") is True and row.get("failure", "UNKNOWN") is None
+                        for row in report["taskEvents"]), "PARTIAL_EVIDENCE_NOT_SUCCESSFUL_COMPLETE_TASK_ROSTER")
+    expected = {row["path"]: row for row in policy["tasks"]}
+    for event in report["taskEvents"]:
+        if expected[event["task"]]["execution"] == "EMPTY_SHADER_SKIP_ONLY":
+            control.require(event.get("skipped") is True and event.get("skipMessage") == "NO-SOURCE" and
+                            event.get("didWork") is False, "NATIVE_SHADER_WAS_NOT_NO_SOURCE")
+    from job import validate_mounts, hash_selected_artifacts
+    validate_mounts(work, report["mountInfo"])
+    control.require(not (work / "reports/task-execution-refused.json").exists(),
+                    "PRODUCER_FORBIDDEN_TASK_ATTEMPT_RECORDED")
+    for name in ("producer-collection-failure.json", "producer-partial-output-evidence.json",
+                 "partial-selected-artifact-hashes.json"):
+        try:
+            (work / name).lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise control.Hold("PARTIAL_EVIDENCE_ALREADY_PRESENT_NO_REPLAY:" + name)
+    report_sha256 = hashlib.sha256(json.dumps(
+        report, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    publish_owned_evidence(work, "producer-collection-failure.json", {
+        "state": "FAIL_ORIGINAL_COLLECTION_NOT_ACCEPTANCE", "token": token,
+        "launcher_exit": code, "report_canonical_sha256": report_sha256,
+        "firstCollectionFailure": report["firstCollectionFailure"],
+        "collectionFailures": report["collectionFailures"],
+        "dynamic_closure_complete": False, "tests_executed": 0,
+    })
+    value = {"state": "FAILED_COLLECTION_PARTIAL_EVIDENCE_NOT_BINDING_ACCEPTANCE",
+             "token": token, "firstCollectionFailure": report["firstCollectionFailure"],
+             "collectionFacets": report["collectionFacets"], "collectionFailures": report["collectionFailures"],
+             "task_completion_events": 59, "task_action_count": "UNKNOWN",
+             "outputs": [], "output_refusals": [], "output_inventory_state": "NOT_YET_HASHED",
+             "selected_originals_state": "UNREACHED", "dynamic_closure_complete": False,
+             "test_runtime_classpath": "UNKNOWN_UNOBSERVED_NOT_WAIVED",
+             "observed_classpath_bindings": report["classpathBindings"],
+             "observed_transformed_artifacts": report["transformedArtifacts"],
+             "observed_configurations": report["configurations"],
+             "configuration_unresolved": report["unresolved"],
+             "observed_binding_failures": report["bindingFailures"],
+             "unit_resource_archive_returned": report["unitResourceArchive"],
+             "binding_metadata_status": "RAW_COLLECTION_FACTS_NOT_HOST02_INPUT_QUALIFICATION",
+             "tests_executed": 0, "report_canonical_sha256": report_sha256,
+             "secondary_errors": []}
+    first_hash_failure = None
+    try:
+        output_rows, unresolved, _, _ = hash_output_rows(work, report)
+    except (control.Hold, OSError, ValueError) as error:
+        value.update(output_inventory_state="FAILED", output_inventory_failure=str(error))
+        value["secondary_errors"].append({"phase": "output_inventory", "type": type(error).__name__,
+                                          "message": str(error)})
+        first_hash_failure = error
+    else:
+        value.update(outputs=output_rows, output_refusals=unresolved,
+                     output_inventory_state="HASHED_TASK_OUTPUT_FACTS_ONLY_NOT_ACCEPTANCE")
+    try:
+        selected = hash_selected_artifacts(work, report)
+        publish_owned_evidence(work, "partial-selected-artifact-hashes.json", selected)
+    except (control.Hold, OSError, ValueError) as error:
+        value.update(selected_originals_state="FAILED", selected_originals_failure=str(error))
+        value["secondary_errors"].append({"phase": "selected_originals", "type": type(error).__name__,
+                                          "message": str(error)})
+        if first_hash_failure is None:
+            first_hash_failure = error
+    else:
+        value.update(selected_originals_state="HASHED_RETURNED_OCCURRENCES_ONLY_NOT_CLOSURE",
+                     selected_originals_unresolved=selected["unresolved"])
+    publish_owned_evidence(work, "producer-partial-output-evidence.json", value)
+    if first_hash_failure is not None:
+        raise control.Hold("COLLECTION_FAILED_WITH_SECONDARY_HASH_FAILURE_RETAINED") from first_hash_failure
+
+
+def hash_producer_evidence(work, report):
+    output_rows, unresolved, produced, produced_directories = hash_output_rows(work, report)
+    archive = Path(report["unitResourceArchive"])
+    control.require(archive.name == "apk-for-local-test.ap_" and str(archive) in produced and
+                    produced[str(archive)] == [":app:packageDebugUnitTestForUnitTest"],
+                    "UNIT_ARCHIVE_NOT_EXACT_ACTUAL_PRODUCER_OUTPUT")
+    before_archive = stable_file(work, archive, [work / "build"])
+    with archive.open("rb") as stream:
+        validate_unsigned_zip(stream)
+    with zipfile.ZipFile(archive) as stream:
+        names = stream.namelist()
+        validate_unit_archive_names(names)
+        control.require(all(not stat.S_ISLNK(item.external_attr >> 16) for item in stream.infolist()),
+                        "UNIT_RESOURCE_ARCHIVE_SYMLINK")
+    control.require(before_archive == stable_file(work, archive, [work / "build"]),
+                    "UNIT_RESOURCE_ARCHIVE_CHANGED_DURING_INSPECTION")
+    classpaths = []
+    for binding in report["classpathBindings"]:
+        entries = []
+        for occurrence, name in enumerate(binding["files"], 1):
+            path = Path(name)
+            if not path.exists():
+                unresolved.append({"binding": binding["label"], "path": name, "state": "REQUIRED_CLASSPATH_MISSING"})
+                continue
+            roots = [work / "build", work / "gradle", work / "source", control.SDK]
+            if path.is_dir():
+                control.require(within(path, work / "build"), "CLASSPATH_DIRECTORY_NOT_PRODUCED_BUILD_OUTPUT")
+                files = output_files(work, path)
+                entries.append({"occurrence": occurrence, "path": name, "state": "ACTUAL_DIRECTORY",
+                                "files": [stable_file(work, item, roots) for item in files],
+                                "producer_tasks": sorted(
+                                    {task for item in files for task in produced.get(str(item), [])} |
+                                    {task for root, tasks in produced_directories.items()
+                                     if within(path, root) for task in tasks})})
+                if not entries[-1]["producer_tasks"] or any(str(item) not in produced for item in files):
+                    unresolved.append({"binding": binding["label"], "path": name,
+                                       "state": "CLASSPATH_DIRECTORY_NOT_BOUND_TO_ACTUAL_PRODUCER"})
+            else:
+                entries.append({"occurrence": occurrence, **stable_file(work, path, roots),
+                                "producer_tasks": produced.get(name, []),
+                                "origin": "PRODUCED_PROJECT" if name in produced else
+                                          "SELECTED_EXTERNAL_OR_SDK_NOT_EXECUTED_TRANSFORM_CHAIN_PROOF"})
+        classpaths.append({**binding, "entries": entries})
+    transformed = []
+    originals = json.loads((work / "selected-artifact-hashes.json").read_text())
+    views = json.loads((control.BASE / "producer-policy.json").read_text())["transformed_views"]
+    for row in report["transformedArtifacts"]:
+        control.require(row["requested"] in views,
+                        "TRANSFORMED_VIEW_NOT_EXPLICITLY_SELECTED")
+        original_occurrences = [item["occurrence"] for item in originals["files"]
+                                if item["project"] == row["project"] and
+                                item["configuration"] == row["requested"]["configuration"] and
+                                item["artifact"]["component"] == row["component"]]
+        producers = produced.get(row["file"], [])
+        if not original_occurrences and not producers:
+            unresolved.append({"artifact": row["artifact"], "file": row["file"],
+                               "state": "TRANSFORMED_FILE_NO_ORIGINAL_SELECTION_OR_PRODUCER_BINDING"})
+        transformed.append({**row, "file": stable_file(work, Path(row["file"]), [work / "gradle", work / "build"]),
+                            "original_selection_occurrences": original_occurrences,
+                            "actual_producer_tasks": producers,
+                            "transform_action_chain": "UNKNOWN_PUBLIC_API_NO_EXECUTION_ATTRIBUTION"})
+    for binding in classpaths:
+        for entry in binding["entries"]:
+            entry["transformed_artifact_occurrences"] = [
+                index + 1 for index, row in enumerate(transformed) if row["file"]["path"] == entry["path"]]
+            entry["original_selection_occurrences"] = [
+                row["occurrence"] for row in originals["files"]
+                if row["artifact"].get("originalFile") == entry["path"]]
+            path = Path(entry["path"])
+            if within(path, control.SDK):
+                entry["sdk_input"] = "ACTUAL_SELECTED_SDK_FILE_HASH_NOT_COMPLETE_TOOLCHAIN_CLOSURE"
+            if within(path, work / "source"):
+                relative = str(path.relative_to(work / "source"))
+                source = json.loads((control.BASE / "source-manifest.json").read_text())
+                reference = next((row for row in source["files"] if row["path"] == relative), None)
+                if reference is not None and reference["sha256"] == entry.get("sha256"):
+                    entry["source_manifest_reference"] = reference
+                else:
+                    unresolved.append({"binding": binding["label"], "path": entry["path"],
+                                       "state": "CLASSPATH_SOURCE_INPUT_NOT_BOUND_TO_SOURCE_MANIFEST"})
+            if not (entry["producer_tasks"] or entry["transformed_artifact_occurrences"] or
+                    entry["original_selection_occurrences"] or "sdk_input" in entry or
+                    "source_manifest_reference" in entry):
+                unresolved.append({"binding": binding["label"], "path": entry["path"],
+                                   "state": "CLASSPATH_INPUT_WITHOUT_SELECTED_OR_PRODUCED_PROVENANCE"})
+    configuration_failures = [{"project": row["project"], "configuration": row["name"], "failure": failure}
+                              for row in report["configurations"] for failure in row["unresolved"]]
+    value = {"state": "ACTUAL_PRODUCER_AND_SELECTED_TRANSFORMED_BINDINGS_NOT_COMPLETE_CLOSURE",
+             "token": report["token"], "outputs": output_rows, "classpaths": classpaths,
+             "transformedArtifacts": transformed, "unitResourceArchive": before_archive,
+             "unitResourceArchiveEntryNames": names,
+             "unresolved": unresolved + report["bindingFailures"] + configuration_failures,
+             "dynamic_closure_complete": False, "tests_executed": 0}
+    write(work / "producer-output-bindings.json", value)
+    control.require(not value["unresolved"], "PRODUCER_BINDINGS_UNRESOLVED_RETAINED_NOT_COMPLETE")
+    control.require(classpaths and any(row["label"] == "testDebugUnitTest.classpath" and row["files"]
+                                      for row in classpaths), "SELECTED_TEST_CLASSPATH_ABSENT")
+    return value

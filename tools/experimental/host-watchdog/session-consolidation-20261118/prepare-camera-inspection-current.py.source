@@ -1,0 +1,78 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source = (OUT / "prepare-camera-inspection.py").read_bytes()
+assert hashlib.sha256(source).hexdigest() == "d21a68942f1f6a427b15ee056d9b35f555dd2bb2c9549e5271ca27331edf014f"
+preserved = {
+    "apv-helper-controller-258.json": "28d1c78d6d6bf1e6a7a920b138d50e18687e450b3848927cf03589e09f1a22e5",
+    "camera-inspector258-source-proof.json": "b6cc28aa42d76325e1f151f9259edae10597dfa7dc10c14cc313f2d3aa91a7de",
+    "prepare-camera-inspection.py": "d21a68942f1f6a427b15ee056d9b35f555dd2bb2c9549e5271ca27331edf014f",
+    "test-camera-inspection-positive-source.py": "ae0ed66ed33196a013115daf988498bdb3578a0d66697b4a4d618426b816b7e5",
+}
+
+
+class CurrentAuthor(ast.NodeTransformer):
+    def visit_Constant(self, node):
+        names = {
+            "apv-helper-controller-258.json": "apv-helper-controller-259.json",
+            "camera-inspector258-source-proof.json": "camera-inspector259-source-proof.json",
+            "camera-inspector258": "camera-inspector259",
+            "photon-apv-compile-ca36eff3-78.service": "photon-apv-compile-ca36eff3-79.service",
+            "apv-helper-compile-78": "apv-helper-compile-79",
+            "prepare-camera-inspection.py": "prepare-camera-inspection-current.py",
+            "test-camera-inspection-positive-source.py": "test-camera-inspection-positive-current-source.py",
+            "Exact stage78 signer.txt/badging.txt and declared inspector258/unit78 host evidence only.":
+                "Exact stage79 signer.txt/badging.txt and declared inspector259/unit79 host evidence only.",
+            "<inspection258-full-driver-source-only>": "<inspection259-full-driver-source-only>",
+            "<source-only-inspection258-preparation>": "<source-only-inspection259-preparation>",
+        }
+        if isinstance(node.value, str):
+            node.value = names.get(node.value, node.value)
+        return node
+
+    def visit_Subscript(self, node):
+        if isinstance(node.value, ast.Name) and node.value.id == "parent" and isinstance(node.slice, ast.Constant):
+            if node.slice.value == "entrypointSource":
+                return ast.parse(
+                    'packaged["entrypointSource"]'
+                    '.replace("photon-native-build-ca36eff3-77.service", old_unit)'
+                    '.replace("native-build-77", old_stem)', mode="eval").body
+            if node.slice.value == "entrypointLoaderSource":
+                return ast.parse('packaged["entrypointLoaderSource"]', mode="eval").body
+        return self.generic_visit(node)
+
+    def visit_Assign(self, node):
+        node = self.generic_visit(node)
+        if any(isinstance(target, ast.Name) and target.id == "pins" for target in node.targets):
+            for name, digest in preserved.items():
+                node.value.keys.append(ast.Constant(name))
+                node.value.values.append(ast.Constant(digest))
+        return node
+
+    def visit_Dict(self, node):
+        node = self.generic_visit(node)
+        for index, key in enumerate(node.keys):
+            if isinstance(key, ast.Constant) and key.value == "inheritedSourceParentSha256":
+                node.values[index] = ast.parse('pins["native-build-controller-257.json"]', mode="eval").body
+                node.keys.extend([ast.Constant("inheritedInspectionProfileSha256"),
+                                  ast.Constant("withdrawnSourceOnly258ArtifactSha256")])
+                node.values.extend([
+                    ast.parse('pins["apv-helper-controller-244.json"]', mode="eval").body,
+                    ast.Constant(preserved["apv-helper-controller-258.json"]),
+                ])
+                break
+        return node
+
+
+tree = ast.fix_missing_locations(CurrentAuthor().visit(ast.parse(source)))
+program = {"__file__": str(pathlib.Path(__file__)), "__name__": "__inspection259_source_definitions_only__"}
+exec(compile(tree, "<current-inspection-author-using-accepted257-canonical-core-no-main>", "exec"), program)
+build_driver_source = program["build_driver_source"]
+main = program["main"]
+
+
+if __name__ == "__main__":
+    main()

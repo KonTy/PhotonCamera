@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "kind": "camera3-renderer-framebuffer-diagnostic",
+  "status": "GL_DRAW_COMPLETES_WITH_UNIFORM_BLACK_OES_SAMPLE",
+  "build": {
+    "candidate": 27350,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727350-release.apk",
+    "apkSha256": "2dd7c0fb7749c84b502eb499d3a7beae7021ffc8f1fa64fcc48b6a4714990c8e",
+    "certificateSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "tests": {
+      "debug": 1418,
+      "release": 1418,
+      "failuresPerVariant": 0,
+      "errorsPerVariant": 0,
+      "skippedPerVariant": 16
+    }
+  },
+  "routePolicy": {
+    "visibleRearControls": [
+      {
+        "label": "0.6x",
+        "cameraId": "3"
+      },
+      {
+        "label": "9.8x",
+        "cameraId": "5"
+      }
+    ],
+    "hiddenRoutes": [
+      "1x/physical2",
+      "3x/physical4",
+      "bare logical0"
+    ]
+  },
+  "frameHandoff": {
+    "cameraId": "3",
+    "pid": 12191,
+    "captureResultPresent": true,
+    "surfaceTexturePresent": true,
+    "ownedPreviewBufferAdmitted": true,
+    "gl": {
+      "sharpProgram": 3,
+      "viewport": [
+        2112,
+        1188
+      ],
+      "textureTimestampNs": 5731453743114,
+      "centerLumaMin": 4,
+      "centerLumaMax": 9,
+      "centerLumaMean": 5.5908203125,
+      "centerLumaVariance": 0.6772985458374023,
+      "drawCompleted": true,
+      "result": "the sharp OES sample is already near-uniform black at the GL framebuffer"
+    },
+    "postGlPreviewObserverFired": false,
+    "viewfinderScreenshot": {
+      "path": "session-state/files/photon27350-camera3.png",
+      "sha256": "30c6030ad3de39e1bc613750080b853995cf6c5b3c2199c0211924e93ad77fa2",
+      "renderedCameraFrame": false
+    }
+  },
+  "stillCaptureDiagnostic": {
+    "route": "camera3",
+    "newFiles": 0,
+    "appResponse": "ANR after shutter input",
+    "admitted": false
+  },
+  "install": {
+    "method": "adb install -r -d -t",
+    "performed": true,
+    "installedApkSha256": "2dd7c0fb7749c84b502eb499d3a7beae7021ffc8f1fa64fcc48b6a4714990c8e",
+    "uid": 10194,
+    "firstInstallTimeRetained": true,
+    "dataDirectoryRetained": true
+  },
+  "handback": {
+    "photonPid": null,
+    "activeCameraClients": 0,
+    "oledWakefulness": "Asleep",
+    "thermalStatus": 0
+  },
+  "acceptance": {
+    "camera3VisibleFrame": false,
+    "camera5Retested": false,
+    "route2Or4Opened": 0,
+    "result": "FAILED"
+  }
+}

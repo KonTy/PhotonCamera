@@ -1,10 +1,11 @@
 package com.particlesdevs.photoncamera.processing.opengl.scripts;
 
 import android.graphics.Point;
-import android.util.Log;
 
-import com.particlesdevs.photoncamera.R;
-import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.processing.opengl.GLDrawParams;
+import com.particlesdevs.photoncamera.processing.render.Parameters;
+import com.particlesdevs.photoncamera.util.Log;
+
 import com.particlesdevs.photoncamera.processing.processor.UnlimitedProcessor;
 import com.particlesdevs.photoncamera.processing.opengl.GLCoreBlockProcessing;
 import com.particlesdevs.photoncamera.processing.opengl.GLFormat;
@@ -12,125 +13,153 @@ import com.particlesdevs.photoncamera.processing.opengl.GLOneScript;
 import com.particlesdevs.photoncamera.processing.opengl.GLProg;
 import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 
-import static com.particlesdevs.photoncamera.processing.processor.UnlimitedProcessor.unlimitedCounter;
+import static android.opengl.GLES20.GL_CLAMP_TO_EDGE;
+import static android.opengl.GLES20.GL_NEAREST;
 
 public class AverageRaw extends GLOneScript {
-    GLTexture in1,in2, first,second,stack,finalTex;
+    GLTexture first,second,stack,stack2,finalTex,input;
     private GLProg glProg;
-    int used = 1;
+    int frameCounter = 1;
+    private boolean stacked = false;
+    private boolean firstEmpty = true;
+    private Point rawHalf;
+    private Parameters parameters;
     public AverageRaw(Point size, String name) {
-        super(size, new GLCoreBlockProcessing(size,new GLFormat(GLFormat.DataType.UNSIGNED_16)), R.raw.average, name);
+        super(size, new GLCoreBlockProcessing(size,new GLFormat(GLFormat.DataType.UNSIGNED_16), GLDrawParams.Allocate.Direct), "merge/average", name);
+        rawHalf = new Point(size.x/2,size.y/2);
     }
-    float[] wpoints;
+    float[] wBalance;
+    float[] bLevel;
     public void Init(){
-        first = new GLTexture(size,new GLFormat(GLFormat.DataType.FLOAT_16));
-        second = new GLTexture(size,new GLFormat(GLFormat.DataType.FLOAT_16));
-        stack = new GLTexture(size,new GLFormat(GLFormat.DataType.FLOAT_16));
-        finalTex = new GLTexture(size,new GLFormat(GLFormat.DataType.UNSIGNED_16));
-        float []oldp = PhotonCamera.getParameters().whitePoint;
-        wpoints = new float[oldp.length];
-        float min = 1000.f;
-        for(float p : oldp){
-            if(p<min){
-                min = p;
-            }
+        stacked = false;
+        firstEmpty = true;
+        first = new GLTexture(rawHalf,new GLFormat(GLFormat.DataType.FLOAT_16,4));
+        second = new GLTexture(rawHalf,new GLFormat(GLFormat.DataType.FLOAT_16,4));
+        stack = new GLTexture(rawHalf,new GLFormat(GLFormat.DataType.FLOAT_16,4));
+        stack2 = new GLTexture(rawHalf,new GLFormat(GLFormat.DataType.FLOAT_16,4));
+        finalTex = new GLTexture(size,new GLFormat(GLFormat.DataType.UNSIGNED_16), GL_NEAREST, GL_CLAMP_TO_EDGE);
+        input = new GLTexture(size,new GLFormat(GLFormat.DataType.UNSIGNED_16), GL_NEAREST, GL_CLAMP_TO_EDGE);
+        parameters = ((AverageParams) additionalParams).parameters;
+        wBalance = new float[4];
+        bLevel = new float[4];
+        for(int i = 0; i<4;i++){
+            bLevel[i] = parameters.blackLevel[i]/((float)parameters.whiteLevel);
+            //bLevel[i] /= 1.4f;
         }
-        for(int i =0;i<oldp.length;i++){
-            wpoints[i] = oldp[i];
-        }
-    }
-    GLTexture GetAlterIn(){
-        if(used == 1) {
-            return first;
-        } else {
-            return second;
-        }
-    }
-    GLTexture GetAlterOut(){
-        if(used == 1){
-            used = 2;
-            return second;
-        } else {
-            used = 1;
-            return first;
+        switch (parameters.cfaPattern){
+            case 0: // RGGB
+                wBalance[0] = 1.0f/parameters.whitePoint[0];
+                wBalance[1] = 1.0f/parameters.whitePoint[1];
+                wBalance[2] = 1.0f/parameters.whitePoint[1];
+                wBalance[3] = 1.0f/parameters.whitePoint[2];
+                break;
+            case 1: // GRBG
+                wBalance[0] = 1.0f/parameters.whitePoint[1];
+                wBalance[1] = 1.0f/parameters.whitePoint[0];
+                wBalance[2] = 1.0f/parameters.whitePoint[2];
+                wBalance[3] = 1.0f/parameters.whitePoint[1];
+                break;
+            case 2: // GBRG
+                wBalance[0] = 1.0f/parameters.whitePoint[1];
+                wBalance[1] = 1.0f/parameters.whitePoint[2];
+                wBalance[2] = 1.0f/parameters.whitePoint[0];
+                wBalance[3] = 1.0f/parameters.whitePoint[1];
+                break;
+            case 3: // BGGR
+                wBalance[0] = 1.0f/parameters.whitePoint[2];
+                wBalance[1] = 1.0f/parameters.whitePoint[1];
+                wBalance[2] = 1.0f/parameters.whitePoint[1];
+                wBalance[3] = 1.0f/parameters.whitePoint[0];
+                break;
         }
     }
     private int cnt2 = 1;
     @Override
     public void Run() {
-
         //Stage 1 average alternate texture
-            Compile();
-            AverageParams scriptParams = (AverageParams) additionalParams;
-            glProg = glOne.glProgram;
-            in1 = GetAlterIn();
-            in2 = new GLTexture(size, new GLFormat(GLFormat.DataType.UNSIGNED_16), scriptParams.inp2);
-            if (in1 == null) {
-                glProg.setVar("first", 1);
-                if(in1 == null) Init();
-            } else {
-                glProg.setVar("first", 0);
-                glProg.setTexture("InputBuffer", in1);
-            }
-            glProg.setTexture("InputBuffer2", in2);
-            glProg.setVar("CfaPattern",PhotonCamera.getParameters().cfaPattern);
-            glProg.setVar("blacklevel", PhotonCamera.getParameters().blackLevel);
-            glProg.setVar("WhitePoint", wpoints);
-            glProg.setVar("whitelevel", (int) (PhotonCamera.getParameters().whiteLevel));
-            if(unlimitedCounter < 3) {
-                glProg.setVar("unlimitedcount", 1);
-            } else {
-                glProg.setVar("unlimitedcount", unlimitedCounter);
-            }
+        glProg = glOne.glProgram;
+        if (first == null)
+            Init();
 
-            //WorkingTexture.BufferLoad();
-            glProg.drawBlocks(GetAlterOut());
-            //glOne.glProcessing.drawBlocksToOutput();
-            AfterRun();
+        Compile();
+        AverageParams scriptParams = (AverageParams) additionalParams;
+        scriptParams.inp2.position(0);
+        input.loadData(scriptParams.inp2);
+        glProg.setVar("first", firstEmpty ? 1 : 0);
+        glProg.setTexture("InputBuffer", first);
+        glProg.setTexture("InputBuffer2", input);
+        glProg.setVar("CfaPattern",parameters.cfaPattern);
+        glProg.setVar("blackLevel", bLevel);
+        glProg.setVar("WhiteBalance", wBalance);
+        glProg.setVar("whiteLevel", (float) parameters.whiteLevel);
+        if(!firstEmpty)
+            glProg.setVar("unlimitedWeight", 1.0f/frameCounter);
+        else
+            glProg.setVar("unlimitedWeight", 1.0f);
+
+        //WorkingTexture.BufferLoad();
+        GLTexture t = first;
+        first = second;
+        second = t;
+        glProg.drawBlocks(first);
+
+        if(frameCounter > 2 && firstEmpty) {
+            firstEmpty = false;
+            frameCounter = 0;
+        }
+
+        frameCounter++;
+        //glOne.glProcessing.drawBlocksToOutput();
         //Stage 2 average stack
-        if(unlimitedCounter > 80) {
+        if(frameCounter > 60) {
             AverageStack();
         }
     }
     private void AverageStack(){
-        glProg.useProgram(R.raw.averageff);
-        glProg.setTexture("InputBuffer",GetAlterIn());
-        glProg.setTexture("InputBuffer2", stack);
-        glProg.setVar("unlimitedcount",Math.min(cnt2,250));
-        glProg.drawBlocks(GetAlterOut());
-        Log.d(Name,"AverageShift:"+Math.min(cnt2,250));
-        GLTexture t = stack;
-        if(used == 2){
-            stack = second;
-            second = t;
+        glProg.useAssetProgram("merge/averageff");
+        GLTexture alIn = first;
+        glProg.setTexture("InputBuffer",alIn);
+        if (stacked) {
+            glProg.setTexture("InputBuffer2", stack);
         } else {
-            stack = first;
-            first = t;
+            glProg.setTexture("InputBuffer2", alIn);
         }
+        glProg.setVar("unlimitedWeight",1.0f/Math.min(cnt2,250));
+        GLTexture t = stack;
+        stack = stack2;
+        stack2 = t;
+        glProg.drawBlocks(stack);
+        Log.d(Name,"AverageShift:"+Math.min(cnt2,250));
+        stacked = true;
         cnt2++;
-        unlimitedCounter = 1;
+        frameCounter = 1;
     }
     public void FinalScript(){
-        AverageStack();
+        //AverageStack();
         glProg = glOne.glProgram;
-        glProg.useProgram(R.raw.medianfilterhotpixeltoraw);
-        glProg.setVar("CfaPattern",PhotonCamera.getParameters().cfaPattern);
-        Log.d(Name,"CFAPattern:"+PhotonCamera.getParameters().cfaPattern);
-        glProg.setTexture("InputBuffer",stack);
-        glProg.setVar("whitelevel",(int) UnlimitedProcessor.FAKE_WL);
-        first.close();
-        second.close();
+        glProg.useAssetProgram("merge/medianfilterhotpixeltoraw");
+        glProg.setVar("CfaPattern",parameters.cfaPattern);
+        Log.d(Name,"CFAPattern:"+parameters.cfaPattern);
+        if(stacked) {
+            glProg.setTexture("InputBuffer", stack);
+        } else {
+            glProg.setTexture("InputBuffer", first);
+        }
+        glProg.setVar("whiteLevel",UnlimitedProcessor.FAKE_WL);
+        glProg.setVar("blackLevel", new float[]{0.0f,0.0f,0.0f,0.0f});
+        glProg.setVar("WhiteBalance", 1.0f/wBalance[0], 1.0f/wBalance[1], 1.0f/wBalance[2], 1.0f/wBalance[3]);
         //in1 = WorkingTexture;
         finalTex.BufferLoad();
         glOne.glProcessing.drawBlocksToOutput();
+        first.close();
+        second.close();
         stack.close();
+        stack2.close();
         finalTex.close();
         glProg.close();
+        input.close();
+        first = null;
         Output = glOne.glProcessing.mOutBuffer;
     }
 
-    @Override
-    public void AfterRun() {
-        in2.close();
-    }
 }

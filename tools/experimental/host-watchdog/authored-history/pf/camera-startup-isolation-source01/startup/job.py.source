@@ -1,0 +1,389 @@
+"""Future exact-release-only offline Gradle configuration discovery. Never tests."""
+import sys
+
+_startup = getattr(sys, "_photon_startup_isolation", {})
+if not (type(_startup) is dict and
+        _startup.get("state") == "ENTRY_PREFIX_VALIDATED_NOT_IMPORT_USE_QUALIFICATION" and
+        _startup.get("role") in ("job", "nested_launch") and
+        sys.flags.no_site == 1 and sys.dont_write_bytecode is True and
+        type(sys.pycache_prefix) is str and sys.pycache_prefix == _startup.get("prefix")):
+    raise RuntimeError("STARTUP_REQUIRED_BEFORE_MAINTAINED_HELPER_IMPORTS")
+import startup_bootstrap
+
+import hashlib
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+
+import control
+import graph_contract
+from v3_helpers import write
+
+
+def canonical_sha(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def stat_identity(value):
+    return (value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+            value.st_size, value.st_mtime_ns, value.st_ctime_ns, value.st_nlink)
+
+
+def pinned_stat(path, item):
+    control.require(path.resolve(strict=True) == path and not path.is_symlink(),
+                    "INPUT_PATH_SYMLINK_OR_REDIRECTION")
+    value = path.stat()
+    control.require(stat.S_ISREG(value.st_mode) and value.st_size == item["bytes"] and
+                    f"{value.st_mode & 0o7777:04o}" == item["mode"], "INPUT_SIZE_MODE_CHANGED")
+    for key, actual in (("target_dev", value.st_dev), ("target_inode", value.st_ino),
+                        ("mtime_ns", value.st_mtime_ns), ("ctime_ns", value.st_ctime_ns)):
+        if key in item:
+            control.require(actual == item[key], "RETAINED_INPUT_STAT_CHANGED:" + key)
+    return value
+
+
+@contextmanager
+def private_parent(target):
+    control.require(target.parent.resolve(strict=True) == target.parent, "PRIVATE_COPY_SYMLINK_PARENT")
+    descriptor = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        control.require(stat_identity(os.fstat(descriptor)) == stat_identity(target.parent.stat()),
+                        "PRIVATE_COPY_PARENT_OPEN_CHANGED")
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def verify_private_destination(target, parent, outgoing, created, source):
+    actual = os.fstat(outgoing.fileno())
+    linked = os.stat(target.name, dir_fd=parent, follow_symlinks=False)
+    parent_actual = os.fstat(parent)
+    control.require(target.parent.resolve(strict=True) == target.parent and
+                    (target.parent.stat().st_dev, target.parent.stat().st_ino) ==
+                    (parent_actual.st_dev, parent_actual.st_ino),
+                    "PRIVATE_COPY_PARENT_PATH_CHANGED")
+    control.require(stat.S_ISREG(actual.st_mode) and actual.st_nlink == 1 and
+                    actual.st_uid == os.geteuid() and stat_identity(actual) == stat_identity(linked) and
+                    (actual.st_dev, actual.st_ino) == (created.st_dev, created.st_ino) and
+                    (actual.st_dev, actual.st_ino) != (source.st_dev, source.st_ino),
+                    "PRIVATE_COPY_DESTINATION_NOT_EXCLUSIVE_OWNED_REGULAR_INODE")
+    return actual
+
+
+def verify_and_advise_private_copy(work, target, parent, outgoing, created, source, expected):
+    outgoing.flush()
+    os.fsync(outgoing.fileno())
+    before = verify_private_destination(target, parent, outgoing, created, source)
+    outgoing.seek(0)
+    value = hashlib.sha256()
+    while True:
+        control.remaining(work, 160)
+        chunk = outgoing.read(1024 * 1024)
+        if not chunk:
+            break
+        value.update(chunk)
+    control.require(value.hexdigest() == expected, "PRIVATE_COPY_DESTINATION_HASH_CHANGED")
+    control.require(stat_identity(verify_private_destination(
+        target, parent, outgoing, created, source)) == stat_identity(before),
+        "PRIVATE_COPY_DESTINATION_CHANGED_DURING_READBACK")
+    control.remaining(work, 160)
+    # Advisory only, restricted to this exclusive, verified disposable destination.
+    result = os.posix_fadvise(outgoing.fileno(), 0, before.st_size, os.POSIX_FADV_DONTNEED)
+    control.require(result is None, "PRIVATE_COPY_ADVICE_UNEXPECTED_RESULT")
+    control.require(stat_identity(verify_private_destination(
+        target, parent, outgoing, created, source)) == stat_identity(before),
+        "PRIVATE_COPY_DESTINATION_CHANGED_DURING_ADVICE")
+
+
+def copy_input(work, item, source_key="origin", destination_key="path"):
+    control.remaining(work, 160)
+    source = Path(item[source_key])
+    relative = Path(item[destination_key])
+    control.require(work.resolve(strict=True) == work and not relative.is_absolute() and
+                    ".." not in relative.parts and len(relative.parts) >= 2 and
+                    relative.parts[0] in ("source", "gradle"),
+                    "UNSAFE_PRIVATE_COPY_DESTINATION")
+    target = work / relative
+    before = pinned_stat(source, item)
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    value = hashlib.sha256()
+    with private_parent(target) as parent:
+        def exclusive_opener(name, flags):
+            control.require(name == target.name and flags & os.O_EXCL and
+                            flags & os.O_CREAT and flags & os.O_RDWR,
+                            "PRIVATE_COPY_OPEN_NOT_EXCLUSIVE_RDWR")
+            return os.open(name, flags | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+        with open(target.name, "x+b", opener=exclusive_opener) as outgoing, source.open("rb") as incoming:
+            created = os.fstat(outgoing.fileno())
+            control.require(stat_identity(os.fstat(incoming.fileno())) == stat_identity(before),
+                            "SOURCE_OPEN_IDENTITY_CHANGED")
+            verify_private_destination(target, parent, outgoing, created, before)
+            while True:
+                control.remaining(work, 160)
+                chunk = incoming.read(1024 * 1024)
+                if not chunk:
+                    break
+                outgoing.write(chunk)
+                value.update(chunk)
+            outgoing.flush()
+            os.fchmod(outgoing.fileno(), before.st_mode & 0o7777)
+            control.require(stat_identity(os.fstat(incoming.fileno())) == stat_identity(before) and
+                            stat_identity(source.stat()) == stat_identity(before) and
+                            value.hexdigest() == item["sha256"],
+                            "PRIVATE_COPY_HASH_OR_SOURCE_IDENTITY_CHANGED")
+            verify_and_advise_private_copy(work, target, parent, outgoing, created, before,
+                                           item["sha256"])
+
+
+def authorize_inner(work):
+    control.require_maintained_current_route()
+    owner = json.loads((work / "unit-binding.json").read_text())
+    control.ACTIVE_WORK = work
+    control.ACTIVE_BUDGET_SHA = owner["budget_sha256"]
+    control.remaining(work, 180)
+    budget = json.loads((work / "attempt-budget.json").read_text())
+    release = json.loads((work / "release.json").read_text())
+    control.require(budget["release_canonical_sha256"] == canonical_sha(release),
+                    "INNER_RELEASE_CHANGED")
+    control.validate_release(release, "discover", budget["start_monotonic"])
+    group = Path(owner["exact_cgroup_path"])
+    relative = "/" + str(group.relative_to("/sys/fs/cgroup"))
+    control.require((group.stat().st_dev, group.stat().st_ino) ==
+                    (owner["kernel_cgroup_device"], owner["kernel_cgroup_inode"]) and
+                    Path("/proc/self/cgroup").read_text().splitlines().count("0::" + relative) == 1 and
+                    (group / "memory.max").read_text().strip() == "4294967296" and
+                    (group / "memory.swap.max").read_text().strip() == "0" and
+                    (group / "pids.max").read_text().strip() == "256" and
+                    (group / "cpuset.cpus.effective").read_text().strip() == "0-1" and
+                    os.sched_getaffinity(0) == {0, 1} and os.getpriority(os.PRIO_PROCESS, 0) == 19,
+                    "INNER_ACTUAL_OWNER_OR_P12_BOUNDS_CHANGED")
+    return owner, budget
+
+
+def gradle_command(work, plan):
+    argv = plan["gradle_argv"]
+    policy = json.loads((control.BASE / "task-policy.json").read_text())
+    graph_contract.validate_plan(plan, policy, control.INTENDED_BASE)
+    task_index = argv.index(policy["selected_task"]) if policy["selected_task"] in argv else -1
+    expected_tail = [policy["selected_task"]]
+    for selected in plan["selected_test_classes"]:
+        expected_tail.extend(["--tests", selected])
+    control.require(plan["mode"] == "discover" and plan["dynamic_closure_complete"] is False and
+                    task_index >= 0 and argv[task_index:] == expected_tail and
+                    [argument for argument in argv if argument.startswith(":")] == [policy["selected_task"]] and
+                    argv.count("-I") == 1 and
+                    argv[argv.index("-I") + 1] == str(control.INTENDED_BASE / "discovery.init.gradle") and
+                    all(argument in argv for argument in
+                        ("--offline", "--dry-run", "--no-daemon", "--no-parallel", "--max-workers=1",
+                         "--no-configuration-cache", "--no-build-cache", "-Dorg.gradle.jvmargs=-Xmx1024m",
+                         "-Pandroid.builder.sdkDownload=false",
+                         "-Porg.gradle.java.installations.auto-download=false")) and
+                    not any(argument == "-x" or argument.startswith(("--exclude-task", "--init-script"))
+                            for argument in argv),
+                    "NOT_EXACT_OFFLINE_CONFIGURATION_ONLY_INVOCATION")
+    return ["/usr/bin/bwrap", "--die-with-parent", "--ro-bind", "/", "/",
+            "--bind", str(work), str(work), "--ro-bind", str(work / "source"),
+            str(work / "source"), "--dev", "/dev", "--chdir", str(work / "source"), "--",
+            *startup_bootstrap.command("nested_launch", work / "python-startup",
+                                       [str(work), "--", *argv,
+                                        "--project-cache-dir", str(work / "project-cache")])]
+
+
+def forbidden_tasks(paths, policy):
+    blocked = []
+    for path in paths:
+        name = path.rsplit(":", 1)[-1].lower()
+        if any(value in name for value in policy["forbidden_contains"]) or \
+                any(name.startswith(value) for value in policy["forbidden_prefixes"]):
+            blocked.append(path)
+    return blocked
+
+
+def validate_mounts(work, raw):
+    observed = {}
+    for line in raw.splitlines():
+        fields = line.split()
+        control.require(len(fields) >= 10 and "-" in fields, "MALFORMED_GRADLE_MOUNT_OBSERVATION")
+        path = fields[4]
+        for escaped, literal in (("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")):
+            path = path.replace(escaped, literal)
+        observed[path] = fields[5].split(",")
+    control.require("ro" in observed.get("/", []) and
+                    "rw" in observed.get(str(work), []) and
+                    "ro" in observed.get(str(work / "source"), []),
+                    "ACTUAL_GRADLE_ROOT_WORK_SOURCE_MOUNT_BOUNDARIES_UNPROVEN")
+
+
+def validate_observation(work, code, token):
+    observed = work / "reports/discovery-observation.json"
+    if not observed.is_file() or observed.is_symlink():
+        write(work / "discovery-report-absent.json", {
+            "state": "FAIL_NO_DISCOVERY_REPORT", "launcher_exit": code,
+            "token": token, "graph_artifacts": "UNKNOWN", "tests_executed": 0,
+            "dynamic_closure_complete": False,
+            "nested_preflight_present": (work / "nested-launch-preflight.json").is_file(),
+            "nested_failure_present": (work / "nested-launch-failure.json").is_file(),
+            "raw_log": str(work / "gradle.log"),
+        })
+        raise control.Hold("LAUNCHER_OR_CONFIGURATION_FAILED_DISCOVERY_REPORT_ABSENT")
+    control.require(code == 1, "GRADLE_MUST_EXIT_1_AT_INTENTIONAL_PRE_ACTION_STOP")
+    report = json.loads(observed.read_text())
+    control.require(report["token"] == token and report["mode"] == "discover" and
+                    report["stop"] == "INTENTIONAL_PRE_ACTION_STOP" and
+                    report["taskExecution"] == "UNCONDITIONALLY_REFUSED" and
+                    report["taskActionsExecuted"] == 0 and report["testsExecuted"] == 0 and
+                    report["dynamicClosureComplete"] is False and
+                    not (work / "reports/task-execution-refused.json").exists(),
+                    "NO_EXACT_PRE_ACTION_DISCOVERY_OBSERVATION")
+    validate_mounts(work, report["mountInfo"])
+    log = (work / "gradle.log").read_text(errors="replace")
+    control.require("FAILURE: Build failed with an exception." in log and
+                    "* What went wrong:\nPHOTON_DISCOVERY_STOP_" + token + "\n" in log and
+                    "BUILD FAILED" in log and "Build completed with" not in log,
+                    "NO_EXACT_SINGLE_INTENTIONAL_STOP_IN_RAW_LOG")
+    policy = json.loads((control.BASE / "task-policy.json").read_text())
+    plan = json.loads((control.BASE / "plan.json").read_text())
+    graph_contract.validate_report(report, policy, token, plan)
+    return report
+
+
+def hash_selected_artifacts(work, report):
+    records, unresolved = [], []
+    seen, order, configuration_metadata = {}, [], []
+    for configuration_index, configuration in enumerate(report["configurations"]):
+        metadata = {name: value for name, value in configuration.items() if name != "externalArtifacts"}
+        configuration_metadata.append(metadata)
+        for artifact_index, artifact in enumerate(configuration["externalArtifacts"]):
+            control.remaining(work, 100)
+            path = Path(artifact["originalFile"])
+            key = (configuration["project"], configuration["name"], artifact["component"], str(path))
+            previous = seen.get(key)
+            if previous is not None:
+                control.require(previous["artifact"] == artifact and
+                                configuration_metadata[previous["configuration_index"]] == metadata,
+                                "REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT")
+            record = {
+                "project": configuration["project"], "configuration": configuration["name"],
+                "configuration_index": configuration_index, "artifact_index": artifact_index,
+                "artifact": artifact, "occurrence": len(order) + 1,
+                "first_occurrence": previous["first_occurrence"] if previous is not None else len(order) + 1,
+                "previous_occurrence": previous["occurrence"] if previous is not None else None,
+                "selection_occurrence": previous["selection_occurrence"] + 1 if previous is not None else 1,
+            }
+            if not path.is_absolute() or not path.is_relative_to(work / "gradle") or \
+                    not path.is_file() or path.resolve(strict=True) != path:
+                control.require(previous is None or previous["state"] == "MISSING_OR_OUTSIDE_PRIVATE_CACHE",
+                                "REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT")
+                record.update({"state": "MISSING_OR_OUTSIDE_PRIVATE_CACHE",
+                               "repeat_consistency": "UNRESOLVED_STAT_HASH_UNKNOWN"})
+                order.append({"outcome": "unresolved", "index": len(unresolved)})
+                unresolved.append(record)
+                seen[key] = record
+                continue
+            control.require(previous is None or previous["state"] == "HASHED_STABLE_ORIGINAL_ARTIFACT",
+                            "REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT")
+            before = path.stat()
+            value = control.digest(path)
+            after = path.stat()
+            control.require(stat_identity(before) == stat_identity(after),
+                            "SELECTED_ARTIFACT_CHANGED_WHILE_HASHING")
+            if previous is not None:
+                control.require(previous["sha256"] == value and previous["bytes"] == before.st_size,
+                                "REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT")
+                control.require(previous["stat_before"] == list(stat_identity(before)) and
+                                previous["stat_after"] == list(stat_identity(after)),
+                                "REPEATED_SELECTED_ARTIFACT_STAT_CONFLICT")
+            record.update({
+                "state": "HASHED_STABLE_ORIGINAL_ARTIFACT", "sha256": value, "bytes": before.st_size,
+                "stat_before": list(stat_identity(before)), "stat_after": list(stat_identity(after)),
+                "symlink": False, "resolved_path": str(path),
+                "repeat_consistency": "MATCHED_PREVIOUS_METADATA_HASH_STAT" if previous is not None
+                                      else "FIRST_STABLE_OCCURRENCE",
+                "claim": "OBSERVED_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED_CLASSPATH_OR_CLOSURE",
+            })
+            order.append({"outcome": "files", "index": len(records)})
+            records.append(record)
+            seen[key] = record
+    for record in records + unresolved:
+        key = (record["project"], record["configuration"], record["artifact"]["component"],
+               str(Path(record["artifact"]["originalFile"])))
+        record["selection_occurrence_count"] = seen[key]["selection_occurrence"]
+    return {"files": records, "unresolved": unresolved, "configuration_metadata": configuration_metadata,
+            "occurrence_order": order, "occurrence_count": len(order), "distinct_selection_keys": len(seen),
+            "repeated_occurrences": len(order) - len(seen), "proof_shape": "ALL_SELECTION_OCCURRENCES_V2",
+            "dynamic_closure_complete": False}
+
+
+def run(work):
+    owner, budget = authorize_inner(work)
+    control.check()
+    plan = json.loads((control.BASE / "plan.json").read_text())
+    for name in ("home", "tmp", "gradle", "reports", "project-cache"):
+        (work / name).mkdir(mode=0o700)
+    source = control.verify_source_inputs()
+    for item in source["files"]:
+        copy_input(work, {**item, "path": "source/" + item["path"]})
+    cache = json.loads((control.BASE / "cache-copy-inputs.json").read_text())
+    for item in cache["files"]:
+        copy_input(work, item, "path", "destination")
+    environment = {
+        "PATH": "/usr/lib/jvm/java-17-openjdk/bin:/usr/bin:/bin", "LANG": "C.UTF-8",
+        "HOME": str(work / "home"), "JAVA_HOME": "/usr/lib/jvm/java-17-openjdk",
+        "ANDROID_HOME": "__PRIVATE_HOME__/Android/Sdk", "ANDROID_SDK_ROOT": "__PRIVATE_HOME__/Android/Sdk",
+        "GRADLE_USER_HOME": str(work / "gradle"), "TMPDIR": str(work / "tmp"),
+        "OMP_NUM_THREADS": "1", "CMAKE_BUILD_PARALLEL_LEVEL": "1",
+        "JAVA_TOOL_OPTIONS": "-Duser.home=" + str(work / "home") + " -Djava.io.tmpdir=" +
+                             str(work / "tmp") + " -XX:ActiveProcessorCount=2 -XX:+UseSerialGC",
+        "PHOTON_DISCOVERY_WORK": str(work), "PHOTON_DISCOVERY_PACKET": str(control.BASE),
+        "PHOTON_DISCOVERY_TOKEN": owner["budget_sha256"],
+    }
+    environment = startup_bootstrap.environment(environment, "nested_launch", work / "python-startup")
+    command = gradle_command(work, plan)
+    write(work / "exact-gradle-command.json", {"argv": command, "environment": environment})
+    write(work / "pre-gradle-mounts.json", {"mountinfo": Path("/proc/self/mountinfo").read_text(),
+                                          "future_source_readonly_bind": str(work / "source"),
+                                          "input_use_closure": "UNKNOWN"})
+    with (work / "gradle.log").open("xb") as output:
+        control.pre_popen(work, 100)
+        child = subprocess.Popen(command, cwd=work, env=environment,
+                                 stdout=output, stderr=subprocess.STDOUT)
+        code = child.wait(timeout=control.remaining(work, 100))
+        output.flush()
+        os.fsync(output.fileno())
+    report = validate_observation(work, code, owner["budget_sha256"])
+    control.verify_source_inputs()
+    for item in source["files"]:
+        control.require(control.digest(work / "source" / item["path"]) == item["sha256"],
+                        "POST_DISCOVERY_SOURCE_CHANGED")
+    write(work / "final.json", {
+        "child_exit": 0, "gradle_exit": code, "post_validation_complete": True,
+        "mode": "discover", "state": "OBSERVATION_ONLY_NOT_READINESS",
+        "graph_schema": graph_contract.SCHEMA, "graph_metadata_only": True,
+        "budget_sha256": owner["budget_sha256"],
+        "observation_sha256": control.digest(work / "reports/discovery-observation.json"),
+        "plan_sha256": control.digest(control.BASE / "plan.json"),
+        "source_manifest_sha256": plan["source_manifest_sha256"],
+        "current_P_control_manifest_sha256": plan["current_control_manifest_sha256"],
+        "observed_task_count": report["observedTaskCount"],
+        "input_readiness": False, "output_readiness": False,
+        "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+        "graph_state": report["graphState"], "tests_executed": 0, "task_actions_executed": 0,
+        "dynamic_closure_complete": False,
+        "unresolved": [
+            "Selected graph may require native/package/project outputs; refused without task exclusions.",
+            "Transformed compile/test classpath, plugin/SDK/compiler/tool/OS/runtime and actual file-use closure.",
+            "Mount observation and copied input hashes are not proof of all inputs used.",
+            "Configuration failures/offline misses remain unresolved; no download/artifact fabrication or retry.",
+            "Current source/core/Java71/runtime50/owner17 qualification is not supplied by this observation.",
+        ],
+    })
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] != "discover":
+        raise SystemExit("EXACT_RELEASED_DISCOVERY_MODE_AND_WORK_REQUIRED")
+    run(Path(sys.argv[2]).resolve(strict=True))

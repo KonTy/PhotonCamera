@@ -1,0 +1,122 @@
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+
+root = pathlib.Path("__CANONICAL_CAMERA_SOURCE__")
+previous = pathlib.Path(__file__).parent / "depth-imaging-review-20"
+output = pathlib.Path(__file__).with_suffix("")
+test = "app/src/test/java/com/particlesdevs/photoncamera/capture/StartupOpenLifecycleTest.java"
+new_test = "app/src/test/java/com/particlesdevs/photoncamera/api/CameraImagingEligibilityTest.java"
+base = "c8ce961b8581fa0aed22d744f6875c18c93e437e"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=root)
+
+
+assert not output.exists(), "Never overwrite frozen evidence"
+assert sha(previous / "source-review-receipt.json") == "c32be314ace5a04e905b163f1cebe777bf3e256d0e236ccaaab06b05f6718619"
+receipt = json.loads((previous / "source-review-receipt.json").read_text())
+assert sha(previous / "source.patch") == receipt["patch_sha256"]
+assert sha(previous / "full-source-bindings.json") == receipt["full_source_bindings_sha256"]
+bindings = json.loads((previous / "full-source-bindings.json").read_text())
+changed = [path for path, digest in bindings.items() if sha(root / path) != digest]
+assert changed == [test], changed
+for path, pin in receipt["changed_paths"].items():
+    assert sha(previous / "source" / path) == pin["sha256"]
+old = (previous / "source" / test).read_text()
+expected = old.replace(
+    "import com.particlesdevs.photoncamera.ui.camera.CameraUIController;",
+    "import com.particlesdevs.photoncamera.ui.camera.views.AuxButtonsLayout;",
+).replace(
+    "            CameraUIController ui = new CameraUIController(fragment);",
+    '            var constructor = Class.forName(\n'
+    '                    "com.particlesdevs.photoncamera.ui.camera.CameraUIController")\n'
+    "                    .getDeclaredConstructor(CameraFragment.class);\n"
+    "            constructor.setAccessible(true);\n"
+    "            AuxButtonsLayout.AuxButtonListener ui =\n"
+    "                    (AuxButtonsLayout.AuxButtonListener) constructor.newInstance(fragment);",
+)
+assert expected != old
+assert (root / test).read_text() == expected
+assert len(re.findall(r"@Test\b", expected)) == 17
+assert git("rev-parse", "HEAD").decode().strip() == base
+assert git("branch", "--show-current").decode().strip() == "dev"
+assert not git("diff", "--cached", "--name-only")
+assert sha(root / git("rev-parse", "--git-path", "index").decode().strip()) == receipt["index_sha256"]
+subprocess.run(["git", "diff", "--check"], cwd=root, check=True)
+
+patch = git("diff", "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", base)
+addition = subprocess.run(
+    ["git", "diff", "--no-index", "--binary", "--full-index",
+     "--src-prefix=a/", "--dst-prefix=b/", "/dev/null", new_test],
+    cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+)
+assert addition.returncode == 1, addition.stderr.decode()
+patch += addition.stdout
+delta = subprocess.run(
+    ["git", "diff", "--no-index", "--binary", "--full-index",
+     str(previous / "source" / test), str(root / test)],
+    cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+)
+assert delta.returncode == 1, delta.stderr.decode()
+output.mkdir()
+(output / "source.patch").write_bytes(patch)
+(output / "test-only-correction.diff").write_bytes(delta.stdout)
+for path in receipt["changed_paths"]:
+    destination = output / "source" / path
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / path, destination)
+    assert sha(root / path) == sha(destination)
+bindings[test] = sha(root / test)
+(output / "full-source-bindings.json").write_text(json.dumps(bindings, indent=2, sort_keys=True) + "\n")
+correction = {
+    "status": "TEST_ONLY_PACKAGE_ACCESS_CORRECTION_FROZEN_FOR_PARENT_REVIEW_NOT_COMPILED_OR_RUN",
+    "base_head_unchanged": base,
+    "previous_receipt_sha256": sha(previous / "source-review-receipt.json"),
+    "previous_patch_sha256": sha(previous / "source.patch"),
+    "reported_failed_host_receipt": "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/depth-host-go28/source-test-receipt.json",
+    "reported_failed_host_receipt_sha256": "496f74ebb58a9a26d1b13503fb9cc93caa70fc8b63f75e017b98f8aab6628bde",
+    "failure": "javac rejected cross-package import/declaration/construction of package-private CameraUIController; zero new tests ran, copied previous XML is stale.",
+    "only_path_changed_from_previous_candidate": test,
+    "test_sha256": bindings[test],
+    "test_change": "Construct the actual app-private controller reflectively, then invoke its real onAuxButtonClicked through public AuxButtonsLayout.AuxButtonListener. No hidden Android access, mock dispatch, extracted implementation or production visibility change.",
+    "preserved": [
+        "All eight production/resource/doc paths byte-identical to frozen candidate",
+        "All three other test paths byte-identical",
+        "All assertions, test count, preference-write verification and real controller/restart path retained",
+        "Original source snapshot, patch, receipt and failed-run evidence unchanged",
+        "HEAD, index, build flags and version unchanged",
+    ],
+    "source_patch_sha256": sha(output / "source.patch"),
+    "test_only_diff_sha256": sha(output / "test-only-correction.diff"),
+    "full_source_bindings_sha256": sha(output / "full-source-bindings.json"),
+    "binding_count": len(bindings),
+    "changed_path_pins": {
+        path: {"sha256": sha(root / path), "bytes": (root / path).stat().st_size, "mode": "100644"}
+        for path in receipt["changed_paths"]
+    },
+    "proposed_selectors_not_run": receipt["proposed_selectors_not_run"],
+    "proposed_total_case_count": 64,
+    "validation": "Exact two-substitution diff review; all 1149 bindings rehashed, 1148 unchanged from previous candidate; diff --check; copied source hashes match. No compile/JUnit/build/device actions.",
+    "next_gate": "Parent source review and separate sole-builder GO; no retry authorized by this receipt.",
+}
+(output / "correction-receipt.json").write_text(json.dumps(correction, indent=2) + "\n")
+subprocess.run(["git", "apply", "--reverse", "--check", str(output / "source.patch")], cwd=root, check=True)
+print(json.dumps({
+    "directory": str(output),
+    "test_sha256": bindings[test],
+    "patch_sha256": correction["source_patch_sha256"],
+    "receipt_sha256": sha(output / "correction-receipt.json"),
+    "test_only_diff_sha256": correction["test_only_diff_sha256"],
+    "bindings_sha256": correction["full_source_bindings_sha256"],
+    "production_unchanged": True,
+    "tests_not_executed": True,
+}, indent=2))

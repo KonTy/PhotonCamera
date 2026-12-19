@@ -9,7 +9,7 @@ import com.particlesdevs.photoncamera.processing.render.Parameters;
 
 public class Debug2 extends Node {
 
-    public Debug2(int rid, String name) {
+    public Debug2(String rid, String name) {
         super(rid, name);
     }
 
@@ -19,7 +19,8 @@ public class Debug2 extends Node {
         GLInterface glint = rawPipeline.glint;
         GLProg glProg = glint.glProgram;
         Parameters params = glint.parameters;
-        GLTexture glTexture = new GLTexture(params.rawSize, new GLFormat(GLFormat.DataType.UNSIGNED_16), rawPipeline.stackFrame);
+        GLTexture glTexture = new GLTexture(params.rawSize, new GLFormat(GLFormat.DataType.FLOAT_16), null);
+        glTexture.loadRawHalf(rawPipeline.stackFrame);
         glProg.setTexture("InputBuffer", glTexture);
     }
 }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="heic_bit_depth_entries">
+        <item>10-bit</item>
+        <item>8-bit (max detail)</item>
+    </string-array>
+    <string-array name="heic_bit_depth_entryvalues">
+        <item>10</item>
+        <item>8</item>
+    </string-array>
+    <string-array name="force_orientation_entries">
+        <item>Auto (sensor)</item>
+        <item>Portrait</item>
+        <item>Landscape</item>
+    </string-array>
+    <string-array name="force_orientation_entryvalues">
+        <item>auto</item>
+        <item>portrait</item>
+        <item>landscape</item>
+    </string-array>
+</resources>

@@ -1,0 +1,319 @@
+{
+  "schema": 1,
+  "status": "PARTIAL_SOURCE_HEADER_SNAPSHOT_VERIFIED_PROVENANCE",
+  "repositoryHead": "5f715d90ec73956c2abefcc2f20e6e0f9a97819d",
+  "scope": "Exact repository native inputs and local retained evidence; not upstream source-equivalence acceptance.",
+  "consumer": {
+    "appNdkVersion": "27.0.12077973",
+    "cmakeVersion": "3.22.1",
+    "androidPlatform": 26,
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a"
+    ],
+    "ncnnCompileOptions": [
+      "-fno-rtti",
+      "-fno-exceptions",
+      "-fopenmp",
+      "C++17"
+    ],
+    "arm64": {
+      "vulkan": true,
+      "embeddedGlslang": true,
+      "openmpArchiveSha256": "4507579479e625983afe59d93b6f44d168aaac11359250ba4cd8fc808ca5e8ed",
+      "libcxxStaticSha256": "4016f756d1a16ea1cfdd0895c4d97106468f498e96723debfad8f4621f60a206",
+      "libcxxabiSha256": "b1d69a207c4883752825e79a67f0441bc7caac0c35f8c2a0ab12d0c52136ccac"
+    },
+    "armeabi-v7a": {
+      "vulkan": false,
+      "embeddedGlslang": false,
+      "openmpArchiveSha256": "2a6063707458b833354b8f5e46641c91bea2499abe9bb8d8320f39fe92667e62",
+      "libcxxStaticSha256": "4316359cf26bac6bbf1c79422e457093962d2ee1238d8b476f3bcb790084df05",
+      "libcxxabiSha256": "20559430ac2f7adc41767d2deb01183b2ad5b36b401b3324183d9817333d839d"
+    },
+    "integrity": "CMake now fails configuration on a missing or hash-mismatched project archive and on a hash-mismatched ABI OpenMP archive."
+  },
+  "currentNativeBuild": {
+    "result": "PASS",
+    "gradleTasks": [
+      ":app:configureCMakeDebug[arm64-v8a]",
+      ":app:buildCMakeDebug[arm64-v8a]",
+      ":app:configureCMakeDebug[armeabi-v7a]",
+      ":app:buildCMakeDebug[armeabi-v7a]"
+    ],
+    "buildNinjaSha256": {
+      "arm64-v8a": "1d8c9328b07b4ae4f0cad8c6cc378ff6fd4a6a7fda3f1ad1f339b2622adb0cb0",
+      "armeabi-v7a": "b14faeeb1ccfe04b6d6b17edde57c93c41a2402c5ea4a8845b576036f816b0e6"
+    },
+    "compileCommandsSha256": {
+      "arm64-v8a": "eb23ea881902b77ff8d3cd6d39a6491a3c01867545f5d307422fa43cf3a35ad9",
+      "armeabi-v7a": "1528f9a7c855f310d3f5d59cc539a6de1cd0a4e16fb223112400c4f53f66ea79"
+    },
+    "sharedLibraries": 13,
+    "observedElf": {
+      "arm64-v8a": "ELF64 AArch64 (7 libraries)",
+      "armeabi-v7a": "ELF32 ARM (6 libraries)"
+    },
+    "dynamicRuntimeBindings": "All 13 linked libraries lack DT_NEEDED libomp.so and libc++_shared.so; generated ncnnMl rules bind exact static libomp.a per ABI.",
+    "warnings": [
+      "allocator.cpp:99 retained pre-existing jint/%ld format warning; unrelated to dependency provenance"
+    ],
+    "noticePackaging": {
+      "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727305-release.apk",
+      "versionCode": 27305,
+      "sha256": "0543621f133c83029a840b71504afb296070fb9b02f6e892533646a66a4cfa23",
+      "signerSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+      "assets": [
+        {
+          "path": "assets/native_notices/ncnn-LICENSE.txt",
+          "sha256": "7c974bac98848df46be1af5bdaa3c3c9c01f6082a90f55caeb7f60c6208aa255"
+        },
+        {
+          "path": "assets/native_notices/glslang-LICENSE.txt",
+          "sha256": "17e70c676e1521ff3e4686f04a2053d93a7e28a33be8de7ec37ab0ff72feb677"
+        },
+        {
+          "path": "assets/native_notices/halide-LICENSE.txt",
+          "sha256": "ae33bdc767ac668fc2e41756471e713b00e3726b7f1c1c3290d51864041f92d2"
+        },
+        {
+          "path": "assets/third_party_native_notices.txt"
+        }
+      ]
+    },
+    "scope": "Host-only CMake configure/link and APK notice verification. No installation or handset access."
+  },
+  "components": {
+    "ncnn": {
+      "declaredVersion": "1.0.20260817",
+      "importCommit": "ca76fcea2a331645ee8e94c0194b1a5f70e59b4f",
+      "producerSourceRoot": "/home/eszdman/PycharmProjects/flownet3/ncnn-master",
+      "producerNdk": "27.1.12297006",
+      "producerCompiler": "Android Clang 18.0.2 (12285214, llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)",
+      "producerCompDirs": {
+        "arm64-v8a": "/tmp/opencode/ncnn-arm64-noomp/src",
+        "armeabi-v7a": "/tmp/opencode/ncnn-armv7-noomp/src"
+      },
+      "declaredLicense": "BSD-3-Clause",
+      "matchedSourceTree": "ed9466b4281b97fd36bbfbfd0801b0c3368f2a35",
+      "matchedTreeObject": "7af77a47db70d696f8a0f1bf0bc66c8c7a3e033a",
+      "matchedSourceDate": "2026-08-11T08:36:46Z",
+      "sourceIdentityLimit": "Exact public-header snapshot match; no proof that every compiled ncnn object came from that checkout",
+      "headerVerification": {
+        "method": "Git blob SHA-1 compared between retained installed headers and the upstream commit tree",
+        "arm64-v8a": {
+          "exactNonGeneratedHeaders": 25,
+          "mismatchedNonGeneratedHeaders": 0,
+          "generatedOrExportHeaders": 4
+        },
+        "armeabi-v7a": {
+          "exactNonGeneratedHeaders": 25,
+          "mismatchedNonGeneratedHeaders": 0,
+          "generatedOrExportHeaders": 4
+        },
+        "generatedHeaders": [
+          "layer_shader_type_enum.h",
+          "layer_type_enum.h",
+          "ncnn_export.h",
+          "platform.h"
+        ],
+        "matchedHeaderBlobs": {
+          "allocator.h": "14ff4d5cab5eb0b9192c0071e607fa57bb114516",
+          "benchmark.h": "5df5026e8136c47b68a0fab961b3a283a38bb176",
+          "blob.h": "212e719613e61bc6ec34539e9aa32ae672b3a54b",
+          "c_api.h": "19ca1de1cdd4bdbdb3eb220b3b3e414aa46cae9c",
+          "command.h": "a6738238c5e6cbc92ee504faed726a7a52d0c50d",
+          "cpu.h": "cbf417111f6d09fe51b898b9a6a158b4f37323ca",
+          "datareader.h": "0161d79942bb6ed46ae2d4d5cac3bd8fcc61f29b",
+          "expression.h": "194c7394ea3cabe92ead3446fbc33a3ab9caceb3",
+          "gpu.h": "4ee374a36eda470d4794b8f55bbbd0da5fc1983a",
+          "layer.h": "ac11176bfe447708994a68cbbdf18acbd92ea3ba",
+          "layer_shader_type.h": "6e648ebe37e901f290a469be529c558498d417cd",
+          "layer_type.h": "d65c5912dd1523496df5c897ae78c0e36b56f8ed",
+          "mat.h": "1645fadf4f23c5aefd26126848af8e0d849619c0",
+          "modelbin.h": "3145e70f1a94b784bba51d6b3fc8b684969dca89",
+          "net.h": "ae3deaed0191e87de96fa972ac6691760f218f8c",
+          "option.h": "4be2175a75764fedddcf3aa124da8a3bd2c6995f",
+          "paramdict.h": "2acdb7a07457bb56d76e5812291de1a81a35952a",
+          "pipeline.h": "0a3a9ba91a38f89a4b827666edaaaea3ead19aa0",
+          "pipelinecache.h": "0edee2282b8e9ba7de161e5e7e4c2a63bcf2f78d",
+          "simplemath.h": "8c5fb8c5da15f0150694be3b57c05b122ad9809d",
+          "simpleocv.h": "650e5203de612f8202b6c6c5ab49e7897b6f7df4",
+          "simpleomp.h": "0f132f7a9e74e25dd75dd29d8671354274b06d16",
+          "simplestl.h": "334d75a9a8470e36f6559be6e83e84046d15817d",
+          "simplevk.h": "c2c7060dd1d856ff2a31f0cf680bdea2f3541cff",
+          "vulkan_header_fix.h": "c81197b909322f5afa268895fa37e43762cf2fea"
+        }
+      },
+      "glslangSubmoduleCommit": "780b6a209132dc74e99458f62ebe5fa7e57c41cf",
+      "licenseSource": "https://raw.githubusercontent.com/Tencent/ncnn/ed9466b4281b97fd36bbfbfd0801b0c3368f2a35/LICENSE.txt",
+      "licenseSha256": "7c974bac98848df46be1af5bdaa3c3c9c01f6082a90f55caeb7f60c6208aa255",
+      "packagedLicenseSource": "app/src/main/assets/native_notices/ncnn-LICENSE.txt",
+      "licenseEvidence": "Exact upstream LICENSE.txt plus SPDX identifiers in retained headers; archive-extracted release asset hash matches the upstream file",
+      "sourceRevisionStatus": "HEADER SNAPSHOT BOUND: all 25 source headers match tree ed9466b4281b97fd36bbfbfd0801b0c3368f2a35 in both ABIs; four generated/export headers are absent from the source tree, and exact compiled-object provenance is still unproven",
+      "producerOptionsStatus": "PARTIAL: ABI feature macros, embedded-glslang choice, compiler and producer NDK are bound; complete CMake command/cache is absent"
+    },
+    "glslang": {
+      "embeddedVersion": "16.1.0",
+      "producerSourceRoot": "/home/eszdman/PycharmProjects/flownet3/ncnn-master/glslang",
+      "producerNdk": "27.1.12297006",
+      "producerCompiler": "Android Clang 18.0.2 (12285214, llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)",
+      "producerCompDirs": [
+        "/tmp/opencode/ncnn-arm64-noomp/glslang/glslang",
+        "/tmp/opencode/ncnn-arm64-noomp/glslang/SPIRV"
+      ],
+      "consumerIdentity": "Static arm64 armature linked by ncnnMl; NCNN_SYSTEM_GLSLANG=0",
+      "matchedNcnnSubmoduleCommit": "780b6a209132dc74e99458f62ebe5fa7e57c41cf",
+      "matchedSubmoduleDate": "2026-08-11T05:50:10Z",
+      "parentNcnnTree": "ed9466b4281b97fd36bbfbfd0801b0c3368f2a35",
+      "licenseSource": "https://raw.githubusercontent.com/KhronosGroup/glslang/780b6a209132dc74e99458f62ebe5fa7e57c41cf/LICENSE.txt",
+      "licenseSha256": "17e70c676e1521ff3e4686f04a2053d93a7e28a33be8de7ec37ab0ff72feb677",
+      "packagedLicenseSource": "app/src/main/assets/native_notices/glslang-LICENSE.txt",
+      "licenseEvidence": "Exact pinned upstream LICENSE.txt plus NDK27.0 NOTICE.toolchain blocks: glslang-proper 3-Clause BSD, 2-Clause BSD, MIT and Apache-2.0, with optional SPIR-V notices",
+      "licenseStatus": "COMPONENT NOTICE CLOSED: the exact license file is packaged in the release asset and independently hash-verified; archive-to-object source recipes remain partial",
+      "sourceRevisionStatus": "HEADER-TREE BOUND: matched ncnn tree ed9466b4281b97fd36bbfbfd0801b0c3368f2a35 pins glslang submodule 780b6a209132dc74e99458f62ebe5fa7e57c41cf; compiled glslang object provenance is still unproven"
+    },
+    "openmp": {
+      "producerNdk": "27.0.12077973",
+      "compilerEvidence": "Android Clang 18.0.1 (12027248, llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)",
+      "licenseEvidence": "NDK27.0 NOTICE.toolchain includes LLVM Apache-2.0 with LLVM-exception and Intel OpenMP legacy NCSA/Illinois plus MIT text",
+      "sourceRevisionStatus": "Bound to exact NDK revision and archive hashes; per-object upstream revision is not separately retained",
+      "closureStatus": "PARTIAL despite exact runtime archive identity"
+    },
+    "halide": {
+      "declaredVersion": "21.0.0",
+      "importCommits": [
+        "fbc9aa064d1e911efdb4809996b9613051322444",
+        "a51c5d1b76a2655e40866b2603e8cb16ede9a3d2"
+      ],
+      "producerCompiler": "clang 21.1.1 (llvm-project 5a86dc996c26299de63effc927075dcbfb924167)",
+      "generatedHeaderRoot": "/mnt/B/AndroidStudioProjects/halide/align/build/android/android",
+      "targetEvidence": "arm-64-android",
+      "upstreamTag": "v21.0.0",
+      "upstreamTagObject": "ec96372f705566fb8acda34ad8e1d82b1ec613f0",
+      "upstreamCommit": "b629c80de18f1534ec71fddd8b567aa7027a0876",
+      "headerVerification": {
+        "HalideRuntime.h": "1581d6365ace89171201aaefb98652d89269f8d5",
+        "HalideBuffer.h": "b5e613690702091719a2f1c5af2d0171b33ce714",
+        "method": "Git blob SHA-1 and byte comparison; both retained headers exactly match v21.0.0 target commit"
+      },
+      "licenseSource": "https://raw.githubusercontent.com/halide/Halide/v21.0.0/LICENSE.txt",
+      "licenseSha256": "ae33bdc767ac668fc2e41756471e713b00e3726b7f1c1c3290d51864041f92d2",
+      "packagedLicenseSource": "app/src/main/assets/native_notices/halide-LICENSE.txt",
+      "licenseEvidence": "Exact v21.0.0 license file; archive-extracted release asset hash matches upstream, and runtime/generated AOT objects are covered by the core MIT notice",
+      "sourceRevisionStatus": "PARTIAL: retained Halide runtime headers are byte-identical to v21.0.0 target b629c80de18f1534ec71fddd8b567aa7027a0876, but the AOT generator binary/source and align recipe are not retained",
+      "closureStatus": "PARTIAL: source header and packaged core license identity closed; exact alignment-generator recipe/options remain open"
+    }
+  },
+  "repositoryArchives": [
+    {
+      "path": "app/src/main/cpp/halide/arm64-v8a/alignburst_base_f16.a",
+      "sha256": "e63b4277e7512c49b1359c0637e6ebb4b175e3723a40556ce2f8f4e0967bca5e"
+    },
+    {
+      "path": "app/src/main/cpp/halide/arm64-v8a/alignburst_f16.a",
+      "sha256": "a4ccb59eec26bc89f2c0d2589e482c9652c586682a58e0760c4413d3b09297fc"
+    },
+    {
+      "path": "app/src/main/cpp/halide/arm64-v8a/alignflow_base.a",
+      "sha256": "da6e31dad04960fb4e8d74540c4ef3dc63f32966c5f623c04340eb2e09e59130"
+    },
+    {
+      "path": "app/src/main/cpp/halide/arm64-v8a/alignflow_f16.a",
+      "sha256": "ffe509641229dd9c308b204300ab34faadbfbdd2d6134e1ac1cb74641a7c037d"
+    },
+    {
+      "path": "app/src/main/cpp/halide/arm64-v8a/libhalide_runtime_android.a",
+      "sha256": "dc375f7e1ecca66df0a14ce6fa93a383da49fd1c86a3043a09a05d8ab227a5c0"
+    },
+    {
+      "path": "app/src/main/cpp/ncnn/arm64-v8a/lib/libGenericCodeGen.a",
+      "sha256": "ff93753ce70c69ca7fc44ac1f72adc5c7ec19c30af04c73cc353d9445395518e"
+    },
+    {
+      "path": "app/src/main/cpp/ncnn/arm64-v8a/lib/libMachineIndependent.a",
+      "sha256": "ff93753ce70c69ca7fc44ac1f72adc5c7ec19c30af04c73cc353d9445395518e"
+    },
+    {
+      "path": "app/src/main/cpp/ncnn/arm64-v8a/lib/libOSDependent.a",
+      "sha256": "6347c04e21950ef05bc240a0125a868774ab69053249f3059d474b4edbf97deb"
+    },
+    {
+      "path": "app/src/main/cpp/ncnn/arm64-v8a/lib/libSPIRV.a",
+      "sha256": "7aaa4e7f4ccb7ce2111d1bbd26706e24b4ded9e8f0c829d90bb827bffbabc356"
+    },
+    {
+      "path": "app/src/main/cpp/ncnn/arm64-v8a/lib/libglslang-default-resource-limits.a",
+      "sha256": "fe13e96e516a7f30a1c60d93664eef63da95d0e71801a467374db207bff3ab1f"
+    },
+    {
+      "path": "app/src/main/cpp/ncnn/arm64-v8a/lib/libglslang.a",
+      "sha256": "d5cf7d8f46bde57358bd9aedd737136d60f0445ccd7a5380ac6bac71b811fa27"
+    },
+    {
+      "path": "app/src/main/cpp/ncnn/arm64-v8a/lib/libncnn.a",
+      "sha256": "dbd181a2616944ed59523ad67e457a1584aad4c6272a5e075175407c19f2a341"
+    },
+    {
+      "path": "app/src/main/cpp/ncnn/armeabi-v7a/lib/libncnn.a",
+      "sha256": "437470f6f036275b62c1927785b72576c85f0f73eb705fab024de966eacf4230"
+    }
+  ],
+  "pinnedSourceHeaders": [
+    {
+      "path": "app/src/main/cpp/deps/tiny_dng_writer.h",
+      "sha256": "0c68ee68914b949eaf194a20d83505d4debee9272d991e68e538e25611f289cc"
+    },
+    {
+      "path": "app/src/main/cpp/deps/technicallyflac.h",
+      "sha256": "7877dfd21152cd383812a860e18feab667ac8543c55a6b80118b9c1a5f654449"
+    },
+    {
+      "path": "app/src/main/cpp/deps/archive.h",
+      "sha256": "ea01da96b4c5e3a0e7b07e70c5b1ea8cb73bb14075056a008dbb92cba31209a5"
+    },
+    {
+      "path": "app/src/main/cpp/deps/archive_entry.h",
+      "sha256": "a8d2e0f18bf9b2ebd9eace883616e481cd5c6ea4f437b23640f90a3331b4506f"
+    }
+  ],
+  "verificationSources": [
+    "app/src/main/cpp/CMakeLists.txt",
+    "docs/evidence/camera-20261118/records/native-build-70.json",
+    "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261119/27291-native-input-audit.json",
+    "/home/blin/Android/Sdk/ndk/27.0.12077973/NOTICE",
+    "/home/blin/Android/Sdk/ndk/27.0.12077973/NOTICE.toolchain"
+  ],
+  "externalEvidence": [
+    {
+      "path": "/home/blin/Android/Sdk/ndk/27.0.12077973/NOTICE",
+      "sha256": "4d5224d1c0b54ffa88b0dc0088191638fdbb7227835095dfb98f7f66b416a323"
+    },
+    {
+      "path": "/home/blin/Android/Sdk/ndk/27.0.12077973/NOTICE.toolchain",
+      "sha256": "cbe3237be53c0a819f8df6aac5358fdee848eee3b6571b4e2ca20767ebd7465e"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Tencent/ncnn/ed9466b4281b97fd36bbfbfd0801b0c3368f2a35/LICENSE.txt",
+      "sha256": "7c974bac98848df46be1af5bdaa3c3c9c01f6082a90f55caeb7f60c6208aa255"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glslang/780b6a209132dc74e99458f62ebe5fa7e57c41cf/LICENSE.txt",
+      "sha256": "17e70c676e1521ff3e4686f04a2053d93a7e28a33be8de7ec37ab0ff72feb677"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/halide/Halide/v21.0.0/LICENSE.txt",
+      "sha256": "ae33bdc767ac668fc2e41756471e713b00e3726b7f1c1c3290d51864041f92d2"
+    }
+  ],
+  "pinnedSourceFiles": {
+    "app/src/main/cpp/CMakeLists.txt": "ba4bc6405c4e346fcfae241b96e46a16fc401f87943cc24e3a63a0c1b34ae83d",
+    "app/build.gradle": "ba3d0cdeacb90bb1a670596e944922fe2c6ac0367a784446a604c33c4a8d80ec"
+  },
+  "unresolved": [
+    "Exact ncnn/glslang producer CMake commands and complete cache/option set are not retained.",
+    "Exact Halide alignment-generator source, binary recipe and options are not retained; only the runtime header revision is now exact.",
+    "The repository import commits and embedded hashes bind bytes, not a reproducible external producer.",
+    "External upstream source identity is bounded by exact public header blobs and submodule git objects, not promoted to proof of compiled-object origin or inferred from version strings."
+  ]
+}

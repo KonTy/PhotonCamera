@@ -1,0 +1,59 @@
+"""Prepare exact sealed CORE02 inputs without importing any shared source."""
+import hashlib
+import json
+import os
+from pathlib import Path
+
+F = Path(__file__).parent
+B8 = F / "cooperative-retirement-bridge-8"
+E = Path("__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-15")
+RECEIPT = E / "bootstrap-core-handoff-02.json"
+OUTPUT = B8 / "shared-correction-inputs.json"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+assert not OUTPUT.exists(), "CORE02_INPUTS_ALREADY_PREPARED"
+assert sha(RECEIPT) == "8fd0f4a4b5be75a423f84a80484f8e8a4e7dc97412466eb89362b5e511b26325"
+receipt = json.loads(RECEIPT.read_text())
+assert receipt["supersedes"]["sha256"] == "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f"
+assert receipt["superseded_source_preservation"]["sha256"] == "4c87b92f60e34c4961ec75b27db29eed36313fab522da8e87a555a33c2325195"
+assert receipt["state"] == "EXCLUSIVE_CORE_ONLY_SOURCE_HANDOFF_UNCOMPILED_NOT_INTEGRATED_ACCEPTANCE"
+imports = {Path(row["relative"]).name: row["installed"] for row in receipt["files"]}
+assert set(imports) == {"ScopedRetirementTracker.java", "RetirementFileStorage.java",
+                        "RetirementPublication.java", "RetirementProcessIdentity.java"}
+for row in imports.values():
+    path = Path(row["path"])
+    assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"]
+    assert f"{path.stat().st_mode & 0o7777:04o}" == row["mode"]
+pins = [{"path": str(RECEIPT), "sha256": sha(RECEIPT), "bytes": RECEIPT.stat().st_size,
+         "mode": f"{RECEIPT.stat().st_mode & 0o7777:04o}"}]
+pins += [receipt[key] for key in ("FIRST_preservation", "agreement", "signatures",
+                                  "supersedes", "superseded_source_preservation")]
+for pin in pins:
+    path = Path(pin["path"])
+    assert sha(path) == pin["sha256"] and path.stat().st_size == pin["bytes"]
+    assert f"{path.stat().st_mode & 0o7777:04o}" == pin["mode"]
+index = F / "bridge8-first-shared-adoption-provenance/reconstruction-index.json"
+assert sha(index) == "3d331f8df02cc87bbfe75567c1b323ebbac8bd9a7a7bce8f1ddf4a3b61176b07"
+value = {
+    "scope": "PARENT_AUTHORIZED_SOURCE_ONLY_SHARED_DIAGNOSTIC_ADOPTION",
+    "runtime_authority": False, "core_only_not_E_integrated_acceptance": True,
+    "handoff_state": receipt["state"], "imports": imports, "authority_pins": pins,
+    "supersedes_E_handoff": receipt["supersedes"]["sha256"],
+    "withdrawn_B8_index_sha256": sha(index),
+    "changed_core": ["ScopedRetirementTracker.java", "RetirementPublication.java", "RetirementFileStorage.java"],
+    "corrections": receipt["corrections"],
+    "original71": "UNCHANGED_UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+    "C_review_or_implementation_acceptance": "NOT_INFERRED_FROM_INPUT_PREPARATION",
+}
+with OUTPUT.open("x") as stream:
+    json.dump(value, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+assert json.loads(OUTPUT.read_text()) == value
+print(json.dumps({"inputs": str(OUTPUT), "sha256": sha(OUTPUT), "source_imports": 0,
+                  "runtime_authority": False}, sort_keys=True))

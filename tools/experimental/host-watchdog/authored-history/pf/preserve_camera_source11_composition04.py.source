@@ -1,0 +1,81 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import hashlib
+import json
+from pathlib import Path
+
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+OLD = F / "camera-source11-composition-source03"
+HERE = F / "camera-source11-composition-source04"
+helper = F / "seal_camera_source11_composition01.py"
+fd = os.open(helper, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    before = os.fstat(fd)
+    raw = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        raw += block
+    key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                     s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    assert key(before) == key(os.fstat(fd)) == key(helper.stat())
+finally:
+    os.close(fd)
+tool = {"__name__": "metadata_definitions_only", "__file__": str(helper)}
+exec(compile(raw, str(helper), "exec", dont_inherit=True), tool)
+read, emit, publish, require = (tool[name] for name in ("read", "emit", "publish", "require"))
+packet_raw, packet_pin = read(OLD / "source-preparation03.json", {
+    "sha256": "8f9782b416df1534a5d4df3f00afefb1ab0bee9065ddf2045054426c1f75be4d",
+    "bytes": 6521, "mode": "0400"})
+packet = json.loads(packet_raw)
+manifest_raw, manifest_pin = read(packet["manifest"]["path"], packet["manifest"])
+manifest = json.loads(manifest_raw)
+_, readback_pin = read(OLD / "final-readback03.json", {
+    "sha256": "9b0aa9f8ef1ba50e9d3d93ab10ef90a1f8936eb661575943ee4915318cbacf2c",
+    "bytes": 3039, "mode": "0400"})
+pins = {}
+for pin in [*manifest["direct_predecessor_pins"], *manifest["files"], packet_pin, manifest_pin, readback_pin]:
+    require(pin["path"] not in pins or pin == pins[pin["path"]], "conflicting historical pin")
+    pins[pin["path"]] = pin
+require(pins[str(helper)]["sha256"] == hashlib.sha256(raw).hexdigest(), "helper not historical exact")
+for pin in pins.values():
+    read(pin["path"], pin)
+for pair in manifest["predecessor_archive_pairs"] + manifest["inherited_Source02_pairs"]:
+    require(read(pair["original"]["path"], pair["original"])[0] ==
+            read(pair["archive"]["path"], pair["archive"])[0], "historical pair changed")
+tool["absent"]()
+HERE.mkdir(mode=0o700)
+(HERE / "preimages").mkdir(mode=0o700)
+pairs = []
+for index, pin in enumerate([*manifest["files"], packet_pin, manifest_pin, readback_pin]):
+    archive = publish(HERE / "preimages" / f"{index:04d}-{Path(pin['path']).name}.retained",
+                      read(pin["path"], pin)[0])
+    pairs.append({"original": pin, "archive": archive})
+preservation = emit(HERE / "preservation04.json", {
+    "state": "SEALED_SOURCE03_AND_ALL_OLDER_REJECTIONS_FAILURES_PRESERVED_BEFORE_PARENT_VISIBILITY_SUCCESSOR",
+    "direct_pins": list(pins.values()), "pairs": pairs,
+    "inherited_pairs03": manifest["predecessor_archive_pairs"],
+    "inherited_pairs02": manifest["inherited_Source02_pairs"],
+    "held_copy_transaction": manifest["held_transaction"],
+    "Source03_C_review": "Pending separate cycle; no acceptance assumed",
+    "Root_Source03_pin_proof": "25f53724/1615386+093f57a0/617 as supplied context only, not acquired or authority",
+    "actual_after": None, "runtime_authority": False})
+(HERE / "stage").mkdir(mode=0o700)
+for pin in manifest["files"]:
+    path = Path(pin["path"])
+    if path.parent == OLD / "stage":
+        publish(HERE / "stage" / path.name, read(path, pin)[0])
+for name, source_pin in [
+    ("run-camera-source11-graph-once-01.py", packet["wrapper"]),
+    ("discovery-control11.json", packet["private_binding_descriptor"]),
+    ("composition-contract04.json", packet["contract"]),
+]:
+    publish(HERE / name, read(source_pin["path"], source_pin)[0])
+for path in (HERE / "stage/graph_contract.py", HERE / "stage/startup_bootstrap.py",
+             HERE / "run-camera-source11-graph-once-01.py", HERE / "composition-contract04.json"):
+    os.chmod(path, 0o600)
+os.chmod(__file__, 0o400)
+emit(HERE / "preparation-preserver04.json", {"tool": read(__file__)[1], "preservation": preservation})
+print(json.dumps({"preservation": preservation, "direct": len(pins), "pairs": len(pairs)}, indent=2))

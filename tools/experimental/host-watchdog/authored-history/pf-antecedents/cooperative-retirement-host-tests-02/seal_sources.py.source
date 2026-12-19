@@ -1,0 +1,82 @@
+import importlib.util
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+OLD = F / "cooperative-retirement-bridge-5"
+NEW = F / "cooperative-retirement-bridge-6"
+spec = importlib.util.spec_from_file_location("source_only", F / "cooperative-retirement-bridge-2/finalize_source.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+before = m.preserved()
+assert m.sha(OLD / "control.json") == "5162a41d64291ad3f1121f201278fbd48419c80ddbd8f94f0073bc4f5b6e2b42"
+m.verify(OLD, json.loads((OLD / "control.json").read_text())["pins"])
+old_manifest = json.loads((OLD / "source-manifest.json").read_text())["files"]
+m.verify(OLD / "source", old_manifest)
+old_tests = F / "cooperative-retirement-host-tests-01"
+assert m.sha(old_tests / "control.json") == "1f6094717956de1ec73fb8650364b2a57a7f86becf90c99cae3fa56991ed4b26"
+m.verify(old_tests, json.loads((old_tests / "control.json").read_text())["pins"])
+m.verify(old_tests / "test-src", json.loads((old_tests / "test-sources.json").read_text())["files"])
+test_manifest = m.manifest(ROOT / "test-src")
+cases = []
+for name in test_manifest:
+    ast = m.javalang.parse.parse((ROOT / "test-src" / name).read_text())
+    for cls in ast.types:
+        for method in cls.methods:
+            if any(a.name == "Test" for a in method.annotations):
+                cases.append({"class": ast.package.name + "." + cls.name, "method": method.name,
+                              "path": name, "line": method.position.line, "status": "UNRUN"})
+assert len(cases) == 51
+assert len({(c["class"], c["method"]) for c in cases}) == 51
+m.save(ROOT, "test-sources.json", {"files": test_manifest, "execution": "UNRUN"})
+m.save(ROOT, "case-inventory.json", {"cases": cases, "count": len(cases), "execution": "UNRUN"})
+m.save(ROOT, "boundaries.json", {
+    "existing45": "Retained source methods, UNRUN; controlled Owner/Ticket and Storage, Robolectric35 and real Java thread boundaries only.",
+    "new6": "Real exact-class JDK AbortPolicy method invoked through inline Mockito spy captures original real rejection; controlled confirmation faults at work/submission, RuntimeException/Error/both and synthetic pre-counter fault.",
+    "post_counter_fault": "C06 decrements/retired=true before publication. Controlled Ticket double now models this and sticky publication fault independently; held0 is explicitly NOT successful retirement/readiness.",
+    "pre_counter_fault": "Explicit synthetic Ticket-boundary fault, NOT a claim about ordinary C06 publication order; remains held/failed with no repeat confirmation.",
+    "retirementFailed_double": "Now no-op after failed or retired, matching C06; no second successful confirmation manufactured.",
+    "none_qualified": ["actual tracker/journal/Os/process identity", "all17 owners", "live ACK/socket/forward",
+                       "native/camera/recorder/FD/drain", "installed27225"],
+    "jvm_runtime": "UNRUN", "java_grammar": "PURE_PYTHON_JAVA8_GRAMMAR_ONLY",
+})
+coverage = json.loads((OLD / "coverage.json").read_text())
+coverage["source6_rejection_confirmation"] = {
+    "known_never_accepted": "Only exact ThreadPoolExecutor + exact AbortPolicy and atomic work claim.",
+    "confirmation_fault": "Original rejection preserved; work and submission each attempted once, independently. Suppress secondary and attempt retirementFailed without repeating confirmation.",
+    "already_retired_ticket": "Shared retirementFailed no-op is honest; publisher sticky fault, not held0, determines unavailable publication. All owner audits remain absent.",
+    "tests": "Separate51-source-method packet UNRUN.",
+}
+future = json.loads((OLD / "future-tests.json").read_text())
+future["cases"].append({"id": "abort-policy-confirmation-primary",
+                       "requirement": "Work and submission confirmation RuntimeException/Error, both faults, real original rejection identity, no body, honest held/fault state and no confirmation retry."})
+future["count"] = len(future["cases"])
+m.save(NEW, "merge.json", {
+    "source5_control_sha256": m.sha(OLD / "control.json"),
+    "source5_manifest_sha256": m.sha(OLD / "source-manifest.json"),
+    "predecessor_sha256": m.sha(NEW / "predecessor.json"),
+    "prepare_sha256": m.sha(F / "prepare_retirement_bridge6.py"),
+    "seal_sha256": m.sha(Path(__file__)),
+    "paired_host_test_inputs": {str(ROOT / n): m.sha(ROOT / n)
+                               for n in ("test-sources.json", "case-inventory.json", "boundaries.json")},
+    "runtime_authority": False,
+})
+prior = json.loads((m.INTERVAL / "source13-snapshot.json").read_text())["files"]
+result = m.seal(NEW, NEW / "source", prior, m.INTERVAL / "source13-snapshot",
+                coverage, future, {**before, "source5_control": m.sha(OLD / "control.json")}, True)
+m.save(ROOT, "control.json", {
+    "state": "SOURCE_ONLY_NOT_HOST_SETUP_OR_RELEASE",
+    "source6_control_sha256": m.sha(NEW / "control.json"),
+    "source5_preserved": m.sha(OLD / "control.json"),
+    "test_sources01_preserved": m.sha(old_tests / "control.json"),
+    "expected_new_methods": len(cases), "methods_UNRUN": len(cases),
+    "required_future_inventory_UNRUN": future["count"],
+    "pins": {n: m.sha(ROOT / n) for n in ("test-sources.json", "case-inventory.json",
+                                        "boundaries.json", "seal_sources.py")},
+})
+assert before == m.preserved()
+m.verify(OLD / "source", old_manifest)
+m.verify(old_tests / "test-src", json.loads((old_tests / "test-sources.json").read_text())["files"])
+print(json.dumps({"source6": result, "test_control": m.sha(ROOT / "control.json"),
+                  "tests_UNRUN": len(cases)}, sort_keys=True))

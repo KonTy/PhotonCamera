@@ -1,0 +1,50 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import stat
+import sys
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+with open(C + "watchdog05-reader.py") as stream:
+    own_reader = stream.read(65536)
+exec(compile(ast.parse(own_reader), "<RETAINED_OWN_READER_DEFINITIONS>", "exec", dont_inherit=True), globals())
+scope_pin = {"path": R + "cooperative-concrete-allocator-loader-source-scope91.json",
+             "sha256": "27b4fbc8b780f60c55dd56f9fcd61de9e4d178cfc0e86c0070a63d4742e8730d",
+             "bytes": 10627, "mode": "0400"}
+allowed = {scope_pin["path"]}
+paths = [C + "native91-FIRST-" + format(index, "02d") + ".retained" for index in range(11)]
+fds = [os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400) for path in paths]
+out = os.open(C + "native91-FIRST.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+sys.addaudithook(deny)
+scope, scope_observed = load_scope()
+rows = scope["FIRST_metadata_reads"] + [scope_pin]
+assert len(rows) == 11 and len({row["path"] for row in rows}) == 11
+admit(rows)
+pairs = []
+for index, row in enumerate(rows):
+    raw, before = acquire(row)
+    fd, path = fds[index], paths[index]
+    offset = 0
+    while offset < len(raw):
+        count = os.write(fd, raw[offset:])
+        assert 0 < count <= len(raw) - offset
+        offset += count
+    os.fsync(fd)
+    os.close(fd)
+    archived = {"path": path, "sha256": row["sha256"], "bytes": row["bytes"], "mode": "0400"}
+    admit([archived])
+    retained, after = acquire(archived)
+    again, current = acquire(row)
+    assert raw == retained == again and current == before
+    archived["Root_FD9"] = after
+    pairs.append({"original": row, "original_Root_FD9": before, "archive": archived, "wholebytes_equal": True})
+pin = emit(out, C + "native91-FIRST.json", {
+    "state": "ELEVEN_EXACT_SCOPE91_WHOLEBYTE_PAIRS_BEFORE_STANDALONE_SOURCE_PREPARATION",
+    "scope": scope_observed, "pairs": pairs, "Source_preparation_before_preservation": 0,
+    "contained_reference_expansion": 0, "candidate_or_runner_execution": 0,
+    "case_or_acceptance_transfer": 0,
+    "limits": "512MiB self-AS before JSON ingestion;16MiB perfile; interpreter/preimport/envelope/hook qualification remains unissued"})
+os.close(out)
+print(json.dumps(pin, sort_keys=True))

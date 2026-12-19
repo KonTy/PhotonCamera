@@ -1,0 +1,202 @@
+--- __PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-host-java-02/control.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-host-control-01/control.py
+@@ -15,10 +15,10 @@
+ 
+ BASE = Path(__file__).resolve().parent
+ FILES = BASE.parent
+-INPUT_BASE = FILES / "removable-euicc-delivery-06"
+ SOURCE = BASE / "source"
+-SDK = INPUT_BASE / "sdk"
+-RETAINED_SDK = FILES / "esim-standalone/runtime/sdk"
++INPUT_BASE = BASE / "unprepared-offline-inputs"
++SDK = Path("__PRIVATE_HOME__/Android/Sdk")
++RETAINED_SDK = SDK
+ PARENT = "a8f018da-272c-4a44-a8e9-7273d301d94a"
+ OWNER_KEYS = ("Description", "InvocationID", "ExecMainPID",
+               "ExecMainStartTimestampMonotonic", "ControlGroup")
+@@ -129,6 +129,9 @@
+             {item["path"] for item in source["files"]} and
+             not any(path.is_symlink() for path in SOURCE.rglob("*")), "SOURCE_CLOSURE_CHANGED")
+     verify_manifest(BASE / "control-manifest.json", BASE)
++    inputs = json.loads((BASE / "offline-inputs.json").read_text())
++    require(inputs.get("state") == "COMPLETE_PARENT_REVIEWED_INPUT_CLOSURE" and inputs.get("files"),
++            "OFFLINE_INPUT_CLOSURE_UNPREPARED_SOURCE_CONTROL_ONLY")
+     verify_manifest(BASE / "offline-inputs.json")
+     return {"state": "HOLD", "heavy_commands": 0, "device_commands": 0,
+             "blockers": ["NO_SERIAL_PARENT_RELEASE"]}
+@@ -181,7 +184,7 @@
+     return boot == owner["boot_id"] and start == owner["exec_main_start_ticks"] and \
+         membership.splitlines().count("0::" + relative) == 1 and \
+         owner["exact_cgroup_path"] == "/sys/fs/cgroup" + relative and \
+-        inode == owner["kernel_cgroup_inode"]
++        inode == (owner["kernel_cgroup_device"], owner["kernel_cgroup_inode"])
+ 
+ 
+ def kernel_owner_matches(owner):
+@@ -191,7 +194,8 @@
+     return kernel_owner_contract(
+         owner, Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+         (proc / "stat").read_text().rsplit(") ", 1)[1].split()[19],
+-        (proc / "cgroup").read_text(), Path(owner["exact_cgroup_path"]).stat().st_ino)
++        (proc / "cgroup").read_text(),
++        (Path(owner["exact_cgroup_path"]).stat().st_dev, Path(owner["exact_cgroup_path"]).stat().st_ino))
+ 
+ 
+ def stop_owned(work):
+@@ -223,6 +227,7 @@
+             value = json.loads(path.read_text())
+             require(value["state"] == "CAPTURED_BOUND_COUNTERS" and
+                     value["binding_sha256"] == digest(binding) and
++                    value["kernel_cgroup_device"] == owner["kernel_cgroup_device"] and
+                     value["kernel_cgroup_inode"] == owner["kernel_cgroup_inode"] and
+                     value["actual"]["path"] == owner["exact_cgroup_path"],
+                     "FINAL_COUNTER_BINDING_MISMATCH")
+@@ -240,10 +245,27 @@
+             digest(BASE / "control-manifest.json"), "RELEASE_SOURCE_CONTROL_MODE_CHANGED")
+     require(release.get("boot_id") == Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+             "RELEASE_BOOT_CHANGED")
+-    require(release.get("memory_max_bytes") == 1073741824 and release.get("swap_max_bytes") == 0 and
++    require(release.get("memory_max_bytes") == 4294967296 and release.get("swap_max_bytes") == 0 and
+             release.get("cpus") == [0, 1] and release.get("nice") == 19, "RELEASE_BOUNDS_CHANGED")
++    require(release.get("whole_clock_seconds") == 1800 and release.get("pids_max") == 256,
++            "RELEASE_RETAINED_P12_PROFILE_CHANGED")
++    require(release.get("parent_policy_sha256") ==
++            digest(BASE / "parent-policy.json"), "RELEASE_SOURCE_POLICY_CHANGED")
++    require(release.get("native_authority") is False and release.get("package_authority") is False and
++            release.get("device_authority") is False, "HOST_ONLY_RELEASE_REQUIRED")
++    repair_path = release.get("host_repair_acceptance_path")
++    repair_sha = release.get("host_repair_acceptance_sha256")
++    require(isinstance(repair_path, str) and isinstance(repair_sha, str),
++            "NO_INDEPENDENT_PARENT_HOST_REPAIR_ACCEPTANCE")
++    repair = Path(repair_path)
++    require(repair.is_file() and not repair.is_symlink() and digest(repair) == repair_sha,
++            "HOST_REPAIR_ACCEPTANCE_UNBOUND")
++    value = json.loads(repair.read_text())
++    require(value.get("state") == "HOST_REPAIR_ACCEPTED" and value.get("issuer_session") == PARENT and
++            value.get("independently_verified") is True and value.get("boot_id") == release["boot_id"],
++            "HOST_REPAIR_NOT_INDEPENDENTLY_ACCEPTED_ON_CURRENT_BOOT")
+     deadline = release.get("deadline_monotonic")
+-    require(type(deadline) in (int, float) and 120 <= deadline - started <= 180,
++    require(type(deadline) in (int, float) and 120 <= deadline - started <= 1800,
+             "ORIGINAL_RELEASE_CLOCK_INVALID")
+     require(isinstance(release.get("release_id"), str) and
+             re.fullmatch(r"[a-z0-9-]{1,45}", release["release_id"]), "RELEASE_ID_INVALID")
+@@ -265,7 +287,7 @@
+     require(root.resolve() == root.absolute(), "ATTEMPT_ROOT_SYMLINK")
+     work = root / release["release_id"]
+     work.mkdir(mode=0o700, exist_ok=False)
+-    unit = "retirement-java-02-" + release["release_id"] + ".service"
++    unit = "photon-retirement-host01-" + release["release_id"] + ".service"
+     budget = {"start_monotonic": started, "deadline_monotonic": deadline,
+               "boot_id": release["boot_id"], "unit": unit, "release_sha256": release_sha}
+     state = {"state": "FAIL", "heavy_commands": 0, "errors": [], "unit": unit}
+@@ -275,19 +297,16 @@
+         write(work / "attempt-budget.json", budget)
+         ACTIVE_BUDGET_SHA = hashlib.sha256((work / "attempt-budget.json").read_bytes()).hexdigest()
+         write(work / "release.json", release)
+-        description = "Retirement Java immutable budget SHA256 " + digest(work / "attempt-budget.json")
++        description = "Photon retirement immutable budget SHA256 " + digest(work / "attempt-budget.json")
+         initial = unit_properties(unit, min(5, remaining(work, 90)))
+         require(initial.get("LoadState") == "not-found" and not initial.get("InvocationID"),
+                 "EXACT_NEW_UNIT_ALREADY_EXISTS")
+         write(work / "unit-before.json", initial)
+         check()
+-        if mode == "package":
+-            require(json.loads((BASE / "plan.json").read_text()).get("final_merged_successor_accepted") is True,
+-                    "PACKAGE_REQUIRES_ONE_ACCEPTED_MERGED_SUCCESSOR")
+         require(available_bytes() >= 9 * 1024 ** 3, "PRE_UNIT_FRESH_MEMORY_BELOW_9GIB")
+         command = ["systemd-run", "--user", "--wait", "--pipe", "--collect", "--unit=" + unit,
+                    "--description=" + description, "-p", "Slice=app.slice",
+-                   "-p", "MemoryMax=1073741824", "-p", "MemorySwapMax=0",
++                   "-p", "MemoryMax=4294967296", "-p", "MemorySwapMax=0",
+                    "-p", "MemoryAccounting=yes", "-p", "KillMode=control-group", "-p", "OOMPolicy=kill",
+                    "-p", "AllowedCPUs=0,1", "-p", "CPUAffinity=0 1", "-p", "Nice=19",
+                    "-p", "TasksMax=256", "-p", "RuntimeMaxSec=" + str(int(remaining(work, 60))),
+@@ -296,6 +315,7 @@
+                    str(BASE / "supervise.py"), str(work), ACTIVE_BUDGET_SHA]
+         write(work / "launch-command.json", {"argv": command, "description": description})
+         with (work / "controller.log").open("xb") as log:
++            require(available_bytes() >= 9 * 1024 ** 3, "IMMEDIATE_UNIT_FRESH_MEMORY_BELOW_9GIB")
+             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+             state["heavy_commands"] = 1
+             while process.poll() is None:
+--- __PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-host-java-02/supervise.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-host-control-01/supervise.py
+@@ -24,7 +24,7 @@
+ 
+ 
+ def assert_bounds(value, affinity, nice):
+-    require(value["memory.max"] == "1073741824" and value["memory.swap.max"] == "0" and
++    require(value["memory.max"] == "4294967296" and value["memory.swap.max"] == "0" and
+             value["pids.max"] == "256" and affinity == {0, 1} and nice == 19,
+             "ACTUAL_UNIT_RESOURCE_BOUNDS_MISMATCH")
+ 
+@@ -32,15 +32,25 @@
+ def assert_runtime(value):
+     events = dict(line.split() for line in value["memory.events"].splitlines())
+     require(value["MemAvailable"] >= 5 * 1024 ** 3 and value["memory.swap.current"] == "0" and
+-            all(key in events and int(events[key]) == 0 for key in ("oom", "oom_kill", "oom_group_kill")),
++            all(key in events and int(events[key]) == 0
++                for key in ("low", "high", "max", "oom", "oom_kill", "oom_group_kill")),
+             "ACTUAL_5GIB_RESERVE_SWAP_OR_OOM_FAILURE")
+ 
+ 
+ def assert_final(value, members, baseline):
+     assert_runtime(value)
+-    require(value["memory.max"] == "1073741824" and
+-            0 <= int(value["memory.current"]) <= 1073741824 and
+-            0 <= int(value["memory.peak"]) <= 1073741824,
++    cpu = dict(line.split() for line in value["cpu.stat"].splitlines())
++    pids_events = dict(line.split() for line in value["pids.events"].splitlines())
++    require({"usage_usec", "user_usec", "system_usec"} <= set(cpu) and
++            all(int(counter) >= 0 for counter in cpu.values()) and
++            "max" in pids_events and all(int(counter) == 0 for counter in pids_events.values()),
++            "FINAL_CPU_OR_PIDS_COUNTERS_UNKNOWN_OR_FAILED")
++    require(value["memory.max"] == "4294967296" and
++            0 <= int(value["memory.current"]) <= 4294967296 and
++            0 <= int(value["memory.peak"]) <= 4294967296 and
++            value["cpuset.cpus.effective"] == "0-1" and value["pids.max"] == "256" and
++            0 <= int(value["pids.current"]) <= 256 and value["affinity"] == [0, 1] and value["nice"] == 19 and
++            value["affinity"] == [0, 1],
+             "FINAL_MEMORY_COUNTERS_OUT_OF_BOUNDS")
+     require(members == baseline and
+             set(value["descendant_cgroup_pids"]) == set(baseline) and
+@@ -51,13 +61,14 @@
+ def bind_owner(work, group):
+     budget = json.loads((work / "attempt-budget.json").read_text())
+     actual = unit_properties(budget["unit"], min(5, remaining(work, 90)))
+-    require(actual["Description"] == "Retirement Java immutable budget SHA256 " + digest(work / "attempt-budget.json") and
++    require(actual["Description"] == "Photon retirement immutable budget SHA256 " + digest(work / "attempt-budget.json") and
+             actual["InvocationID"] == os.environ.get("INVOCATION_ID") and
+             int(actual["ExecMainPID"]) == os.getpid() and
+             int(actual["ExecMainStartTimestampMonotonic"]) > 0 and
+             str(group) == "/sys/fs/cgroup" + actual["ControlGroup"], "ACTUAL_UNIT_LEADER_BINDING_MISMATCH")
+     start = Path("/proc/self/stat").read_text().rsplit(") ", 1)[1].split()[19]
+-    owner = {"actual_unit": actual, "exact_cgroup_path": str(group), "kernel_cgroup_inode": group.stat().st_ino,
++    owner = {"actual_unit": actual, "exact_cgroup_path": str(group),
++             "kernel_cgroup_device": group.stat().st_dev, "kernel_cgroup_inode": group.stat().st_ino,
+              "exec_main_start_ticks": start, "boot_id": budget["boot_id"],
+              "budget_sha256": digest(work / "attempt-budget.json")}
+     write(work / "unit-binding.json", owner)
+@@ -78,6 +89,7 @@
+     actual = snapshot(group)
+     members = namespace_members(group)
+     value = {"state": "CAPTURED_BOUND_COUNTERS", "actual": actual, "members": members,
++             "kernel_cgroup_device": owner["kernel_cgroup_device"],
+              "kernel_cgroup_inode": owner["kernel_cgroup_inode"],
+              "binding_sha256": digest(work / "unit-binding.json")}
+     write(work / ("actual-final-" + label + ".json"), value)
+--- __PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-09/v3_helpers.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-host-control-01/v3_helpers.py
+@@ -33,9 +33,10 @@
+ def snapshot(group):
+     names = ("memory.max", "memory.current", "memory.peak", "memory.events",
+              "memory.swap.max", "memory.swap.current", "cpu.stat", "pids.current",
+-             "pids.max", "cgroup.procs")
++             "pids.max", "pids.events", "cpuset.cpus.effective", "cgroup.procs")
+     return {"path": str(group), "monotonic": time.monotonic(), "MemAvailable": available_bytes(),
+             **{name: (group / name).read_text().strip() for name in names},
++            "affinity": sorted(os.sched_getaffinity(0)), "nice": os.getpriority(os.PRIO_PROCESS, 0),
+             "descendant_cgroup_pids": sorted({int(pid) for path in
+                 [group / "cgroup.procs", *group.glob("**/cgroup.procs")] for pid in path.read_text().split()})}
+ 

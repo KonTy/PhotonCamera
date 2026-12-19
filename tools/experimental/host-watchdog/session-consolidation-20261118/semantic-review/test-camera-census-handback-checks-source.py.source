@@ -1,0 +1,315 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source = (OUT / "camera-census-handback-checks.py").read_bytes()
+namespace = {}
+exec(compile(ast.parse(source), "<pure-census-handback-functions-only-no-main>", "exec"), namespace)
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True).encode()
+
+
+def host():
+    return {"memAvailableBytes": 30 * 1024**3,
+            "diskFreeBytes": {"/": 30 * 1024**3, "@PHOTON_CAMERA_ROOT@": 30 * 1024**3},
+            "readableMatchingConflicts": [], "unreadableExecutablePidsLimitation": [99]}
+
+
+proof = {
+    "unit": "synthetic.service", "completeUnitArgv": ["synthetic", "unit"],
+    "rawForeignServerBeforeAnySdkRequired": {
+        "pid": 99, "exe": "/synthetic/adb", "starttime": "123", "listenerInode": "456", "protocol": 41,
+        "executableSha256": "d" * 64},
+    "sdkTransport": {"exactSdkPrefix": ["/synthetic/adb", "-H", "127.0.0.1", "-P", "5037", "-s", "synthetic"]},
+    "installedApkSha256": "a" * 64, "installedSignerSha256": "b" * 64,
+    "expectedRuntimePermissions": [], "calleeArgv": ["python", "-I", "-B", "/synthetic/callee.py"],
+    "sourceBindings": {"/synthetic/callee.py": "c" * 64, "/synthetic/adb": "d" * 64},
+}
+anchor = {"originalMonotonic": 10, "totalOriginalBoundSeconds": 300}
+foreign = copy.deepcopy(proof["rawForeignServerBeforeAnySdkRequired"])
+unit = {"MainPID": "0", "ActiveState": "inactive", "ControlGroup": "", "LoadState": "not-found"}
+raw = {
+    **anchor, "fullElapsedSeconds": 1, "candidateReadOnlyCensusQualified": True,
+    "ownedUnitGroupPidsMonitorAndReadersRetired": True, "actualUnitArgv": proof["completeUnitArgv"],
+    "unitInvocationId": "synthetic", "unitControlGroup": "/synthetic/synthetic.service",
+    "observedUnitPids": {"123": {"starttime": "456", "exe": "/synthetic/python", "argv": ["synthetic"]}},
+    "unitObservations": [unit, copy.deepcopy(unit)],
+    "unitResourceObservations": [{"memory.max": "536870912", "memory.swap.max": "0",
+                                  "cpuset.cpus.effective": "0-1", "cpu.max": "100000 100000",
+                                  "memory.current": "1", "memory.peak": "2"}],
+    "ownedClientObservations": [{"reaped": True, "pipesClosed": True}],
+    "inputAdmission": {"sourceClassesNativeHeadDirtyIndexMatch": True},
+    "inputFinal": {"sourceClassesNativeHeadDirtyIndexMatch": True},
+    "hostAdmission": host(), "hostFinal": host(), "liveHostObservations": [host()],
+    "foreignServerBeforeAnySdk": foreign,
+    "foreignServerFinal": {key: value for key, value in foreign.items() if key != "protocol"},
+}
+completion = {
+    "originalMonotonic": 10, "actualFullHandbackSeconds": 2, "candidateReadOnlyCensusQualified": True,
+    "actualCompleteReadOnlyCensusQualified": False,
+    "pendingActualCallerExitAndIndependentWithinOriginalDeadlineCheck": True,
+    "phoneMutationCaptureOrHlgAcceptance": False,
+}
+summary = {**completion, "actualCompletionPersistedSeconds": 3}
+census = {
+    "passed": True, "revision": "p21003", "boundSdkServer": True, "phoneDataModified": False,
+    "actualSdkPrefix": proof["sdkTransport"]["exactSdkPrefix"], "sourceSha256": "c" * 64,
+    "packages": {"com.particlesdevs.photoncamera": {
+        "uid": 10194, "versionCode": 27235, "installedApkSha256": "a" * 64, "packageDump": ""}},
+    "canonicalSigner": {"installed_apk_sha256": "a" * 64, "installed_signer_sha256": ["b" * 64]},
+}
+observed = {"returncode": 0, "argv": ["synthetic", "caller"], "reaped": True, "pipesClosed": True,
+            "terminateSent": False, "killSent": False, "launchedMonotonic": 9, "returnedMonotonic": 20,
+            "pid": 12345, "observedReaderCount": 1}
+baseline = {"proof": proof, "anchor": anchor, "raw": raw, "completion": completion,
+            "summary": summary, "census": census, "observed": observed, "exit": 0, "now": 21}
+mutations = (
+    ("exit", ("exit",), 1), ("bool-exit", ("exit",), False),
+    ("observer-exit", ("observed", "returncode"), 1),
+    ("observer-argv", ("observed", "argv"), []), ("reader", ("observed", "reaped"), False),
+    ("observer-bool-pid", ("observed", "pid"), True),
+    ("observer-bool-count", ("observed", "observedReaderCount"), True),
+    ("observer-extra-count", ("observed", "observedReaderCount"), 2),
+    ("observer-reader-failure", ("observed", "readerFailure"), {"type": "OSError"}),
+    ("observer-stream-persistence", ("observed", "streamPersistenceFailures"), [{"stream": "stdout"}]),
+    ("observer-record-persistence", ("observed", "observationPersistenceFailure"), {"type": "OSError"}),
+    ("pipes", ("observed", "pipesClosed"), False), ("term", ("observed", "terminateSent"), True),
+    ("kill", ("observed", "killSent"), True), ("deadline", ("now",), 310),
+    ("nan-clock", ("now",), float("nan")), ("bool-clock", ("anchor", "originalMonotonic"), True),
+    ("clock-reset", ("raw", "originalMonotonic"), 11),
+    ("completion-clock-reset", ("completion", "originalMonotonic"), 11),
+    ("late-duration", ("completion", "actualFullHandbackSeconds"), 301),
+    ("order", ("raw", "fullElapsedSeconds"), 4),
+    ("failed-original", ("raw", "candidateReadOnlyCensusQualified"), False),
+    ("promoted-pending", ("completion", "actualCompleteReadOnlyCensusQualified"), True),
+    ("pending-flag", ("summary", "pendingActualCallerExitAndIndependentWithinOriginalDeadlineCheck"), False),
+    ("retirement", ("raw", "ownedUnitGroupPidsMonitorAndReadersRetired"), False),
+    ("unit-argv", ("raw", "actualUnitArgv"), []), ("invocation", ("raw", "unitInvocationId"), ""),
+    ("cgroup", ("raw", "unitControlGroup"), "/synthetic/other.service"),
+    ("pids", ("raw", "observedUnitPids"), {}), ("units", ("raw", "unitObservations"), []),
+    ("resources", ("raw", "unitResourceObservations"), []),
+    ("clients", ("raw", "ownedClientObservations"), []),
+    ("source-final", ("raw", "inputFinal", "sourceClassesNativeHeadDirtyIndexMatch"), False),
+    ("memory", ("raw", "hostAdmission", "memAvailableBytes"), 1),
+    ("disk", ("raw", "hostFinal", "diskFreeBytes"), {"/wrong": 30 * 1024**3, "/also-wrong": 30 * 1024**3}),
+    ("visibility", ("raw", "hostFinal", "unreadableExecutablePidsLimitation"), None),
+    ("conflicts", ("raw", "hostFinal", "readableMatchingConflicts"), [123]),
+    ("live-host", ("raw", "liveHostObservations"), []),
+    ("protocol", ("raw", "foreignServerBeforeAnySdk", "protocol"), 40),
+    ("foreign-final", ("raw", "foreignServerFinal", "starttime"), "999"),
+    ("foreign-executable", ("proof", "sourceBindings", "/synthetic/adb"), "e" * 64),
+    ("callee-failed", ("census", "passed"), False),
+    ("mutation", ("census", "phoneDataModified"), True),
+    ("sdk", ("census", "actualSdkPrefix"), []),
+    ("source", ("census", "sourceSha256"), "d" * 64),
+    ("uid", ("census", "packages", "com.particlesdevs.photoncamera", "uid"), 123),
+    ("apk", ("census", "canonicalSigner", "installed_apk_sha256"), "d" * 64),
+    ("signer", ("census", "canonicalSigner", "installed_signer_sha256"), []),
+)
+results = []
+for name, path, value in (("success", (), None), *mutations):
+    data = copy.deepcopy(baseline)
+    if path:
+        target = data
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+    raw_bytes, census_bytes = encode(data["raw"]), encode(data["census"])
+    data["raw"]["actualCensusSha256"] = hashlib.sha256(census_bytes).hexdigest()
+    raw_bytes = encode(data["raw"])
+    data["completion"]["fullHandbackSha256"] = hashlib.sha256(raw_bytes).hexdigest()
+    stdout = encode(data["summary"])
+    data["observed"]["retainedBytes"] = data["observed"]["acquiredBytes"] = len(stdout)
+    denied = False
+    try:
+        answer = namespace["verify_saved_census"](
+            data["proof"], ["synthetic", "caller"], data["anchor"], raw_bytes,
+            encode(data["completion"]), census_bytes, stdout, b"", data["observed"], data["exit"], data["now"])
+        assert answer["savedOriginalCallerCensusEvidenceQualified"] is True
+        assert answer["actualCompleteReadOnlyCensusQualified"] is False
+        assert answer["freshIndependentPreservationAndRetirementAuditsStillRequired"] is True
+    except ValueError:
+        denied = True
+    assert denied == (name != "success"), name
+    results.append(name)
+
+for failed in range(10):
+    calls = []
+
+    def audit(index):
+        calls.append(index)
+        if index == failed:
+            raise ValueError("Synthetic independent check failure")
+        return index
+
+    checks, failures = namespace["run_common_audits"](
+        [(str(index), lambda index=index: audit(index)) for index in range(10)])
+    assert calls == list(range(10)) and len(checks) == 9 and len(failures) == 1
+for bad in (None, b"null", b"[]", b"{", OSError("Synthetic missing receipt")):
+    def reader(name):
+        if name == "bad":
+            if isinstance(bad, Exception):
+                raise bad
+            return bad
+        return b'{"available":true}'
+
+    values, failures = namespace["read_receipts"](("bad", "available"), reader)
+    assert list(values) == ["available"] and len(failures) == 1
+tail_cases = (
+    "success", "missing-receipt", "null-receipt", "list-receipt", "malformed-receipt",
+    "incomplete-receipt", "first-common-failure", "last-common-failure", "evidence-null",
+    "evidence-list", "evidence-bool-bytes", "evidence-wrong-digest", "evidence-io",
+    "evidence-hash", "expired-before-persist", "expired-after-persist", "caller-failure",
+    "caller-bool-exit", "verifier-failure", "verifier-false", "verifier-empty", "persist-failure",
+)
+post_cases = (
+    "mixed-caller0-owner1", "original-failed", "original-null", "original-evidence-null",
+    "original-evidence-empty", "original-evidence-missing", "original-evidence-extra",
+    "original-evidence-record", "original-caller-exit", "owner-bool-exit",
+    "original-clock-reset", "original-bool-clock",
+)
+tail_results = []
+for post in (False, True):
+    for case in (*tail_cases, *(post_cases if post else ())):
+        data = copy.deepcopy(baseline)
+        census_bytes = encode(data["census"])
+        data["raw"]["actualCensusSha256"] = hashlib.sha256(census_bytes).hexdigest()
+        raw_bytes = encode(data["raw"])
+        data["completion"]["fullHandbackSha256"] = hashlib.sha256(raw_bytes).hexdigest()
+        stdout = encode(data["summary"])
+        data["observed"]["retainedBytes"] = data["observed"]["acquiredBytes"] = len(stdout)
+        blobs = {
+            "proof.json": encode(data["proof"]), "anchor.json": encode(data["anchor"]),
+            "raw.json": raw_bytes, "completion.json": encode(data["completion"]),
+            "census.json": census_bytes, "stdout.json": stdout, "program.py": b"synthetic source",
+        }
+        receipts = tuple(name for name in blobs if name.endswith(".json"))
+        expected = set(blobs)
+        calls, saved, verifier_calls = [], [], []
+
+        def metadata(name):
+            if name == "program.py":
+                if case == "evidence-null":
+                    return None
+                if case == "evidence-list":
+                    return []
+                if case == "evidence-bool-bytes":
+                    return {"bytes": True, "sha256": "a" * 64}
+                if case == "evidence-wrong-digest":
+                    return {"bytes": 1, "sha256": "wrong"}
+                if case == "evidence-io":
+                    raise OSError("Synthetic stat failure")
+                if case == "evidence-hash":
+                    raise RuntimeError("Synthetic hash failure")
+            return {"bytes": len(blobs[name]), "sha256": hashlib.sha256(blobs[name]).hexdigest()}
+
+        def qualify(values):
+            verifier_calls.append(True)
+            if case == "verifier-failure":
+                raise ValueError("Synthetic qualification failure")
+            if case == "verifier-false":
+                return False
+            if case == "verifier-empty":
+                return {}
+            return namespace["verify_saved_census"](
+                data["proof"], ["synthetic", "caller"], values["anchor.json"][1],
+                values["raw.json"][0], values["completion.json"][0], values["census.json"][0],
+                values["stdout.json"][0], b"", data["observed"], 0, 21)
+
+        def audit(index):
+            calls.append(index)
+            if ((case == "first-common-failure" and index == 0)
+                    or (case == "last-common-failure" and index == 9)):
+                raise ValueError("Synthetic common check failure")
+            return {"readOnly": True}
+
+        def persist(result):
+            if case == "persist-failure":
+                raise OSError("Synthetic unwritable report destination")
+            saved.append(copy.deepcopy(result))
+
+        original_owner = {
+            "actualCallerExit": 0, "candidateCompleteReadOnlyCensusQualified": True,
+            "originalMonotonic": 10,
+            "evidence": {name: {"bytes": len(value), "sha256": hashlib.sha256(value).hexdigest()}
+                         for name, value in blobs.items()},
+        }
+        actual_owner_exit = 0 if post else None
+        actual_caller_exit = 0
+        if case == "missing-receipt":
+            del blobs["raw.json"]
+        elif case in ("null-receipt", "list-receipt", "malformed-receipt", "incomplete-receipt"):
+            blobs["raw.json"] = {
+                "null-receipt": b"null", "list-receipt": b"[]",
+                "malformed-receipt": b"{", "incomplete-receipt": b"{}"}[case]
+        elif case == "caller-failure":
+            actual_caller_exit = original_owner["actualCallerExit"] = 1
+        elif case == "caller-bool-exit":
+            actual_caller_exit = False
+        elif case == "mixed-caller0-owner1":
+            actual_owner_exit = 1
+        elif case == "original-failed":
+            original_owner["candidateCompleteReadOnlyCensusQualified"] = False
+        elif case == "original-null":
+            original_owner = None
+        elif case == "original-evidence-null":
+            original_owner["evidence"] = None
+        elif case == "original-evidence-empty":
+            original_owner["evidence"] = {}
+        elif case == "original-evidence-missing":
+            del original_owner["evidence"]["program.py"]
+        elif case == "original-evidence-extra":
+            original_owner["evidence"]["extra"] = {"bytes": 1, "sha256": "a" * 64}
+        elif case == "original-evidence-record":
+            original_owner["evidence"]["program.py"] = None
+        elif case == "original-caller-exit":
+            original_owner["actualCallerExit"] = 1
+        elif case == "owner-bool-exit":
+            actual_owner_exit = False
+        elif case == "original-clock-reset":
+            original_owner["originalMonotonic"] = 11
+        elif case == "original-bool-clock":
+            original_owner["originalMonotonic"] = True
+        if post:
+            blobs["owner.json"] = encode(original_owner)
+            receipts += ("owner.json",)
+        unchanged = copy.deepcopy(blobs)
+        def reader(name):
+            if name not in blobs:
+                raise FileNotFoundError(name)
+            return blobs[name]
+
+        times = iter((310 if case == "expired-before-persist" else 21,
+                      310 if case == "expired-after-persist" else 22))
+        writer_failed = False
+        try:
+            report, exit_code = namespace["complete_preservation_audit"](
+                receipts, reader, [(str(index), lambda index=index: audit(index)) for index in range(10)],
+                expected, metadata, persist, qualify, actual_caller_exit, 10, lambda: next(times),
+                post_owner_exit=actual_owner_exit, original_owner_name="owner.json" if post else None)
+        except OSError:
+            assert case == "persist-failure"
+            writer_failed = True
+        assert calls == list(range(10)) and blobs == unchanged
+        if not writer_failed:
+            assert len(saved) == 1 and saved[0] == report
+            positive = case in ("success", "expired-after-persist")
+            assert report["candidateCompleteReadOnlyCensusQualified"] is positive, (post, case)
+            assert exit_code == (0 if case == "success" or (post and case in (
+                "mixed-caller0-owner1", "original-failed", "caller-failure", "verifier-failure",
+                "verifier-false", "verifier-empty")) else 1), (post, case, exit_code)
+            if post and case in ("mixed-caller0-owner1", "original-failed"):
+                assert verifier_calls == [] and report["preservationAuditQualified"] is True
+        tail_results.append({"post": post, "case": case})
+print(json.dumps({"sourceOnly": True, "savedCensusCases": len(results),
+                  "independentAuditFailureCases": 10, "receiptAcquisitionFailureCases": 5,
+                  "actualNormalPostAcquisitionAuditQualificationEvidencePersistenceTailCases": len(tail_results),
+                  "allPassed": True, "notACompleteOwnerOrCensusAcceptance": True,
+                  "runtimeAdmissionProcessSocketSDKPhoneInvocations": 0,
+                  "sourceSha256": hashlib.sha256(source).hexdigest()}))

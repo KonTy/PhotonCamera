@@ -1,0 +1,72 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+
+B = Path(__file__).parent / "cooperative-retirement-producer-control-02"
+H = B / "provenance/sealed-producer02"
+
+
+def save(name, value):
+    with (B / name).open("w") as stream:
+        json.dump(value, stream, sort_keys=True, indent=2)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+index = json.loads((H / "reconstruction-index.json").read_text())
+for row in index["files"]:
+    assert sha(Path(row["origin"])) == row["sha256"]
+pred = json.loads((B / "predecessor.json").read_text())
+pred["pins"][str(H / "reconstruction-index.json")] = sha(H / "reconstruction-index.json")
+for row in index["files"]:
+    if row["archived_changed_text"]:
+        pred["pins"][row["origin"]] = row["sha256"]
+pred["canonical_integration"] = {
+    "maintained_path": str(B), "no_producer03_or_parallel_active_copy": True,
+    "sealed02_reconstruction": str(H / "reconstruction-index.json"),
+    "user_directed": "Always prioritize integrated testing.",
+}
+save("predecessor.json", pred)
+contract = json.loads((B / "implementation-contract.json").read_text())
+contract["canonical_integrated_control"] = {
+    "maintained_path": str(B), "status": "SOURCE_READY_DEFAULT_HOLD_PARENT_REVIEW_REQUIRED",
+    "source": "Existing accepted bridge8/common-core composition plus unchanged original app tests; same1227/code/coverage. No alternate app or new source successor directory.",
+    "CLI_identity": [
+        "control.py binds its actual __main__ module as canonical control before local helper imports; different existing control module is refused.",
+        "job.py binds its actual __main__ module as canonical job before importing control. producer_proof's from job import validate_mounts now refers to that same running job.",
+        "Supervisor and nested CLI imports use the ordinary shared control module; they do not own a duplicate control state. Their source bytes remain unchanged.",
+        "ACTIVE_WORK/ACTIVE_BUDGET_SHA and Hold belong to one control module per actual process. Module collision fails before setup or subprocess action.",
+    ],
+    "integrated_mock_flow": "Actual runpy CLI argv/main/controller.launch/check/authorize_inner/remaining/pre_popen/job.run/validate_command/validate_production/hash_selected_artifacts/hash_producer_evidence/final dictionaries run together. Only external unit/Gradle/filesystem/copy/host boundaries are mocked. No production launch/job/proof function is replaced with success.",
+    "mock_boundaries": [
+        "systemd/supervisor/cage/JVM execution is emulated in memory, not executed or qualified.",
+        "The supervisor middle fresh9/clock helper is called, but actual supervisor startup/monitor/raw-kernel capture/retirement are NOT exercised by the end-to-end fixture.",
+        "A1227-row synthetic source fixture preserves the production source-count gate. Tiny synthetic source/jar/resource/class bytes and synthetic reports are not genuine producer outputs or71Java tests.",
+        "copy_input is a model boundary: no real source/cache copy/advice or on-disk attempt budget/work.",
+        "Raw finals and retirement at the mocked unit boundary are synthetic; their acceptance does not qualify real cgroup/final/owner protocols.",
+    ],
+    "integrated_assertions": [
+        "Successful actual CLI/shared helper/producer proof chain; all three original fresh9+clock helper calls remain [60,120,100].",
+        "Original-source repeated selections retained; five proven NO-SOURCE absences stay unproduced; required bindings remain enforced.",
+        "Wrong graph and missing selected classpath fail; budget mutation and fresh9 failure stop before mocked Gradle boundary.",
+        "Default check/no release refuse without setup; stale canonical modules fail closed.",
+        "Archived pre-integration control/job CLI bodies fail the same identity checks; current code passes.",
+        "Supervisor/nested actual entry-body imports share the same control and imported remaining globals before actions.",
+    ],
+    "preserved_provenance": "Old sealed02 state reconstructs107records plus original manifest/seal via byte-pinned index and8 non-runnable changed-text objects. Old01/06/07/bridge8 and raw logs stay intact.",
+    "inventory_and_cleanup": "Only two named producer source paths and retained manifest examined. No binary copies found there; no new work/cache tree created. Referenced historical data/source remains retained, no deletion or live-work inference.",
+    "unchanged": "All84 previous fixture bodies, caps/clock/copy/final/owner/gates/NO-SOURCE semantics/Host02 full-input gate/defaultOFF/min26/71UNRUN/50UNRUN/17UNKNOWN/full-closure=false.",
+}
+save("implementation-contract.json", contract)
+state = json.loads((B / "canonical-state.json").read_text())
+state["state"] = "SOURCE_READY_CANONICAL_DEFAULT_HOLD_PENDING_PARENT_REVIEW"
+state["integration_contract"] = "implementation-contract.json#canonical_integrated_control"
+save("canonical-state.json", state)
+print(json.dumps({"canonical": str(B), "historical_records_reconstructed": len(index["files"]),
+                  "other_active_paths": [], "runtime_authority": False}))

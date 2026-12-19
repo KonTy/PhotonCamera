@@ -1,0 +1,297 @@
+import argparse
+import ast
+import hashlib
+import json
+import os
+import pathlib
+import re
+import subprocess
+
+
+ROOT = pathlib.Path("@PHOTON_CAMERA_ROOT@")
+OUT = pathlib.Path(__file__).parent
+
+
+def sha(path):
+    with pathlib.Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def load(name):
+    return json.loads((OUT / name).read_bytes())
+
+
+def save(path, value):
+    encoded = (json.dumps(value, indent=2) + "\n").encode("utf-8")
+    with path.open("xb") as stream:
+        assert stream.write(encoded) == len(encoded)
+        stream.flush()
+        os.fsync(stream.fileno())
+    assert path.read_bytes() == encoded
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def bind_compiled_sources(compile_plan, dirty, bindings):
+    assert set(dirty) == set(compile_plan["dirtySourceBookends"])
+    docs = {str((ROOT / name).resolve(strict=True)) for name in
+            ("README.md", "docs/CAMERA_HANDOFF.md", "docs/CAMERA_BACKLOG.md")}
+    expected, changed = {}, {}
+    for mapping in (compile_plan["sourceFreeze"], compile_plan["dirtySourceBookends"]):
+        for name, digest in mapping.items():
+            path = str((ROOT / name).resolve(strict=True))
+            assert path not in expected or expected[path] == digest, path
+            expected[path] = digest
+    for path, digest in expected.items():
+        actual = sha(path)
+        if actual != digest:
+            assert path in docs, path
+            changed[path] = {"acceptedCompile": digest, "current": actual}
+        assert path not in bindings or bindings[path] == actual, path
+        bindings[path] = actual
+    for name, digest in dirty.items():
+        assert bindings[str((ROOT / name).resolve(strict=True))] == digest, name
+    return changed
+
+
+parser = argparse.ArgumentParser()
+for kind in ("compile-artifact", "compiled-output", "compile-owner"):
+    parser.add_argument("--" + kind, type=pathlib.Path, required=True)
+    parser.add_argument("--" + kind + "-sha256", required=True)
+args = parser.parse_args()
+compiled_inputs = {}
+for kind in ("compile_artifact", "compiled_output", "compile_owner"):
+    path, digest = getattr(args, kind), getattr(args, kind + "_sha256")
+    assert path.resolve(strict=True).parent == OUT.resolve()
+    assert re.fullmatch(r"[a-f0-9]{64}", digest) and sha(path) == digest
+    compiled_inputs[kind] = json.loads(path.read_bytes())
+compile_artifact = compiled_inputs["compile_artifact"]
+compile_plan = compile_artifact["frozenInputs"]["plan"]
+compiled = compiled_inputs["compiled_output"]
+compile_owner = compiled_inputs["compile_owner"]
+assert args.compiled_output.name == compile_plan["completeCompile"]["output"]
+assert compile_owner["artifactSha256"] == args.compile_artifact_sha256
+assert compile_owner["candidateCompleteCompileQualified"] is True
+assert compile_owner["preservationAndRetirementVerified"] is True
+assert compile_owner["successfulCompileEvidence"]["actualStrictCLIExit"] == 0
+assert compile_owner["successfulCompileEvidence"]["strictTRUE"] is True
+assert compile_owner["successfulCompileEvidence"]["compiledOutputSha256"] == args.compiled_output_sha256
+assert compiled["regressionExecutionQualified"] is False
+assert compiled["functionalAcceptanceQualified"] is False
+
+artifact = load("apv-helper-controller-246.json")
+plan = artifact["frozenInputs"]["plan"]
+maps = (
+    plan["sourceFreeze"], plan["dirtySourceBookends"], plan["archiveSha256Bookends"],
+    {plan["declaredAar"]["path"]: plan["declaredAar"]["sha256"]},
+)
+merged = {}
+resolved = {}
+for mapping in maps:
+    for name, digest in mapping.items():
+        assert name not in merged or merged[name] == digest
+        merged[name] = digest
+        path = str((ROOT / name).resolve(strict=True))
+        assert path not in resolved or resolved[path] == digest
+        resolved[path] = digest
+assert [sum(map(len, maps)), len(merged), len(resolved)] == [404, 394, 384]
+allowed = {
+    str(ROOT / name) for name in (
+        "README.md", "docs/CAMERA_HANDOFF.md", "docs/CAMERA_BACKLOG.md",
+        "app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java",
+        "app/src/test/java/com/particlesdevs/photoncamera/capture/VideoRecordingOwnershipTest.java")
+} | {str(OUT / name) for name in ("exercise-camera-apv.py", "inspect-camera.py")}
+bindings = {}
+changed = {}
+for name, digest in resolved.items():
+    actual = sha(name)
+    if actual != digest:
+        assert name in allowed, name
+        changed[name] = {"accepted246": digest, "current": actual}
+    bindings[name] = actual
+assert set(changed) <= allowed
+for name in merged:
+    lexical = str(ROOT / name)
+    resolved_name = str((ROOT / name).resolve(strict=True))
+    assert sha(lexical) == bindings[resolved_name]
+    bindings[lexical] = bindings[resolved_name]
+classes = compiled["actualCompiledOutputs"]
+assert set(classes) == set(compile_artifact["frozenInputs"]["configuration"]["androidCompile"]["classOutputs"])
+assert len(classes) == 36
+for name, value in classes.items():
+    assert pathlib.Path(name).stat().st_size == value["bytes"] and sha(name) == value["sha256"]
+native = {}
+for folder in (ROOT / "app/.cxx", ROOT / "app/build/intermediates/cxx"):
+    for path in folder.rglob("*"):
+        if path.is_file():
+            native[str(path.relative_to(ROOT))] = {
+                "bytes": path.stat().st_size, "sha256": sha(path)}
+assert native == artifact["partialBaseline"] == compile_artifact["partialBaseline"]
+assert len(native) == 150 and sum(value["bytes"] for value in native.values()) == 119843798
+dirty_names = subprocess.check_output(
+    ["git", "ls-files", "-m", "-o", "--exclude-standard", "-z"], cwd=ROOT, timeout=10).decode().split("\0")
+dirty = {name: sha(ROOT / name) for name in dirty_names if name}
+post_compile_docs = bind_compiled_sources(compile_plan, dirty, bindings)
+assert subprocess.check_output(
+    ["git", "diff", "--cached", "--name-only"], cwd=ROOT, timeout=10) == b""
+assert subprocess.check_output(
+    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, timeout=10).strip() == compile_plan["head"]
+for name in (
+    "camera-phone-retirement-census.py", "inspect-camera.py", "exercise-camera-apv.py",
+    "run-camera-phone-census.py", "prepare-camera-hlg-census.py",
+    "test-camera-current-census.py", "test-camera-census-protocol-source.py",
+    "camera-hlg-current-census-source-fixtures02.json",
+    "camera-hlg-census-protocol-source-fixtures04.json",
+    "test-camera-census-persistence-source.py",
+    "camera-hlg-census-persistence-source-fixtures02.json",
+    "test-camera-inspector-sdk-source.py",
+    "camera-hlg-inspector-sdk-source-fixtures01.json",
+    "test-camera-census-author-gates-source.py",
+    "camera-hlg-census-author-gates-source-fixtures03.json",
+    "camera-p21003-sustained-capped-fixtures01.json",
+    "camera-p21003-sustained-reverse-edits02.json",
+    "camera-p21003-handback01.json", "camera-decoder245-independent-acceptance.json",
+    "camera-decoder246-independent-acceptance.json",
+):
+    path = OUT / name
+    bindings[str(path)] = sha(path)
+    if path.suffix == ".py":
+        compile(ast.parse(path.read_bytes()), str(path), "exec")
+for name in (
+    "/usr/bin/python3", "/usr/bin/systemd-run", "/usr/bin/systemctl",
+    "@HOME@/Android/Sdk/platform-tools/adb",
+):
+    bindings[name] = sha(name)
+revision_fixture = load("camera-hlg-current-census-source-fixtures02.json")
+assert revision_fixture["sourceSha256"] == sha(OUT / "camera-phone-retirement-census.py")
+assert revision_fixture["fixtureSourceSha256"] == sha(OUT / "test-camera-current-census.py")
+assert len(revision_fixture["cases"]) == 14 and all(row["passed"] for row in revision_fixture["cases"])
+protocol_fixture = load("camera-hlg-census-protocol-source-fixtures04.json")
+assert protocol_fixture["callerSha256"] == sha(OUT / "run-camera-phone-census.py")
+assert protocol_fixture["fixtureSha256"] == sha(OUT / "test-camera-census-protocol-source.py")
+assert len(protocol_fixture["checks"]) == 8 and all(row["passed"] for row in protocol_fixture["checks"])
+persistence_fixture = load("camera-hlg-census-persistence-source-fixtures02.json")
+assert persistence_fixture["callerSha256"] == sha(OUT / "run-camera-phone-census.py")
+assert persistence_fixture["fixtureSha256"] == sha(OUT / "test-camera-census-persistence-source.py")
+assert len(persistence_fixture["checks"]) == 5 and all(row["passed"] for row in persistence_fixture["checks"])
+inspector_fixture = load("camera-hlg-inspector-sdk-source-fixtures01.json")
+assert inspector_fixture["sourceSha256"] == sha(OUT / "inspect-camera.py")
+assert inspector_fixture["fixtureSha256"] == sha(OUT / "test-camera-inspector-sdk-source.py")
+assert len(inspector_fixture["cases"]) == 16 and all(row["passed"] for row in inspector_fixture["cases"])
+author_fixture = load("camera-hlg-census-author-gates-source-fixtures03.json")
+assert author_fixture["sourceSha256"] == sha(pathlib.Path(__file__))
+assert author_fixture["fixtureSha256"] == sha(OUT / "test-camera-census-author-gates-source.py")
+assert len(author_fixture["checks"]) == 13 and all(row["passed"] for row in author_fixture["checks"])
+for kind in ("compile_artifact", "compiled_output", "compile_owner"):
+    bindings[str(getattr(args, kind).resolve())] = getattr(args, kind + "_sha256")
+unit = "photon-camera-hlg-census01.service"
+callee = [
+    "/usr/bin/python3", "-I", "-B", str(OUT / "camera-phone-retirement-census.py"),
+    "--revision", "p21003", "--report", "camera-hlg-census01.json", "--bound-sdk-server",
+]
+command = [
+    "/usr/bin/systemd-run", "--user", "--wait", "--pipe", "--collect",
+    "--unit=" + unit, "--property=MemoryMax=536870912",
+    "--property=MemorySwapMax=0", "--property=AllowedCPUs=0-1",
+    "--property=CPUQuota=100%", "--property=RuntimeMaxSec=180",
+    "--property=TimeoutStopSec=5", "--property=KillMode=control-group",
+    "--working-directory=" + str(ROOT), "--",
+] + callee
+fresh = [
+    OUT / ("camera-hlg-census01" + suffix)
+    for suffix in (".json", "-original-anchor.json", "-full-handback.json", "-completion.json")
+]
+assert not any(path.exists() for path in fresh)
+accepted = load("camera-p21003-handback01.json")
+proof = {
+    "sourceOnlyPrepared": True, "runtimeAllocation": None,
+    "scope": "ONE READ-ONLY current-installed phone census proposal; not capture or full HLG admission",
+    "sourceOnlyPreparationInvokedNoCensusMainUnitSdkPhoneRawProtocolOrHostAdmission": True,
+    "independentCompleteCallerReviewPending": True,
+    "sourceFixturePassIsNotIntegratedRuntimeQualification": True,
+    "head": compile_plan["head"], "dirtyGitClosure": dirty, "stagedIndexEmpty": True,
+    "accepted246InputCounts": [404, 394, 384], "accepted246ChangedInputs": changed,
+    "postCompilationDocumentationOnlyChanges": post_compile_docs,
+    "sourceBindings": bindings, "classOutputs": classes, "nativeBaseline": native,
+    "compiledInputEvidence": {
+        "artifactSha256": args.compile_artifact_sha256,
+        "outputSha256": args.compiled_output_sha256,
+        "ownerSha256": args.compile_owner_sha256,
+        "compileIsNotJUnitDeviceOrIndependentDispositionAcceptance": True,
+    },
+    "sdkTransport": {
+        "isolatedPythonCallerCalleeAndNestedSignerRequired": True,
+        "exactSdkPrefix": ["@HOME@/Android/Sdk/platform-tools/adb", "-H", "127.0.0.1",
+                           "-P", "5037", "-s", "3B164H00N0900000"],
+        "rejectInheritedEnvironmentPrefixes": ["ADB_", "ANDROID_ADB_", "LD_", "PYTHON"],
+        "rejectInheritedEnvironmentNames": ["ANDROID_SERIAL"],
+        "noServerStartStopReplacementOrImplicitRouteSelection": True,
+    },
+    "unit": unit, "calleeArgv": callee, "completeUnitArgv": command,
+    "installedApkSha256": "4ac23c8d90dcaa5b9b2d148e3a0f2c3faed536ed4d616e3249d1208a7617da4c",
+    "installedSignerSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "expectedRuntimePermissions": accepted["installedIdentity"]["grants"],
+    "originalAdmissionSeconds": 30, "unitMaximumSeconds": 180, "originalFullHandbackSeconds": 300,
+    "unitMemoryMaximumBytes": 512 * 1024**2, "unitSwapMaximumBytes": 0,
+    "unitCpuSet": "0-1", "unitCpuQuotaPercent": 100,
+    "hostMemoryAdmissionBytes": 24 * 1024**3, "hostMemoryLiveBytes": 6 * 1024**3,
+    "eachRootCodeFilesystemFreeFloorBytes": 25 * 1024**3,
+    "maximumCombinedOuterClientStdoutStderrBytes": 4 * 1024**2,
+    "nestedReadOnlySdkClients": {
+        "existingPerQueryTimeoutSeconds": 45, "signerSubprocessTimeoutSeconds": 90,
+        "aggregateUnitRuntimeAndMemoryCeilingRequired": True,
+        "notAnEightMiBPerSdkReadAcquisitionBound": True,
+    },
+    "rawForeignServerBeforeAnySdkRequired": {
+        "pid": 1654954, "exe": "@HOME@/Android/Sdk/platform-tools/adb",
+        "starttime": "26816064", "listenerInode": "35118016", "protocol": 41,
+        "originalProtocolDeadlineSeconds": 3,
+    },
+    "futureSdk36ThermalPowerMemoryDeviceStorageFreshInventoryPreferencesAndCaptureAdmissionStillRequired": True,
+    "noCaptureBuildInstallDecoderConfigurationPreferenceRestoreOrDataCleanup": True,
+    "priorUnreviewedSourceProposal01IsHistoricalNotAnAttemptOrGrant": {
+        "path": str(OUT / "camera-hlg-census-proposal01.json"),
+        "sha256": sha(OUT / "camera-hlg-census-proposal01.json"),
+        "reason": "Add independent live cgroup limit/capacity observations and all lexical bindings",
+    },
+    "priorUnreviewedSourceProposal02IsHistoricalNotAnAttemptOrGrant": {
+        "path": str(OUT / "camera-hlg-census-proposal02.json"),
+        "sha256": sha(OUT / "camera-hlg-census-proposal02.json"),
+        "reason": "Handle cgroup retirement during membership read; add final host capacity/conflict bookend",
+    },
+    "priorSourceProposal03WithdrawnWithoutExecution": {
+        "path": str(OUT / "camera-hlg-census-proposal03.json"),
+        "sha256": sha(OUT / "camera-hlg-census-proposal03.json"),
+        "reason": "SDK route/environment and late durable completion findings; no runtime carryover",
+    },
+    "freshOutputs": [str(path) for path in fresh],
+    "preserveAll454And430442VersionsCachesNewerDataAndCurrentPreferencesWithoutWritingThem": True,
+    "sustainedApvDeadlineSourceAcceptedButFullCallerUnexecuted": True,
+    "olog2DeferredByUser": True,
+}
+target = OUT / "camera-hlg-census-source-proof04.json"
+save(target, proof)
+outer = [
+    "/usr/bin/python3", "-I", "-B", str(OUT / "run-camera-phone-census.py"),
+    "--proof", str(target), "--proof-sha256", sha(target),
+    "--caller-sha256", sha(OUT / "run-camera-phone-census.py"),
+]
+proposal = {
+    "sourceOnly": True, "runtimeAllocation": None, "independentReviewPending": True,
+    "proofPath": str(target), "proofSha256": sha(target),
+    "callerSha256": sha(OUT / "run-camera-phone-census.py"),
+    "completeOuterCallerArgv": outer,
+    "notPermissionToRunOrAnHlgCapture": True,
+}
+proposal_path = OUT / "camera-hlg-census-proposal04.json"
+save(proposal_path, proposal)
+print(json.dumps({
+    "sourceProof": str(target), "sourceProofSha256": sha(target),
+    "proposal": str(proposal_path), "proposalSha256": sha(proposal_path),
+    "sourceBindingCount": len(bindings), "nativeFiles": len(native),
+    "nativeBytes": sum(value["bytes"] for value in native.values()),
+    "runtimeSdkPhoneUnitInvocations": 0,
+}, indent=2))

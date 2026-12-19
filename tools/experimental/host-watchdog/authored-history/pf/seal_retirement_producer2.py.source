@@ -1,0 +1,179 @@
+"""Exclusive SOURCE-only successor seal; no setup, workload or release."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-producer-control-01"
+B = F / "cooperative-retirement-producer-control-02"
+
+
+def sha(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for data in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(data)
+    return value.hexdigest()
+
+
+def save(name, value):
+    with (B / name).open("x") as stream:
+        stream.write(value if isinstance(value, str) else json.dumps(value, sort_keys=True, indent=2) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def functions(path):
+    return {node.name: ast.dump(node, include_attributes=False)
+            for node in ast.parse(path.read_text()).body
+            if isinstance(node, ast.FunctionDef)}
+
+
+for name in ("control-manifest.json", "source-seal.json", "delta.json", "delta.patch"):
+    assert not (B / name).exists(), "EXCLUSIVE_SOURCE_SEAL_ALREADY_OR_PARTLY_EXISTS:" + name
+assert not (B / "work").exists() and not list(B.rglob("attempt-budget.json"))
+assert sha(OLD / "source-seal.json") == "a09f7fce247d7b17addd46db1a0776e11d238d528796a8ec04754bc1dfafef6f"
+assert sha(OLD / "control-manifest.json") == "8fc5fcc7769e3de6557deb798c8d849ec6ff8338f1d1908cd0ca24ee231b8a77"
+old_manifest = json.loads((OLD / "control-manifest.json").read_text())
+assert len(old_manifest["files"]) == 97
+for row in old_manifest["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+source = json.loads((B / "source-manifest.json").read_text())["files"]
+assert len(source) == len({row["path"] for row in source}) == 1227
+assert (B / "source-manifest.json").read_bytes() == (OLD / "source-manifest.json").read_bytes()
+for row in source:
+    path = Path(row["origin"])
+    assert path.resolve(strict=True) == path and sha(path) == row["sha256"]
+    assert path.stat().st_size == row["bytes"]
+pred = json.loads((B / "predecessor.json").read_text())
+generators = ["prepare_retirement_producer2.py", "qualify_producer2_empty_sources.py",
+              "producer2_absence_policy.py", "producer2_task_state_source.py"]
+pred["producer02_source_generators"] = {str(F / name): sha(F / name) for name in generators}
+with (B / "predecessor.json").open("w") as stream:
+    json.dump(pred, stream, sort_keys=True, indent=2)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+for name, expected in pred["pins"].items():
+    assert sha(Path(name)) == expected, name
+raw_counts = {}
+for version in ("06", "07"):
+    receipt = F / f"cooperative-retirement-discovery-control-{version}/actual{version}-attempt-and-retirement.json"
+    value = json.loads(receipt.read_text())
+    for path, expected in value["raw_pins"].items():
+        assert sha(Path(path)) == expected
+    raw_counts[version] = len(value["raw_pins"])
+assert raw_counts == {"06": 21, "07": 24}
+fixture_files = ["test_producer_controls.py", "test_private_copy.py",
+                 "test_nested_launch.py", "test_artifact_occurrences.py"]
+unchanged = fixture_files + [
+    "supervise.py", "nested_launch.py", "v3_helpers.py", "delegation.py", "profile.json",
+    "parent-policy.json", "cache-copy-inputs.json", "source-manifest.json", "scope.json",
+    "implementation-origins.json", "transform-semantics.json", "required-release-contract.json",
+]
+for name in unchanged:
+    assert (B / name).read_bytes() == (OLD / name).read_bytes(), name
+assert (OLD / "control.py").read_text().replace(
+    '"photon-retirement-producer01-"', '"photon-retirement-producer02-"') == (B / "control.py").read_text()
+old, new = functions(OLD / "job.py"), functions(B / "job.py")
+assert old.keys() == new.keys() and [key for key in old if old[key] != new[key]] == ["run"]
+old, new = functions(OLD / "producer_proof.py"), functions(B / "producer_proof.py")
+assert new.keys() - old.keys() == {"absent_output_record"}
+assert old.keys() - new.keys() == set()
+assert {key for key in old if old[key] != new[key]} == {"validate_graph", "hash_producer_evidence"}
+policy = json.loads((B / "producer-policy.json").read_text())
+original_policy = json.loads((OLD / "producer-policy.json").read_text())
+stripped = json.loads(json.dumps(policy))
+rules = stripped.pop("absent_output_policies")
+stripped.pop("all_other_absent_outputs")
+for row in stripped["tasks"]:
+    row.pop("absent_output_policy", None)
+assert stripped == original_policy
+assert sorted(len(rule["tasks"]) for rule in rules.values()) == [2, 3]
+for rule in rules.values():
+    for reference in rule["source_evidence"]:
+        assert sha(B / reference["path"]) == reference["sha256"]
+assert json.loads((OLD / "plan.json").read_text().replace(str(OLD), str(B))) == json.loads((B / "plan.json").read_text())
+for path in B.glob("*.py"):
+    ast.parse(path.read_text())
+for log, count in (("pure-tests-producer02-first.log", 83), ("pure-tests-producer02-final.log", 84),
+                   ("pure-tests-producer02-seal.log", 84)):
+    text = (B / log).read_text()
+    assert f"Ran {count} tests" in text and text.rstrip().endswith("OK")
+delta_names = ["control.py", "job.py", "producer_proof.py", "producer.init.gradle",
+               "producer-policy.json", "plan.json", "predecessor.json", "implementation-contract.json"]
+patches = []
+for name in delta_names:
+    patches.extend(difflib.unified_diff((OLD / name).read_text().splitlines(True),
+                                      (B / name).read_text().splitlines(True),
+                                      fromfile="PRODUCER01/" + name, tofile="PRODUCER02/" + name))
+save("delta.patch", "".join(patches))
+save("delta.json", {
+    "state": "SOURCE_ONLY_DEFAULT_HOLD",
+    "precursor": {"directory": str(OLD), "seal_sha256": sha(OLD / "source-seal.json"),
+                  "manifest_sha256": sha(OLD / "control-manifest.json"), "all97_records_verified": True},
+    "changed": {name: {"before_sha256": sha(OLD / name), "after_sha256": sha(B / name)} for name in delta_names},
+    "new_control": "producer_proof.absent_output_record, full actual-helper fixture module test_absent_outputs.py",
+    "new_source_evidence": "Exact Gradle8.11.1 TaskInputs/TaskState and Kotlin2.2.0 abstract source declarations; binary source archives not retained.",
+    "output_shape_delta": "All declared present/absent output rows retain event/output occurrence order. Allowed absence is facts-only, produced=false/files=[], exact task/class/policy/graph/source/skip/required-input checks.",
+    "source_evidence_delta": "Eligible task events add public getNoSource(), before/after source observations and before output declarations; graph rows bind exact absence policy.",
+    "counter_delta": "task_completion_events=len(taskEvents); task_action_count=UNKNOWN; removed false task_actions_executed field. No action interceptor.",
+    "control_delta": "Only distinct producer02 unit prefix; original launch/clock/bounds/owner/final behavior unchanged.",
+    "job_function_delta": ["run"], "proof_changed_functions": ["validate_graph", "hash_producer_evidence"],
+    "proof_added_function": "absent_output_record",
+    "all68_fixture_bodies_and_identities": "BYTE_EXACT; NO_COUPLED_EXPECTATION_CHANGE_REQUIRED",
+    "unchanged": {name: sha(B / name) for name in unchanged},
+    "test_history": [
+        {"log": "pure-tests-producer02-first.log", "methods": 83, "result": "PASS"},
+        {"log": "pure-tests-producer02-final.log", "methods": 84, "result": "PASS"},
+        {"log": "pure-tests-producer02-seal.log", "methods": 84, "result": "PASS"}
+    ],
+    "runtime_qualification": False, "Host02_gate": "UNCHANGED", "full_closure": False,
+})
+rows = []
+for path in sorted(B.rglob("*")):
+    if path.is_file():
+        assert path.resolve(strict=True) == path and not path.is_symlink()
+        rows.append({"path": str(path.relative_to(B)), "sha256": sha(path),
+                     "bytes": path.stat().st_size, "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"state": "SOURCE_ONLY_DEFAULT_HOLD", "files": rows,
+                               "dynamic_closure_complete": False})
+sys.path.insert(0, str(B))
+import control
+with patch("subprocess.Popen", side_effect=AssertionError("NO_SOURCE_SEAL_SUBPROCESS")), \
+        patch("subprocess.run", side_effect=AssertionError("NO_SOURCE_SEAL_TOOL")):
+    hold = control.check()
+assert hold["state"] == "HOLD" and hold["heavy_commands"] == hold["device_commands"] == hold["tests_executed"] == 0
+save("source-seal.json", {
+    "state": "SEALED_SOURCE_ONLY_DEFAULT_HOLD_PENDING_PARENT_REVIEW_NO_RUNTIME_RELEASE",
+    "control_records": len(rows), "control_manifest_sha256": sha(B / "control-manifest.json"),
+    "precursor97_all_verified": True, "precursor_seal_sha256": sha(OLD / "source-seal.json"),
+    "source_manifest_sha256": sha(B / "source-manifest.json"), "actual_source_refs_verified": 1227,
+    "original71_case_files": 7, "unchanged_code_binding": "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
+    "unchanged_coverage_binding": "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239",
+    "producer_policy_sha256": sha(B / "producer-policy.json"), "plan_sha256": sha(B / "plan.json"),
+    "delta_sha256": sha(B / "delta.json"), "delta_patch_sha256": sha(B / "delta.patch"),
+    "sealer_sha256": sha(Path(__file__)), "precursor68_fixtures_byte_exact": True,
+    "pure_mock_fixtures": 84, "final_pure_log_sha256": sha(B / "pure-tests-producer02-seal.log"),
+    "default_check": hold, "new_work_or_budget": False, "preserved_actual_raw_pins": raw_counts,
+    "allowed_absence_tasks": {name: rule["tasks"] for name, rule in rules.items()},
+    "Kotlin_internal_early_return_not_actual_NO_SOURCE": "NOT_WAIVED; REQUIRED_OR_UNPROVEN_IF_ABSENT",
+    "required_classpaths_classes_archive_transforms": "MISSING_OR_UNBOUND_STILL_FAIL",
+    "action_count": "UNKNOWN", "completion_event_count": "OBSERVATION_ONLY_NOT_ACTIONS",
+    "new_JVM_Gradle_project_compile_native_transform_cachecopy_mount_unit_budget_device_actions": 0,
+    "Java71": "UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+    "defaultOFF_min26": "UNCHANGED", "Host02_complete_input_gate": "UNCHANGED",
+    "full_dynamic_input_closure": False, "runtime_API_and_mount_use_and_transform_chain": "UNQUALIFIED_UNKNOWN",
+})
+descriptor = os.open(B, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+try:
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+print(json.dumps({"directory": str(B), "seal_sha256": sha(B / "source-seal.json"),
+                  **json.loads((B / "source-seal.json").read_text())}, indent=2))

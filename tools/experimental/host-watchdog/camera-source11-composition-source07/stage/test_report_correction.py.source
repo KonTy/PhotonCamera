@@ -1,0 +1,118 @@
+"""Pure source/mock tests only; no Groovy, JVM, mount, null probe or setup."""
+import ast
+import copy
+import hashlib
+import json
+from pathlib import Path
+import re
+import unittest
+from unittest.mock import patch
+
+import control
+import job
+
+BASE = Path(__file__).resolve().parent
+OLD = BASE.parent / "cooperative-retirement-discovery-control-05"
+
+
+class ReportCorrectionFixtures(unittest.TestCase):
+    def test_explicit_public_getfd_is_entire_init_delta(self):
+        old = (OLD / "discovery.init.gradle").read_text()
+        new = (BASE / "discovery.init.gradle").read_text()
+        self.assertEqual(old.count("stream.fd.sync()"), 1)
+        self.assertEqual(new, old.replace("stream.fd.sync()", "stream.getFD().sync()"))
+        self.assertNotRegex(new, r"\.(?:fd|FD|uri|URI|url|URL)\b(?!\s*\()")
+        self.assertLess(new.index("stream.write("), new.index("stream.getFD().sync()"))
+        self.assertLess(new.index("stream.getFD().sync()"), new.index("Files.move("))
+        self.assertIn("StandardCopyOption.ATOMIC_MOVE", new)
+
+    def test_exact811_archive_and_help_source_prove_disable_not_unsupported_guess(self):
+        evidence = json.loads((BASE / "gradle811-diagnostics-evidence.json").read_text())
+        self.assertEqual(evidence["version"], "8.11.1")
+        self.assertEqual(evidence["public_cli_option"], "--no-problems-report")
+        source = "\n".join(row["excerpt"] for row in evidence["sources"])
+        self.assertIn('LONG_OPTION = "problems-report"', source)
+        self.assertIn("(Experimental) disables HTML problems report", source)
+        self.assertIn('return "no-" + config.getLongOption();', source)
+        self.assertIn("if (startParameter.isProblemReportGenerationEnabled())", source)
+        self.assertIn("return new NoOpProblemReportCreator();", source)
+        self.assertEqual(len(evidence["retained_archives"]), 3)
+        for path, row in evidence["retained_archives"].items():
+            self.assertIn("gradle-8.11.1", path)
+            self.assertRegex(row["sha256"], r"^[0-9a-f]{64}$")
+            self.assertTrue(row["members"])
+        self.assertFalse(evidence["versioned_userguide_cli_page"]["option_mention_found"])
+
+    def test_plan_only_rebased_init_and_adds_one_proven_optional_report_disable(self):
+        old = json.loads((OLD / "plan.json").read_text())
+        expected = copy.deepcopy(old)
+        argv = expected["gradle_argv"]
+        argv[argv.index(str(OLD / "discovery.init.gradle"))] = str(BASE / "discovery.init.gradle")
+        argv.insert(argv.index("--no-build-cache") + 1, "--no-problems-report")
+        self.assertEqual(json.loads((BASE / "plan.json").read_text()), expected)
+        self.assertEqual(argv.count("--no-problems-report"), 1)
+        self.assertNotIn("--problems-report", argv)
+        self.assertNotIn("--build-dir", argv)
+
+    def test_unchanged_command_builder_routes_proven_flag_without_executing_or_ro_change(self):
+        plan = json.loads((BASE / "plan.json").read_text())
+        work = Path("/synthetic/work")
+        with patch("subprocess.Popen") as popen, patch("subprocess.run") as run:
+            argv = job.gradle_command(work, plan)
+            popen.assert_not_called()
+            run.assert_not_called()
+        self.assertEqual(argv[2:11], ["--ro-bind", "/", "/", "--bind", str(work), str(work),
+                                     "--ro-bind", str(work / "source"), str(work / "source")])
+        self.assertEqual(argv[argv.index("--no-build-cache") + 1], "--no-problems-report")
+        self.assertIn("--dev", argv)
+        self.assertNotIn("-x", argv)
+        self.assertNotIn("--dev-bind", argv)
+        source = (BASE / "discovery.init.gradle").read_text()
+        self.assertNotIn("buildDirectory.set", source)
+        self.assertNotIn("buildDir =", source)
+        self.assertNotIn("org.gradle.api.internal", source)
+        self.assertNotIn("ProblemReportCreator", source)
+
+    def test_actual05_partial60_sixforbidden_remains_unaccepted_empty_not_closure(self):
+        predecessor = json.loads((BASE / "predecessor.json").read_text())
+        retained = predecessor["actual05_partial_pending"]
+        self.assertEqual(retained["tasks"], 60)
+        self.assertEqual(retained["forbidden"], 6)
+        self.assertFalse(retained["accepted_report"])
+        self.assertEqual(retained["empty_configuration_lists"], "NOT_REACHED_NOT_CLOSURE")
+        self.assertEqual(hashlib.sha256(Path(retained["path"]).read_bytes()).hexdigest(),
+                         retained["sha256"])
+        report = json.loads(Path(retained["path"]).read_text())
+        self.assertEqual(report["configurations"], [])
+        self.assertEqual(report["graphState"], "REFUSED_FORBIDDEN_GRAPH")
+        self.assertNotIn("stop", report)
+        self.assertFalse(report["dynamicClosureComplete"])
+
+    def test_all_runtime_controls_and_prior58_fixture_sources_byte_exact(self):
+        for name in ("control.py", "supervise.py", "nested_launch.py",
+                     "v3_helpers.py", "delegation.py", "profile.json", "task-policy.json",
+                     "source-manifest.json", "cache-copy-inputs.json", "required-release-contract.json",
+                     "parent-policy.json", "test_pure_controls.py", "test_private_copy.py",
+                     "test_nested_launch.py"):
+            with self.subTest(name=name):
+                self.assertEqual((BASE / name).read_bytes(), (OLD / name).read_bytes())
+        old_job = {node.name: ast.dump(node, include_attributes=False)
+                   for node in ast.parse((OLD / "job.py").read_text()).body
+                   if isinstance(node, ast.FunctionDef)}
+        new_job = {node.name: ast.dump(node, include_attributes=False)
+                   for node in ast.parse((BASE / "job.py").read_text()).body
+                   if isinstance(node, ast.FunctionDef)}
+        self.assertEqual(set(old_job), set(new_job))
+        self.assertEqual({name for name in old_job if old_job[name] != new_job[name]},
+                         {"hash_selected_artifacts"})
+        source = (BASE / "discovery.init.gradle").read_text()
+        self.assertEqual(source.count("gradle.taskGraph.beforeTask"), 1)
+        self.assertEqual(source.count("gradle.taskGraph.whenReady"), 1)
+        self.assertIn("throw new GradleException('DISCOVERY_TASK_EXECUTION_FORBIDDEN')", source)
+        self.assertIn('throw new GradleException("PHOTON_DISCOVERY_STOP_${token}")', source)
+        self.assertIn("!start.excludedTaskNames.empty", source)
+        self.assertFalse((BASE / "work").exists())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

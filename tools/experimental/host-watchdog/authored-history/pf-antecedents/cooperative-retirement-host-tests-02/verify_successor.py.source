@@ -1,0 +1,129 @@
+import ast
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+HOST = F / "cooperative-retirement-host-control-01"
+NEW = F / "cooperative-retirement-bridge-6"
+OLD = F / "cooperative-retirement-bridge-5"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def read(path):
+    return json.loads(path.read_text())
+
+spec = importlib.util.spec_from_file_location("source_only", F / "cooperative-retirement-bridge-2/finalize_source.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+preserved = m.preserved()
+expected = {
+    OLD / "control.json": "5162a41d64291ad3f1121f201278fbd48419c80ddbd8f94f0073bc4f5b6e2b42",
+    NEW / "control.json": "bfe391f235fcf4fa5e894752231e45978d686ee5c6464681f8b1a5d70c7943d4",
+    ROOT / "control.json": "e4c0c3edd7a85a0d2a17a45f4e392dfbc4618808d3776474d6501c355dc14480",
+    HOST / "host-control.json": "64bfb824f6b403dbf38dfd084e537d44765a6eda936638af5535af5554669823",
+}
+for path, value in expected.items():
+    assert sha(path) == value
+for root in (OLD, NEW, ROOT):
+    m.verify(root, read(root / "control.json")["pins"])
+for root in (OLD, NEW):
+    pins = read(root / "source-manifest.json")["files"]
+    assert len(pins) == 1219
+    m.verify(root / "source", pins)
+old, new = (read(root / "source-manifest.json")["files"] for root in (OLD, NEW))
+binding_path = "app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java"
+bridge_path = "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java"
+delta = {name for name in new if old[name] != new[name]}
+assert delta == {"README.md", binding_path, bridge_path}
+retained = {name: value for name, value in read(m.INTERVAL / "source13-snapshot.json")["files"].items()
+            if "/src/test/" in name or "/src/androidTest/" in name}
+assert len(retained) == 122
+assert all(new[name] == value for name, value in retained.items())
+code_inputs = read(NEW / "code-inputs.json")["files"]
+for name, value in code_inputs.items():
+    assert value == (m.digest(m.normalize_binding((NEW / "source" / name).read_text()).encode())
+                     if name == binding_path else new[name])
+binding = read(NEW / "binding.json")
+assert sha(NEW / "code-inputs.json") == binding["source_sha256"]
+assert sha(NEW / "coverage-inputs.json") == binding["coverage_sha256"]
+m.verify(NEW / "source", read(NEW / "coverage-inputs.json")["files"])
+bridge = (NEW / "source" / bridge_path).read_text()
+m.javalang.parse.parse(bridge)
+assert "if (abortPool && work.claimNeverAcceptedOrRemoved())" in bridge
+assert "work.lifetime.confirmedAfterRejection(error);" in bridge
+assert "submission.confirmedAfterRejection(error);" in bridge
+helper = bridge[bridge.index("private synchronized void confirmedAfterRejection"):
+                bridge.index("\n    private static void preservePrimary")]
+assert helper.count("confirmedAfterReturn();") == 1
+assert "ticket::retirementFailed" in helper
+assert "failed = true;" in helper
+assert "secondary != primary" in helper
+for forbidden in (".initializedAfterOwnerAudit(", ".sealCoverage(", ".sealTerminalAfterAdmissionsClosed("):
+    assert forbidden not in bridge
+test_sources = read(ROOT / "test-sources.json")["files"]
+m.verify(ROOT / "test-src", test_sources)
+cases = set()
+for name in test_sources:
+    tree = m.javalang.parse.parse((ROOT / "test-src" / name).read_text())
+    for cls in tree.types:
+        for method in cls.methods:
+            if any(a.name == "Test" for a in method.annotations):
+                cases.add((tree.package.name + "." + cls.name, method.name))
+assert len(cases) == 51
+assert cases == {(row["class"], row["method"]) for row in read(ROOT / "case-inventory.json")["cases"]}
+previous = F / "cooperative-retirement-host-tests-01"
+m.verify(previous, read(previous / "control.json")["pins"])
+m.verify(previous / "test-src", read(previous / "test-sources.json")["files"])
+previous_cases = {(row["class"], row["method"]) for row in read(previous / "case-inventory.json")["cases"]}
+assert len(previous_cases) == 45 and previous_cases < cases
+for row in read(HOST / "control-manifest.json")["files"]:
+    path = HOST / row["path"]
+    assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"]
+    assert f"{path.stat().st_mode & 0o7777:04o}" == row["mode"]
+for row in read(HOST / "source-manifest.json")["files"]:
+    assert sha(HOST / "source" / row["path"]) == row["sha256"]
+assert len(read(HOST / "source-manifest.json")["files"]) == 1225
+for path in HOST.glob("*.py"):
+    ast.parse(path.read_text())
+controller = (HOST / "control.py").read_text()
+assert "OWNER_KEYS = (\"Description\", \"InvocationID\", \"ExecMainPID\"," in controller
+assert "\"ExecMainStartTimestampMonotonic\", \"ControlGroup\")" in controller
+assert 'inode == (owner["kernel_cgroup_device"], owner["kernel_cgroup_inode"])' in controller
+assert "OFFLINE_INPUT_CLOSURE_UNPREPARED_SOURCE_CONTROL_ONLY" in controller
+assert "NO_INDEPENDENT_PARENT_HOST_REPAIR_ACCEPTANCE" in controller
+supervisor = (HOST / "supervise.py").read_text()
+assert supervisor.index('write(work / "unit-startup.json"') < supervisor.index("assert_bounds(before")
+assert supervisor.index("value = capture_final") < supervisor.index('assert_final(value["actual"]')
+assert 'for label in ("before-rehash", "after-rehash")' in supervisor
+profile = read(HOST / "profile.json")
+assert profile["memory_max_bytes"] == 4294967296 and profile["whole_clock_seconds"] == 1800
+assert profile["gradle_heap_mib"] == 1024 and profile["test_heap_mib"] == 512
+host = read(HOST / "host-control.json")
+assert host["verified_host_repair"] is None and host["fresh_parent_release"] is None
+assert read(HOST / "offline-inputs.json")["state"] == "INCOMPLETE_INPUT_CLOSURE_SOURCE_ONLY_NOT_EXECUTABLE"
+assert host["owners_audited"] == []
+assert not (HOST / "work").exists()
+assert preserved == m.preserved()
+result = {
+    "scope": "INDEPENDENT_SOURCE_HASH_AND_PYTHON_JAVA_GRAMMAR_ONLY_NOT_EXECUTION",
+    "controls": {str(path): value for path, value in expected.items()},
+    "verifier_sha256": sha(Path(__file__)), "source5_source6_files_each": 1219,
+    "source5_to6_delta": sorted(delta), "retained_source13_tests": 122,
+    "raw_host12_pins_unchanged": 29, "original156_defaultOFF_unchanged": True,
+    "new51_test_methods": "UNRUN; six new faults, existing45 methods retained",
+    "combined_host_source_files": 1225, "future_inventory": 49,
+    "host_profile": profile, "source6_bindings": binding,
+    "repair": None, "release": None, "offline_input_closure": "INCOMPLETE_NOT_EXECUTABLE",
+    "coverage": "ALL17_UNAUDITED_UNSEALED_UNKNOWN",
+    "actual_actions": "SOURCE copies/hash/grammar only; no JVM/unit/start/cache/native/package/version/phone",
+}
+with (ROOT / "independent-successor-check.json").open("x") as stream:
+    json.dump(result, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+print(json.dumps({"receipt_sha256": sha(ROOT / "independent-successor-check.json"),
+                  "source6_control": sha(NEW / "control.json"), "host_control": sha(HOST / "host-control.json")}))

@@ -1,0 +1,309 @@
+"""Pure actual-proof mocks; no workload copy/advice/JVM/Gradle/project task."""
+import ast
+import copy
+import errno
+import hashlib
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import control
+import job
+import producer_proof as proof
+import test_producer_controls as previous
+
+B = Path(__file__).parent
+OLD = B.parent / "cooperative-retirement-producer-control-01"
+SHADER = ":app:compileDebugShaders"
+KOTLIN = ":app:compileDebugUnitTestKotlin"
+
+
+class AbsenceFixtures(unittest.TestCase):
+    def observe(self, task=SHADER, change=None, fail=False, path_fault=None):
+        self.saved = {}
+        self.observed_report = None
+        actual = proof.hash_producer_evidence
+        def inject(work, report):
+            root = work / "build" / task.split(":")[1] / "empty-source" / task.split(":")[-1]
+            self.absent = str(root)
+            source = {"declares_source_files": True, "gradle_source_files": [],
+                      "kotlin_sources": [] if "Kotlin" in task else None}
+            event = {"task": task, "outputs": [str(root)], "executed": True,
+                     "noSource": True,
+                     "skipped": True, "skipMessage": "NO-SOURCE", "didWork": False, "failure": None,
+                     "declaredOutputsBefore": [str(root)],
+                     "emptySourceEvidence": {"before": copy.deepcopy(source), "after": copy.deepcopy(source)}}
+            report["taskEvents"].insert(1, event)
+            report["tasks"] = previous.graph()
+            graph_row = next(row for row in report["tasks"] if row["path"] == task)
+            graph_row["outputs"] = list(event["outputs"])
+            absent_paths = {root}
+            if change is not None:
+                change(work, report, event, graph_row, absent_paths)
+            self.observed_report = copy.deepcopy(report)
+            inherited_write = proof.write
+            inherited_exists = Path.exists
+            inherited_resolve, inherited_lstat, inherited_symlink = Path.resolve, Path.lstat, Path.is_symlink
+            def resolved(path, *args, **kwargs):
+                if path in absent_paths:
+                    return Path("/outside") if path_fault == "redirect" else path
+                return inherited_resolve(path, *args, **kwargs)
+            def lstat(path):
+                if path in absent_paths:
+                    if path_fault == "permission":
+                        raise PermissionError("synthetic metadata refusal")
+                    if path_fault == "appeared":
+                        return object()
+                    raise FileNotFoundError(errno.ENOENT, "synthetic absent output", str(path))
+                return inherited_lstat(path)
+            def save(path, value):
+                self.saved[path.name] = copy.deepcopy(value)
+                return inherited_write(path, value)
+            with patch.object(Path, "exists", lambda path: path not in absent_paths and inherited_exists(path)), \
+                    patch.object(Path, "resolve", resolved), patch.object(Path, "lstat", lstat), \
+                    patch.object(Path, "is_symlink", lambda path: path_fault == "symlink" if path in absent_paths else inherited_symlink(path)), \
+                    patch.object(proof, "write", side_effect=save), \
+                    patch("subprocess.Popen") as popen:
+                result = actual(work, report)
+                popen.assert_not_called()
+                return result
+        fixture = previous.ArchiveAndProofFixtures(
+            "test_actual_proof_helper_links_outputs_original_occurrences_and_classpath_without_real_io")
+        with patch.object(proof, "hash_producer_evidence", side_effect=inject):
+            if fail:
+                with self.assertRaises(control.Hold):
+                    fixture.producer_fixture()
+            else:
+                fixture.producer_fixture()
+        return self.saved.get("producer-output-bindings.json")
+
+    def test_shader_no_source_absence_retained_ordered_not_produced_or_hashed(self):
+        for task in (SHADER, ":circularbarlib:compileDebugShaders"):
+            with self.subTest(task=task):
+                value = self.observe(task)
+                row = value["outputs"][1]
+                self.assertEqual(row["declared"], self.absent)
+                self.assertEqual(row["state"], "DECLARED_OUTPUT_ABSENT_ALLOWED_NO_SOURCE_NOT_PRODUCED")
+                self.assertEqual((row["task_event_occurrence"], row["output_occurrence"]), (2, 1))
+                self.assertEqual(row["files"], [])
+                self.assertFalse(row["produced"])
+                self.assertNotIn("sha256", row)
+                self.assertEqual(row["empty_source_evidence"], self.observed_report["taskEvents"][1]["emptySourceEvidence"])
+                self.assertEqual(row["declared_outputs_graph"], [self.absent])
+                self.assertEqual(row["declared_outputs_before"], row["declared_outputs_after"])
+                self.assertEqual(value["unresolved"], [])
+                self.assertFalse(value["dynamic_closure_complete"])
+                self.assertEqual(value["classpaths"][0]["files"], self.observed_report["classpathBindings"][0]["files"])
+                self.assertEqual(value["unitResourceArchive"]["path"], self.observed_report["unitResourceArchive"])
+                self.assertEqual(value["transformedArtifacts"][0]["original_selection_occurrences"], [1])
+
+    def test_three_exact_kotlin_no_source_tasks_require_both_empty_collections(self):
+        for task in (KOTLIN, ":app:compileDebugKotlin", ":circularbarlib:compileDebugKotlin"):
+            with self.subTest(task=task):
+                value = self.observe(task)
+                row = value["outputs"][1]
+                self.assertEqual(row["absence_policy"], "KOTLIN_DECLARED_OUTPUT_NO_SOURCE_V1")
+                self.assertFalse(row["produced"])
+                self.assertEqual(row["refusals"], [])
+
+    def test_wrong_skip_failure_didwork_or_missing_completion_does_not_waive(self):
+        for key, value in (("skipped", False), ("skipMessage", "SKIPPED"), ("skipMessage", "UP-TO-DATE"),
+                           ("skipMessage", None), ("noSource", False), ("didWork", True), ("executed", False),
+                           ("failure", {"message": "failed"})):
+            with self.subTest(key=key, value=value):
+                result = self.observe(change=lambda w, r, e, g, a: e.update({key: value}), fail=True)
+                self.assertIn("NOT_ACTUAL_SUCCESSFUL_NO_SOURCE_COMPLETION", result["outputs"][1]["refusals"])
+                self.assertTrue(result["unresolved"])
+
+    def test_new_source_before_or_after_and_unobserved_source_declaration_fail(self):
+        for task in (SHADER, KOTLIN):
+            for phase in ("before", "after"):
+                for field, value in (("gradle_source_files", ["/synthetic/new-source"]),
+                                     ("declares_source_files", False)):
+                    def change(work, report, event, row, absent):
+                        event["emptySourceEvidence"][phase][field] = value
+                    with self.subTest(task=task, phase=phase, field=field):
+                        result = self.observe(task, change, fail=True)
+                        self.assertTrue(result["outputs"][1]["refusals"])
+        for phase in ("before", "after"):
+            def change(work, report, event, row, absent):
+                event["emptySourceEvidence"][phase]["kotlin_sources"] = ["/synthetic/new.kt"]
+            with self.subTest(phase=phase):
+                self.observe(KOTLIN, change, fail=True)
+
+    def test_missing_phase_or_output_declaration_shape_cannot_be_inferred(self):
+        for field in ("before", "after"):
+            def change(work, report, event, row, absent):
+                del event["emptySourceEvidence"][field]
+            with self.subTest(field=field):
+                self.observe(change=change, fail=True)
+        for field in ("declaredOutputsBefore", "outputs"):
+            def change(work, report, event, row, absent):
+                if field == "outputs":
+                    row["outputs"] = []
+                else:
+                    event[field] = []
+            with self.subTest(field=field):
+                result = self.observe(change=change, fail=True)
+                self.assertIn("DECLARED_OUTPUT_SHAPE_NOT_BOUND_BEFORE_AND_AFTER", result["outputs"][1]["refusals"])
+
+    def test_wrong_implementation_class_hash_or_policy_identity_fail(self):
+        for field, value in (("type", "foreign.Type"), ("implementation_class", "foreign.Class"),
+                             ("absent_output_policy", None)):
+            def change(work, report, event, row, absent):
+                row[field] = value
+            with self.subTest(field=field):
+                self.observe(change=change, fail=True)
+        def change(work, report, event, row, absent):
+            row["implementation"]["class_sha256"] = "0" * 64
+        self.observe(change=change, fail=True)
+
+    def test_java_and_lifecycle_absence_have_no_general_no_source_waiver(self):
+        for task in (":app:compileDebugJavaWithJavac", ":app:preBuild"):
+            with self.subTest(task=task):
+                result = self.observe(task, fail=True)
+                row = result["outputs"][1]
+                self.assertIsNone(row["absence_policy"])
+                self.assertIn("NO_REVIEWED_EMPTY_SOURCE_OUTPUT_POLICY", row["refusals"])
+
+    def test_selected_classpath_and_test_classes_absence_still_fail_without_fabrication(self):
+        for label in ("testDebugUnitTest.classpath", "testDebugUnitTest.testClassesDirs"):
+            def change(work, report, event, row, absent):
+                report["classpathBindings"].append({"label": label, "files": list(event["outputs"])})
+            with self.subTest(label=label):
+                result = self.observe(KOTLIN, change, fail=True)
+                row = result["outputs"][1]
+                self.assertIn("REQUIRED_SELECTED_INPUT_CANNOT_BE_WAIVED", row["refusals"])
+                self.assertEqual(result["classpaths"][-1]["files"], [self.absent])
+                self.assertEqual(result["classpaths"][-1]["entries"], [])
+                self.assertTrue(any(x.get("state") == "REQUIRED_CLASSPATH_MISSING" for x in result["unresolved"]))
+                self.assertFalse(row["produced"])
+
+    def test_missing_required_nonoptional_output_is_not_reclassified(self):
+        def change(work, report, event, row, absent):
+            absent.add(Path(report["taskEvents"][2]["outputs"][0]))
+        value = self.observe(change=change, fail=True)
+        required = value["outputs"][2]
+        self.assertEqual(required["task"], ":app:compileDebugJavaWithJavac")
+        self.assertEqual(required["state"], "DECLARED_OUTPUT_ABSENT_REQUIRED_OR_UNPROVEN")
+        self.assertIsNone(required["absence_policy"])
+        self.assertTrue(value["unresolved"])
+
+    def test_required_archive_missing_never_creates_archive_or_qualifies(self):
+        def change(work, report, event, row, absent):
+            absent.add(Path(report["unitResourceArchive"]))
+        self.observe(change=change, fail=True)
+        self.assertIsNone(self.saved.get("producer-output-bindings.json"))
+
+    def test_required_transformed_selection_and_unbound_provenance_still_fail(self):
+        def change(work, report, event, row, absent):
+            report["transformedArtifacts"][0]["file"] = event["outputs"][0]
+            report["transformedArtifacts"][0]["component"] = "unlinked:component:1"
+        result = self.observe(change=change, fail=True)
+        self.assertIn("REQUIRED_SELECTED_INPUT_CANNOT_BE_WAIVED", result["outputs"][1]["refusals"])
+        self.assertTrue(any(x.get("state") == "TRANSFORMED_FILE_NO_ORIGINAL_SELECTION_OR_PRODUCER_BINDING"
+                            for x in result["unresolved"]))
+
+    def test_absence_symlink_redirect_race_or_metadata_failure_is_never_permission(self):
+        for fault in ("symlink", "redirect", "appeared"):
+            with self.subTest(fault=fault):
+                self.observe(path_fault=fault, fail=True)
+        with self.assertRaises(PermissionError):
+            self.observe(path_fault="permission")
+
+
+class SourceAndCounterFixtures(unittest.TestCase):
+    def test_actual_job_final_dictionary_counts_completions_only_and_actions_unknown(self):
+        run = next(node for node in ast.parse((B / "job.py").read_text()).body
+                   if isinstance(node, ast.FunctionDef) and node.name == "run")
+        final = next(node.args[1] for node in ast.walk(run) if isinstance(node, ast.Call) and
+                     isinstance(node.func, ast.Name) and node.func.id == "write" and
+                     len(node.args) == 2 and isinstance(node.args[1], ast.Dict) and
+                     any(isinstance(key, ast.Constant) and key.value == "task_completion_events"
+                         for key in node.args[1].keys))
+        report = {"graphState": "synthetic", "taskEvents": [
+            {"skipped": True, "skipMessage": "NO-SOURCE", "didWork": False},
+            {"skipped": False, "didWork": False}, {"skipped": False, "didWork": True}]}
+        value = eval(compile(ast.Expression(final), "<actual-job-final-dict>", "eval"),
+                     {"__builtins__": {}, "len": len}, {"report": report, "code": 0})
+        self.assertEqual(value["task_completion_events"], 3)
+        self.assertEqual(value["task_action_count"], "UNKNOWN")
+        self.assertNotIn("task_actions_executed", value)
+
+    def test_all68_precursor_fixture_files_and_method_bodies_byte_exact(self):
+        for name in ("test_producer_controls.py", "test_private_copy.py",
+                     "test_nested_launch.py", "test_artifact_occurrences.py"):
+            if name == "test_producer_controls.py":
+                old = {node.name: ast.dump(node, include_attributes=False)
+                       for node in ast.walk(ast.parse((OLD / name).read_text())) if isinstance(node, ast.FunctionDef)}
+                new = {node.name: ast.dump(node, include_attributes=False)
+                       for node in ast.walk(ast.parse((B / name).read_text())) if isinstance(node, ast.FunctionDef)}
+                self.assertEqual(old.keys(), new.keys())
+                coupled = {"test_no_release_no_unit_preflight_or_popen",
+                           "test_no_packet_setup_or_release_and_every_python_source_parses",
+                           "test_bridge8_exact_composition_and_original_tests_new_build_pins_defaults"}
+                for method in old.keys() - coupled:
+                    self.assertEqual(old[method], new[method], method)
+            else:
+                self.assertEqual((B / name).read_bytes(), (OLD / name).read_bytes(), name)
+
+    def test_original_runtime_resource_owner_final_protocol_functions_unchanged(self):
+        for name in ("supervise.py", "nested_launch.py", "profile.json", "parent-policy.json",
+                     "cache-copy-inputs.json", "implementation-origins.json",
+                     "transform-semantics.json", "v3_helpers.py", "delegation.py"):
+            self.assertEqual((B / name).read_bytes(), (OLD / name).read_bytes(), name)
+        original = json.loads((OLD / "source-manifest.json").read_text())
+        current = json.loads((B / "source-manifest.json").read_text())
+        self.assertEqual({key: value for key, value in current.items() if key != "files"},
+                         {key: value for key, value in original.items() if key != "files"})
+        before = {row["path"]: row for row in original["files"]}
+        after = {row["path"]: row for row in current["files"]}
+        self.assertEqual(before.keys(), after.keys())
+        self.assertEqual(len(after), 1227)
+        authorized = {"README.md",
+                      "app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java",
+                      "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java",
+                      *("app/src/main/java/qualified/retirement/" + name for name in (
+                          "ScopedRetirementTracker.java", "RetirementFileStorage.java",
+                          "RetirementPublication.java", "RetirementProcessIdentity.java"))}
+        self.assertEqual({name for name in before if before[name] != after[name]}, authorized)
+        for name in before.keys() - authorized:
+            self.assertEqual(before[name], after[name], name)
+        origins = json.loads((B.parent / "cooperative-retirement-bridge-8/source-origins.json").read_text())["files"]
+        for name in authorized:
+            self.assertEqual(after[name]["origin"],
+                             str(B.parent / "cooperative-retirement-bridge-8/source-overlay" / name))
+            self.assertEqual(after[name]["origin"], origins[name]["path"])
+            self.assertEqual(after[name]["sha256"], origins[name]["sha256"])
+            self.assertEqual(after[name]["bytes"], origins[name]["bytes"])
+            self.assertEqual(after[name]["mode"], f"{Path(after[name]['origin']).stat().st_mode & 0o7777:04o}")
+        for name, changes in (("job.py", {"run"}), ("control.py", {"launch"})):
+            old, new = previous.functions(OLD / name), previous.functions(B / name)
+            self.assertEqual(set(old), set(new))
+            for function in old.keys() - changes:
+                self.assertEqual(old[function], new[function], function)
+
+    def test_exact_source_semantics_and_public_observation_no_internal_script_getter(self):
+        policy = previous.load("producer-policy.json")
+        rules = policy["absent_output_policies"]
+        self.assertEqual(sorted(len(rule["tasks"]) for rule in rules.values()), [2, 3])
+        for rule in rules.values():
+            for reference in rule["source_evidence"]:
+                data = (B / reference["path"]).read_bytes()
+                self.assertEqual(hashlib.sha256(data).hexdigest(), reference["sha256"])
+                self.assertTrue(reference["lines"])
+        source = (B / "producer.init.gradle").read_text()
+        self.assertIn("task.inputs.getHasSourceFiles()", source)
+        self.assertIn("task.inputs.getSourceFiles().asFileTree.files", source)
+        self.assertIn("task.sources.files", source)
+        self.assertNotIn("task.scriptSources", source)
+        self.assertLess(source.index("emptySourceBefore[task.path] = sourceObservation"),
+                        source.index("gradle.taskGraph.afterTask"))
+        self.assertIn("after: sourceObservation(task, wanted)", source)
+        contract = previous.load("implementation-contract.json")["producer02_correction"]
+        self.assertIn("do NOT qualify", contract["Kotlin_internal_return"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

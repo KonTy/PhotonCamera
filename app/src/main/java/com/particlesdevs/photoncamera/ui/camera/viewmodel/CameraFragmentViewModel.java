@@ -2,24 +2,19 @@ package com.particlesdevs.photoncamera.ui.camera.viewmodel;
 
 import android.app.Application;
 import android.graphics.Bitmap;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
-import android.os.Handler;
-import android.os.HandlerThread;
-import android.os.Process;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.AndroidViewModel;
 
-import com.particlesdevs.photoncamera.ui.camera.CustomOrientationEventListener;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.request.target.CustomTarget;
+import com.bumptech.glide.request.transition.Transition;
+import com.particlesdevs.photoncamera.gallery.files.GalleryFileOperations;
+import com.particlesdevs.photoncamera.gallery.files.ImageFile;
 import com.particlesdevs.photoncamera.ui.camera.model.CameraFragmentModel;
-import com.particlesdevs.photoncamera.util.FileManager;
-
-import java.io.File;
-import java.util.List;
-
-import rapid.decoder.BitmapDecoder;
-import rapid.decoder.Quality;
 
 /**
  * Class get used to update the Models binded to the ui
@@ -27,20 +22,13 @@ import rapid.decoder.Quality;
  */
 public class CameraFragmentViewModel extends AndroidViewModel {
 
-    private static final String TAG = CameraFragmentViewModel.class.getSimpleName();
     //Model binded to the ui
     private final CameraFragmentModel cameraFragmentModel;
-    //listen to device orientation changes
-    private CustomOrientationEventListener mCustomOrientationEventListener;
-    private HandlerThread thumbnailThread;
 
 
     public CameraFragmentViewModel(@NonNull Application application) {
         super(application);
         cameraFragmentModel = new CameraFragmentModel();
-        initOrientationEventListener();
-        thumbnailThread = new HandlerThread("ThumbnailUpdater", Process.THREAD_PRIORITY_BACKGROUND);
-        thumbnailThread.start();
     }
 
     public CameraFragmentModel getCameraFragmentModel() {
@@ -48,63 +36,90 @@ public class CameraFragmentViewModel extends AndroidViewModel {
     }
 
     public void onResume() {
-        mCustomOrientationEventListener.enable();
         cameraFragmentModel.setSettingsBarVisibility(false);
     }
 
     public void onPause() {
-        mCustomOrientationEventListener.disable();
+    }
+    private final QuickThumbGate quickGate = new QuickThumbGate();
+
+    /** Preview-derived stand-in shown right after the shutter; ignored once the saved image's thumb is requested. */
+    public void showQuickThumb(Bitmap preview) {
+        if (preview != null && quickGate.allowed()) cameraFragmentModel.setBitmap(preview);
     }
 
-    private void initOrientationEventListener() {
-        final int RotationDur = 350;
-        final int Rotation90 = 2;
-        final int Rotation180 = 3;
-        final int Rotation270 = 4;
-        mCustomOrientationEventListener = new CustomOrientationEventListener(getApplication()) {
-            @Override
-            public void onSimpleOrientationChanged(int orientation) {
-                int rot = 0;
-                switch (orientation) {
-                    case Rotation90:
-                        rot = -90;
-                        //rotate as left on top
-                        break;
-                    case Rotation270:
-                        //rotate as right on top
-                        rot = 90;
-                        break;
-                    case Rotation180:
-                        //rotate as upside down
-                        rot = 180;
-                        break;
-                }
-                Log.d(TAG, "onSimpleOrientationChanged" + rot);
-                cameraFragmentModel.setDuration(RotationDur);
-                cameraFragmentModel.setOrientation(rot);
-
-                //mCameraUIView.rotateViews(rot, RotationDur);
-                //PhotonCamera.getManualMode().rotate(rot, RotationDur);
-            }
-        };
+    /** Marks a new shot: the next quick thumb is valid until its final thumb is requested. */
+    public void beginShot() {
+        quickGate.begin();
     }
 
-    public void updateGalleryThumb() {
-        List<File> allFiles = FileManager.getAllImageFiles();
-        if (allFiles.isEmpty())
-            return;
-        File lastImage = allFiles.get(0);
-        if (lastImage != null) {
-            if (thumbnailThread != null && thumbnailThread.isAlive()) {
-                new Handler(thumbnailThread.getLooper()).post(() -> {
-                    Bitmap bitmap = BitmapDecoder.from(Uri.fromFile(lastImage))
-                            .quality(Quality.LOWEST_OPAQUE)
-                            .scaleBy(0.1f)
-                            .decode();
-                    cameraFragmentModel.setBitmap(bitmap);
-                });
+    /** Above this a saved DNG keeps the preview quick thumb: decoding 200 MP RAW churns the heap into GC stalls. */
+    static final long MAX_DNG_THUMB_BYTES = 64L * 1024 * 1024;
+
+    static boolean keepsQuickThumb(@Nullable String path, long bytes) {
+        return path != null && path.toLowerCase(java.util.Locale.US).endsWith(".dng") && bytes > MAX_DNG_THUMB_BYTES;
+    }
+
+    public void updateGalleryThumb(@Nullable Uri uri) {
+        if (uri != null && "file".equals(uri.getScheme()) && uri.getPath() != null) {
+            long bytes = new java.io.File(uri.getPath()).length();
+            if (keepsQuickThumb(uri.getPath(), bytes)) {
+                com.particlesdevs.photoncamera.util.Log.d("CameraFragmentViewModel",
+                        "Keeping quick thumb for " + (bytes >> 20) + " MB DNG");
+                quickGate.finalRequested();
+                return;
             }
         }
+        quickGate.finalRequested();
+        Uri lastImageUri = uri;
+        if (lastImageUri == null) {
+            ImageFile lastImage = GalleryFileOperations.fetchLatestImage(getApplication().getContentResolver());
+            if (lastImage != null) {
+                lastImageUri = lastImage.getFileUri();
+            }
+        }
+        if (lastImageUri != null) {
+            Glide.with(getApplication())
+                    .asBitmap()
+                    .load(lastImageUri)
+                    .override(200)
+                    .into(new CustomTarget<Bitmap>() {
+                        @Override
+                        public void onResourceReady(@NonNull Bitmap resource, @Nullable Transition<? super Bitmap> transition) {
+                            cameraFragmentModel.setBitmap(resource);
+                        }
+
+                        @Override
+                        public void onLoadCleared(@Nullable Drawable placeholder) {
+
+                        }
+                    });
+        }
+    }
+
+    /**
+     * Clears the gallery-button thumbnail so no pre-lock photo is visible while
+     * the device is locked. The next {@link #updateGalleryThumb} call repopulates it
+     * (history query after unlock, or explicit session-capture Uri while locked).
+     */
+    public void clearGalleryThumb() {
+        cameraFragmentModel.setBitmap(null);
+    }
+
+    public void setScreenAspectRatio(float aspectRatio){
+        cameraFragmentModel.setScreenAspectRatio(aspectRatio);
+    }
+
+    public void setZoomRatio(float zoomRatio) {
+        cameraFragmentModel.setZoomRatio(zoomRatio);
+    }
+
+    public void setZoomOffNative(boolean offNative) {
+        cameraFragmentModel.setZoomOffNative(offNative);
+    }
+
+    public float getZoomRatio() {
+        return cameraFragmentModel.getZoomRatio();
     }
 
     public boolean isSettingsBarVisible() {
@@ -117,8 +132,6 @@ public class CameraFragmentViewModel extends AndroidViewModel {
 
     @Override
     protected void onCleared() {
-        thumbnailThread.quitSafely();
-        thumbnailThread = null;
         super.onCleared();
     }
 }

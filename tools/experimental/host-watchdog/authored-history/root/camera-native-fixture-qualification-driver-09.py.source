@@ -1,0 +1,59 @@
+import hashlib
+import os
+from pathlib import Path
+import stat
+import sys
+import types
+
+BASE = Path(__file__).resolve().parent
+SOURCE08 = BASE / "camera-native-fixture-qualification-driver-08.py"
+SOURCE08_SHA = "ca45197027332e94036fd9567ec4da47648311b6185aa113d9bb7d6e33f6febb"
+
+
+def require(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def frozen_source():
+    fd = os.open(SOURCE08, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == 1000
+                and before.st_nlink == 1 and before.st_size == 3673, "FROZEN_DRIVER_POLICY")
+        raw = bytearray()
+        while len(raw) < before.st_size:
+            part = os.read(fd, before.st_size - len(raw))
+            require(bool(part), "SHORT_READ")
+            raw.extend(part)
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        require(not os.read(fd, 1), "EXTRA_BYTES")
+        require(key(before) == key(os.fstat(fd)) == key(SOURCE08.lstat()), "CHANGED")
+        require(hashlib.sha256(raw).hexdigest() == SOURCE08_SHA, "FROZEN_DRIVER_HASH")
+        return bytes(raw)
+    finally:
+        os.close(fd)
+
+
+def load_driver():
+    raw = frozen_source()
+    for old, new in (
+            (b'"camera-native-window-08"', b'"camera-native-window-09"'),
+            (b'"qualification-plan-08.json"', b'"qualification-plan-09.json"')):
+        require(raw.count(old) == 1, "EXACT_DRIVER_TRANSFORM")
+        raw = raw.replace(old, new)
+    module = types.ModuleType("qualification_driver08_frozen")
+    module.__file__ = str(SOURCE08)
+    exec(compile(raw, str(SOURCE08), "exec"), module.__dict__)
+    return module.load_driver()
+
+
+def run(actor, stage, plan_digest, grant_digest):
+    require(actor in ("parent", "lead") and stage in ("before", "after"), "EXACT_ACTOR_STAGE")
+    load_driver().run(actor, stage, plan_digest, grant_digest)
+
+
+if __name__ == "__main__":
+    require(len(sys.argv) == 5, "EXACT_ARGUMENTS")
+    run(*sys.argv[1:])

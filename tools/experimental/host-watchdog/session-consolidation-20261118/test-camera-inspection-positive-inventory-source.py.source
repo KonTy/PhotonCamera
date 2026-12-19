@@ -1,0 +1,14 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source = (OUT / "test-camera-inspection-positive-helper-source.py").read_bytes()
+assert hashlib.sha256(source).hexdigest() == "c185d55b41c27c17d5eb5bff0c4c0c157b117480a1e0348ec9288e395e3ceaad"
+tree = ast.parse(source)
+for node in ast.walk(tree):
+    if isinstance(node, ast.Constant) and node.value == "prepare-camera-inspection-helper.py":
+        node.value = "prepare-camera-inspection-inventory.py"
+exec(compile(tree, "<actual-isolated-inspection261-checker-and-verifier-source-cases>", "exec"),
+     {"__file__": str(pathlib.Path(__file__)), "__name__": "__source_only_261_positive_cases__"})

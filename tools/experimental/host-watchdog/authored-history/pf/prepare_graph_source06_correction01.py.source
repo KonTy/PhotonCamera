@@ -1,0 +1,48 @@
+"""Preserve SOURCE06 and all direct pins before a private two-defect SOURCE correction."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OLD = F / "producer-fulljar-graph-acquisition-source06"
+OUT = F / "producer-fulljar-graph-acquisition-source06-correction01"
+raw = (OLD / "source-route-preparation06.json").read_bytes()
+assert hashlib.sha256(raw).hexdigest() == "0fe2386fbe9321eac63df358a97c27d33cfcf4d88c8adeac948c7e4b7198ae02"
+packet = json.loads(raw)
+pres = json.loads((OLD / "preservation.json").read_text())
+helper_row = next(row for row in pres["records"] if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(helper_row["archive"]["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == helper_row["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), str(Path(helper_row["archive"]["path"])), "exec"), globals())
+expected = {row["path"]: row for row in packet["stable_direct_pins"]}
+assert len(expected) == 115
+for path in (OLD / "source-route-preparation06.json", OLD / "final-readback06.json",
+             F / "readback_graph_acquisition_source06.py", Path(__file__).resolve()):
+    expected[str(path)] = read(path)[1]
+assert expected[str(OLD / "final-readback06.json")]["sha256"] == "d881babedab8b641bbd33b1bb1d13bdffb69b88765a67048124a9fc2ec289bc8"
+OUT.mkdir(mode=0o700)
+archives = OUT / "preimages"
+archives.mkdir(mode=0o700)
+records = []
+for index, (path, original) in enumerate(sorted(expected.items())):
+    raw, pin = read(Path(path))
+    assert pin == original
+    archive = archives / f"{index:03d}-{Path(path).name}.retained"
+    publish(archive, raw)
+    records.append({**pin, "archive": read(archive)[1]})
+for row in records:
+    assert read(Path(row["path"]))[1] == expected[row["path"]]
+publish(OUT / "preservation.json", (json.dumps({
+    "state": "SOURCE06_FROZEN_PREIMAGES_BEFORE_PRIVATE_ROOT_OWNER_AND_TEST_CLASSIFICATION_CORRECTION",
+    "predecessor": expected[str(OLD / "source-route-preparation06.json")],
+    "original_direct_pins": 115, "records": records,
+    "current_canonical_changes": 0, "runtime_authority": False,
+}, indent=2) + "\n").encode())
+for name in ("discovery.init.gradle", "graph_metadata_validator.py", "test_graph_metadata_source.py"):
+    publish(OUT / name, read(OLD / name)[0], 0o644)
+print(json.dumps({"preservation": read(OUT / "preservation.json")[1], "records": len(records)}))

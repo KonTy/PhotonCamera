@@ -1,0 +1,84 @@
+"""Separate SOURCE successor: seal full coupling with genuine stale-history rejection, never invent lineage."""
+import ast
+import hashlib
+import json
+from pathlib import Path
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-current-discovery-source08"
+failure = json.loads((OUT / "sealer01-rejection.json").read_text())
+original_pin = next(row for row in failure["records"] if row["path"].endswith("/seal_fulljar_current_discovery_source08.py"))
+original = Path(original_pin["archive"]["path"]).read_bytes()
+assert hashlib.sha256(original).hexdigest() == original_pin["sha256"]
+assert Path(original_pin["path"]).read_bytes() == original
+source = original.decode()
+
+
+def replace_once(old, new):
+    global source
+    assert source.count(old) == 1, "SOURCE_SUCCESSOR_EXACT_DELTA_NOT_FOUND"
+    source = source.replace(old, new, 1)
+
+
+replace_once('read(OUT / "source-tests-attempt02.json")', 'read(OUT / "source-tests-attempt03.json")')
+replace_once('status["tests"] == 28', 'status["tests"] == 29')
+replace_once('(OUT / "historical-preimages").mkdir(mode=0o700)',
+             '(OUT / "historical-preimages").mkdir(mode=0o700, exist_ok=True)')
+replace_once(
+    '    assert pin["sha256"] == sha, "HISTORICAL_ANTECEDENT_CHANGED_REQUIRES_EXACT_RETAINED_SOURCE:" + name\n'
+    '    archive = OUT / "historical-preimages" / f"{index:03d}-{path.name}.retained"\n'
+    '    publish(archive, raw)\n'
+    '    historical.append({**pin, "archive": read(archive)[1]})',
+    '    matched = pin["sha256"] == sha\n'
+    '    archive = OUT / "historical-preimages" / f"{index:03d}-{path.name}.retained"\n'
+    '    if archive.exists():\n'
+    '        assert read(archive)[0] == raw\n'
+    '    else:\n'
+    '        publish(archive, raw)\n'
+    '    historical.append({**pin, "archive": read(archive)[1], "expected_historical_sha256": sha,\n'
+    '                       "matches_expected_original": matched,\n'
+    '                       "disposition": "EXACT_HISTORICAL_SOURCE_BYTES" if matched else\n'
+    '                       "CURRENT_BYTES_NOT_ORIGINAL_HISTORICAL_PIN_OR_AUTHORITY"})')
+replace_once(
+    'predecessor["pins"].update({row["archive"]["path"]: row["archive"]["sha256"] for row in historical})',
+    'predecessor["pins"].update({row["archive"]["path"]: row["archive"]["sha256"] for row in historical\n'
+    '                            if row["matches_expected_original"]})\n'
+    'predecessor["historical_antecedents_complete"] = all(row["matches_expected_original"] for row in historical)\n'
+    'predecessor["missing_exact_historical_source"] = [\n'
+    '    {"path": row["path"], "expected_sha256": row["expected_historical_sha256"],\n'
+    '     "current_source": {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}}\n'
+    '    for row in historical if not row["matches_expected_original"]]\n'
+    'assert predecessor["historical_antecedents_complete"] is False\n'
+    'predecessor["state"] = "HOLD_MISSING_EXACT_HISTORICAL_SOURCE_NO_CLOCK_GRAPH_OR_RUNTIME_AUTHORITY"')
+replace_once(
+    '    "SOURCE_tests": {"reviewed11": 11, "new_current17": 17, "total": 28,\n'
+    '                     "result": "PASS0_FAILURE_ERROR_SKIP", "attempt01_count_assertion_failure": "PRESERVED"},',
+    '    "historical_provenance_complete": False,\n'
+    '    "missing_exact_historical_source": predecessor["missing_exact_historical_source"],\n'
+    '    "historical_rejection_gate": "Even adopted location refuses before clock/kernel/action; no old hash rewritten or original reconstructed.",\n'
+    '    "SOURCE_tests": {"reviewed11": 11, "new_current18": 18, "total": 29,\n'
+    '                     "result": "PASS0_FAILURE_ERROR_SKIP", "attempt01_count_assertion_failure": "PRESERVED"},')
+replace_once(
+    '    OUT / "source-tests-attempt02.log", OUT / "source-tests-attempt02.json", OUT / "D07-to-current-source08.patch",',
+    '    OUT / "source-tests-attempt02.log", OUT / "source-tests-attempt02.json",\n'
+    '    OUT / "source-tests-attempt03.log", OUT / "source-tests-attempt03.json",\n'
+    '    OUT / "sealer01-rejection.json", OUT / "D07-to-current-source08.patch",\n'
+    '    F / "seal_fulljar_current_discovery_source08.py", F / "preserve_source08_failed_sealer01.py",')
+replace_once(
+    'for value in (pres, supplement, prior, {"records": historical}):',
+    'direct += [read(Path(row["archive"]["path"]))[1] for row in\n'
+    '           json.loads(read(OUT / "sealer01-rejection.json")[0])["records"]]\n'
+    'for value in (pres, supplement, prior, {"records": historical}):')
+replace_once(
+    '    "state": "PRIVATE_FULLY_COUPLED_MAINTAINED_CURRENT_D07_SOURCE08_REQUIRES_FRESH_C_REVIEW",',
+    '    "state": "PRIVATE_FULLY_COUPLED_CURRENT_D07_SOURCE08_REJECTING_MISSING_HISTORICAL_PROVENANCE",\n'
+    '    "historical_antecedents_complete": False,\n'
+    '    "missing_exact_historical_source": predecessor["missing_exact_historical_source"],\n'
+    '    "sealer01_rejection": read(OUT / "sealer01-rejection.json")[1],\n'
+    '    "old_B8_f73f_control": "NOT_LOCATED; naming acceptance is not original bytes; no reconstruction or substitution.",')
+replace_once('Final28 PASS.', 'Final29 PASS; explicit canonical-location stale-history pre-clock rejection added.')
+replace_once(
+    '    "state": "SOURCE08_EXACT_FSYNC_READBACK_NOT_ADOPTION",',
+    '    "state": "SOURCE08_REJECTING_PROVENANCE_EXACT_FSYNC_READBACK_NOT_ADOPTION",')
+ast.parse(source)
+exec(compile(source, str(Path(__file__).resolve()) + ":verified-preservation-first-SOURCE-successor", "exec"), globals())

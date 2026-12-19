@@ -1,0 +1,39 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-bridge-6"
+NEW = F / "cooperative-retirement-bridge-7"
+TESTS = F / "cooperative-retirement-host-tests-02"
+NEXT = F / "cooperative-retirement-host-tests-03"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+assert sha(OLD / "control.json") == "bfe391f235fcf4fa5e894752231e45978d686ee5c6464681f8b1a5d70c7943d4"
+assert sha(TESTS / "control.json") == "e4c0c3edd7a85a0d2a17a45f4e392dfbc4618808d3776474d6501c355dc14480"
+assert not NEW.exists() and not NEXT.exists()
+for root in (OLD, TESTS):
+    for name, value in json.loads((root / "control.json").read_text())["pins"].items():
+        assert sha(root / name) == value, name
+for src, dst, manifest in (
+    (OLD / "source", NEW / "source", OLD / "source-manifest.json"),
+    (TESTS / "test-src", NEXT / "test-src", TESTS / "test-sources.json"),
+):
+    for name, value in json.loads(manifest.read_text())["files"].items():
+        assert sha(src / name) == value, name
+        target = dst / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src / name, target)
+        assert sha(target) == value
+with (NEW / "predecessor.json").open("x") as stream:
+    json.dump({
+        "source6": sha(OLD / "control.json"),
+        "tests02": sha(TESTS / "control.json"),
+        "host02": sha(F / "cooperative-retirement-host-control-02/host-control.json"),
+        "authority": "SOURCE_ONLY_ImageSaver_primary_preservation_no_JVM_or_setup",
+        "shared06": "UNCHANGED_CONFIRMED_PUBLIC_SDK36_COMPILE_BLOCKERS",
+    }, stream, indent=2)
+    stream.write("\n")

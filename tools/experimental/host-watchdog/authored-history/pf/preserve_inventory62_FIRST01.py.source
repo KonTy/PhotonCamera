@@ -1,0 +1,77 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+R = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/"
+H = F + "inert-private29-inventory62-FIRST01/"
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert 0 <= before.st_size <= 16777216
+        data = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            data += block
+            assert len(data) <= 16777216
+        assert len(data) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "FDpath9": key(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+        for name in ("Root_FD9", "FDpath9"):
+            if name in expected:
+                assert pin["FDpath9"] == expected[name], path
+    return data, pin
+
+
+def emit(path, data):
+    raw = data if type(data) is bytes else (json.dumps(data, indent=2, allow_nan=False) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = os.write(fd, raw[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+raw, issuer = read(R + "cooperative-actual14-private29-JSON-declaration-inventory-scope62.json", {
+    "sha256": "3002cec46ebfa7edf276deaa98620fc383f976d166d7dcc97f64189f612cafbf",
+    "bytes": 116489, "mode": "0400"})
+scope = json.loads(raw)
+assert len(scope["FIRST_metadata_reads"]) == 8 and len(scope["selected_private_payload_pairs"]) == 29
+records = [(raw, issuer)] + [read(pin["path"], pin) for pin in scope["FIRST_metadata_reads"]]
+os.mkdir(H, 0o700)
+pairs = []
+for index, (raw, pin) in enumerate(records):
+    archive = emit(H + "%02d.retained" % index, raw)
+    assert read(pin["path"], pin)[0] == read(archive["path"], archive)[0]
+    pairs.append({"original": pin, "archive": archive})
+os.chmod(__file__, 0o400)
+receipt = emit(H + "FIRST62.json", {
+    "state": "EXACT8_METADATA_PLUS_SCOPE_ISSUER_NINE_PAIRS_PRESERVED_BEFORE_PAYLOAD_PARSE",
+    "pairs": pairs, "operator": read(__file__)[1], "payload_JSON_parsing": 0,
+    "scope62_readback": "EXCLUDED_NOT_READ", "original_or_contained_reference_reads": 0,
+    "actual_after": None, "Sourcecopy": "HELD"})
+print(json.dumps(receipt))

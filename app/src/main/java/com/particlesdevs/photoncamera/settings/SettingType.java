@@ -9,5 +9,7 @@ public enum SettingType {
     GRID,
     EIS,
     RAW,
-    BATTERY_SAVER
+    BATTERY_SAVER,
+    BRACKETING,
+    AE_METERING_STD,
 }

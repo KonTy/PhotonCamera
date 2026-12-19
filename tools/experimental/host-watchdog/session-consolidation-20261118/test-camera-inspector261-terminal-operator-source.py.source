@@ -1,0 +1,385 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+import types
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source_path = OUT / "run-camera-inspector261-terminal-operator.py"
+source = ast.parse(source_path.read_bytes())
+module = {"__file__": str(source_path), "__name__": "__terminal_operator_definitions_only__"}
+exec(compile(ast.Module(body=source.body[:-1], type_ignores=[]), "<terminal-operator-source-only>", "exec"), module)
+tree, expected_cgroup = module["build_terminal_operator_tree"]()
+compile(tree, "<complete-terminal-operator-not-invoked>", "exec")
+adapter = {"__file__": str(module["ADAPTER"]), "__name__": "__historical_adapter_definitions_only__"}
+adapter_tree = ast.parse(module["ADAPTER"].read_bytes())
+exec(compile(ast.Module(body=adapter_tree.body[:-1], type_ignores=[]),
+             "<pinned-historical-cgroup-adapter-only>", "exec"), adapter)
+baseline = adapter["build_operator_tree"]()
+normalized = copy.deepcopy(tree)
+normalized.body = [node for node in normalized.body
+                   if not (isinstance(node, ast.FunctionDef) and node.name == "prepare")]
+for index, node in enumerate(normalized.body):
+    if isinstance(node, ast.FunctionDef) and node.name == "reviewed_prepare":
+        node.name = "prepare"
+    elif isinstance(node, ast.FunctionDef) and node.name == "execute":
+        normalized.body[index] = copy.deepcopy(next(
+            item for item in baseline.body if isinstance(item, ast.FunctionDef) and item.name == "execute"))
+assert ast.dump(normalized) == ast.dump(baseline)
+namespace = dict(module, expected_cgroup=expected_cgroup)
+exec(compile(ast.Module(body=tree.body[:-1], type_ignores=[]),
+             "<complete-terminal-operator-definitions-only>", "exec"), namespace)
+artifact, argv, prepared_ready, retained_reader = namespace["prepare"]()
+assert not set(prepared_ready) & {"post", "anchor", "deadline"}
+assert retained_reader.__defaults__ == (None,)
+owner_path = OUT / "run-camera-inspection-complete.py"
+owner_namespace = {"__file__": str(owner_path), "__name__": "__owner-builder-only__"}
+owner_source = ast.parse(owner_path.read_bytes())
+exec(compile(ast.Module(body=owner_source.body[:-1], type_ignores=[]),
+             "<actual-maintained-owner-builder-only>", "exec"), owner_namespace)
+owner_tree = owner_namespace["build_owner_tree"]()
+common_names = {
+    "common_checks", "check_owned_reader", "check_owned_processes", "check_exact_cgroup",
+    "validate_driver_evidence", "validate_evidence", "driver_evidence_names", "expected_evidence",
+}
+common_nodes = [node for node in owner_tree.body if isinstance(node, ast.FunctionDef) and node.name in common_names]
+assert {node.name for node in common_nodes} == common_names
+label, stem, unit = "camera-inspector261", "apv-helper-compile-81", "photon-apv-compile-ca36eff3-81.service"
+results = [{"case": "whole-resolved-operator-parity-outside-declared-prepare-and-execute-replacements", "passed": True}]
+
+
+def exercise(case):
+    files, saved, calls, output = {}, {}, [], []
+    now = [105.0]
+    original = 100.0
+    clock = types.SimpleNamespace(monotonic=lambda: now[0])
+
+    def put(name, value):
+        files["/synthetic/" + name] = json.dumps(value, sort_keys=True).encode()
+
+    def get_bytes(name):
+        return files["/synthetic/" + name]
+
+    put(label + "-original-anchor.json", {
+        "originalWindowStartMonotonic": original, "fullDriverAndExistingStrictCliReadyBeforeAnchor": True,
+        "artifactSha256": namespace["ARTIFACT_SHA"], "completeOuterDriverSha256": artifact["completeOuterDriverSha256"],
+        "entrypointSha256": artifact["entrypointSha256"],
+    })
+    normal_argv = list(argv)
+    inner = {"pid": 30001, "reaped": True, "pipesClosed": True, "acquiredBytes": 2, "retainedBytes": 2}
+    owner = {
+        "originalWindowStartMonotonic": original, "artifactSha256": namespace["ARTIFACT_SHA"],
+        "ownerProgramSha256": namespace["OWNER_SHA"], "actualOwnerArgv": normal_argv[2:],
+        "ownerPid": 20001, "candidateCompleteInspectionQualified": case != "failed-original",
+        "actualDriverExit": 1 if case == "failed-original" else 0, "driverObservations": [inner],
+    }
+    put(label + "-owner-handback.json", owner)
+    put(label + "-post-return.json", {
+        "originalWindowStartMonotonic": original, "candidateCompleteInspectionQualified": case != "failed-original",
+        "postReturnPreservationAuditQualified": True,
+    })
+    put(stem + ".json", {"observedPids": ["40001"], "qualified": False, "status": "PENDING_FINALIZATION"})
+    put(stem + ".completion.json", {"synthetic": True})
+    put(stem + "-handback.json", {"qualified": case != "failed-original"})
+    put(stem + ".actual.stdout", {"synthetic": True})
+    put(stem + ".actual.stderr", {"synthetic": True})
+    for name in ("apv-helper-controller-261.json", "camera-inspector261-source-proof.json",
+                 owner_path.name, label + "-full-driver.stdout", label + "-full-driver.stderr"):
+        files["/synthetic/" + name] = b"{}" if name.endswith(".stdout") else b""
+    put(artifact["frozenInputs"]["plan"]["completeInspection"]["output"], {"syntheticInspection": True})
+    put(label + "-independent-handback.json", {
+        "actualCallerExitCode": 1 if case == "failed-original" else 0, "ordinaryVerifierExit": 0,
+        "exactCgroup": "/sys/fs/cgroup/app.slice/" + unit,
+        "evidenceSha256": {stem + suffix: "a" * 64 for suffix in (
+            ".json", ".completion.json", "-handback.json", ".actual.stdout", ".actual.stderr")},
+    })
+    if case == "empty-owner":
+        put(label + "-owner-handback.json", {})
+    elif case == "missing-owner":
+        del files["/synthetic/" + label + "-owner-handback.json"]
+    elif case == "missing-anchor":
+        del files["/synthetic/" + label + "-original-anchor.json"]
+    elif case == "bad-anchor-binding":
+        value = json.loads(get_bytes(label + "-original-anchor.json"))
+        value["artifactSha256"] = "changed"
+        put(label + "-original-anchor.json", value)
+    elif case == "anchor-boolean-type-drift":
+        value = json.loads(get_bytes(label + "-original-anchor.json"))
+        value["fullDriverAndExistingStrictCliReadyBeforeAnchor"] = 1
+        put(label + "-original-anchor.json", value)
+    elif case == "owner-other-original":
+        owner["originalWindowStartMonotonic"] = 99
+        put(label + "-owner-handback.json", owner)
+    elif case == "owner-malformed-clock":
+        owner["originalWindowStartMonotonic"] = None
+        put(label + "-owner-handback.json", owner)
+    elif case == "owner-pid-mismatch":
+        owner["ownerPid"] = 20009
+        put(label + "-owner-handback.json", owner)
+    elif case == "missing-strict":
+        del files["/synthetic/" + stem + "-handback.json"]
+    elif case == "malformed-post":
+        put(label + "-post-return.json", {})
+    elif case == "post-other-original":
+        put(label + "-post-return.json", {
+            "originalWindowStartMonotonic": 99, "candidateCompleteInspectionQualified": True,
+            "postReturnPreservationAuditQualified": True,
+        })
+    elif case == "strict-false":
+        put(stem + "-handback.json", {"qualified": False})
+
+    class FakePath(pathlib.PurePosixPath):
+        def is_symlink(self):
+            return False
+
+        def is_file(self):
+            return str(self) in files
+
+        def read_bytes(self):
+            return files[str(self)]
+
+        def stat(self):
+            if str(self) not in files:
+                raise FileNotFoundError(str(self))
+            return types.SimpleNamespace(st_size=len(files[str(self)]))
+
+        def exists(self):
+            if case == "outer-reader-still-present" and str(self).startswith("/proc/2"):
+                return True
+            return str(self) in files
+
+    def sha(path):
+        if case == "deadline-during-evidence-hash":
+            now[0] = 400
+        if case == "deadline-at-evidence-boundary":
+            now[0] = 340
+        if case == "evidence-changes-after-acquisition" and path.name == stem + "-handback.json":
+            files[str(path)] += b"\n"
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def persist(path, encoded):
+        calls.append("persist:" + path.name)
+        if str(path) in saved:
+            raise FileExistsError(str(path))
+        if case == "stdout-write-failure" and path.name.endswith("normal.stdout"):
+            raise OSError("Synthetic stdout write failure")
+        if case == "terminal-write-failure" and path.name.endswith("operator-candidate.json"):
+            raise OSError("Synthetic terminal write failure")
+        saved[str(path)] = encoded
+        files[str(path)] = encoded
+        if case == "deadline-during-terminal-persistence" and path.name.endswith("operator-candidate.json"):
+            now[0] = 400
+        if case == "deadline-at-terminal-persistence-boundary" and path.name.endswith("operator-candidate.json"):
+            now[0] = 340
+        if case == "deadline-during-normal-stream-persistence" and path.name.endswith("normal.stdout"):
+            now[0] = 400
+        return {"bytes": len(encoded), "sha256": hashlib.sha256(encoded).hexdigest()}
+
+    ready = {
+        "post": False, "pathlib": types.SimpleNamespace(Path=FakePath),
+        "json": json, "re": re, "unit": unit, "stem": stem, "label": label,
+        "args": types.SimpleNamespace(artifact="apv-helper-controller-261.json",
+                                      proof="camera-inspector261-source-proof.json"),
+        "__file__": str(owner_path), "spec": artifact["frozenInputs"]["plan"]["completeInspection"],
+    }
+
+    def checked(name):
+        calls.append("common:" + name)
+        ready["remaining"]()
+        if case == "common-native-failure" and name == "native":
+            raise ValueError("Synthetic native mismatch")
+        return {"synthetic": True}
+
+    def state():
+        checked("state")
+        ready["command"](["synthetic-read-only-unit"])
+        return {"LoadState": "not-found", "ActiveState": "inactive", "MainPID": "0", "ControlGroup": ""}
+
+    ready.update(state=state, check_inputs=lambda: checked("inputs"),
+                 check_inspection_native=lambda: checked("native"),
+                 check_inspection_inputs=lambda: checked("classpath"),
+                 foreign=lambda: checked("foreign"),
+                 check_processes=lambda raw, observed: checked("processes"))
+    exec(compile(ast.Module(body=copy.deepcopy(common_nodes), type_ignores=[]),
+                 "<actual-maintained-common-and-evidence-functions-fake-dependencies>", "exec"), ready)
+
+    def reader(arguments, timeout, cap, observations, retained):
+        role = "normal" if arguments == normal_argv else "post" if "--post-owner-exit" in arguments else "audit"
+        calls.append("reader:" + role)
+        actual_exit = 1 if case in ("failed-original", "empty-owner") and role == "normal" else 0
+        if case == "unsupported-normal-exit" and role == "normal":
+            actual_exit = -9
+        retained.update(stdout=b"synthetic stdout\n", stderr=b"")
+        if case == "timeout-partial-streams" and role == "normal":
+            retained["stderr"] = b"synthetic stderr\n"
+            actual_exit = -15
+        observations.append({
+            "pid": 20001 if role == "normal" else 20002 if role == "post" else 50001 + len(calls),
+            "returncode": actual_exit, "reaped": True, "pipesClosed": True,
+            "terminateSent": case == "timeout-partial-streams" and role == "normal", "killSent": False,
+            "acquiredBytes": sum(map(len, retained.values())), "retainedBytes": sum(map(len, retained.values())),
+        })
+        if case == "extra-normal-reader" and role == "normal":
+            observations.append(dict(observations[0], pid=60001))
+        if case == "reader-close-failure" and role == "normal":
+            observations[0]["pipesClosed"] = False
+            raise OSError("Synthetic pipe close failure after stream capture")
+        if role == "normal" and case in ("failed-original", "empty-owner"):
+            raise subprocess.CalledProcessError(actual_exit, arguments, retained["stdout"], retained["stderr"])
+        if case == "timeout-partial-streams" and role == "normal":
+            raise subprocess.TimeoutExpired(arguments, timeout)
+        if case == "unsupported-normal-exit" and role == "normal":
+            raise subprocess.CalledProcessError(actual_exit, arguments, retained["stdout"], retained["stderr"])
+        return retained["stdout"], retained["stderr"]
+
+    execute_namespace = dict(namespace)
+    execute_namespace.update(OUT=FakePath("/synthetic"), pathlib=types.SimpleNamespace(Path=FakePath),
+                             time=clock, sha=sha, durable_operator_bytes=persist,
+                             print=lambda text, **kwargs: output.append(json.loads(text)))
+    execute_node, = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "execute"]
+    exec(compile(ast.Module(body=[execute_node], type_ignores=[]),
+                 "<actual-terminal-execute-fake-only-dependencies>", "exec"), execute_namespace)
+    actual_exit = execute_namespace["execute"]((artifact, normal_argv, ready, reader), {"synthetic": True})
+    final = output[-1]
+    positive = case == "success"
+    assert actual_exit == (0 if positive else 1), (case, output)
+    assert final["actualCompleteInspection261OperatorResult"] is positive, (case, output)
+    if not positive:
+        assert final["failures"], case
+    assert "common:inputs" in calls and "common:native" in calls and "common:classpath" in calls
+    assert "common:foreign" in calls
+    if case != "terminal-write-failure":
+        terminal = json.loads(saved["/synthetic/" + label + "-operator-candidate.json"])
+        assert terminal["actualCompleteInspection261OperatorResult"] is False
+        assert terminal["pendingActualOperatorExitAndFinalDeadlineAndIndependentDisposition"] is True
+    if case in ("empty-owner", "missing-owner", "missing-anchor", "bad-anchor-binding",
+                "owner-other-original", "owner-malformed-clock", "timeout-partial-streams",
+                "anchor-boolean-type-drift", "unsupported-normal-exit", "extra-normal-reader",
+                "deadline-during-normal-stream-persistence", "owner-pid-mismatch", "outer-reader-still-present"):
+        assert "reader:post" not in calls
+    if case == "failed-original":
+        assert "reader:post" in calls and final["actualCompleteInspection261OperatorResult"] is False
+    if case.startswith("deadline-"):
+        assert final["operatorCompletedElapsedSeconds"] >= 240
+    if case == "timeout-partial-streams":
+        assert saved["/synthetic/" + label + "-operator-normal.stdout"] == b"synthetic stdout\n"
+        assert saved["/synthetic/" + label + "-operator-normal.stderr"] == b"synthetic stderr\n"
+    if case == "stdout-write-failure":
+        assert "/synthetic/" + label + "-operator-normal.stderr" in saved
+    results.append({"case": case, "passed": True, "actualSyntheticExit": actual_exit})
+
+
+for case in (
+    "success", "empty-owner", "missing-owner", "missing-anchor", "bad-anchor-binding",
+    "owner-other-original", "owner-malformed-clock", "failed-original", "missing-strict",
+    "malformed-post", "common-native-failure", "timeout-partial-streams", "stdout-write-failure",
+    "terminal-write-failure", "deadline-during-evidence-hash", "deadline-at-evidence-boundary",
+    "deadline-during-terminal-persistence", "deadline-at-terminal-persistence-boundary",
+    "deadline-during-normal-stream-persistence", "anchor-boolean-type-drift",
+    "unsupported-normal-exit", "extra-normal-reader", "reader-close-failure",
+    "outer-reader-still-present", "post-other-original", "strict-false", "evidence-changes-after-acquisition",
+    "owner-pid-mismatch",
+):
+    exercise(case)
+
+counterexample = OUT / "test-camera-inspector261-external-failure-streams-source.py"
+old = ast.parse(counterexample.read_bytes())
+stop, = [index for index, node in enumerate(old.body) if isinstance(node, ast.Assign)
+          and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "prints"]
+fake = {"__file__": str(counterexample), "__name__": "__reader-fake-IO-definitions-only__"}
+exec(compile(ast.Module(body=old.body[:stop], type_ignores=[]), "<existing-reader-fake-dependencies-only>", "exec"), fake)
+new_reader = module["build_retained_reader"](fake["reader_namespace"])
+retained, observed = {}, []
+try:
+    new_reader(["synthetic-reviewed-normal-owner"], 230, 8 * 1024**2, observed, retained)
+except subprocess.TimeoutExpired:
+    pass
+else:
+    raise AssertionError("Synthetic timeout was not propagated")
+assert sum(map(len, retained.values())) == 50 == observed[0]["retainedBytes"]
+assert observed[0]["reaped"] and observed[0]["pipesClosed"]
+results.append({"case": "actual-maintained-reader-retains-both-streams-before-timeout-retirement", "passed": True})
+fake = {"__file__": str(counterexample), "__name__": "__reader-four-argument-fake-IO-only__"}
+exec(compile(ast.Module(body=old.body[:stop], type_ignores=[]),
+             "<fresh-existing-reader-fake-dependencies-only>", "exec"), fake)
+compatible_reader = module["build_retained_reader"](fake["reader_namespace"])
+observed = []
+try:
+    compatible_reader(["synthetic-reviewed-normal-owner"], 230, 8 * 1024**2, observed)
+except subprocess.TimeoutExpired:
+    pass
+else:
+    raise AssertionError("Synthetic compatibility timeout not propagated")
+assert observed[0]["reaped"] and observed[0]["pipesClosed"] and observed[0]["retainedBytes"] == 50
+results.append({"case": "actual-prepared-reader-preserves-four-argument-external-admit-contract", "passed": True})
+
+for case in ("success", "short-write", "readback-drift", "file-fsync-failure", "directory-fsync-failure", "over-cap"):
+    events, stored = [], []
+    encoded = b"x" * (8 * 1024**2 + 1) if case == "over-cap" else b"synthetic terminal bytes\n"
+
+    class WriteStream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *unused):
+            events.append("stream-close")
+
+        def write(self, data):
+            stored.append(data)
+            return len(data) - 1 if case == "short-write" else len(data)
+
+        def flush(self):
+            events.append("flush")
+
+        def fileno(self):
+            return 7
+
+    class WritePath:
+        parent = "/synthetic"
+
+        def open(self, mode):
+            assert mode == "xb"
+            events.append("exclusive-open")
+            return WriteStream()
+
+        def read_bytes(self):
+            return stored[0] + (b"changed" if case == "readback-drift" else b"")
+
+    def fsync(fd):
+        events.append(("fsync", fd))
+        if (case == "file-fsync-failure" and fd == 7) or (case == "directory-fsync-failure" and fd == 8):
+            raise OSError("Synthetic fsync failure")
+
+    writer_namespace = {
+        "hashlib": hashlib,
+        "os": types.SimpleNamespace(O_RDONLY=0, O_DIRECTORY=1,
+                                    open=lambda path, flags: 8, close=lambda fd: events.append(("close", fd)),
+                                    fsync=fsync),
+    }
+    node, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "durable_operator_bytes"]
+    exec(compile(ast.Module(body=[node], type_ignores=[]),
+                 "<actual-durable-operator-writer-fake-filesystem-only>", "exec"), writer_namespace)
+    try:
+        value = writer_namespace["durable_operator_bytes"](WritePath(), encoded)
+    except (OSError, ValueError):
+        assert case != "success"
+    else:
+        assert case == "success"
+        assert value == {"bytes": len(encoded), "sha256": hashlib.sha256(encoded).hexdigest()}
+        assert ("fsync", 7) in events and ("fsync", 8) in events and ("close", 8) in events
+    if case == "directory-fsync-failure":
+        assert ("close", 8) in events
+    if case == "over-cap":
+        assert events == []
+    results.append({"case": "actual-durable-writer-" + case, "passed": True})
+print(json.dumps({
+    "scope": "SOURCE ONLY; actual execute, actual maintained common/evidence functions and actual retained reader; "
+             "all process/filesystem/clock/persistence/resource dependencies synthetic; no admission or workload",
+    "cases": results, "passed": len(results), "failed": 0,
+    "sourceSha256": hashlib.sha256(source_path.read_bytes()).hexdigest(),
+    "sourceOnlyReadinessBeforeModeAnchor": True,
+}, sort_keys=True))

@@ -1,0 +1,492 @@
+{
+  "scope": "SELECTED_MAINTAINED_SOURCE_AND_BOUNDED_INERT_DEPENDENCY_CLOSURE",
+  "notAnExecutionGrant": true,
+  "maintained": [
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/run-camera-basics-sdr-matrix.py",
+      "originalSha256": "7014e2c77cea76b41ef01b7b4f72a0d32afc3a8a6540b57c0f7c40ceef3facfa",
+      "canonical": "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+      "canonicalSha256": "147692035c4beefa528b01f18ded6f78b2a55affcb46bf5088fd3dda69f3badc",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/run-camera-color-bitrate-boundaries.py",
+      "originalSha256": "d1f4872c1ff420837883f1c61ed35c40c622c9ddeb7db2184a9cd4bb8bf41cb6",
+      "canonical": "tools/video-lab/operators/run-camera-color-bitrate-boundaries.py",
+      "canonicalSha256": "6ca36fe58b7925afc90d52d5a9c28c41fdd0ded0997531aae6dc0d7ee6792cf5",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-ui.py",
+      "originalSha256": "54ff6bc1666914bcf220949d9be7e9679b641f12848db907b373ddc166b390cf",
+      "canonical": "tools/video-lab/operators/camera-ui.py",
+      "canonicalSha256": "54ff6bc1666914bcf220949d9be7e9679b641f12848db907b373ddc166b390cf",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/reconcile-camera-sdr462.py",
+      "originalSha256": "b035d36ea237dcd9f48ec66787ce1a4e53dcd4214de8b1c7052515a3e1ce4045",
+      "canonical": "tools/video-lab/operators/reconcile-camera-sdr462.py",
+      "canonicalSha256": "a2aedb190df9361ee1c560f28af2cf355ef00a41dd8732c00627171ecabccb9d",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/cleanup-phone-test-videos471.py",
+      "originalSha256": "c132fe3a6d772dca8d4086397c81946653cc1bbadb6547b85fc23d30fff620b5",
+      "canonical": "tools/video-lab/operators/cleanup-phone-test-videos471.py",
+      "canonicalSha256": "1d75f67500d2a39a9289bad2bf121dc71c442516f8e54c4395196a8f0937ab46",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/reconcile-phone-cleanup472.py",
+      "originalSha256": "14d48b12889e4bb9d16bf687576736b51e940046f9be0707a31092f19cdc8fc6",
+      "canonical": "tools/video-lab/operators/reconcile-phone-cleanup472.py",
+      "canonicalSha256": "f72eb278ba7c9fdd1d6d65c3ad647ea19a83f3b4ad59ed2a0e49851193986ca8",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/preserve-current-camera-captures.py",
+      "originalSha256": "0b8eb2f88a3a65d7583d545b6b42bf30fbce6e4d1b7fc6e396980257b41037fa",
+      "canonical": "tools/video-lab/operators/preserve-current-camera-captures.py",
+      "canonicalSha256": "59fc80346cf89723e80962c09256b01aa1d3fb8fe211efd97d9f122d88ad660f",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/cleanup-verified-camera-media.py",
+      "originalSha256": "9a0222028c33d12adc4085efd2d61f60cd0348dbb844edd1935ae13e6c427a87",
+      "canonical": "tools/video-lab/operators/cleanup-verified-camera-media.py",
+      "canonicalSha256": "2abbb84bdc38e27527aa8b573cce0f124211ab0972946f6905d15b2878e3cd4a",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/configure-internal-apv.py",
+      "originalSha256": "6ec9a9c9beb13eabd84e0c26a15ff42960c4cb125c76daa4bffb11ccf002acb6",
+      "canonical": "tools/video-lab/operators/configure-internal-apv.py",
+      "canonicalSha256": "6ec9a9c9beb13eabd84e0c26a15ff42960c4cb125c76daa4bffb11ccf002acb6",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/run-internal-apv-control.py",
+      "originalSha256": "3f28dbadb734ef60023c843869c03b8e8fb086c24c126d2e750ea47526985fe2",
+      "canonical": "tools/video-lab/operators/run-internal-apv-control.py",
+      "canonicalSha256": "9a4b842b8227c816ae647c189b81a5a58880339718d9c4905cc89d02ff326561",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/test-cleanup-verified-camera-media.py",
+      "originalSha256": "b769a8df2fac47d73fcc327e2bcd1062e6356b4b0daa4f6eb29e1b6754c1e1b4",
+      "canonical": "tools/video-lab/operators/test-cleanup-verified-camera-media.py",
+      "canonicalSha256": "9c8cff2077e0a1e0ffa88208ba84afda8545c90e5f5afd52b94c1d014dcf663f",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/test-camera-basics-ui-controls.py",
+      "originalSha256": "b3497b6cf76c0d7508217717f04efb1b8e31572c38e6a3e3e504bcdb2874e69b",
+      "canonical": "tools/video-lab/operators/test-camera-basics-ui-controls.py",
+      "canonicalSha256": "cc8ba81b4effe08023384af418d3d6a66bffe863b677f2891344c660652e984d",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/test-camera-endurance546-reconciliation.py",
+      "originalSha256": "f30b87f38d2591db7e58615b314bb974e822de123d0cd49e52ee1108adf7c162",
+      "canonical": "tools/video-lab/operators/test-camera-endurance546-reconciliation.py",
+      "canonicalSha256": "9435fc5b28fdb0dd1738fa04c32e194042cdd151233b9e2c9c709c1af77b55d5",
+      "qualification": "SOURCE_RELOCATION_ONLY_NOT_EXECUTED_OR_REQUALIFIED"
+    },
+    {
+      "original": "/mnt/code/copilot-preserved/PhotonCamera/runtime-followup-20261109/preserve-camera-data.py",
+      "originalSha256": "9508c20b50b028e5f437bedbaa2a95639da56104bbf25ef2f06b2f19a9e47abe",
+      "canonical": "tools/video-lab/operators/preserve-camera-data.py",
+      "canonicalSha256": "9508c20b50b028e5f437bedbaa2a95639da56104bbf25ef2f06b2f19a9e47abe",
+      "qualification": "EXACT_SOURCE_COPY_NOT_EXECUTED"
+    }
+  ],
+  "inertHistorical": [
+    {
+      "originalName": "run-camera-inspection-complete.py",
+      "originalSha256": "acaa49d471f3d1f7c74430834716041e4ed4e49ed543622b5d43316fd9840ae6",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspection-complete.py.source",
+      "canonicalSha256": "acaa49d471f3d1f7c74430834716041e4ed4e49ed543622b5d43316fd9840ae6",
+      "sourceDependencies": [
+        "run-camera-boundary-complete.py"
+      ]
+    },
+    {
+      "originalName": "prepare-camera-inspection-export.py",
+      "originalSha256": "204e68ca5a03b5f762f3b4a277ce09f00c21eaabac1db1cd32001146fddd2e45",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection-export.py.source",
+      "canonicalSha256": "087dbbcd710f98c88588528d27166e0291fcff1552b72b46d20b6649411ad7b6",
+      "sourceDependencies": [
+        "prepare-camera-inspection-export.py",
+        "prepare-camera-inspection-inventory.py",
+        "run-camera-inspector261-terminal-operator.py",
+        "test-camera-inspection-export-source.py",
+        "test-camera-inspection-inventory-source.py",
+        "test-camera-inspection-positive-export-source.py",
+        "test-camera-inspection-positive-inventory-source.py",
+        "test-camera-inspector261-export-environment-source.py"
+      ]
+    },
+    {
+      "originalName": "camera-inspection-core-inventory.py",
+      "originalSha256": "b89dcd02c3f57799b33409072b0232d5e00ebf06aa0afcefe86494a4503e6573",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/camera-inspection-core-inventory.py.source",
+      "canonicalSha256": "b89dcd02c3f57799b33409072b0232d5e00ebf06aa0afcefe86494a4503e6573",
+      "sourceDependencies": [
+        "camera-inspection-core.py"
+      ]
+    },
+    {
+      "originalName": "run-camera-inspector262-terminal-operator.py",
+      "originalSha256": "5283bc5b44a54c808227f1a1a6f87458bb88de1f54cb5a019b0c70ee9741e31c",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspector262-terminal-operator.py.source",
+      "canonicalSha256": "5283bc5b44a54c808227f1a1a6f87458bb88de1f54cb5a019b0c70ee9741e31c",
+      "sourceDependencies": [
+        "run-camera-inspector261-terminal-operator.py"
+      ]
+    },
+    {
+      "originalName": "qualify-camera-inspector262-source.py",
+      "originalSha256": "7a547df62d0bd91380b2706e44e327c77d39bdc630ea58c80692f664ad8ed6f2",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/qualify-camera-inspector262-source.py.source",
+      "canonicalSha256": "836aba07466f157e113a22da931bab9530cfa28a5bf81110daa5e61eb6f7daa5",
+      "sourceDependencies": [
+        "camera-inspection-core-inventory.py",
+        "prepare-camera-inspection-export.py",
+        "qualify-camera-inspector262-source.py",
+        "run-camera-inspection-complete.py",
+        "run-camera-inspector261-terminal-operator.py",
+        "run-camera-inspector262-terminal-operator.py",
+        "test-camera-inspection-export-source.py",
+        "test-camera-inspection-positive-export-source.py",
+        "test-camera-inspector262-terminal-operator-source.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspector262-terminal-operator-source.py",
+      "originalSha256": "3831368ed04878ec4fc78b9b1dbfbb45dccd5b859f6cf9e5735dd69376c83866",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspector262-terminal-operator-source.py.source",
+      "canonicalSha256": "3831368ed04878ec4fc78b9b1dbfbb45dccd5b859f6cf9e5735dd69376c83866",
+      "sourceDependencies": [
+        "run-camera-inspector261-terminal-operator.py",
+        "run-camera-inspector262-terminal-operator.py",
+        "test-camera-inspector261-terminal-operator-source.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspection-export-source.py",
+      "originalSha256": "dd1f84edf6e639880c1b6a2f470de4d5383f87f6f37861355869a6cf232eae7e",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-export-source.py.source",
+      "canonicalSha256": "dd1f84edf6e639880c1b6a2f470de4d5383f87f6f37861355869a6cf232eae7e",
+      "sourceDependencies": [
+        "test-camera-inspection-inventory-source.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspection-positive-export-source.py",
+      "originalSha256": "94ba00fdc52d4ff857a4d8abf5cfaf5e945bcbed4695c29aa155bb5fee4f4bf0",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-export-source.py.source",
+      "canonicalSha256": "94ba00fdc52d4ff857a4d8abf5cfaf5e945bcbed4695c29aa155bb5fee4f4bf0",
+      "sourceDependencies": [
+        "prepare-camera-inspection-export.py",
+        "prepare-camera-inspection-inventory.py",
+        "test-camera-inspection-positive-inventory-source.py"
+      ]
+    },
+    {
+      "originalName": "run-apv-telemetry-qualification.py",
+      "originalSha256": "015dfcf2e3764b2b5daabffe0b18d67e2cbded0322ea1618d5c97e222c267203",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/run-apv-telemetry-qualification.py.source",
+      "canonicalSha256": "269046d37a8a17aae55c081ccc7216acc4c5a1b2319b8abeb7b5a4a97c02a6ff",
+      "sourceDependencies": [
+        "configure-internal-apv.py",
+        "run-camera-basics-sdr-matrix.py",
+        "run-internal-apv-control.py"
+      ]
+    },
+    {
+      "originalName": "inspect-retained-hdr570-controls.py",
+      "originalSha256": "9c9c213a4f728e3549a6d2baa051b3e0c8461172ea190df3df04b1df80ed3c67",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/inspect-retained-hdr570-controls.py.source",
+      "canonicalSha256": "f6c5a28ff026841921c83b9fc5ab970d182e21897b045053bd512ca0b06c326b",
+      "sourceDependencies": []
+    },
+    {
+      "originalName": "reconcile-endurance563-preservation.py",
+      "originalSha256": "b2e52b8117207627866ea55bd7b13571128616fbebfa424132b8a147fb337bc4",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/reconcile-endurance563-preservation.py.source",
+      "canonicalSha256": "3e10ffda692a8e0931a98f3ea98c89f5ea925c9db0e8b4523701a024173fb541",
+      "sourceDependencies": []
+    },
+    {
+      "originalName": "reconcile-endurance552-frame-index.py",
+      "originalSha256": "469b6aa3eefa65d6a2fcc180d6c9ab44aebd1e98cdceb481cb7e85509ee303f6",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/reconcile-endurance552-frame-index.py.source",
+      "canonicalSha256": "469b6aa3eefa65d6a2fcc180d6c9ab44aebd1e98cdceb481cb7e85509ee303f6",
+      "sourceDependencies": []
+    },
+    {
+      "originalName": "test-camera-inspector261-export-environment-source.py",
+      "originalSha256": "e5b6ec1beae5ed50e83298129d303a99ab9ea3a43357fed8663fd79c10c39e4f",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspector261-export-environment-source.py.source",
+      "canonicalSha256": "e5b6ec1beae5ed50e83298129d303a99ab9ea3a43357fed8663fd79c10c39e4f",
+      "sourceDependencies": []
+    },
+    {
+      "originalName": "run-camera-boundary-complete.py",
+      "originalSha256": "7a824ad78d8325ddfa29ce5d82cc06495b8bd2816ab26aed6de9bf1f5ba206a6",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+      "canonicalSha256": "042d7ac8262ffc6674e0ed312d620ccde2a2314c5dc969823011e6ec54e1d569",
+      "sourceDependencies": [
+        "exercise-camera-apv.py",
+        "run-camera-compile-complete.py",
+        "verify-configure-handback.py"
+      ]
+    },
+    {
+      "originalName": "prepare-camera-inspection-inventory.py",
+      "originalSha256": "a11b9530b70f3a2335032d09b6ef46be19dc31b70a67c4465ce463162f2a9cfb",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection-inventory.py.source",
+      "canonicalSha256": "a11b9530b70f3a2335032d09b6ef46be19dc31b70a67c4465ce463162f2a9cfb",
+      "sourceDependencies": [
+        "camera-inspection-core-inventory.py",
+        "camera-inspection-core.py",
+        "prepare-camera-inspection-helper.py",
+        "prepare-camera-inspection-inventory.py",
+        "test-camera-inspection-core-source.py",
+        "test-camera-inspection-inventory-source.py",
+        "test-camera-inspection-positive-helper-source.py",
+        "test-camera-inspection-positive-inventory-source.py"
+      ]
+    },
+    {
+      "originalName": "run-camera-inspector261-terminal-operator.py",
+      "originalSha256": "ebfd11092d0840c4e8af704cccdc2179a1ccbba628394c6845eea25a3369608b",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspector261-terminal-operator.py.source",
+      "canonicalSha256": "ebfd11092d0840c4e8af704cccdc2179a1ccbba628394c6845eea25a3369608b",
+      "sourceDependencies": [
+        "exercise-camera-apv.py",
+        "run-camera-inspector261-bound-cgroup-operator.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspection-inventory-source.py",
+      "originalSha256": "eb34ad40e2775940249528f172bd7e39b0c4f597f542b17ca7aed758cffdaff9",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-inventory-source.py.source",
+      "canonicalSha256": "eb34ad40e2775940249528f172bd7e39b0c4f597f542b17ca7aed758cffdaff9",
+      "sourceDependencies": [
+        "camera-inspection-core-inventory.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspection-positive-inventory-source.py",
+      "originalSha256": "67a1eb8a6cb80fc52008c417471cce313ec9268521964ccd614fff4e22be33f5",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-inventory-source.py.source",
+      "canonicalSha256": "67a1eb8a6cb80fc52008c417471cce313ec9268521964ccd614fff4e22be33f5",
+      "sourceDependencies": [
+        "prepare-camera-inspection-helper.py",
+        "prepare-camera-inspection-inventory.py",
+        "test-camera-inspection-positive-helper-source.py"
+      ]
+    },
+    {
+      "originalName": "camera-inspection-core.py",
+      "originalSha256": "dd631c4af5f909e693b2d1a32f4f1402b395f560ef9a23e96ef3432680b99fc3",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/camera-inspection-core.py.source",
+      "canonicalSha256": "dd631c4af5f909e693b2d1a32f4f1402b395f560ef9a23e96ef3432680b99fc3",
+      "sourceDependencies": []
+    },
+    {
+      "originalName": "test-camera-inspector261-terminal-operator-source.py",
+      "originalSha256": "10b15f3cb095f31d755d6c3c39fde89b6f0f9147660cb63e2f8289fb3e323356",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspector261-terminal-operator-source.py.source",
+      "canonicalSha256": "10b15f3cb095f31d755d6c3c39fde89b6f0f9147660cb63e2f8289fb3e323356",
+      "sourceDependencies": [
+        "run-camera-inspection-complete.py",
+        "run-camera-inspector261-terminal-operator.py",
+        "test-camera-inspector261-external-failure-streams-source.py"
+      ]
+    },
+    {
+      "originalName": "exercise-camera-apv.py",
+      "originalSha256": "afa275f65d00b43a9d4c6b303db19860cdf0b2591bd0a415367a2b677127336d",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/exercise-camera-apv.py.source",
+      "canonicalSha256": "3c152fbc8a505fdb10b1fd2269c9788853b0a1bc36fd05ac9b5d4ee749784435",
+      "sourceDependencies": [
+        "camera-ui.py",
+        "inspect-camera.py"
+      ]
+    },
+    {
+      "originalName": "run-camera-compile-complete.py",
+      "originalSha256": "89200e294d5422839014ac98b682b7f4dfbb7e0ff62d19785a1ea4dc480241fd",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-compile-complete.py.source",
+      "canonicalSha256": "f1ebc90695f578b0c68ff02a1c085448da96a75da9ed64f44973c7c0efef515c",
+      "sourceDependencies": [
+        "exercise-camera-apv.py",
+        "verify-configure-handback.py"
+      ]
+    },
+    {
+      "originalName": "verify-configure-handback.py",
+      "originalSha256": "2d1243deb3f39ed0b5eb022a4364db8c80493957d2ff70bc1d9fdc92db65e741",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/verify-configure-handback.py.source",
+      "canonicalSha256": "2d1243deb3f39ed0b5eb022a4364db8c80493957d2ff70bc1d9fdc92db65e741",
+      "sourceDependencies": []
+    },
+    {
+      "originalName": "prepare-camera-inspection-helper.py",
+      "originalSha256": "f9774cc79b570c2e54f340768436acecc777a04012aa43d7723ad895734c6e73",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection-helper.py.source",
+      "canonicalSha256": "f9774cc79b570c2e54f340768436acecc777a04012aa43d7723ad895734c6e73",
+      "sourceDependencies": [
+        "camera-inspection-core.py",
+        "prepare-camera-inspection-current.py",
+        "prepare-camera-inspection-helper.py",
+        "prepare-camera-inspection.py",
+        "test-camera-inspection-core-source.py",
+        "test-camera-inspection-positive-current-source.py",
+        "test-camera-inspection-positive-helper-source.py",
+        "test-camera-inspection-positive-source.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspection-core-source.py",
+      "originalSha256": "b25d2e3f62ded3657d396d3687186137e3825e8880fd4c9787baabb5450d0d91",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-core-source.py.source",
+      "canonicalSha256": "b25d2e3f62ded3657d396d3687186137e3825e8880fd4c9787baabb5450d0d91",
+      "sourceDependencies": [
+        "camera-inspection-core.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspection-positive-helper-source.py",
+      "originalSha256": "c185d55b41c27c17d5eb5bff0c4c0c157b117480a1e0348ec9288e395e3ceaad",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-helper-source.py.source",
+      "canonicalSha256": "c185d55b41c27c17d5eb5bff0c4c0c157b117480a1e0348ec9288e395e3ceaad",
+      "sourceDependencies": [
+        "prepare-camera-inspection-helper.py",
+        "prepare-camera-inspection.py",
+        "test-camera-inspection-positive-source.py"
+      ]
+    },
+    {
+      "originalName": "run-camera-inspector261-bound-cgroup-operator.py",
+      "originalSha256": "10ee6ca29771ce7b61c9bcdbd65e21b2a57ed0d9ee237ff629bd240a22843b99",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspector261-bound-cgroup-operator.py.source",
+      "canonicalSha256": "10ee6ca29771ce7b61c9bcdbd65e21b2a57ed0d9ee237ff629bd240a22843b99",
+      "sourceDependencies": [
+        "run-camera-inspector261-operator.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspector261-external-failure-streams-source.py",
+      "originalSha256": "c7aabd1edbb4a981cbec1256de6b5c4e46c45a34920656a2662eca15e313f499",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspector261-external-failure-streams-source.py.source",
+      "canonicalSha256": "c7aabd1edbb4a981cbec1256de6b5c4e46c45a34920656a2662eca15e313f499",
+      "sourceDependencies": [
+        "exercise-camera-apv.py",
+        "run-camera-inspector261-operator.py"
+      ]
+    },
+    {
+      "originalName": "inspect-camera.py",
+      "originalSha256": "990d099763b5a0e809c1438f91d1174ebe6b1920b24a3791233ae166202d35e1",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/inspect-camera.py.source",
+      "canonicalSha256": "14306b1c57597daab7fe3210d871215fa59e4b18ee8774b4925f924d94eca2cc",
+      "sourceDependencies": []
+    },
+    {
+      "originalName": "prepare-camera-inspection-current.py",
+      "originalSha256": "1611b5951e0050564fe184858b0658af96ccc1085c9fe1e3fa839c06c2d07796",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection-current.py.source",
+      "canonicalSha256": "1611b5951e0050564fe184858b0658af96ccc1085c9fe1e3fa839c06c2d07796",
+      "sourceDependencies": [
+        "prepare-camera-inspection-current.py",
+        "prepare-camera-inspection.py",
+        "test-camera-inspection-positive-current-source.py",
+        "test-camera-inspection-positive-source.py"
+      ]
+    },
+    {
+      "originalName": "prepare-camera-inspection.py",
+      "originalSha256": "d21a68942f1f6a427b15ee056d9b35f555dd2bb2c9549e5271ca27331edf014f",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection.py.source",
+      "canonicalSha256": "ee2c59926986a2d6483b51dd777466712811912c3c5adde1059b7d7ccd4a62fd",
+      "sourceDependencies": [
+        "prepare-camera-inspection.py",
+        "run-camera-inspection-complete.py",
+        "test-camera-inspection-owner-source.py",
+        "test-camera-inspection-positive-source.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspection-positive-current-source.py",
+      "originalSha256": "15471a130f6589fe32bf1b69fbc141dba628089d1d225c30ea10ffed115bcdc2",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-current-source.py.source",
+      "canonicalSha256": "15471a130f6589fe32bf1b69fbc141dba628089d1d225c30ea10ffed115bcdc2",
+      "sourceDependencies": [
+        "prepare-camera-inspection-current.py",
+        "prepare-camera-inspection.py",
+        "test-camera-inspection-positive-source.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspection-positive-source.py",
+      "originalSha256": "ae0ed66ed33196a013115daf988498bdb3578a0d66697b4a4d618426b816b7e5",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-source.py.source",
+      "canonicalSha256": "ae0ed66ed33196a013115daf988498bdb3578a0d66697b4a4d618426b816b7e5",
+      "sourceDependencies": [
+        "prepare-camera-inspection.py",
+        "run-camera-inspection-complete.py"
+      ]
+    },
+    {
+      "originalName": "run-camera-inspector261-operator.py",
+      "originalSha256": "53a5e336725ecfbde0e519f95aae08a1e653ac1ad1bc716b77e4fa67b5b0847b",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspector261-operator.py.source",
+      "canonicalSha256": "132ed1a25205b49afd4760aa5fe4031681d57a5599e041714999f28bca8feb02",
+      "sourceDependencies": [
+        "exercise-camera-apv.py",
+        "run-camera-inspection-complete.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-inspection-owner-source.py",
+      "originalSha256": "782036f11d9ec15ec0bf37ec167d8f18db2685f7148628f9674132b1126203ce",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-owner-source.py.source",
+      "canonicalSha256": "782036f11d9ec15ec0bf37ec167d8f18db2685f7148628f9674132b1126203ce",
+      "sourceDependencies": [
+        "run-camera-inspection-complete.py",
+        "test-camera-boundary-owner-source.py"
+      ]
+    },
+    {
+      "originalName": "test-camera-boundary-owner-source.py",
+      "originalSha256": "b023509f5907fbd9de1ad5f904e7d68cdfd58f3f0e0722602cc1868c6fa6a549",
+      "canonical": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source",
+      "canonicalSha256": "b023509f5907fbd9de1ad5f904e7d68cdfd58f3f0e0722602cc1868c6fa6a549",
+      "sourceDependencies": [
+        "run-camera-boundary-complete.py"
+      ]
+    }
+  ],
+  "limits": [
+    "No operator, test, build, phone or historical binding executed.",
+    "Relocated maintained tools require separate review and requalification.",
+    "Historical inert paths are normalized and all old runtime bindings invalid.",
+    "No claim that all session-authored variants have been inventoried."
+  ],
+  "staticValidationOnly": true,
+  "testsAndOperatorsExecuted": false,
+  "newSupport": [
+    {
+      "canonical": "tools/video-lab/operators/operator_paths.py",
+      "canonicalSha256": "61c77d1c8f03f47a92eb418f6edb23439269c8af6a97a3a9bfe0a7516af12292"
+    },
+    {
+      "canonical": "tools/video-lab/operators/README.md",
+      "canonicalSha256": "df15b3cc0ef3cf1b79f6800ecdfcea2fc9c1f1fde08808a96633198f06a84b4f"
+    }
+  ]
+}

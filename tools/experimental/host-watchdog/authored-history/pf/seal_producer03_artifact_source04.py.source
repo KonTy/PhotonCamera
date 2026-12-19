@@ -1,0 +1,117 @@
+"""Seal private component-selection proposal; preserve residual project-transform refusal."""
+import ast
+import contextlib
+import difflib
+import hashlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import unittest
+
+F = Path(__file__).resolve().parent
+P = F / "cooperative-retirement-producer-control-02"
+OUT = F / "producer03-artifact-selection-source-proposal04"
+index = OUT / "preservation.json"
+assert hashlib.sha256(index.read_bytes()).hexdigest() == \
+    "c3a18296377a6ea040aba271003df45915cbeff0bb62d18ac3c615712aad04ba"
+pres = json.loads(index.read_text())
+row = next(row for row in pres["records"] if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper = Path(row["archive"]["path"])
+raw = helper.read_bytes()
+assert hashlib.sha256(raw).hexdigest() == row["sha256"]
+nodes = [node for node in ast.parse(raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), str(helper), "exec"), globals())
+pins = {}
+
+
+def pin(path):
+    value = read(path)[1]
+    pins[str(path)] = value
+    return value
+
+
+assert len(pres["records"]) == 1743
+pin(index)
+for row in pres["records"]:
+    assert pin(Path(row["archive"]["path"])) == row["archive"]
+    assert pin(Path(row["path"])) == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+for path in (OUT / "producer.init.gradle", OUT / "test_artifact_selection_source.py", Path(__file__).resolve()):
+    pin(path)
+old = read(P / "producer.init.gradle")[0].decode()
+new = read(OUT / "producer.init.gradle")[0].decode()
+patch = "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True),
+    fromfile="current330/producer.init.gradle", tofile="private04/producer.init.gradle"))
+sys.path.insert(0, str(OUT))
+tests = importlib.import_module("test_artifact_selection_source")
+log = io.StringIO()
+with contextlib.redirect_stdout(log):
+    result = unittest.TextTestRunner(stream=log, verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromModule(tests))
+assert result.testsRun == 9 and result.wasSuccessful() and not result.skipped
+publish(OUT / "source-tests04.log", log.getvalue().encode())
+publish(OUT / "artifact-selection04.patch", patch.encode())
+pin(OUT / "source-tests04.log")
+pin(OUT / "artifact-selection04.patch")
+report = json.loads(read(P / "work/producer02-intermediates-03/reports/producer-observation.json")[0])
+first = report["firstCollectionFailure"]
+assert first["phase"] == ":app:debugCompileClasspath.externalArtifacts"
+residual = [row for row in report["collectionFailures"] if ".view." in row["phase"]]
+assert len(residual) == 3
+manifest = pin(P / "control-manifest.json")
+seal = pin(P / "source-seal.json")
+assert manifest["sha256"] == "ccfa0d4f934f9236e7d1664107dea54fb4381f8ba08634bec2a7c5cb9992e87a"
+assert seal["sha256"] == "0400b9e935cc6544961df00a6a1a4b77d6ded2ff2c186730e6600d2bd46e5ddb"
+receipt = {
+    "state": "PRIVATE_SOURCE_ORIGINAL_ARTIFACT_SELECTION04_PROPOSAL_PENDING_C_REVIEW_RESIDUAL_BLOCKERS",
+    "preservation": pins[str(index)], "preserved_files": 1743,
+    "actual_metadata84": pres["actual_metadata"], "parent_evidence14": pres["parent_evidence"],
+    "canonical_manifest_UNCHANGED": manifest, "canonical_seal_UNCHANGED": seal,
+    "proposal": pins[str(OUT / "producer.init.gradle")],
+    "fixture": pins[str(OUT / "test_artifact_selection_source.py")],
+    "patch": pins[str(OUT / "artifact-selection04.patch")], "log": pins[str(OUT / "source-tests04.log")],
+    "exact_first_actual_failure": first,
+    "diagnosis": "Legacy lenientConfiguration.artifacts performs untyped artifact selection for ALL components "
+                 "before the post-result ModuleComponentIdentifier filter. The project debugApiElements publishes "
+                 "multiple artifact variants (including classes and lint); missing artifactType makes selection ambiguous. "
+                 "An external-only original-artifact facet must constrain components before artifact selection, not discard "
+                 "project artifacts or failures after selection.",
+    "private_change": "Use strict incoming.artifactView(componentFilter ModuleComponentIdentifier) for original module "
+                      "artifacts with unchanged consumer attributes/no guessed artifactType. Check producer dependencies "
+                      "against original59 BEFORE result iteration. Preserve original row schema from checked "
+                      "ModuleComponentArtifactIdentifier/IvyArtifactName metadata, not filename parsing. Keep occurrence "
+                      "order/duplicates and explicit failure on unsupported identifier. Project components remain in "
+                      "requiredProjectOutputs and existing typed views; no missing producer waiver.",
+    "internal_API_limit": "ModuleComponentArtifactIdentifier.name schema/internal API and actual artifactView selection "
+                          "are SOURCE proposals, NOT JVM/signature/payload/runtime qualified. No original artifact was "
+                          "read or manufactured. Actual selected original binding requires future separately admitted evidence.",
+    "exact_residual_typed_project_failures_NONACCEPTING": residual,
+    "residual_boundary": "Three android-java-res typed views genuinely require circularbarlib createFullJarDebug/full.jar "
+                         "which is absent and createFullJarDebug is outside original59. This proposal deliberately retains "
+                         "those exact typed views/failures; no extra task, replacement existing jar, lenient/drop filter, "
+                         "or invented project output can satisfy them within current authority. Full collection remains "
+                         "BLOCKED even if original-module ambiguity is resolved. Separate reviewed scope decision needed, "
+                         "not permission for another attempt or policy expansion.",
+    "unchanged": "Only externalArtifacts facet and identifier import differ. Collector timing/project-owner/publication/"
+                 "budget/resource/retirement/fixed9/exact59 guards and app1227c9ed/fbcc25b/core/H41/B845 remain exact; "
+                 "old20 SOURCE fixture containing file/bodies and original105/71/50/17 remain unchanged.",
+    "source_fixtures": {"tests": 9, "failures": 0, "errors": 0, "skips": 0,
+                       "scope": "Phase/component/attribute-specific actual frozen failure checks and exact Groovy SOURCE "
+                                "delta/boundary assertions under external/live/SDK denial. NOT executing Groovy or "
+                                "model artifact resolver; no count-only runtime claim.",
+                       "initial_fixture_mismatch": "Typed-view suffix assertion initially matched an earlier findAll; "
+                                                   "corrected exact start after external facet, production unchanged."},
+    "current_mutations": 0, "grants_replays_JVM_Gradle_payload_resource_clock_actor_phone_actions": 0,
+    "input_execution_runtime_authority": False, "consumed03": "FAIL_NONQUALIFYING_UNCHANGED",
+    "stable_direct_pins": list(pins.values()),
+}
+for value in list(pins.values()):
+    assert read(Path(value["path"]))[1] == value
+publish(OUT / "source-preparation04.json", (json.dumps(receipt, indent=2) + "\n").encode())
+print(json.dumps({"receipt": read(OUT / "source-preparation04.json")[1],
+                  "proposal": pins[str(OUT / "producer.init.gradle")], "tests": 9,
+                  "pins": len(pins), "residual_blocking_phases": [row["phase"] for row in residual]}))

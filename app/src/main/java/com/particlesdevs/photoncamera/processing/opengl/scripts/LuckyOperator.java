@@ -1,7 +1,7 @@
 package com.particlesdevs.photoncamera.processing.opengl.scripts;
 
 import android.graphics.Point;
-import android.util.Log;
+import com.particlesdevs.photoncamera.util.Log;
 
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
@@ -15,7 +15,7 @@ public class LuckyOperator extends GLOneScript {
     Point insize;
     public long out = 0;
     public LuckyOperator(Point size) {
-        super(new Point(size.x/(64),size.y/(64)), null, new GLFormat(GLFormat.DataType.FLOAT_16,4), R.raw.luckyoperator, "LuckyOperator");
+        super(new Point(size.x/(64),size.y/(64)), null, new GLFormat(GLFormat.DataType.FLOAT_16,4), "LuckyOperator/luckyoperator", "LuckyOperator");
         insize = size;
     }
 
@@ -25,7 +25,7 @@ public class LuckyOperator extends GLOneScript {
         GLProg glProg = glOne.glProgram;
         GLTexture input1 = new GLTexture(insize,new GLFormat(GLFormat.DataType.UNSIGNED_16),scriptParams.input);
         glProg.setTexture("InputBuffer",input1);
-        glProg.setVar("CfaPattern",PhotonCamera.getParameters().cfaPattern);
+        glProg.setVar("CfaPattern",scriptParams.parameters.cfaPattern);
         WorkingTexture = new GLTexture(input1.mSize.x/2,input1.mSize.y/2,new GLFormat(GLFormat.DataType.FLOAT_16),null);
         glProg.drawBlocks(input1);
         GLTexture luckyTex = new GLTexture(input1.mSize,WorkingTexture.mFormat,null);

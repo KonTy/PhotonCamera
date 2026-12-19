@@ -1,0 +1,115 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import types
+
+PARENT = Path(__file__).resolve().parent
+LEAD = Path("__PRIVATE_SESSION_STATE__/27980962-5210-468f-af97-d16e38e36863/files")
+WINDOW = PARENT / "camera-native-window-07"
+SOURCE = PARENT / "camera-native-fixture-qualification-04.py"
+SOURCE_SHA = "a6daf44b25fe95d9eca2b98858ff4066d4310f5e515ac363396df1c8584558a5"
+
+
+def require(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def read(path, maximum, digest):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 1000
+                and info.st_nlink == 1 and info.st_size <= maximum, "PRIVATE_POLICY")
+        raw = bytearray()
+        while len(raw) < info.st_size:
+            block = os.read(fd, info.st_size - len(raw))
+            require(bool(block), "SHORT_READ")
+            raw.extend(block)
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        require(key(info) == key(os.fstat(fd)) == key(path.lstat()), "CHANGED")
+        require(hashlib.sha256(raw).hexdigest() == digest, "HASH")
+        return bytes(raw)
+    finally:
+        os.close(fd)
+
+
+def configuration(digest):
+    plan = json.loads(read(WINDOW / "qualification-plan-07.json", 4096, digest))
+    require(set(plan) == {"descriptor_sha256", "private_count", "private_bytes"}, "EXACT_PLAN_FIELDS")
+    require(type(plan["descriptor_sha256"]) is str
+            and re.fullmatch("[0-9a-f]{64}", plan["descriptor_sha256"]) is not None, "DESCRIPTOR_DIGEST")
+    require(type(plan["private_count"]) is int and 41 <= plan["private_count"] <= 128
+            and type(plan["private_bytes"]) is int and 787285 <= plan["private_bytes"] <= 4194304,
+            "RETAINED_PRIVATE_BOUNDS")
+    return plan
+
+
+def load(plan):
+    raw = read(SOURCE, 10242, SOURCE_SHA)
+    require(len(raw) == 10242, "FROZEN_SOURCE_SIZE")
+    replacements = (
+        (b'len(private) == 41 and sum(p["bytes"] for p in private) == 787285',
+         ('len(private) == ' + str(plan["private_count"])
+          + ' and sum(p["bytes"] for p in private) == ' + str(plan["private_bytes"])).encode("ascii"), 1),
+        (b'"qualified_bytes": 224097595',
+         ('"qualified_bytes": ' + str(plan["private_bytes"] + 223310310)).encode("ascii"), 1),
+        (b'"camera-native-platform-fixture-work-02"', b'"camera-native-platform-fixture-work-03"', 2)
+    )
+    for old, new, count in replacements:
+        require(raw.count(old) == count, "EXACT_FROZEN_REPLACEMENT")
+        raw = raw.replace(old, new)
+    module = types.ModuleType("qualification_window07")
+    module.__file__ = str(SOURCE)
+    exec(compile(raw, str(SOURCE), "exec"), module.__dict__)
+    module.DESCRIPTORS = LEAD / "camera-native-platform-fixture-admission-inputs-05.json"
+    module.DESCRIPTOR_SHA = plan["descriptor_sha256"]
+    return module
+
+
+def check_consumed_directory(module, lease):
+    raw, _ = module.private_bytes(module.DESCRIPTORS, 65536, module.DESCRIPTOR_SHA)
+    witness = json.loads(raw)["consumed_work02"]
+    path = LEAD / "camera-native-platform-fixture-work-02"
+    require(witness["path"] == witness["resolved"] == str(path)
+            and witness["state"] == "CONSUMED_OWNED_NOT_ABSENCE_OR_REUSE_AUTHORITY"
+            and witness["uid"] == 1000 and witness["mode"] == "0700",
+            "EXACT_CONSUMED_DIRECTORY_WITNESS")
+    lease.step()
+    info = path.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 1000
+            and stat.S_IMODE(info.st_mode) == 0o700
+            and module.identity(info) == witness["identity"], "CONSUMED_DIRECTORY_CHANGED")
+
+
+def run(actor, stage, plan_digest, grant_digest):
+    require(actor in ("parent", "lead") and stage in ("before", "after"), "EXACT_ACTOR_STAGE")
+    module = load(configuration(plan_digest))
+    module.BASE = WINDOW
+    module.CLOSE = WINDOW / "camera-native-platform-fixture-window-close-04.json"
+    grant = WINDOW / "camera-native-platform-fixture-window-grant-04.json"
+    lease = module.Lease(grant, grant_digest)
+    check_consumed_directory(module, lease)
+    output = WINDOW if actor == "parent" else LEAD / "camera-native-window-07"
+    info = output.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 1000
+            and stat.S_IMODE(info.st_mode) == 0o700, "OWN_OUTPUT_NAMESPACE")
+
+    def admitted(path, digest):
+        require(path == grant and digest == grant_digest, "EXACT_AUTHENTICATED_LEASE")
+        lease.step()
+        return lease
+
+    module.Lease = admitted
+    module.BASE = output
+    module.qualify(stage, grant, grant_digest)
+
+
+if __name__ == "__main__":
+    require(len(sys.argv) == 5, "EXACT_ARGUMENTS")
+    run(*sys.argv[1:])

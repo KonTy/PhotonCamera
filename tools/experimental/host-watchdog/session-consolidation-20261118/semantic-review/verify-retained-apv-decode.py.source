@@ -1,0 +1,359 @@
+import argparse
+import hashlib
+import json
+import pathlib
+import re
+import struct
+from fractions import Fraction
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--stage", type=int, choices=(44, 45, 47, 48, 49, 52, 54, 58, 59, 61, 62, 65, 66), default=44)
+parser.add_argument("--handback-sha256")
+parser.add_argument("--controller-sha256")
+parser.add_argument("--check-existing", action="store_true")
+args = parser.parse_args()
+overlap_decode = args.stage in (65, 66)
+pbo_decode = args.stage in (61, 62, 65, 66)
+rgb10_control = args.stage in (59, 62, 66)
+p210_decode = args.stage in (58, 59, 61, 62, 65, 66)
+fd_decode = args.stage in (54, 58, 59, 61, 62, 65, 66)
+saf_decode = args.stage in (52, 54, 58, 59, 61, 62, 65, 66)
+candidate_decode = args.stage in (47, 48, 49, 52, 54, 58, 59, 61, 62, 65, 66)
+if args.stage in (45, 47, 48, 49, 52, 54, 58, 59, 61, 62, 65, 66) and args.handback_sha256 is None:
+    parser.error("stage45/47/48/49/52/54/58/59/61/62/65/66 requires the externally reviewed qualified handback SHA256")
+if candidate_decode and args.controller_sha256 is None:
+    parser.error("candidate decode requires the externally reviewed controller SHA256")
+if not candidate_decode and args.controller_sha256 is not None:
+    parser.error("historical controller hashes cannot be overridden")
+for digest in (args.handback_sha256, args.controller_sha256):
+    if digest is not None and not re.fullmatch("[0-9a-f]{64}", digest):
+        parser.error("SHA256 must be exactly64 lowercase hexadecimal characters")
+
+OUT = pathlib.Path(__file__).parent
+MEDIA = OUT / ("apv-helper-compile-" + str(args.stage))
+auto_rotation = args.stage == 44
+decoded_dimensions = [720, 1280] if auto_rotation else [1280, 720]
+OUTPUT = OUT / ("camera-27235-apv-independent-decoded.json" if auto_rotation
+                else "camera-27235-p21003-rgb10-control-unrotated-decoded.json" if overlap_decode and rgb10_control
+                else "camera-27235-p21003-apv-unrotated-decoded.json" if overlap_decode
+                else "camera-27235-p21002-rgb10-control-unrotated-decoded.json" if pbo_decode and rgb10_control
+                else "camera-27235-p21002-apv-unrotated-decoded.json" if pbo_decode
+                else "camera-27235-p21001-rgb10-control-unrotated-decoded.json" if rgb10_control
+                else "camera-27235-p21001-apv-unrotated-decoded.json" if p210_decode
+                else "camera-27235-fd01-apv-unrotated-decoded.json" if fd_decode
+                else "camera-27235-clock02-apv-unrotated-decoded.json" if saf_decode
+                else "camera-27235-candidate01-apv-unrotated-decoded.json" if candidate_decode
+                else "camera-27235-apv-unrotated-decoded.json")
+assert OUTPUT.exists() if args.check_existing else not OUTPUT.exists()
+existing_output_hash = hashlib.sha256(OUTPUT.read_bytes()).hexdigest() if args.check_existing else None
+if not candidate_decode:
+    audit_path = OUT / "camera-apv-retained-clock-reconciliation.json"
+    assert hashlib.sha256(audit_path.read_bytes()).hexdigest() == "e2c2aca4172b51aa0a1fd576f677dd44ec04f61d3341c6ecd5ed206523655afe"
+    audit = json.loads(audit_path.read_bytes())
+    reference_paths = [audit_path]
+handback_path = OUT / ("apv-helper-compile-" + str(args.stage) + "-handback.json")
+expected_handback = ("a873508c281477ed219601094176f5cb3d8919f5435ad9ad24cdfcb89e1c4ff4"
+                     if auto_rotation else args.handback_sha256)
+if auto_rotation and args.handback_sha256 is not None:
+    assert args.handback_sha256 == expected_handback
+assert hashlib.sha256(handback_path.read_bytes()).hexdigest() == expected_handback
+handback = json.loads(handback_path.read_bytes())
+controller_number = {44: 189, 45: 201, 47: 210, 48: 211, 49: 212, 52: 219, 54: 223, 58: 229, 59: 230, 61: 237, 62: 238, 65: 245, 66: 246}[args.stage]
+controller_path = OUT / ("apv-helper-controller-" + str(controller_number) + ".json")
+expected_controller = ("fbe88a3e30f8ac6036e56c504d62ed6909eb796b2920230bcf21c374112d8274"
+                       if auto_rotation else
+                       args.controller_sha256 if candidate_decode else
+                       "6c5c42021a7a6e5a3f6a5b5d99504949ba45e9f7e6ae0f21de37c6c3c45d9828")
+assert hashlib.sha256(controller_path.read_bytes()).hexdigest() == expected_controller
+assert handback["controllerArtifactSha256"] == expected_controller
+assert handback["qualified"] and handback["fullOwnedRetirementConfirmed"]
+assert handback["actualCallerExitCode"] == handback["rawClientExit"] == 0
+assert handback["unit"] == "photon-apv-compile-ca36eff3-" + str(args.stage) + ".service"
+assert handback["inputSourceHashMatches"]
+assert all(handback["inputSourceHashMatches"].values())
+for name, digest in handback["evidenceSha256"].items():
+    assert pathlib.Path(name).name == name
+    assert hashlib.sha256((OUT / name).read_bytes()).hexdigest() == digest
+
+
+def container_timing(path, expected_count, expected_sha256):
+    assert path.stat().st_size <= 32 * 1024 * 1024
+    data = path.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == expected_sha256
+    start, end = 0, len(data)
+    for wanted in (b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stts"):
+        matches = []
+        cursor = start
+        while cursor < end:
+            assert end - cursor >= 8
+            size, kind = struct.unpack_from(">I4s", data, cursor)
+            header = 8
+            if size == 1:
+                assert end - cursor >= 16
+                size = struct.unpack_from(">Q", data, cursor + 8)[0]
+                header = 16
+            elif size == 0:
+                size = end - cursor
+            assert header <= size <= end - cursor
+            if kind == wanted:
+                matches.append((cursor + header, cursor + size))
+            cursor += size
+        assert cursor == end and len(matches) == 1
+        start, end = matches[0]
+    assert end - start >= 8 and data[start:start + 4] == bytes(4)
+    entries = struct.unpack_from(">I", data, start + 4)[0]
+    assert 0 < entries <= expected_count and end - start == 8 + entries * 8
+    durations = []
+    for offset in range(start + 8, end, 8):
+        count, duration = struct.unpack_from(">II", data, offset)
+        assert count > 0 and duration > 0 and len(durations) + count <= expected_count
+        durations.extend([duration] * count)
+    assert len(durations) == expected_count
+    pts, total = [], 0
+    for duration in durations:
+        pts.append(total)
+        total += duration
+    return {"ptsTicks": pts, "sampleDurationSumTicks": total}
+
+
+trials = [("home02", 7), ("normal03", 52)]
+if candidate_decode:
+    controller = json.loads(controller_path.read_bytes())
+    assert controller["candidateOnly"] and not controller["functionalAcceptanceQualified"]
+    plan = controller["frozenInputs"]["plan"]
+    assert plan["sourceFreeze"][str(pathlib.Path(__file__))] == hashlib.sha256(
+        pathlib.Path(__file__).read_bytes()).hexdigest()
+    manifest_path = pathlib.Path(
+        "@PRESERVED_ROOT@/PhotonCamera/device-data-27235-p21003-handback/manifest.json"
+        if overlap_decode else
+        "@PRESERVED_ROOT@/PhotonCamera/device-data-27235-p21002-handback/manifest.json"
+        if pbo_decode else
+        "@PRESERVED_ROOT@/PhotonCamera/device-data-27235-p21001-handback/manifest.json"
+        if p210_decode else
+        "@PRESERVED_ROOT@/PhotonCamera/device-data-27235-fd01-handback/manifest.json"
+        if fd_decode else
+        "@PRESERVED_ROOT@/PhotonCamera/device-data-27235-clock02-handback/manifest.json"
+        if saf_decode else
+        "@PRESERVED_ROOT@/PhotonCamera/device-data-27235-postcandidate01/manifest.json")
+    assert hashlib.sha256(manifest_path.read_bytes()).hexdigest() == (
+        "4a9209dcb6c61e2ed691e025d6e95f1f104bc6d538b57d5c8cf0262ba8f92253" if overlap_decode else
+        "ca4dac385e36d057a4fd1ce0efb2bee13a05d71c465d8e5d8f8e9cad00bb01db" if pbo_decode else
+        "84f37163221c681f4e3bc0609dd3a3ac329570a749ac56408b87587559a4ef89" if p210_decode else
+        "a146170b01926f43b9b2d582fa1c53425de152debb19ebd7e336c5773d98d0e8" if fd_decode else
+        "bd11c924002b5c31aabe837854820d249f3fa89af743293313c5335826c2198e" if saf_decode else
+        "ca6cbe70f282b32334310b8e9e5d8c9dd6462272b7c6d53368693f7e0778a010")
+    manifest = json.loads(manifest_path.read_bytes())
+    assert len(manifest["records"]) == (454 if overlap_decode else 442 if pbo_decode else 430 if p210_decode else 418 if fd_decode else 410 if saf_decode else 396)
+    targets = {"VID_20261110_123313": ("candidatenormal01", 54),
+               "VID_20261110_123330": ("candidatehome01", 8)}
+    if saf_decode:
+        targets = {"VID_20261110_144321": ("clocknormal02", 50),
+                   "VID_20261110_144337": ("clockhome02", 10)}
+    if fd_decode:
+        targets = {"VID_20261110_150808": ("fdnormal01", 51),
+                   "VID_20261110_150824": ("fdhome01", 7)}
+    if p210_decode:
+        targets = {"VID_20261110_161953": ("pbufnormal01", 51),
+                   "VID_20261110_162015": ("pbufhome01", 11)}
+    if rgb10_control:
+        targets = {"VID_20261110_161932": ("rgbcontrol01", 50)}
+    if pbo_decode:
+        targets = ({"VID_20261110_171136": ("rgbcontrol02", 52)} if rgb10_control else {
+            "VID_20261110_171152": ("pbufnormal02", 52),
+            "VID_20261110_171208": ("pbufhome02", 9)})
+    if overlap_decode:
+        targets = ({"VID_20261110_184924": ("rgbcontrol03", 52)} if rgb10_control else {
+            "VID_20261110_184940": ("overlapnormal03", 50),
+            "VID_20261110_184956": ("overlaphome03", 9)})
+    inputs = [row for row in manifest["records"]
+              if pathlib.PurePosixPath(row["path"]).parent.name in targets]
+    assert len(inputs) == (4 if rgb10_control else 8 if saf_decode else 6)
+    assert inputs == controller["frozenInputs"]["configuration"]["helperStage"]["recordingInputs"]
+    audit = {"inputClosure": inputs, "results": {}}
+    reference_paths = [manifest_path]
+    trials = list(targets.values())
+    for folder, (trial, count) in targets.items():
+        rows = {pathlib.PurePosixPath(row["path"]).name: row for row in inputs
+                if pathlib.PurePosixPath(row["path"]).parent.name == folder}
+        assert set(rows) == ({"RAW_APV.mp4", "RAW_MIC.flac", "GYROFLOW.gcsv.csv", "RAW_AV_SYNC.json"}
+                             if saf_decode else {"RAW_APV.mp4", "RAW_MIC.flac", "GYROFLOW.gcsv.csv"})
+        receipt_path = OUT / ("camera-27235-apv-" + trial + ".json")
+        assert hashlib.sha256(receipt_path.read_bytes()).hexdigest() == plan["sourceFreeze"][str(receipt_path)]
+        receipt = json.loads(receipt_path.read_bytes())
+        assert receipt["realCanonicalApplication"] and receipt["revision"] == (
+            "p21003" if overlap_decode else "p21002" if pbo_decode else "p21001" if p210_decode else "fd01" if fd_decode else "clock02" if saf_decode else "candidate01")
+        assert receipt["applicationFlowPassed"] and len(receipt["encodedFrames"]) == count
+        if pbo_decode:
+            assert receipt["installedApkSha256"] == (
+                "4ac23c8d90dcaa5b9b2d148e3a0f2c3faed536ed4d616e3249d1208a7617da4c"
+                if overlap_decode else
+                "323ff5c4f18537df980978baad3a15386e8e26562804c4ed6ce7d334539dd40d")
+        if p210_decode:
+            expected_input = "rgb10" if rgb10_control else "p210"
+            assert receipt["requestedApvInput"] == expected_input and receipt["encoderInputModeVerified"]
+            assert receipt["encoderInputModes"] == [[frame[0], expected_input] for frame in receipt["encodedFrames"]]
+        if saf_decode:
+            assert receipt["clockMetadataStructureAndActualCameraOriginVerified"]
+            clock_path = pathlib.Path(rows["RAW_AV_SYNC.json"]["preserved_object"])
+            clock_raw = clock_path.read_bytes()
+            assert len(clock_raw) < 65536
+            assert hashlib.sha256(clock_raw).hexdigest() == receipt["clockMetadataSha256"]
+            assert json.loads(clock_raw) == receipt["clockMetadata"]
+            assert receipt["clockMetadata"]["audio"]["fileSampleZeroMappingVerified"] is False
+            assert receipt["clockMetadata"]["audioVideoSynchronizationQualified"] is False
+        if fd_decode:
+            assert receipt["liveRecordingDescriptorsClosedBeforeForceStop"]
+            assert not receipt["liveRecordingDescriptorsBeforeForceStop"]
+            descriptor_path = OUT / ("camera-27235-apv-" + trial + "-retired-live-descriptors.log")
+            assert hashlib.sha256(descriptor_path.read_bytes()).hexdigest() == plan["sourceFreeze"][str(descriptor_path)]
+        reference = container_timing(pathlib.Path(rows["RAW_APV.mp4"]["preserved_object"]),
+                                     count, rows["RAW_APV.mp4"]["sha256"])
+        reference["sourceTimelineFps"] = receipt["sourceTimelineFps"]
+        audit["results"][trial] = {
+            "video": reference,
+            "gyro": {"preservedInputSha256": rows["GYROFLOW.gcsv.csv"]["sha256"],
+                     "physicalAccuracyOrFirstFrameCoverageQualified": False},
+        }
+        reference_paths.append(receipt_path)
+
+
+def verify_inputs():
+    for row in audit["inputClosure"]:
+        path = pathlib.Path(row["preserved_object"])
+        assert path.stat().st_size == row["bytes"] and not path.is_symlink()
+        with path.open("rb") as stream:
+            assert hashlib.file_digest(stream, "sha256").hexdigest() == row["sha256"]
+
+
+def decoded_hashes(path, media_type, time_base):
+    headers, frames = {}, []
+    assert path.stat().st_size <= 1024 * 1024
+    for line in path.read_text().splitlines():
+        if line.startswith("#"):
+            if ":" in line:
+                key, value = line[1:].split(":", 1)
+                key = key.strip()
+                assert key not in headers
+                headers[key] = value.strip()
+            continue
+        columns = [value.strip() for value in line.split(",")]
+        assert len(columns) == 6 and re.fullmatch("[0-9a-f]{64}", columns[5])
+        stream, dts, pts, duration, size = map(int, columns[:5])
+        assert stream == 0 and pts == dts and duration > 0 and size > 0
+        frames.append({"pts": pts, "duration": duration, "bytes": size, "sha256": columns[5]})
+    assert headers["format"] == "frame checksums" and headers["hash"] == "SHA256"
+    assert headers["media_type 0"] == media_type and headers["tb 0"] == time_base
+    assert frames and frames[0]["pts"] == 0
+    assert all(left["pts"] < right["pts"] for left, right in zip(frames, frames[1:]))
+    return headers, frames
+
+
+verify_inputs()
+results = {}
+for trial, expected_count in trials:
+    reference = audit["results"][trial]["video"]
+    video_meta = json.loads((MEDIA / (trial + "-video-metadata.json")).read_bytes())
+    assert len(video_meta["streams"]) == 1
+    stream = video_meta["streams"][0]
+    assert stream["codec_name"] == "apv" and stream["codec_tag_string"] == "apv1"
+    assert stream["pix_fmt"] == "yuv422p10le" and stream["has_b_frames"] == 0
+    assert (stream["width"], stream["height"]) == (1280, 720)
+    assert stream["time_base"] == "1/90000" and int(stream["nb_frames"]) == expected_count
+    assert (stream["color_primaries"], stream["color_transfer"], stream["color_space"],
+            stream["color_range"]) == ("bt709", "bt709", "bt709", "tv")
+    rotations = [row["rotation"] for row in stream["side_data_list"]
+                 if row["side_data_type"] == "Display Matrix"]
+    assert rotations == [-90]
+    video_headers, frames = decoded_hashes(MEDIA / (trial + "-video-frames.sha256"), "video", "1/90000")
+    assert video_headers["dimensions 0"] == "x".join(map(str, decoded_dimensions))
+    assert video_headers["codec_id 0"] == "rawvideo"
+    packets = video_meta["packets"]
+    assert len(packets) == len(frames) == expected_count
+    assert [row["pts"] for row in packets] == [row["pts"] for row in frames] == reference["ptsTicks"]
+    assert all(row["bytes"] == 1280 * 720 * 4 for row in frames)
+    for packet, frame in zip(packets, frames):
+        assert packet["stream_index"] == 0 and packet["dts"] == packet["pts"]
+        assert packet["flags"].startswith("K") and packet["duration"] == frame["duration"]
+    assert sum(row["duration"] for row in frames) == reference["sampleDurationSumTicks"]
+    audio_meta = json.loads((MEDIA / (trial + "-audio-metadata.json")).read_bytes())
+    assert len(audio_meta["streams"]) == 1
+    audio = audio_meta["streams"][0]
+    assert audio["codec_name"] == "flac" and audio["sample_fmt"] == "s16"
+    assert int(audio["sample_rate"]) == 48000 and audio["channels"] == 2
+    assert int(audio["bits_per_raw_sample"]) == 16 and audio["time_base"] == "1/48000"
+    audio_headers, pcm = decoded_hashes(MEDIA / (trial + "-audio-frames.sha256"), "audio", "1/48000")
+    assert audio_headers["codec_id 0"] == "pcm_s16le"
+    assert audio_headers["sample_rate 0"] == "48000" and audio_headers["channel_layout_name 0"] == "stereo"
+    audio_packets = audio_meta["packets"]
+    assert len(audio_packets) == len(pcm)
+    total_samples = 0
+    silent_blocks = 0
+    for packet, frame in zip(audio_packets, pcm):
+        assert packet["pts"] == packet["dts"] == frame["pts"] == total_samples
+        assert packet["duration"] == frame["duration"] and frame["bytes"] == frame["duration"] * 4
+        silent_blocks += frame["sha256"] == hashlib.sha256(bytes(frame["bytes"])).hexdigest()
+        total_samples += frame["duration"]
+    results[trial] = {
+        "video": {"independentlyDecodedFrames": len(frames), "codedPixelFormat": stream["pix_fmt"],
+                  "codedDimensions": [1280, 720],
+                  ("decodedDisplayDimensions" if auto_rotation else "decodedCodedDimensions"): decoded_dimensions,
+                  "containerRotationDegrees": -90, "decoderAutoRotationApplied": auto_rotation,
+                  "exactContainerPacketAndDecodedFramePtsMatch": True, "allIntra": True,
+                  ("uniqueDecodedDisplayFrameHashes" if auto_rotation else
+                   "uniqueDecodedCodedFrameHashes"): len({row["sha256"] for row in frames}),
+                  "codedDomainUntransformedPixelHashesQualified": not auto_rotation,
+                  "sourceTimelineFps": reference["sourceTimelineFps"]},
+        "audio": {"independentlyDecodedBlocks": len(pcm), "samplesPerChannel": total_samples,
+                  "pcmBytes": total_samples * 4, "durationSeconds": float(Fraction(total_samples, 48000)),
+                  "allSampleDurationsAndPtsContiguous": True, "allZeroPcmBlocks": silent_blocks,
+                  "audioVideoSynchronizationQualified": False},
+        "gyro": audit["results"][trial]["gyro"],
+    }
+verify_inputs()
+artifacts = [*reference_paths, handback_path, controller_path,
+             *sorted(MEDIA.glob("*-metadata.json")), *sorted(MEDIA.glob("*-frames.sha256"))]
+assert len(artifacts) == (8 if rgb10_control else 13 if candidate_decode else 11)
+report = {
+    "scope": (plan["scope"] if pbo_decode else
+              "Actual independent APV/FLAC software decode ONLY of preserved installed-p21001 RGB10 control normal50 outputs; four media/gyro/clock bookends; excludes P210 and all earlier recordings; not whole-camera, optical, throughput, memory or AV-sync acceptance"
+              if rgb10_control else
+              "Actual independent APV/FLAC software decode ONLY of preserved installed-p21001 P210 normal51/Home11 outputs; eight media/gyro/clock bookends; excludes RGB10 control and all earlier recordings; not whole-camera, optical, throughput, memory or AV-sync acceptance"
+              if p210_decode else
+              "Actual independent APV/FLAC software decode of preserved installed-fd01 normal51/Home7 outputs; eight media/gyro/clock bookends; not whole-camera, optical, throughput, memory or AV-sync acceptance"
+              if fd_decode else
+              "Actual independent APV/FLAC software decode of preserved installed-clock02 normal50/Home10 outputs; eight media/gyro/clock bookends; not whole-camera, optical, throughput, memory or AV-sync acceptance"
+              if saf_decode else
+              "Actual independent APV/FLAC software decode of preserved installed-candidate01 normal54/Home8 outputs; not whole-camera, optical, throughput, memory or AV-sync acceptance"
+              if candidate_decode else
+              "Actual independent APV/FLAC software decode of retained installed-lifecycle01 app outputs, not source compilation or sensor/color/throughput/memory acceptance"),
+    "sourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "qualifiedRuntimeHandback": str(handback_path),
+    ("fourMediaGyroClockHashBookendsMatch" if rgb10_control else
+     "eightMediaGyroClockHashBookendsMatch" if saf_decode else "sixMediaHashBookendsMatch"): True,
+    "decodedVideoFrames": sum(row["video"]["independentlyDecodedFrames"] for row in results.values()),
+    "decodedAudioBlocks": sum(row["audio"]["independentlyDecodedBlocks"] for row in results.values()),
+    "decodedAudioSamplesPerChannel": sum(row["audio"]["samplesPerChannel"] for row in results.values()),
+    "evidenceSha256": {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in artifacts},
+    "results": results,
+    "remaining": ["No fixed30fps acceptance", "No RAW-to-APV optical/color or effective precision acceptance",
+                  "No additional128MiB allocation acceptance", "No common-origin AV sync acceptance",
+                  ("First-frame gyro coverage unqualified" if candidate_decode else
+                   "First-frame gyro coverage absent"),
+                  *(["FFmpeg autorotated display hashes are not untransformed coded-domain hashes"] if auto_rotation else []),
+                  ("Candidate-only host receipts and genuine decoding do not qualify whole-camera functionality"
+                   if candidate_decode else
+                   "Newest lifecycle02 source still uncompiled/undelivered" if auto_rotation else
+                   "Historical lifecycle01 decoding does not qualify lifecycle02 compilation, delivery or application acceptance")],
+}
+if args.check_existing:
+    existing = json.loads(OUTPUT.read_bytes())
+    assert existing.keys() == report.keys()
+    assert all(existing[key] == value for key, value in report.items() if key != "sourceSha256")
+    assert hashlib.sha256(OUTPUT.read_bytes()).hexdigest() == existing_output_hash
+    print(json.dumps({"existingReportUnchanged": True, "stage": args.stage,
+                      "decodedVideoFrames": report["decodedVideoFrames"],
+                      "decodedAudioBlocks": report["decodedAudioBlocks"]}, indent=2))
+else:
+    with OUTPUT.open("x") as stream:
+        json.dump(report, stream, indent=2)
+    print(json.dumps(report, indent=2))

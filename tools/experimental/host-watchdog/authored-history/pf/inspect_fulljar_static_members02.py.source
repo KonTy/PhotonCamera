@@ -1,0 +1,324 @@
+"""One-use bounded static class metadata inspection; never loads or executes JVM classes."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import struct
+import sys
+import zipfile
+
+F = Path(__file__).resolve().parent
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+OUT = F / "producer-fulljar-static-members02"
+AUTH = PF / "camera-fulljar-static-agp-members-authorization02.json"
+REQUEST = F / "producer-fulljar-graph-acquisition-source06-correction01/static-members-request01.json"
+MEMBERS = [
+    "com/android/build/gradle/internal/tasks/MergeClassesTask.class",
+    "com/android/build/gradle/internal/tasks/MergeClassesTask$CreationAction.class",
+    "com/android/build/gradle/internal/tasks/MergeClassesTask$CreationAction$handleProvider$1.class",
+]
+helper_raw = (F / "prepare_producer02_collector_correction03.py").read_bytes()
+preservation_raw = (F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_bytes()
+assert hashlib.sha256(preservation_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+helper_pin = next(row for row in json.loads(preservation_raw)["records"]
+                  if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+assert hashlib.sha256(helper_raw).hexdigest() == helper_pin["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+
+
+class Reader:
+    def __init__(self, data):
+        self.data, self.offset = data, 0
+
+    def take(self, count):
+        if count < 0 or self.offset + count > len(self.data):
+            raise ValueError("STATIC_CLASS_TRUNCATED")
+        value = self.data[self.offset:self.offset + count]
+        self.offset += count
+        return value
+
+    def u1(self):
+        return int.from_bytes(self.take(1), "big")
+
+    def u2(self):
+        return int.from_bytes(self.take(2), "big")
+
+    def u4(self):
+        return int.from_bytes(self.take(4), "big")
+
+
+def class_metadata(data):
+    reader = Reader(data)
+    if reader.u4() != 0xCAFEBABE:
+        raise ValueError("STATIC_CLASS_MAGIC")
+    minor, major = reader.u2(), reader.u2()
+    count = reader.u2()
+    pool = [None] * count
+    index = 1
+    while index < count:
+        tag = reader.u1()
+        if tag == 1:
+            value = reader.take(reader.u2()).replace(b"\xc0\x80", b"\x00").decode("utf-8", "surrogatepass")
+        elif tag in (3, 4):
+            value = struct.unpack(">i" if tag == 3 else ">f", reader.take(4))[0]
+        elif tag in (5, 6):
+            value = struct.unpack(">q" if tag == 5 else ">d", reader.take(8))[0]
+        elif tag in (7, 8, 16, 19, 20):
+            value = reader.u2()
+        elif tag in (9, 10, 11, 12, 17, 18):
+            value = [reader.u2(), reader.u2()]
+        elif tag == 15:
+            value = [reader.u1(), reader.u2()]
+        else:
+            raise ValueError(f"STATIC_CLASS_UNKNOWN_CP_TAG_{tag}")
+        pool[index] = (tag, value)
+        index += 2 if tag in (5, 6) else 1
+
+    def resolve(index):
+        if index == 0:
+            return None
+        tag, value = pool[index]
+        if tag in (1, 3, 4, 5, 6):
+            return value
+        if tag in (7, 8, 16, 19, 20):
+            return {"kind": tag, "value": resolve(value)}
+        if tag == 12:
+            return {"name": resolve(value[0]), "descriptor": resolve(value[1])}
+        if tag in (9, 10, 11):
+            return {"kind": tag, "owner": resolve(value[0]), **resolve(value[1])}
+        if tag == 15:
+            return {"kind": tag, "reference_kind": value[0], "reference": resolve(value[1])}
+        if tag in (17, 18):
+            return {"kind": tag, "bootstrap_index": value[0], **resolve(value[1])}
+        raise ValueError("STATIC_CLASS_UNSUPPORTED_CP_REFERENCE")
+
+    def element(r):
+        tag = chr(r.u1())
+        if tag in "BCDFIJSZs":
+            return {"tag": tag, "value": resolve(r.u2())}
+        if tag == "e":
+            return {"enum_type": resolve(r.u2()), "enum_value": resolve(r.u2())}
+        if tag == "c":
+            return {"class": resolve(r.u2())}
+        if tag == "@":
+            return annotation(r)
+        if tag == "[":
+            return [element(r) for _ in range(r.u2())]
+        raise ValueError("STATIC_CLASS_UNKNOWN_ANNOTATION_ELEMENT")
+
+    def annotation(r):
+        descriptor = resolve(r.u2())
+        pairs = []
+        for _ in range(r.u2()):
+            pairs.append({"name": resolve(r.u2()), "value": element(r)})
+        return {"descriptor": descriptor, "elements": pairs}
+
+    def attributes(r):
+        result = []
+        for _ in range(r.u2()):
+            name = resolve(r.u2())
+            body = r.take(r.u4())
+            result.append((name, body))
+        return result
+
+    def static_instructions(code):
+        cursor = 0
+        items = []
+        cp_ops = {18, 19, 20, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 189, 192, 193, 197}
+        labels = {18: "ldc", 19: "ldc_w", 20: "ldc2_w", 178: "getstatic", 179: "putstatic",
+                  180: "getfield", 181: "putfield", 182: "invokevirtual", 183: "invokespecial",
+                  184: "invokestatic", 185: "invokeinterface", 186: "invokedynamic", 187: "new",
+                  189: "anewarray", 192: "checkcast", 193: "instanceof", 197: "multianewarray"}
+        one = {16, 18, 188, 169, *range(21, 26), *range(54, 59)}
+        two = {17, 19, 20, 132, *range(153, 169), *range(178, 185), 187, 189, 192, 193, 198, 199}
+        while cursor < len(code):
+            offset, opcode = cursor, code[cursor]
+            cursor += 1
+            if opcode in (170, 171):
+                cursor += (-cursor) % 4
+                if cursor + (12 if opcode == 170 else 8) > len(code):
+                    raise ValueError("STATIC_SWITCH_TRUNCATED")
+                cursor += 4
+                if opcode == 170:
+                    low, high = struct.unpack(">ii", code[cursor:cursor + 8])
+                    cursor += 8
+                    entries = high - low + 1
+                    if entries < 0:
+                        raise ValueError("STATIC_SWITCH_BAD_RANGE")
+                    cursor += entries * 4
+                else:
+                    entries = int.from_bytes(code[cursor:cursor + 4], "big", signed=True)
+                    if entries < 0:
+                        raise ValueError("STATIC_SWITCH_BAD_COUNT")
+                    cursor += 4 + entries * 8
+            elif opcode == 196:
+                if cursor >= len(code):
+                    raise ValueError("STATIC_WIDE_TRUNCATED")
+                cursor += 5 if code[cursor] == 132 else 3
+            else:
+                width = 1 if opcode in one else 2 if opcode in two else 4 if opcode in (185, 186, 200, 201) else 3 if opcode == 197 else 0
+                if cursor + width > len(code):
+                    raise ValueError("STATIC_INSTRUCTION_TRUNCATED")
+                if opcode in cp_ops:
+                    cp_index = code[cursor] if opcode == 18 else int.from_bytes(code[cursor:cursor + 2], "big")
+                    items.append({"offset": offset, "opcode": labels[opcode], "reference": resolve(cp_index)})
+                cursor += width
+            if cursor > len(code):
+                raise ValueError("STATIC_INSTRUCTION_OUT_OF_BOUNDS")
+        return items
+
+    access, this_class, superclass = reader.u2(), reader.u2(), reader.u2()
+    interfaces = [resolve(reader.u2()) for _ in range(reader.u2())]
+    fields, methods = [], []
+    for destination in (fields, methods):
+        for _ in range(reader.u2()):
+            flags, name, descriptor = reader.u2(), resolve(reader.u2()), resolve(reader.u2())
+            attrs = attributes(reader)
+            row = {"access_flags": flags, "name": name, "descriptor": descriptor, "annotations": []}
+            for attr_name, body in attrs:
+                r = Reader(body)
+                if attr_name in ("RuntimeVisibleAnnotations", "RuntimeInvisibleAnnotations"):
+                    row["annotations"] += [annotation(r) for _ in range(r.u2())]
+                elif attr_name == "Signature":
+                    row["signature"] = resolve(r.u2())
+                elif attr_name == "ConstantValue":
+                    row["constant"] = resolve(r.u2())
+                elif attr_name == "Code" and name in ("<init>", "getName", "getType", "configure", "handleProvider", "invoke"):
+                    max_stack, max_locals, code = r.u2(), r.u2(), r.take(r.u4())
+                    row["selected_static_code"] = {
+                        "max_stack": max_stack, "max_locals": max_locals, "bytes": len(code),
+                        "sha256": hashlib.sha256(code).hexdigest(),
+                        "constant_and_member_references_in_instruction_order": static_instructions(code)}
+                elif attr_name == "Code":
+                    row["uninspected_method_body"] = True
+            destination.append(row)
+    annotations = []
+    metadata = {}
+    for name, body in attributes(reader):
+        r = Reader(body)
+        if name in ("RuntimeVisibleAnnotations", "RuntimeInvisibleAnnotations"):
+            annotations += [annotation(r) for _ in range(r.u2())]
+        elif name in ("SourceFile", "Signature"):
+            metadata[name] = resolve(r.u2())
+    if reader.offset != len(data):
+        raise ValueError("STATIC_CLASS_TRAILING_BYTES")
+    return {"class": resolve(this_class), "superclass": resolve(superclass), "interfaces": interfaces,
+            "access_flags": access, "major": major, "minor": minor, "fields": fields, "methods": methods,
+            "class_annotations": annotations, "class_metadata": metadata,
+            "limits": "Static descriptors/annotations and allowed creation/configuration/provider reference instructions only; "
+                      "no task/work-action body inspection, class loading, execution or actual configured graph."}
+
+
+def hash_stream(stream):
+    stream.seek(0)
+    digest = hashlib.sha256()
+    count = 0
+    while True:
+        block = stream.read(1048576)
+        if not block:
+            break
+        digest.update(block)
+        count += len(block)
+    return digest.hexdigest(), count
+
+
+def main():
+    auth_raw, auth_pin = read(AUTH)
+    request_raw, request_pin = read(REQUEST)
+    assert auth_pin["sha256"] == "de0fd437f755a5b986f00345dcc08468c7b349b10bf8d454a407c1e82e312c5e"
+    assert request_pin["sha256"] == "dde47732e68012a47b50ca447235ab2d462f1bee8e31187d55d8d1e2c62e1bd4"
+    auth, request = json.loads(auth_raw), json.loads(request_raw)
+    assert auth["exact_members"] == request["requested_exact_members"] == MEMBERS
+    assert auth["request_sha256"] == request_pin["sha256"]
+    assert auth["per_member_uncompressed_limit_bytes"] == 262144
+    assert auth["aggregate_uncompressed_limit_bytes"] == 786432
+    assert auth["static_three_member_read_authority"] is True
+    archive = Path(auth["archive_path"])
+    assert str(archive) == request["archive"]["path"]
+    assert auth["archive_sha256"] == request["archive"]["sha256"]
+    OUT.mkdir(mode=0o700)
+    publish(OUT / "authorization02-retained.json", auth_raw)
+    publish(OUT / "request01-retained.json", request_raw)
+    publish(OUT / "consumed02.json", (json.dumps({
+        "state": "CONSUMED_STATIC_THREE_MEMBER_INSPECTION_BEFORE_ANY_ARCHIVE_ACCESS_NO_RETRY",
+        "authorization": auth_pin, "request": request_pin, "inspector": read(Path(__file__).resolve())[1],
+        "archive_access_started": False, "exact_members": MEMBERS,
+    }, indent=2) + "\n").encode())
+    observation = {"state": "FAILED_CONSUMED_STATIC_MEMBER_INSPECTION", "authorization": auth_pin,
+                   "request": request_pin, "consumed": read(OUT / "consumed02.json")[1],
+                   "members": [], "member_buffers_persisted": False, "additional_member_reads": 0,
+                   "JVM_SDK_graph_task_runtime_capacity_authority": False}
+    def denial(event, args):
+        if event.startswith(("subprocess.", "socket.")) or event in (
+                "os.system", "os.kill", "os.killpg", "os.fork", "os.posix_spawn", "ctypes.dlopen"):
+            raise AssertionError("STATIC_ONLY_EXTERNAL_ACTION_DENIED")
+        if event == "open" and isinstance(args[0], (str, bytes)):
+            path = os.fsdecode(args[0])
+            if path.startswith(("/proc/", "/sys/")):
+                raise AssertionError("STATIC_ONLY_KERNEL_READ_DENIED")
+            if path.startswith("__PRIVATE_HOST_SCRATCH__/") and path != str(archive):
+                raise AssertionError("STATIC_ONLY_OTHER_PAYLOAD_READ_DENIED")
+    sys.addaudithook(denial)
+    try:
+        assert archive.resolve(strict=True) == archive
+        for parent in archive.parents:
+            assert not parent.is_symlink()
+        before = identity(archive.lstat())
+        expected = [request["archive"]["device"], request["archive"]["inode"], stat.S_IFREG | 0o644,
+                    os.getuid(), os.getgid(), request["archive"]["bytes"],
+                    request["archive"]["mtime_ns"], request["archive"]["ctime_ns"], 1]
+        assert before == expected and stat.S_ISREG(before[2])
+        fd = os.open(archive, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as stream:
+            assert identity(os.fstat(stream.fileno())) == before == identity(archive.lstat())
+            before_sha, before_count = hash_stream(stream)
+            assert before_sha == auth["archive_sha256"] and before_count == auth["archive_bytes"]
+            observation["archive_before_sha256"] = before_sha
+            observation["archive_before_bytes_read"] = before_count
+            with zipfile.ZipFile(stream) as jar:
+                entries = jar.infolist()
+                chosen = []
+                for member in MEMBERS:
+                    matches = [entry for entry in entries if entry.filename == member]
+                    assert len(matches) == 1
+                    entry = matches[0]
+                    assert not entry.is_dir() and 0 < entry.file_size <= 262144
+                    chosen.append(entry)
+                assert sum(entry.file_size for entry in chosen) <= 786432
+                for entry in chosen:
+                    with jar.open(entry, "r") as member_stream:
+                        buffer = member_stream.read(262145)
+                        assert member_stream.read(1) == b""
+                    assert len(buffer) == entry.file_size <= 262144
+                    observation["members"].append({
+                        "name": entry.filename, "compressed_size": entry.compress_size,
+                        "declared_uncompressed_size": entry.file_size, "bytes_read": len(buffer),
+                        "sha256": hashlib.sha256(buffer).hexdigest(), "CRC32": entry.CRC,
+                        "static_metadata": class_metadata(buffer)})
+                    del buffer
+            after_sha, after_count = hash_stream(stream)
+            assert after_sha == before_sha and after_count == before_count
+            assert before == identity(os.fstat(stream.fileno())) == identity(archive.lstat())
+            observation["archive_after_sha256"] = after_sha
+            observation["archive_after_bytes_read"] = after_count
+            observation["full_before_after_FD_path9stats"] = before
+        assert before == identity(archive.lstat())
+        assert read(AUTH)[1] == auth_pin and read(REQUEST)[1] == request_pin
+        observation["state"] = "PASS_BOUNDED_STATIC_THREE_MEMBER_METADATA_NOT_GRAPH_QUALIFICATION"
+        observation["total_member_bytes_read"] = sum(row["bytes_read"] for row in observation["members"])
+        observation["creator_registration_graph_dependencies_actual_outputs"] = "NOT_PROMOTED_BY_STATIC_READ"
+    except Exception as error:
+        observation["error"] = {"type": type(error).__name__, "message": str(error)}
+        publish(OUT / "failure02.json", (json.dumps(observation, indent=2) + "\n").encode())
+        raise
+    publish(OUT / "static-members-receipt02.json", (json.dumps(observation, indent=2, ensure_ascii=True) + "\n").encode())
+    print(json.dumps({"receipt": read(OUT / "static-members-receipt02.json")[1],
+                      "members": [{key: row[key] for key in ("name", "bytes_read", "sha256")} for row in observation["members"]]}))
+
+
+if __name__ == "__main__":
+    main()

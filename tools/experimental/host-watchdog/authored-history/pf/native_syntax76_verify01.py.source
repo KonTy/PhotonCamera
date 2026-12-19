@@ -1,0 +1,201 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+import os
+import stat
+import json
+import hashlib
+import subprocess
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-syntax76-unit01/"
+UNIT = "photon-native-syntax76-p251ba4b5-01.service"
+ENV = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+       "XDG_RUNTIME_DIR": "/run/user/1000", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"}
+
+
+def v(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def bind(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 16777216
+        raw = b""
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            raw += chunk
+            assert len(raw) <= 16777216
+        assert len(raw) == s.st_size and v(s) == v(os.fstat(fd)) == v(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": v(s)}
+    if expected:
+        for key in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if key in expected:
+                assert pin[key] == expected[key], (path, key)
+    return raw, pin
+
+
+def proc_text(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        raw = os.read(fd, 65536)
+        assert len(raw) < 65536
+    finally:
+        os.close(fd)
+    return raw.decode("ascii", "strict")
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return bind(D + name)[1]
+
+
+raw, first_pin = bind(F + "native-syntax76-FIRST01/FIRST76.json", {
+    "sha256": "8c5bb3d848d8c5bf2d911fb13e8015828000943c9c9141a98b8b0a7a8c435460",
+    "bytes": 20597, "mode": "0400"})
+first = json.loads(raw)
+assert len(first["pairs"]) == 13 and first["controller_preparation_before_FIRST"] == 0
+for pair in first["pairs"]:
+    assert bind(pair["original"]["path"], pair["original"])[0] == bind(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(bind(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+assert [pair["declared"] for pair in first["pairs"][1:]] == scope["FIRST_metadata_reads"]
+raw, result_pin = bind(D + "unit-result76.json")
+r = json.loads(raw)
+assert r["state"] == "ACTUAL_COMPILER_FAILURE_NO_RETRY" and r["compiler_attempts"] == 1
+assert r["compiler"]["exit"] == 1 and r["compiler"]["state"] == "ACTUAL_EXIT"
+assert "failure" not in r and r["effective_unit_gates_verified_before_compiler"]
+identity = r["identity_caps_before_compiler"]
+p, c = identity["systemd_properties"], identity["effective_files"]
+assert p["Id"] == UNIT and p["Delegate"] == "yes" and p["ActiveState"] == "active"
+assert int(p["MainPID"]) == identity["pid"] and p["InvocationID"]
+assert int(identity["proc_stat"].split(") ", 1)[1].split()[19]) == identity["start_ticks"]
+assert identity["cgroup"].splitlines()[-1] == "0::" + p["ControlGroup"]
+assert p["MemoryMax"] == c["memory.max"] == "536870912"
+assert p["MemorySwapMax"] == c["memory.swap.max"] == "0"
+assert p["TasksMax"] == c["pids.max"] == "32"
+assert p["RuntimeMaxUSec"] == "1min" and p["Nice"] == "19" and identity["nice"] == 19
+assert identity["affinity"] == [0, 1] and c["cpuset.cpus.effective"] == "0-1"
+assert str(identity["pid"]) in c["cgroup.procs"].splitlines()
+assert identity["self_AS"] == [536870912, 536870912] and identity["file_limit"] == [16777216, 16777216]
+assert identity["core_limit"] == [0, 0] and identity["isolated"] == identity["no_site"] == 1
+assert r["current_FIRST_after"] == [pair["original"] for pair in first["pairs"]]
+assert r["native_original_before"] == r["native_original_after"] == scope["native_input"]
+assert r["native_private_before"] == r["native_private_after"]
+assert r["feature_header_before"] == r["feature_header_after"]
+assert bind(scope["native_input"]["path"], scope["native_input"])[0] == bind(D + "watchdog_native.c", r["native_private_before"])[0]
+feature = bind(D + "require-feature76.h", r["feature_header_before"])[0]
+assert feature == scope["feature_header_exact_utf8"].encode("utf-8")
+assert r["compiler"]["argv"] == ["/usr/bin/gcc", "-fsyntax-only", "-std=gnu11", "-Wall", "-Wextra", "-H",
+                                 "-I", "/usr/include/python3.14", "-include", D + "require-feature76.h", D + "watchdog_native.c"]
+assert r["compiler"]["environment"] == {**ENV, "HOME": D, "TMPDIR": D}
+for command in (r["unit_gate_command"], r["version"], r["compiler"]):
+    bind(command["stdout"]["path"], command["stdout"])
+    bind(command["stderr"]["path"], command["stderr"])
+assert r["version"]["exit"] == 0 and r["version"]["argv"] == ["/usr/bin/gcc", "--version"]
+assert bind(r["compiler"]["stdout"]["path"])[0] == b""
+diagnostics = bind(r["compiler"]["stderr"]["path"], r["compiler"]["stderr"])[0].decode("utf-8", "strict")
+errors = [line for line in diagnostics.splitlines() if ": error:" in line]
+warnings = [line for line in diagnostics.splitlines() if ": warning:" in line]
+assert errors == r["actual_errors"] and warnings == r["actual_warnings"]
+assert len(errors) == 1 and "redefinition of 'struct pidfd_info'" in errors[0]
+assert "require-feature76.h:5" in diagnostics and "watchdog_native.c:7" in diagnostics
+assert not any("PIDFD_THREAD_required" in line or "SYS_pidfd_open_required" in line or "static assertion failed" in line for line in errors)
+for h in r["actual_included_header_metadata"]:
+    assert v(os.lstat(h["realpath"])) == h["lstat"]
+for h in r["Python_primary_headers"]:
+    bind(h["path"], h)
+assert v(os.lstat(r["compiler_discovery"]["realpath"])) == r["compiler_discovery"]["real_lstat"]
+raw, retirement_pin = bind(D + "launch-retirement76.json")
+retirement = json.loads(raw)
+assert bind(retirement["before"]["stdout"]["path"], retirement["before"]["stdout"])[0].strip() == b"LoadState=not-found"
+retired = retirement["retirement_properties"]
+assert retired["InvocationID"] == p["InvocationID"] and retired["MainPID"] == "0"
+assert retired["ActiveState"] == "failed" and retired["ExecMainStatus"] == "3"
+assert retirement["invocation"]["exit"] != 0 and not retirement["compiler_retry"]
+out = os.open(D + "independent-retirement.stdout", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+err = os.open(D + "independent-retirement.stderr", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+try:
+    argv = ["/usr/bin/systemctl", "--user", "--no-pager", "show", UNIT,
+            "--property=Id,MainPID,ActiveState,SubState,Result,ExecMainStatus,InvocationID,ControlGroup"]
+    status = subprocess.run(argv, env=ENV, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                            close_fds=True, timeout=8)
+    os.fsync(out)
+    os.fsync(err)
+finally:
+    os.close(out)
+    os.close(err)
+assert status.returncode == 0
+current = dict(line.split("=", 1) for line in bind(D + "independent-retirement.stdout")[0].decode().splitlines())
+assert current["Id"] == UNIT and current["InvocationID"] == p["InvocationID"]
+assert current["MainPID"] == "0" and current["ActiveState"] == "failed" and current["ControlGroup"] == ""
+assert proc_text("/proc/sys/kernel/random/boot_id").strip() == identity["boot_id"]
+try:
+    pid_raw = proc_text("/proc/" + str(identity["pid"]) + "/stat")
+except FileNotFoundError:
+    pid_state = {"state": "EXACT_OWN_MAIN_PID_ABSENT", "pid": identity["pid"], "errno": 2}
+else:
+    new_start = int(pid_raw[pid_raw.rfind(")") + 2:].split()[19])
+    assert new_start != identity["start_ticks"]
+    pid_state = {"state": "OLD_EXACT_PID_START_RETIRED_NEW_PID_REUSE_NOT_OWN_ACTOR",
+                 "pid": identity["pid"], "new_start": new_start, "raw": pid_raw}
+assert not os.path.exists(identity["cgroup_path"])
+names = sorted(os.listdir(D))
+assert not any(name.endswith((".o", ".so", ".a", ".out", ".exe")) for name in names)
+members = [bind(D + name)[1] for name in names]
+members.append(first_pin)
+members.extend(pair["archive"] for pair in first["pairs"])
+members.append(bind(F + "native_syntax76_controller01.py")[1])
+for name in ("native-syntax76-controller01.stdout.log", "native-syntax76-controller01.stderr.log"):
+    os.chmod(F + name, 0o400)
+    members.append(bind(F + name)[1])
+os.chmod(__file__, 0o400)
+members.append(bind(__file__)[1])
+manifest = emit("sealed-manifest76.json", {
+    "state": "SEALED_ONE_GENUINE_SOURCE06_FEATURE_REQUIRED_SYNTAX_FAILURE",
+    "members": members, "FIRST_pairs": first["pairs"], "compiler_attempts": 1,
+    "compiler_exit": 1, "Sourcecopy": "HELD", "actual_after": None})
+proof = emit("independent-proof76.json", {
+    "state": "PINS_FEATURE_ARGS_EFFECTIVE_GATES_ACTUAL_FAILURE_SOURCE_STABILITY_RETIREMENT_VERIFIED_NOT_PASS",
+    "manifest": manifest, "result": result_pin, "retirement": retirement_pin,
+    "FIRST": first_pin, "FIRST_pairs": 13, "verifier": bind(__file__)[1],
+    "compiler_attempts": 1, "compiler_exit": 1, "controller_exit": 3,
+    "feature_header": r["feature_header_before"], "feature_text_exact_scope76": True,
+    "native15251_original_private_before_after_fullFD9_unchanged": True,
+    "all13_FIRST_pairs_original_private_before_after_stable": True,
+    "effective_caps_precompiler_record": identity,
+    "exact_errors": errors, "exact_warnings": warnings,
+    "feature_requirement_diagnostics": "NO_FEATURE_#error_OR_ASSERT_DIAGNOSTIC_BUT_WHOLE_ATTEMPT_FAILED_NO_FEATURE_PASS_OR_RUNTIME_CREDIT",
+    "actual_included_header_metadata": r["actual_included_header_metadata"],
+    "fresh_retirement_command": {"argv": argv, "environment": ENV, "exit": status.returncode,
+                                 "stdout": bind(D + "independent-retirement.stdout")[1],
+                                 "stderr": bind(D + "independent-retirement.stderr")[1]},
+    "same_InvocationID_retired_unit": current, "pid_retirement": pid_state,
+    "owned_cgroup_absent": True, "binary_outputs": 0, "own_helper_failures": [],
+    "genuine_compiler_failure_preserved": True, "no_retry_sourcefix_resetfailed": True,
+    "combined_grantreadback75_read": False, "historical69": "UNTOUCHED_NO_RETROPASS",
+    "Source_counts_transfer": 0, "Sourcecopy": "HELD", "actual_after": None,
+    "native_ABI_GIL_provider_kernel_clock_current_canonical_runtime_device": "UNISSUED"})
+bind(manifest["path"], manifest)
+bind(proof["path"], proof)
+print(json.dumps({"manifest": manifest, "proof": proof, "compiler_exit": 1,
+                  "compiler_attempts": 1, "errors": len(errors), "warnings": len(warnings)}, indent=2))

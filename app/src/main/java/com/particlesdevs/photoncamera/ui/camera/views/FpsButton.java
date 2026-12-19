@@ -1,0 +1,98 @@
+package com.particlesdevs.photoncamera.ui.camera.views;
+
+import android.content.Context;
+import android.util.AttributeSet;
+
+import androidx.appcompat.widget.AppCompatButton;
+import androidx.core.content.ContextCompat;
+
+import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
+
+/**
+ * Top-bar frame-rate button showing one icon per fps mode (auto/24/30/60).
+ * The icon is swapped directly (like the quick-settings entry) instead of
+ * going through drawable states, so all four modes get distinct glyphs.
+ */
+public class FpsButton extends AppCompatButton {
+    private boolean videoLabState;
+    private float normalTextSize;
+    private int normalPaddingLeft, normalPaddingTop, normalPaddingRight, normalPaddingBottom;
+    private CharSequence normalContentDescription;
+
+    public FpsButton(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        // In the layout editor PreferenceKeys is not initialised yet.
+        if (!isInEditMode()) {
+            setFpsModeState(PreferenceKeys.getFpsMode());
+        }
+    }
+
+    public void setFpsModeState(int fpsMode) {
+        if (videoLabState) {
+            videoLabState = false;
+            setEnabled(true);
+            setText("");
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, normalTextSize);
+            setPadding(normalPaddingLeft, normalPaddingTop, normalPaddingRight, normalPaddingBottom);
+            setContentDescription(normalContentDescription);
+            androidx.core.view.ViewCompat.setTooltipText(this, normalContentDescription);
+        }
+        if (fpsMode >= 4) {
+            setVideoLabFpsState(Integer.toString(VideoModeSupport.fpsForMode(fpsMode)));
+            setEnabled(true);
+            setText(getContext().getString(R.string.video_fps_badge,
+                    VideoModeSupport.fpsForMode(fpsMode)));
+            String description = getText().toString();
+            setContentDescription(description);
+            androidx.core.view.ViewCompat.setTooltipText(this, description);
+            return;
+        }
+        int res;
+        switch (fpsMode) {
+            case 1:
+                res = R.drawable.fps24_select_24px;
+                break;
+            case 2:
+                res = R.drawable.fps30_select_24px;
+                break;
+            case 3:
+                res = R.drawable.fps60_select_24px;
+                break;
+            default:
+                res = R.drawable.autofps_select_24px;
+                break;
+        }
+        // Same 11dp inset sibling topbar buttons get from their XML wrappers
+        // so the full-bleed glyphs render at matching size.
+        int inset = getResources().getDimensionPixelSize(R.dimen.topbar_button_inset);
+        android.graphics.drawable.Drawable icon =
+                ContextCompat.getDrawable(getContext(), res);
+        if (icon != null) {
+            setBackground(new android.graphics.drawable.InsetDrawable(icon, inset));
+        } else {
+            setBackgroundResource(res);
+        }
+    }
+
+    public void setVideoLabFpsState(String fps) {
+        if (!videoLabState) {
+            normalTextSize = getTextSize();
+            normalPaddingLeft = getPaddingLeft();
+            normalPaddingTop = getPaddingTop();
+            normalPaddingRight = getPaddingRight();
+            normalPaddingBottom = getPaddingBottom();
+            normalContentDescription = getContentDescription();
+            videoLabState = true;
+        }
+        setEnabled(false);
+        setBackground(null);
+        setPadding(0, 0, 0, 0);
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10);
+        setText(getContext().getString(R.string.video_lab_fps_badge, fps));
+        String indication = getContext().getString(R.string.video_lab_fps_settings_indicator, fps);
+        setContentDescription(indication);
+        androidx.core.view.ViewCompat.setTooltipText(this, indication);
+    }
+}

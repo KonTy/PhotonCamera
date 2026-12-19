@@ -1,0 +1,1076 @@
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,30 @@
+ # PhotonCamera
+ 
+ Android Camera that uses Enhanced Image Processing
++
++## Private cooperative-retirement source variant
++
++This private variant is not installed or runtime-qualified. The observer bridge
++is disabled by default. Enabling it requires exact externally supplied source
++and coverage SHA256 build inputs: `cameraCooperativeRetirement`,
++`cameraRetirementSourceSha256` and `cameraRetirementCoverageSha256`.
++Missing pins reject configuration; journal publication failure refuses new
++instrumented work before admission.
++
++The checked publisher writes process-private scalar cache journals. No provider,
++provider dump, observer-driven app launch, camera acquisition or diagnostic scope
++is added. Existing resource cleanup can run under its still-held owner after new
++admissions fail closed; this is not permission to start new work.
++
++This integration remains deliberately **UNSEALED/UNKNOWN**, even when its
++instrumented counters are zero. Unwrapped capture/image-reader and Handler paths,
++ordinary output fallbacks, native/GL ownership, ordinary recorder/audio cleanup,
++and external media continuations still require coverage. No owner is initialized
++after audit and no coverage or terminal witness is sealed. These future hooks
++cannot qualify the installed 27225 or bootstrap their own installation.
++After source review and separate qualification, merge into one canonical
++successor together with accepted interval SOURCE13; do not install a parallel
++test app or overwrite the qualified SOURCE13 snapshot.
+ 
+ ## Parallel test apps are temporary
+ 
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -39,6 +39,18 @@
+     }
+ 
+     defaultConfig {
++        def retirementEnabled = providers.gradleProperty('cameraCooperativeRetirement').getOrElse('false')
++        def retirementSource = providers.gradleProperty('cameraRetirementSourceSha256').getOrElse('')
++        def retirementCoverage = providers.gradleProperty('cameraRetirementCoverageSha256').getOrElse('')
++        if (!(retirementEnabled in ['true', 'false']) ||
++                !(retirementSource == '' || retirementSource ==~ /[0-9a-f]{64}/) ||
++                !(retirementCoverage == '' || retirementCoverage ==~ /[0-9a-f]{64}/) ||
++                (retirementEnabled == 'true' && (retirementSource == '' || retirementCoverage == ''))) {
++            throw new GradleException('Cooperative retirement requires exact source and coverage SHA256 pins')
++        }
++        buildConfigField 'boolean', 'CAMERA_COOPERATIVE_RETIREMENT', retirementEnabled
++        buildConfigField 'String', 'CAMERA_RETIREMENT_SOURCE_SHA256', '"' + retirementSource + '"'
++        buildConfigField 'String', 'CAMERA_RETIREMENT_COVERAGE_SHA256', '"' + retirementCoverage + '"'
+         buildConfigField 'boolean', 'CAMERA_STARTUP_TIMING',
+                 providers.gradleProperty('cameraStartupTiming').getOrElse('false')
+         buildConfigField 'boolean', 'CAMERA_SHUTTER_GEOMETRY_CACHE',
+--- a/app/src/main/java/com/particlesdevs/photoncamera/app/PhotonCamera.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/app/PhotonCamera.java
+@@ -218,6 +218,7 @@
+ 
+     @Override
+     public void onCreate() {
++        com.particlesdevs.photoncamera.capture.CameraRetirementBridge.initialize(this);
+         CameraBootTiming.mark(CameraBootTiming.APPLICATION_BEGIN);
+         registerActivityLifecycleCallbacks(new ActivityLifecycleMonitor());
+         androidx.fragment.app.FragmentManager.enablePredictiveBack(true);
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java
+@@ -0,0 +1,418 @@
++package com.particlesdevs.photoncamera.capture;
++
++import android.content.Context;
++import android.hardware.camera2.CameraAccessException;
++import android.hardware.camera2.CameraCaptureSession;
++import android.hardware.camera2.CameraDevice;
++import android.hardware.camera2.CameraManager;
++import android.hardware.camera2.params.SessionConfiguration;
++import android.os.Handler;
++import android.util.Log;
++import android.view.Surface;
++
++import com.particlesdevs.photoncamera.BuildConfig;
++
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.io.IOException;
++import java.io.OutputStream;
++import java.util.concurrent.AbstractExecutorService;
++import java.util.concurrent.Executor;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.RejectedExecutionException;
++import java.util.concurrent.ThreadPoolExecutor;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
++
++import qualified.retirement.ScopedRetirementTracker;
++import qualified.retirement.ScopedRetirementTracker.Kind;
++
++/** Source-only qualification variant. Incomplete owners never initialize or seal coverage. */
++public final class CameraRetirementBridge {
++    private static final String[] REQUIRED = {
++            "application", "camera_device", "camera_session", "camera_dispatch",
++            "capture_inputs", "ordinary_saver", "raw_lease", "raw_encoder",
++            "raw_writer", "audio", "media_outputs", "native_processing",
++            "handler_callbacks", "gl_preview", "settings_io", "external_media"
++    };
++    private static final String TAG = "CameraRetirement";
++    private static volatile CameraRetirementBridge instance;
++    private final Map<String, ScopedRetirementTracker.Owner> owners = new HashMap<>();
++
++    private CameraRetirementBridge(Context context) {
++        ScopedRetirementTracker tracker = new ScopedRetirementTracker(context,
++                BuildConfig.CAMERA_RETIREMENT_SOURCE_SHA256,
++                BuildConfig.CAMERA_RETIREMENT_COVERAGE_SHA256, REQUIRED);
++        for (String name : REQUIRED) owners.put(name, tracker.registerOwner(name));
++        // No initializedAfterOwnerAudit/seal/terminal call is permitted in this incomplete variant.
++    }
++
++    public static synchronized void initialize(Context context) {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) return;
++        if (instance != null) throw new IllegalStateException("Retirement process initialized twice");
++        instance = new CameraRetirementBridge(context);
++    }
++
++    public static Span begin(String owner, Kind kind) {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) return new Span(null);
++        CameraRetirementBridge current = instance;
++        if (current == null || !current.owners.containsKey(owner)) {
++            throw new IllegalStateException("Retirement owner not initialized: " + owner);
++        }
++        try {
++            return new Span(current.owners.get(owner).begin(kind));
++        } catch (RuntimeException error) {
++            Log.e(TAG, "Work admission refused: " + owner, error);
++            throw error;
++        }
++    }
++
++    public static final class Span {
++        private final ScopedRetirementTracker.Ticket ticket;
++        private final AtomicBoolean settled = new AtomicBoolean();
++
++        private Span(ScopedRetirementTracker.Ticket ticket) {
++            this.ticket = ticket;
++        }
++
++        public void confirmedAfterReturn() {
++            if (ticket == null) return;
++            if (!settled.compareAndSet(false, true)) {
++                ticket.retiredAfterConfirmation();
++                throw new IllegalStateException("Retirement confirmation repeated");
++            }
++            ticket.retiredAfterConfirmation();
++        }
++
++        public void failed(Throwable error) {
++            if (ticket == null) return;
++            if (settled.get()) ticket.retiredAfterConfirmation();
++            else ticket.retirementFailed();
++            Log.e(TAG, "Owner retirement unconfirmed; ownership held", error);
++        }
++    }
++
++    public static void run(String owner, Runnable body) {
++        Span span = begin(owner, Kind.OTHER);
++        try {
++            body.run();
++        } catch (RuntimeException | Error error) {
++            span.failed(error);
++            throw error;
++        }
++        span.confirmedAfterReturn();
++    }
++
++    private static final class Work implements Runnable {
++        private final Runnable body;
++        private final Span lifetime;
++        private final AtomicBoolean enteredOrRemoved = new AtomicBoolean();
++
++        Work(String owner, Kind kind, Runnable body) {
++            this.body = Objects.requireNonNull(body);
++            lifetime = begin(owner, kind);
++        }
++
++        @Override
++        public void run() {
++            if (!enteredOrRemoved.compareAndSet(false, true)) {
++                IllegalStateException error = new IllegalStateException("Queued work reused");
++                lifetime.failed(error);
++                throw error;
++            }
++            try {
++                body.run();
++            } catch (RuntimeException | Error error) {
++                lifetime.failed(error);
++                throw error;
++            }
++            lifetime.confirmedAfterReturn();
++        }
++
++        boolean confirmedNeverAcceptedOrRemoved() {
++            if (!enteredOrRemoved.compareAndSet(false, true)) return false;
++            lifetime.confirmedAfterReturn();
++            return true;
++        }
++    }
++
++    private static void enqueue(String owner, Kind kind, Executor delegate, Runnable body) {
++        Span submission = begin(owner, Kind.CALLBACK);
++        Work work;
++        try {
++            work = new Work(owner, kind, body);
++        } catch (RuntimeException | Error error) {
++            submission.failed(error);
++            throw error;
++        }
++        try {
++            delegate.execute(work);
++        } catch (RejectedExecutionException error) {
++            boolean abortPool = delegate.getClass() == ThreadPoolExecutor.class
++                    && ((ThreadPoolExecutor) delegate).getRejectedExecutionHandler().getClass()
++                    == ThreadPoolExecutor.AbortPolicy.class;
++            if (abortPool && work.confirmedNeverAcceptedOrRemoved()) {
++                submission.confirmedAfterReturn();
++                Log.e(TAG, "JDK abort-policy executor rejected before acceptance", error);
++            } else {
++                submission.failed(error);
++            }
++            throw error;
++        } catch (RuntimeException | Error error) {
++            // An arbitrary executor may have accepted or run the work before throwing.
++            submission.failed(error);
++            throw error;
++        }
++        submission.confirmedAfterReturn();
++    }
++
++    public static Executor executor(String owner, Executor delegate) {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) return delegate;
++        return body -> enqueue(owner, Kind.CALLBACK, delegate, body);
++    }
++
++    public static ExecutorService executorService(String owner, ExecutorService delegate) {
++        return executorService(owner, Kind.OTHER, delegate);
++    }
++
++    public static ExecutorService executorService(String owner, Kind kind, ExecutorService delegate) {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) return delegate;
++        return new OwnedExecutor(owner, kind, delegate);
++    }
++
++    private static final class OwnedExecutor extends AbstractExecutorService {
++        private final String owner;
++        private final Kind kind;
++        private final ExecutorService delegate;
++
++        private OwnedExecutor(String owner, Kind kind, ExecutorService delegate) {
++            this.owner = owner;
++            this.kind = kind;
++            this.delegate = delegate;
++        }
++        @Override public void execute(Runnable body) { enqueue(owner, kind, delegate, body); }
++        @Override public void shutdown() { delegate.shutdown(); }
++        @Override public boolean isShutdown() { return delegate.isShutdown(); }
++        @Override public boolean isTerminated() { return delegate.isTerminated(); }
++        @Override public boolean awaitTermination(long timeout, TimeUnit unit)
++                throws InterruptedException {
++            return delegate.awaitTermination(timeout, unit);
++        }
++        @Override public List<Runnable> shutdownNow() {
++            List<Runnable> removed = delegate.shutdownNow();
++            List<Runnable> originals = new ArrayList<>();
++            for (Runnable runnable : removed) {
++                if (runnable instanceof Work) {
++                    Work work = (Work) runnable;
++                    work.confirmedNeverAcceptedOrRemoved();
++                    originals.add(work.body);
++                } else {
++                    originals.add(runnable);
++                }
++            }
++            return originals;
++        }
++    }
++
++    private static Runnable withinHeldOwner(Span owner, Runnable body) {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) return body;
++        if (owner == null || owner.ticket == null || owner.settled.get()) {
++            throw new IllegalStateException("Cleanup has no held owner");
++        }
++        return () -> {
++            try {
++                body.run();
++            } catch (RuntimeException | Error error) {
++                owner.failed(error);
++                throw error;
++            }
++        };
++    }
++
++    /** Cleanup of an existing resource remains possible after new admissions fail closed. */
++    public static void executeWithinHeldOwner(Span owner, Executor executor, Runnable body) {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) {
++            executor.execute(body);
++            return;
++        }
++        Executor delegate = executor instanceof OwnedExecutor
++                ? ((OwnedExecutor) executor).delegate : executor;
++        try {
++            delegate.execute(withinHeldOwner(owner, body));
++        } catch (RuntimeException | Error error) {
++            owner.failed(error);
++            throw error;
++        }
++    }
++
++    public static Thread threadWithinHeldOwner(Span owner, Runnable body, String name) {
++        return new Thread(withinHeldOwner(owner, body), name);
++    }
++
++    public static Thread thread(String owner, Runnable body, String name) {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) return new Thread(body, name);
++        // Removing, interrupting or cancelling a thread is not retirement confirmation.
++        return new Thread(new Work(owner, Kind.EXTERNAL_OWNER, body), name);
++    }
++
++    public static OutputStream output(OutputStream delegate, Span writer) {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) return delegate;
++        return new OutputStream() {
++            private boolean closed;
++            private void requireOpen() throws IOException {
++                if (closed) throw new IOException("Retired output cannot accept writes");
++            }
++            @Override public synchronized void write(int value) throws IOException {
++                requireOpen();
++                delegate.write(value);
++            }
++            @Override public synchronized void write(byte[] values, int offset, int count)
++                    throws IOException {
++                requireOpen();
++                delegate.write(values, offset, count);
++            }
++            @Override public synchronized void flush() throws IOException {
++                requireOpen();
++                delegate.flush();
++            }
++            @Override public synchronized void close() throws IOException {
++                if (closed) return;
++                try {
++                    delegate.close();
++                } catch (IOException | RuntimeException | Error error) {
++                    writer.failed(error);
++                    throw error;
++                }
++                closed = true;
++                writer.confirmedAfterReturn();
++            }
++        };
++    }
++
++    public static void openCamera(CameraManager manager, String id,
++                                  CameraDevice.StateCallback callback, Handler handler)
++            throws CameraAccessException {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) {
++            manager.openCamera(id, callback, handler);
++            return;
++        }
++        Span device = begin("camera_device", Kind.CHANNEL);
++        try {
++            manager.openCamera(id, deviceCallback(callback, device), handler);
++        } catch (CameraAccessException | RuntimeException | Error error) {
++            device.failed(error);
++            throw error;
++        }
++    }
++
++    public static void openCamera(CameraManager manager, String id, Executor executor,
++                                  CameraDevice.StateCallback callback) throws CameraAccessException {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) {
++            manager.openCamera(id, executor, callback);
++            return;
++        }
++        Span device = begin("camera_device", Kind.CHANNEL);
++        try {
++            manager.openCamera(id, executor("camera_dispatch", executor),
++                    deviceCallback(callback, device));
++        } catch (CameraAccessException | RuntimeException | Error error) {
++            device.failed(error);
++            throw error;
++        }
++    }
++
++    private static CameraDevice.StateCallback deviceCallback(
++            CameraDevice.StateCallback callback, Span device) {
++        return new CameraDevice.StateCallback() {
++            @Override public void onOpened(CameraDevice value) { callback.onOpened(value); }
++            @Override public void onDisconnected(CameraDevice value) {
++                callback.onDisconnected(value);
++            }
++            @Override public void onError(CameraDevice value, int error) {
++                callback.onError(value, error);
++            }
++            @Override public void onClosed(CameraDevice value) {
++                try {
++                    callback.onClosed(value);
++                } catch (RuntimeException | Error error) {
++                    device.failed(error);
++                    throw error;
++                }
++                device.confirmedAfterReturn();
++            }
++        };
++    }
++
++    public static void createSession(CameraDevice device, List<Surface> surfaces,
++                                     CameraCaptureSession.StateCallback callback, Handler handler)
++            throws CameraAccessException {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) {
++            device.createCaptureSession(surfaces, callback, handler);
++            return;
++        }
++        Span session = begin("camera_session", Kind.CHANNEL);
++        try {
++            device.createCaptureSession(surfaces, sessionCallback(callback, session), handler);
++        } catch (CameraAccessException | RuntimeException | Error error) {
++            session.failed(error);
++            throw error;
++        }
++    }
++
++    public static void createSession(CameraDevice device, SessionConfiguration original)
++            throws CameraAccessException {
++        if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) {
++            device.createCaptureSession(original);
++            return;
++        }
++        Span session = begin("camera_session", Kind.CHANNEL);
++        try {
++            SessionConfiguration configuration = new SessionConfiguration(original.getSessionType(),
++                    original.getOutputConfigurations(),
++                    executor("camera_dispatch", original.getExecutor()),
++                    sessionCallback(original.getStateCallback(), session));
++            if (original.getInputConfiguration() != null) {
++                configuration.setInputConfiguration(original.getInputConfiguration());
++            }
++            if (original.getSessionParameters() != null) {
++                configuration.setSessionParameters(original.getSessionParameters());
++            }
++            device.createCaptureSession(configuration);
++        } catch (CameraAccessException | RuntimeException | Error error) {
++            session.failed(error);
++            throw error;
++        }
++    }
++
++    private static CameraCaptureSession.StateCallback sessionCallback(
++            CameraCaptureSession.StateCallback callback, Span session) {
++        return new CameraCaptureSession.StateCallback() {
++            @Override public void onConfigured(CameraCaptureSession value) {
++                callback.onConfigured(value);
++            }
++            @Override public void onConfigureFailed(CameraCaptureSession value) {
++                callback.onConfigureFailed(value);
++            }
++            @Override public void onReady(CameraCaptureSession value) { callback.onReady(value); }
++            @Override public void onActive(CameraCaptureSession value) { callback.onActive(value); }
++            @Override public void onCaptureQueueEmpty(CameraCaptureSession value) {
++                callback.onCaptureQueueEmpty(value);
++            }
++            @Override public void onSurfacePrepared(CameraCaptureSession value, Surface surface) {
++                callback.onSurfacePrepared(value, surface);
++            }
++            @Override public void onClosed(CameraCaptureSession value) {
++                try {
++                    callback.onClosed(value);
++                } catch (RuntimeException | Error error) {
++                    session.failed(error);
++                    throw error;
++                }
++                session.confirmedAfterReturn();
++            }
++        };
++    }
++}
+--- a/app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java
+@@ -2430,7 +2430,7 @@
+         this.mCameraManager2 = new CameraManager2(mCameraManager, PhotonCamera.getInstance(activity).getSettingsManager());
+         PreferenceKeys.addIds(mCameraManager2.getCameraIdList());
+ 
+-        this.processExecutor = processExecutor;
++        this.processExecutor = CameraRetirementBridge.executorService("camera_dispatch", processExecutor);
+         this.paramController = new ParamController(this);
+ 
+         this.fillInCameraCharacteristics();
+@@ -4036,12 +4036,12 @@
+                 acquired = true;
+                 mCameraOpening.set(true);
+                 if (restoring == null) {
+-                    this.mCameraManager.openCamera(logicalID, makeStateCallback(token), mBackgroundHandler);
++                    CameraRetirementBridge.openCamera(this.mCameraManager, logicalID, makeStateCallback(token), mBackgroundHandler);
+                 } else {
+                     Object openingIdentity = new Object();
+                     DiagnosticDrainOwner.Obligation opening = restoring.ledger.expect(
+                             DiagnosticDrainOwner.Kind.OPEN_CALLBACK, openingIdentity, null);
+-                    this.mCameraManager.openCamera(logicalID,
++                    CameraRetirementBridge.openCamera(this.mCameraManager, logicalID,
+                             restoring.callbackExecutor(handlerExecutor(mBackgroundHandler), true),
+                             makeStateCallback(token, restoring, opening, openingIdentity));
+                 }
+@@ -4615,7 +4615,7 @@
+                 parseCameraIds(PhotonCamera.getSettings().mCameraID);
+                 try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
+                         CameraBootTiming.CAMERA_OPEN_API, token)) {
+-                    this.mCameraManager.openCamera(logicalID, makeStateCallback(token), mBackgroundHandler);
++                    CameraRetirementBridge.openCamera(this.mCameraManager, logicalID, makeStateCallback(token), mBackgroundHandler);
+                     boundary.complete();
+                 }
+                 markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.OPEN_ISSUED);
+@@ -5496,7 +5496,7 @@
+                 submittingVideoSession = recordingAttempt != null;
+                 try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
+                         CameraBootTiming.SESSION_CREATE_API, sessionToken)) {
+-                    mCameraDevice.createCaptureSession(configuration);
++                    CameraRetirementBridge.createSession(mCameraDevice, configuration);
+                     boundary.complete();
+                 }
+             } else {
+@@ -5504,7 +5504,7 @@
+                 submittingVideoSession = recordingAttempt != null;
+                 try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
+                         CameraBootTiming.SESSION_CREATE_API, sessionToken)) {
+-                    mCameraDevice.createCaptureSession(surfaces, stateCallback, mBackgroundHandler);
++                    CameraRetirementBridge.createSession(mCameraDevice, surfaces, stateCallback, mBackgroundHandler);
+                     boundary.complete();
+                 }
+             }
+--- a/app/src/main/java/com/particlesdevs/photoncamera/capture/RawCaptureOwner.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/capture/RawCaptureOwner.java
+@@ -14,9 +14,12 @@
+     private Object reader;
+     private Runnable finish;
+     private Runnable closeReader;
++    private final CameraRetirementBridge.Span retirement;
+ 
+     private RawCaptureOwner(Consumer<RuntimeException> failure) {
+         this.failure = failure;
++        retirement = CameraRetirementBridge.begin("raw_lease",
++                qualified.retirement.ScopedRetirementTracker.Kind.EXTERNAL_OWNER);
+     }
+ 
+     public static RawCaptureOwner acquire(Consumer<RuntimeException> failure) {
+@@ -59,7 +62,7 @@
+ 
+     public void startAsync(Runnable start, Runnable admitted, Consumer<RuntimeException> rejected) {
+         if (!beginStart()) return;
+-        new Thread(() -> {
++        CameraRetirementBridge.thread("raw_lease", () -> {
+             try {
+                 synchronized (startEnd) {
+                     if (state != State.STARTING || !finishStart(start)) return;
+@@ -110,11 +113,15 @@
+             if (finish == null) {
+                 state = State.RETIRED;
+                 if (current == this) current = null;
++                retirement.confirmedAfterReturn();
+                 return;
+             }
+             state = State.DRAINING;
+         }
+-        new Thread(this::drain, "RawCaptureDrain").start();
++        CameraRetirementBridge.threadWithinHeldOwner(retirement, () -> {
++            drain();
++            if (state == State.RETIRED) retirement.confirmedAfterReturn();
++        }, "RawCaptureDrain").start();
+     }
+ 
+     private void drain() {
+@@ -142,6 +149,7 @@
+                 }
+             }
+         } catch (RuntimeException | LinkageError error) {
++            retirement.failed(error);
+             synchronized (PROCESS) {
+                 state = State.FAILED;
+                 finish = null;
+--- a/app/src/main/java/com/particlesdevs/photoncamera/processing/ImageSaver.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/ImageSaver.java
+@@ -160,6 +160,12 @@
+     }
+ 
+     public void runRaw(CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, ArrayList<GyroBurst> burstShakiness, int cameraRotation, HashMap<Long, Double> exposures) {
++        com.particlesdevs.photoncamera.capture.CameraRetirementBridge.run("ordinary_saver",
++                () -> runRawOwned(characteristics, captureResult, captureRequest,
++                        burstShakiness, cameraRotation, exposures));
++    }
++
++    private void runRawOwned(CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, ArrayList<GyroBurst> burstShakiness, int cameraRotation, HashMap<Long, Double> exposures) {
+         TunableInjector.inject(SETTINGS);
+         boolean night = nightPolicy != null && nightPolicy.enabled();
+         synchronized (this) {
+--- a/app/src/main/java/com/particlesdevs/photoncamera/processing/processor/RawVideoProcessor.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/processor/RawVideoProcessor.java
+@@ -168,6 +168,8 @@
+         super(processingEventsListener);
+     }
+ 
++    private com.particlesdevs.photoncamera.capture.CameraRetirementBridge.Span retirement;
++
+     @SuppressLint("DefaultLocale")
+     public synchronized void videoStart(Path outputFolder, ParseExif.ExifData exifData,
+                            CameraCharacteristics characteristics,
+@@ -178,6 +180,21 @@
+         if (recordingPrepared || writeExecutor != null || mcrawEncodeExecutor != null) {
+             throw new IllegalStateException("Previous RAW recording has not retired");
+         }
++        retirement = com.particlesdevs.photoncamera.capture.CameraRetirementBridge.begin(
++                "raw_writer", qualified.retirement.ScopedRetirementTracker.Kind.WRITER);
++        try {
++            videoStartOwned(outputFolder, exifData, characteristics, captureResult,
++                    captureRequest, cameraRotation, callback);
++        } catch (RuntimeException | Error error) {
++            retirement.failed(error);
++            throw error;
++        }
++    }
++
++    private void videoStartOwned(Path outputFolder, ParseExif.ExifData exifData,
++                                 CameraCharacteristics characteristics, CaptureResult captureResult,
++                                 CaptureRequest captureRequest, int cameraRotation,
++                                 ProcessingCallback callback) {
+         recordingPrepared = true;
+         this.outputFolder = outputFolder;
+         this.exifData = exifData;
+@@ -210,7 +227,9 @@
+         if (rawAudioRecorder == null) rawAudioRecorder = new FlacAudioRecorder();
+         dngBuffers = new ByteBuffer[writeBufferSize];
+         writeBufferCounter = 0;
+-        writeExecutor = Executors.newSingleThreadExecutor();
++        writeExecutor = com.particlesdevs.photoncamera.capture.CameraRetirementBridge.executorService(
++                "raw_writer", qualified.retirement.ScopedRetirementTracker.Kind.WRITER,
++                Executors.newSingleThreadExecutor());
+         if (isMcrawMode()) {
+             // Single self-contained file: audio and gyro are embedded into
+             // the container, so there is no recording folder or FLAC sidecar.
+@@ -267,7 +286,8 @@
+         for (int i = 0; i < MCRAW_SLOT_COUNT; i++) {
+             mcrawFreeSlots.add(i);
+         }
+-        mcrawEncodeExecutor = Executors.newFixedThreadPool(MCRAW_ENCODER_THREADS);
++        mcrawEncodeExecutor = com.particlesdevs.photoncamera.capture.CameraRetirementBridge.executorService(
++                "raw_encoder", Executors.newFixedThreadPool(MCRAW_ENCODER_THREADS));
+         // Hold at most capacity - 2 camera Images open: each in-flight frame
+         // pins one ImageReader buffer from when it is admitted until its
+         // encode finishes, and the pool must stay circular.
+@@ -893,6 +913,19 @@
+     }
+ 
+     public synchronized void videoEnd() {
++        try {
++            videoEndOwned();
++        } catch (RuntimeException | Error error) {
++            if (retirement != null) retirement.failed(error);
++            throw error;
++        }
++        if (retirement != null) {
++            retirement.confirmedAfterReturn();
++            retirement = null;
++        }
++    }
++
++    private void videoEndOwned() {
+         recordingPrepared = false;
+         isRecording = false;
+         synchronized (mcrawResults) {
+@@ -923,7 +956,8 @@
+         if (executor != null) {
+             if (isMcrawMode()) {
+                 final Gyro.MediaCinemaRawSamples samplesToWrite = gyroSamples;
+-                executor.execute(() -> {
++                com.particlesdevs.photoncamera.capture.CameraRetirementBridge.executeWithinHeldOwner(
++                        retirement, executor, () -> {
+                     try {
+                         drainMcrawAudio();
+                         writeMcrawGyro(samplesToWrite);
+--- a/app/src/main/java/com/particlesdevs/photoncamera/util/FlacAudioRecorder.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/util/FlacAudioRecorder.java
+@@ -211,7 +211,8 @@
+             return false;
+         }
+         recording = true;
+-        recordThread = new Thread(this::recordLoop, name);
++        recordThread = com.particlesdevs.photoncamera.capture.CameraRetirementBridge.thread(
++                "audio", this::recordLoop, name);
+         recordThread.setDaemon(true);
+         recordThread.start();
+         return true;
+--- a/app/src/main/java/com/particlesdevs/photoncamera/util/SimpleStorageHelper.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/util/SimpleStorageHelper.java
+@@ -104,6 +104,19 @@
+ 
+     /** Opens an OutputStream to create/overwrite a file in DCIM/PhotonCamera. Caller must close it. */
+     public static OutputStream openOutputStream(Context context, String fileName) throws Exception {
++        com.particlesdevs.photoncamera.capture.CameraRetirementBridge.Span writer =
++                com.particlesdevs.photoncamera.capture.CameraRetirementBridge.begin(
++                        "media_outputs", qualified.retirement.ScopedRetirementTracker.Kind.WRITER);
++        try {
++            OutputStream output = openOutputStreamOwned(context, fileName);
++            return com.particlesdevs.photoncamera.capture.CameraRetirementBridge.output(output, writer);
++        } catch (Exception | Error error) {
++            writer.failed(error);
++            throw error;
++        }
++    }
++
++    private static OutputStream openOutputStreamOwned(Context context, String fileName) throws Exception {
+         DocumentFile folder = getPhotonCameraFolder(context);
+         if (folder == null || !folder.exists())
+             throw new SecurityException("No storage access to DCIM/PhotonCamera");
+@@ -251,11 +264,23 @@
+      */
+     public static OutputStream openOutputStreamByAbsPath(String absolutePath) {
+         if (sContext == null || absolutePath == null) return null;
++        com.particlesdevs.photoncamera.capture.CameraRetirementBridge.Span writer =
++                com.particlesdevs.photoncamera.capture.CameraRetirementBridge.begin(
++                        "media_outputs", qualified.retirement.ScopedRetirementTracker.Kind.WRITER);
+         try {
+             DocumentFile newFile = createDocumentFile(absolutePath);
+-            if (newFile == null) return null;
+-            return sContext.getContentResolver().openOutputStream(newFile.getUri(), "w");
++            if (newFile == null) {
++                writer.failed(new IOException("Media output acquisition unconfirmed"));
++                return null;
++            }
++            OutputStream output = sContext.getContentResolver().openOutputStream(newFile.getUri(), "w");
++            if (output == null) {
++                writer.failed(new IOException("Media output stream unavailable"));
++                return null;
++            }
++            return com.particlesdevs.photoncamera.capture.CameraRetirementBridge.output(output, writer);
+         } catch (Exception e) {
++            writer.failed(e);
+             Log.e(TAG, "openOutputStreamByAbsPath: " + e.getMessage());
+             return null;
+         }
+--- /dev/null
++++ b/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java
+@@ -0,0 +1,327 @@
++package qualified.retirement;
++
++import android.content.Context;
++import android.os.Process;
++import android.os.SystemClock;
++import android.util.Log;
++
++import org.json.JSONObject;
++
++import java.io.File;
++import java.io.FileDescriptor;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.security.MessageDigest;
++import java.util.Arrays;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Set;
++
++/** Instrument real admission and confirmed retirement, never UI flags or guessed resource absence. */
++public final class ScopedRetirementTracker {
++    public enum Kind {
++        PROBE, PROFILE_READ, DOWNLOAD, INSTALL, ENABLE, OTHER,
++        WRITER, CHANNEL, EXTERNAL_OWNER, CALLBACK
++    }
++
++    private static final String PREFIX = "C_SCOPED_RETIREMENT_HOOK_V1:";
++    private static final String[] OPERATIONS = {
++            "probe", "profile_read", "download", "install", "enable", "other"
++    };
++    private final Object lock = new Object();
++    private final String packageName;
++    private final String sourceSha256;
++    private final String coverageSha256;
++    private final Set<String> requiredOwners;
++    private final Map<String, Owner> owners = new HashMap<>();
++    private final long[] counts = new long[Kind.values().length];
++    private final File journal;
++    private final long startTicks;
++    private final String bootSha256;
++    private long generation;
++    private long failures;
++    private boolean sealed;
++    private boolean terminal;
++
++    public ScopedRetirementTracker(Context context, String sourceSha256,
++                                   String coverageSha256, String... requiredOwners) {
++        if (!sourceSha256.matches("[0-9a-f]{64}")
++                || !coverageSha256.matches("[0-9a-f]{64}") || requiredOwners.length == 0) {
++            throw new IllegalArgumentException("Unqualified retirement source contract");
++        }
++        this.packageName = context.getPackageName();
++        this.sourceSha256 = sourceSha256;
++        this.coverageSha256 = coverageSha256;
++        this.requiredOwners = new HashSet<>(Arrays.asList(requiredOwners));
++        if (this.requiredOwners.size() != requiredOwners.length
++                || this.requiredOwners.contains(null) || this.requiredOwners.contains("")) {
++            throw new IllegalArgumentException("Incomplete retirement owner coverage");
++        }
++        long ticks = 0;
++        String boot = "";
++        String processHash = "";
++        try {
++            byte[] processDigest = MessageDigest.getInstance("SHA-256").digest(
++                    android.app.Application.getProcessName().getBytes(StandardCharsets.UTF_8));
++            StringBuilder processHex = new StringBuilder();
++            for (byte value : processDigest) processHex.append(String.format("%02x", value & 0xff));
++            processHash = processHex.toString();
++            String stat = new String(Files.readAllBytes(new File("/proc/self/stat").toPath()),
++                    StandardCharsets.US_ASCII);
++            ticks = Long.parseLong(stat.substring(stat.lastIndexOf(')') + 1).trim().split("\\s+")[19]);
++            byte[] bootBytes = Files.readAllBytes(new File("/proc/sys/kernel/random/boot_id").toPath());
++            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bootBytes);
++            StringBuilder hex = new StringBuilder();
++            for (byte value : digest) hex.append(String.format("%02x", value & 0xff));
++            boot = hex.toString();
++        } catch (IOException | java.security.NoSuchAlgorithmException | NumberFormatException
++                 | IndexOutOfBoundsException error) {
++            failures++;
++            Log.e("ScopedRetirement", "Identity unavailable: " + error.getClass().getSimpleName());
++        }
++        startTicks = ticks;
++        bootSha256 = boot;
++        journal = new File(context.getCacheDir(), "scoped-retirement-v1-" + processHash + ".json");
++        synchronized (lock) {
++            // Invalidate any previous incarnation's terminal witness before application work is admitted.
++            persistLocked();
++        }
++    }
++
++    public Owner registerOwner(String name) {
++        synchronized (lock) {
++            if (sealed || !requiredOwners.contains(name) || owners.containsKey(name)) {
++                throw new IllegalStateException("Retirement owner registration mismatch");
++            }
++            Owner owner = new Owner(name);
++            owners.put(name, owner);
++            generation++;
++            persistLocked();
++            return owner;
++        }
++    }
++
++    public void sealCoverage() {
++        synchronized (lock) {
++            if (!owners.keySet().equals(requiredOwners)
++                    || owners.values().stream().anyMatch(owner -> !owner.initialized)) {
++                throw new IllegalStateException("Retirement owner initialization incomplete");
++            }
++            sealed = true;
++            generation++;
++            persistLocked();
++        }
++    }
++
++    public boolean sealTerminalAfterAdmissionsClosed() {
++        synchronized (lock) {
++            if (!sealed || failures != 0 || Arrays.stream(counts).anyMatch(value -> value != 0)) {
++                return false;
++            }
++            terminal = true;
++            generation++;
++            persistLocked();
++            return failures == 0;
++        }
++    }
++
++    public void resumeAdmissions() {
++        synchronized (lock) {
++            terminal = false;
++            generation++;
++            persistLocked();
++        }
++    }
++
++    public String observe(String challenge) {
++        if (!challenge.matches("[0-9a-f]{32}")) {
++            throw new IllegalArgumentException("Invalid observation challenge");
++        }
++        synchronized (lock) {
++            return PREFIX + snapshotLocked(challenge).toString();
++        }
++    }
++
++    public final class Owner {
++        private final String name;
++        private boolean initialized;
++
++        private Owner(String name) {
++            this.name = name;
++        }
++
++        /** Call only after auditing the actual preexisting owner and wrapping every admission path. */
++        public void initializedAfterOwnerAudit() {
++            synchronized (lock) {
++                if (initialized || sealed) {
++                    throw new IllegalStateException("Retirement owner audit repeated");
++                }
++                initialized = true;
++                generation++;
++                persistLocked();
++            }
++        }
++
++        /** Acquire before enqueue/open/write, including submissions that may reject. */
++        public Ticket begin(Kind kind) {
++            synchronized (lock) {
++                if (terminal || failures != 0) {
++                    throw new IllegalStateException("Admission without qualified retirement journal");
++                }
++                counts[kind.ordinal()]++;
++                generation++;
++                persistLocked();
++                if (failures != 0) {
++                    throw new IllegalStateException("Admission invalidation failed");
++                }
++                return new Ticket(name, kind);
++            }
++        }
++    }
++
++    public final class Ticket {
++        private final String owner;
++        private final Kind kind;
++        private boolean retired;
++        private boolean failed;
++
++        private Ticket(String owner, Kind kind) {
++            this.owner = owner;
++            this.kind = kind;
++        }
++
++        /** Use the actual close/drain callback or outer runnable/output-close return, not close-request return. */
++        public void retiredAfterConfirmation() {
++            synchronized (lock) {
++                if (retired || failed || counts[kind.ordinal()] == 0 || !owners.containsKey(owner)) {
++                    failures++;
++                } else {
++                    counts[kind.ordinal()]--;
++                    retired = true;
++                }
++                generation++;
++                persistLocked();
++            }
++        }
++
++        public void retirementFailed() {
++            synchronized (lock) {
++                if (!failed && !retired) {
++                    failed = true;
++                    failures++;
++                    generation++;
++                    persistLocked();
++                }
++            }
++        }
++    }
++
++    private JSONObject snapshotLocked(String challenge) {
++        JSONObject value = new JSONObject();
++        try {
++            value.put("contract", "C_SCOPED_RETIREMENT_HOOK_V1");
++            value.put("package", packageName);
++            value.put("uid", Process.myUid());
++            value.put("pid", Process.myPid());
++            value.put("start_ticks", startTicks);
++            value.put("boot_sha256", bootSha256);
++            value.put("source_sha256", sourceSha256);
++            value.put("coverage_sha256", coverageSha256);
++            value.put("initialized", startTicks > 0 && !bootSha256.isEmpty()
++                    && owners.keySet().equals(requiredOwners)
++                    && owners.values().stream().allMatch(owner -> owner.initialized));
++            value.put("sealed", sealed);
++            value.put("terminal", terminal);
++            value.put("generation", generation);
++            JSONObject operations = new JSONObject();
++            for (int index = 0; index < OPERATIONS.length; index++) {
++                operations.put(OPERATIONS[index], counts[index]);
++            }
++            value.put("active_operations", operations);
++            value.put("active_writers", counts[Kind.WRITER.ordinal()]);
++            value.put("active_channels", counts[Kind.CHANNEL.ordinal()]);
++            value.put("external_owners", counts[Kind.EXTERNAL_OWNER.ordinal()]);
++            value.put("pending_callbacks", counts[Kind.CALLBACK.ordinal()]);
++            value.put("failed_retirements", failures);
++            value.put("device_elapsed_ns", SystemClock.elapsedRealtimeNanos());
++            value.put("challenge", challenge);
++        } catch (org.json.JSONException error) {
++            throw new IllegalStateException("Retirement scalar encoding failed", error);
++        }
++        return value;
++    }
++
++    private void persistLocked() {
++        String temporary = journal.getPath() + "." + Process.myPid() + "." + generation
++                + "." + SystemClock.elapsedRealtimeNanos() + ".pending";
++        FileDescriptor descriptor = null;
++        FileDescriptor directory = null;
++        boolean created = false;
++        boolean committed = false;
++        try {
++            directory = android.system.Os.open(journal.getParent(),
++                    android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_DIRECTORY
++                            | android.system.OsConstants.O_CLOEXEC, 0);
++            android.system.Os.fsync(directory);
++            descriptor = android.system.Os.open(temporary,
++                    android.system.OsConstants.O_WRONLY | android.system.OsConstants.O_CREAT
++                            | android.system.OsConstants.O_EXCL | android.system.OsConstants.O_NOFOLLOW
++                            | android.system.OsConstants.O_CLOEXEC, 0600);
++            created = true;
++            android.system.Os.fchmod(descriptor, 0600);
++            byte[] expected = (PREFIX + snapshotLocked("").toString() + "\n").getBytes(StandardCharsets.UTF_8);
++            int offset = 0;
++            while (offset < expected.length) {
++                int written = android.system.Os.write(descriptor, expected, offset, expected.length - offset);
++                if (written <= 0) {
++                    throw new IOException("Retirement witness short write");
++                }
++                offset += written;
++            }
++            android.system.Os.fsync(descriptor);
++            FileDescriptor closing = descriptor;
++            descriptor = null;
++            android.system.Os.close(closing);
++            android.system.Os.rename(temporary, journal.getPath());
++            committed = true;
++            android.system.Os.fsync(directory);
++            FileDescriptor closingDirectory = directory;
++            directory = null;
++            android.system.Os.close(closingDirectory);
++            if (!Arrays.equals(expected, Files.readAllBytes(journal.toPath()))) {
++                throw new IOException("Retirement witness readback mismatch");
++            }
++        } catch (IOException | android.system.ErrnoException error) {
++            publicationFailed(error);
++        } finally {
++            if (descriptor != null && descriptor.valid()) {
++                try {
++                    android.system.Os.close(descriptor);
++                } catch (android.system.ErrnoException error) {
++                    publicationFailed(error);
++                }
++            }
++            if (directory != null && directory.valid()) {
++                try {
++                    android.system.Os.close(directory);
++                } catch (android.system.ErrnoException error) {
++                    publicationFailed(error);
++                }
++            }
++            if (created && !committed) {
++                try {
++                    android.system.Os.unlink(temporary);
++                } catch (android.system.ErrnoException error) {
++                    publicationFailed(error);
++                }
++            }
++        }
++    }
++
++    private void publicationFailed(Exception error) {
++        failures++;
++        Log.e("ScopedRetirement", "Witness unavailable: " + error.getClass().getSimpleName());
++    }
++}

@@ -1,0 +1,135 @@
+import difflib
+import hashlib
+import json
+import pathlib
+import re
+import stat
+import subprocess
+
+ROOT = pathlib.Path("__CANONICAL_CAMERA_SOURCE__")
+FILES = pathlib.Path(__file__).parent
+OUT = pathlib.Path(__file__).with_suffix("")
+FROZEN = FILES / "fn-hit-target-review-41"
+TEST = "app/src/test/java/com/particlesdevs/photoncamera/ui/camera/LandscapeCameraLayoutTest.java"
+COPY = OUT / "source" / TEST
+NAME = "openFnAndLensHaveSeparateActualHitTargetsAndClosingRestoresChromeLayer"
+BASE = "c8ce961b8581fa0aed22d744f6875c18c93e437e"
+FAILED = pathlib.Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/fn-hit-target-host-go45")
+
+
+def pin(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+assert not (OUT / "diagnostic-receipt.json").exists(), "Do not overwrite a frozen receipt"
+assert pin(FROZEN / "source-review-receipt.json") == "1cb9e78882e9fdeb025a477388f244c368d2750a5784d4f0e4511370ffe4d167"
+assert pin(FROZEN / "full-source-bindings.json") == "b56a1d2c21ecc61e377bbc29b99f84e5166c139f020c7b1dd224dfd69442fb29"
+bindings = json.loads((FROZEN / "full-source-bindings.json").read_text())
+assert len(bindings) == 1150
+assert all(pin(ROOT / path) == digest for path, digest in bindings.items())
+assert git("rev-parse", "HEAD").decode().strip() == BASE
+index = ROOT / git("rev-parse", "--git-path", "index").decode().strip()
+assert pin(index) == "0040020ee569ea48b70ad98ca5a6a6b5aabf8ebeb9dc8dfd08a15fda295bf1b9"
+assert not git("diff", "--cached", "--name-only")
+before = (ROOT / TEST).read_text()
+after = COPY.read_text()
+assert stat.S_IMODE(COPY.stat().st_mode) == 0o644
+start = before.index("    @Test public void " + NAME + "()")
+end = before.index("\n    private void settle(", start)
+after_start = after.index("    @Test public void " + NAME + "()")
+after_end = after.index("\n    private void settle(", after_start)
+assert before[:start] == after[:after_start]
+assert before[end:] == after[after_end:]
+assert len(re.findall(r"@Test\b", before)) == len(re.findall(r"@Test\b", after)) == 12
+body = after[after_start:after_end]
+instrumentation_start = body.index("            java.util.Map<String, View> observed")
+instrumentation_end = body.index("            for (int action", instrumentation_start)
+body = body[:instrumentation_start] + (
+    '            option.setOnTouchListener((v, event) -> { touches.add("option:" + event.getAction()); return false; });\n'
+    '            binding.layoutViewfinder.captureQuickControls.setOnTouchListener(\n'
+    '                    (v, event) -> { touches.add("fn:" + event.getAction()); return false; });\n'
+    '            binding.lensZoomBar.setOnTouchListener((v, event) -> { touches.add("lens:" + event.getAction()); return false; });\n'
+) + body[instrumentation_end:]
+instrumentation_start = body.index("            java.util.List<String> beforeSecondTap")
+instrumentation_end = body.index("            tap(currentLens.centerX()", instrumentation_start)
+body = body[:instrumentation_start] + body[instrumentation_end:]
+body = body.replace(
+    '            assertEquals("pre-second-tap=" + beforeSecondTap + "; events=" + touches, 1, lensClicks.get());',
+    "            assertEquals(1, lensClicks.get());",
+)
+assert body == before[start:end], "Only observational instrumentation and assertion context may differ"
+assert body.count("idleFor(java.time.Duration.ofMillis(200))") == 1
+assert "return true;" not in after[after_start:after_end]
+
+evidence = {
+    str(path): pin(path)
+    for path in FROZEN.rglob("*") if path.is_file()
+}
+for relative, digest in {
+    "source-test-receipt.json": "5178ef48fc9d059a9237b9672daad99c1a97a90bf018705af4b49ab99dfc27b6",
+    "verified-stopped-outcome.json": "d3fead879294a5a87332af1c2f1d7c467b1a0c345020b7893dd32f72c5ffc6e2",
+    "group-1/junit/TEST-com.particlesdevs.photoncamera.ui.camera.LandscapeCameraLayoutTest.xml": "78d804f54c9c93cabfa7310276751921189fbba2e0e3b265033edc2fc354498b",
+}.items():
+    path = FAILED / relative
+    assert pin(path) == digest
+    evidence[str(path)] = digest
+diff = "".join(difflib.unified_diff(
+    before.splitlines(True), after.splitlines(True), fromfile="a/" + TEST, tofile="b/" + TEST,
+))
+(OUT / "diagnostic-only.patch").write_text(diff)
+subprocess.run(["git", "apply", "--check", str(OUT / "diagnostic-only.patch")], cwd=ROOT, check=True)
+diagnostic = dict(bindings)
+diagnostic[TEST] = pin(COPY)
+assert sum(diagnostic[path] != bindings[path] for path in bindings) == 1
+(OUT / "diagnostic-full-source-bindings.json").write_text(json.dumps(diagnostic, indent=2, sort_keys=True) + "\n")
+(OUT / "immutable-evidence-bindings.json").write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
+assert all(pin(ROOT / path) == digest for path, digest in bindings.items())
+assert all(pin(pathlib.Path(path)) == digest for path, digest in evidence.items())
+assert pin(index) == "0040020ee569ea48b70ad98ca5a6a6b5aabf8ebeb9dc8dfd08a15fda295bf1b9"
+assert git("rev-parse", "HEAD").decode().strip() == BASE
+receipt = {
+    "status": "EXCLUSIVE_TEST_ONLY_OBSERVATIONAL_DIAGNOSTIC_FROZEN_FOR_REVIEW_NOT_RUN",
+    "primary_and_frozen41_unchanged": True,
+    "primary1150_preimage_bindings_exact_before_and_after": True,
+    "head_unchanged": BASE,
+    "index_unchanged_sha256": pin(index),
+    "no_staged_delta": True,
+    "only_diagnostic_overlay_path": TEST,
+    "only_method_modified": NAME,
+    "before_sha256": bindings[TEST],
+    "copy_sha256": pin(COPY),
+    "mode": "100644",
+    "diagnostic_patch_sha256": pin(OUT / "diagnostic-only.patch"),
+    "diagnostic_full_binding_count": len(diagnostic),
+    "diagnostic_other1149_inputs_unchanged": True,
+    "diagnostic_bindings_sha256": pin(OUT / "diagnostic-full-source-bindings.json"),
+    "immutable_evidence_bindings_sha256": pin(OUT / "immutable-evidence-bindings.json"),
+    "frozen41_receipt_sha256": pin(FROZEN / "source-review-receipt.json"),
+    "actual45_receipt_sha256": pin(FAILED / "source-test-receipt.json"),
+    "actual45_result": "12 executed,11pass1fail,0errors/skips;86notrun; final lens click counter expected1 actual0",
+    "observation": "Returnfalse touch listeners record labeled event/local coordinates/transformed bounds/ancestor receiver paths; pre-second-tap snapshots record transformed bounds,Z,visibility,shown,enabled,clickable,alpha,translation and scroll; final retained lens counter assertion includes snapshot and event sequence",
+    "unchanged": [
+        "All code outside failing method byte-identical",
+        "All original statements within method exact after mechanically stripping only observations/assertion message",
+        "Both actual dispatches, pointer coordinates, counter/openclose/layer assertions and200ms idle unchanged",
+        "No production correction/manual-field wiring/new visibility/click forwarding/performClick/time change",
+        "All frozen41 source, primary source, historical failure evidence and HEAD/index unchanged",
+    ],
+    "proposed_sole_selector_not_run": "com.particlesdevs.photoncamera.ui.camera.LandscapeCameraLayoutTest." + NAME,
+    "proposed_cases": 1,
+    "gate": "Separate parent review and explicit sole-builder GO; no retry or execution authority from this receipt",
+    "hypothesis_not_verdict": "Bare fixture omits existing production manual-arrow geometry correction; exact receiver remains unproved pending real trace",
+    "not_done": ["Build/test/compile execution", "primary source edits", "phone/USB", "Git mutation", "cleanup"],
+}
+(OUT / "diagnostic-receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+print(json.dumps({
+    "directory": str(OUT),
+    "receipt_sha256": pin(OUT / "diagnostic-receipt.json"),
+    "test_copy_sha256": pin(COPY),
+    "patch_sha256": receipt["diagnostic_patch_sha256"],
+    "diagnostic_binding_map_sha256": receipt["diagnostic_bindings_sha256"],
+}, indent=2))

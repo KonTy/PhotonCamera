@@ -1,0 +1,45 @@
+import hashlib
+import os
+from pathlib import Path
+import stat
+import sys
+import types
+
+SOURCE = Path(__file__).with_name("camera-native-fixture-qualification-driver-05.py")
+SHA = "6be77e5119f026abe3ce33b9980e8eaab3bfbea6f3a93b216d390c24c692ad80"
+
+
+def load_driver():
+    fd = os.open(SOURCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or before.st_uid != 1000 or before.st_nlink != 1 or before.st_size != 2596:
+            raise RuntimeError("DRIVER05_POLICY")
+        raw = bytearray()
+        while len(raw) < before.st_size:
+            part = os.read(fd, before.st_size - len(raw))
+            if not part:
+                raise RuntimeError("DRIVER05_SHORT_READ")
+            raw.extend(part)
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        if key(before) != key(os.fstat(fd)) or key(before) != key(SOURCE.lstat()):
+            raise RuntimeError("DRIVER05_CHANGED")
+    finally:
+        os.close(fd)
+    if hashlib.sha256(raw).hexdigest() != SHA:
+        raise RuntimeError("DRIVER05_HASH")
+    old = b'"camera-native-window-05"'
+    if raw.count(old) != 2:
+        raise RuntimeError("EXACT_TWO_NAMESPACE_BINDINGS")
+    data = bytes(raw).replace(old, b'"camera-native-window-06"')
+    module = types.ModuleType("qualification_driver06")
+    module.__file__ = str(SOURCE)
+    exec(compile(data, str(SOURCE), "exec"), module.__dict__)
+    return module
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        raise SystemExit("EXACT_ARGUMENTS")
+    load_driver().run(*sys.argv[1:])

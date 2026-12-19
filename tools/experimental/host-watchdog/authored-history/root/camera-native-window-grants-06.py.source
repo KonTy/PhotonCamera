@@ -1,0 +1,130 @@
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import time
+
+BASE = Path(__file__).resolve().parent / "camera-native-window-06"
+LEAD = Path("__PRIVATE_SESSION_STATE__/27980962-5210-468f-af97-d16e38e36863/files")
+DESCRIPTORS = "529a384b530f11adcff95181777c2530353c8d7a68ec6a9b331f5c0ce5b7ab3b"
+SOURCE_SHA = "5f78c43e25fefe20b257a8d139dd8be1e6342f81be74b06f1a987b549e9bcb8e"
+ARGV = ["/usr/bin/env", "-i", "PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC",
+        "/usr/bin/python3", "-I", "-B", str(LEAD / "camera-native-platform-fixture-04.py"), "execute"]
+
+
+def require(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def absent(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return
+    raise RuntimeError("PRESENT:" + str(path))
+
+
+def read(path, digest):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == 1000
+                and before.st_nlink == 1 and before.st_size <= 131072, "PRIVATE_POLICY")
+        data = bytearray()
+        while len(data) < before.st_size:
+            part = os.read(fd, before.st_size - len(data))
+            require(bool(part), "SHORT_READ")
+            data.extend(part)
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        require(key(before) == key(os.fstat(fd)) == key(path.lstat()), "CHANGED")
+        raw = bytes(data)
+        if digest is not None:
+            require(hashlib.sha256(raw).hexdigest() == digest, "HASH")
+        return raw
+    finally:
+        os.close(fd)
+
+
+def create(stage, digest, parent_before=None, lead_before=None):
+    require(stage in ("readonly", "execute"), "EXACT_STAGE")
+    require(os.getuid() == 1000, "OWN_UID")
+    info = BASE.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 1000
+            and stat.S_IMODE(info.st_mode) == 0o700, "OWN_NAMESPACE")
+    absent(BASE / "camera-native-platform-fixture-window-close-04.json")
+    if stage == "readonly":
+        require(parent_before is None and lead_before is None, "READONLY_ARGUMENTS")
+        readiness = json.loads(read(LEAD / "camera-native-window-06/camera-native-platform-fixture-readiness-07.json", digest))
+        require(readiness["status"] == "READY_ONLY_NOT_ACTIVE_NOT_EXECUTION_AUTHORITY", "READY_ONLY")
+        owners = [owner["session"] for owner in readiness["owners"]]
+        require(len(owners) == 4 and set(owners) == {
+            "27980962-5210-468f-af97-d16e38e36863", "ed2092c5-55da-48d0-a7d0-bf9db81ccff7",
+            "2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c", "8007e092-9d7b-4407-8fe2-66ec94a127de"}, "FOUR_OWNERS")
+        now = datetime.datetime.now(datetime.timezone.utc)
+        earliest = datetime.datetime.fromisoformat(readiness["parent_request_received_utc"].replace("Z", "+00:00"))
+        age = (now - earliest).total_seconds()
+        require(0 <= age <= 300, "READINESS_EXPIRED")
+        start = time.monotonic()
+        result = {
+            "status": "ACTIVE_READ_ONLY", "window_identity": "06",
+            "start_utc": now.isoformat(), "deadline_utc": (now + datetime.timedelta(seconds=300)).isoformat(),
+            "start_monotonic": start, "deadline_monotonic": start + 300,
+            "descriptor_sha256": DESCRIPTORS, "readiness_sha256": digest,
+            "readiness_earliest": earliest.isoformat(), "readiness_age_at_start_seconds": age,
+            "qualifier_sha256": "a6daf44b25fe95d9eca2b98858ff4066d4310f5e515ac363396df1c8584558a5",
+            "driver_sha256": "8c63b4680fa83d543a459d1aa664e7943b79e59fc17d9dc8581aedd1dcd35299",
+            "policy": "Unchanged admission04 exact41 private/24 SDK and3 tools/aliases/ancestors/UID/absences; original five runtime objects; two actors before/after, original50 qualification/terminal metadata ceiling plus separately granted50 fixture ceiling.",
+            "hold": "All3 actual post-notice completed-boundary acknowledgments plus lead boundary required before parent GO and any target qualification. All SOURCE/harness/seal/foundation/backup/heavy work suspended through explicit release except qualifiers and grant/receipt coordination. Notice-relative known-owned only, not continuous/global proof.",
+            "execution": False, "after": "Separate parent GO only; no retry/reseal/widening.",
+            "close_receipt": str(BASE / "camera-native-platform-fixture-window-close-04.json"),
+            "deadline": "No new admission after expiry; expiry is not release or retirement.",
+            "excluded": "No fixture/unit/client/manager Get/version/compiler/discovery/JVM/native backend/phone/root/USB/data action without separate exact authority."
+        }
+        name = "camera-native-platform-fixture-window-grant-04.json"
+    else:
+        require(parent_before is not None and lead_before is not None, "ACCEPTED_BEFORE_DIGESTS_REQUIRED")
+        window = json.loads(read(BASE / "camera-native-platform-fixture-window-grant-04.json", digest))
+        require(window["status"] == "ACTIVE_READ_ONLY" and window["descriptor_sha256"] == DESCRIPTORS, "WINDOW_SCOPE")
+        for root, sha in ((BASE, parent_before), (LEAD / "camera-native-window-06", lead_before)):
+            receipt = json.loads(read(root / "camera-native-platform-fixture-parent-before-04.json", sha))
+            require(receipt["status"] == "QUALIFIED_READ_ONLY_BEFORE"
+                    and receipt["grant_sha256"] == digest
+                    and receipt["descriptor_sha256"] == DESCRIPTORS
+                    and receipt["qualified_bytes"] == 224097595, "BEFORE_BINDING")
+        require(window["start_monotonic"] <= time.monotonic()
+                and window["deadline_monotonic"] - time.monotonic() >= 150, "INSUFFICIENT_MARGIN")
+        result = {
+            "status": "ONE_EXACT_HOST_FIXTURE_EXECUTION_AUTHORIZED",
+            "read_only_grant_sha256": digest, "parent_before_sha256": parent_before,
+            "lead_before_sha256": lead_before, "source_sha256": SOURCE_SHA,
+            "argv": ARGV, "unit": "camera-native-platform-preflight-02",
+            "work": str(LEAD / "camera-native-platform-fixture-work-02"),
+            "deadline_monotonic": window["deadline_monotonic"],
+            "minimum_remaining_seconds_at_launch": 150,
+            "launcher_sha256": "74003ed277e9444b7933c3dd8bdedb69668d4f860b4214cb81ecbdd5d9313455",
+            "acceptance": "Parent command supplying both digests records acceptance of independently terminal before commands and all notice-relative holds, not authority inferred from receipt presence alone.",
+            "scope": "Parent ONE exact frozen SOURCE04 fixture, original45s capture/40s cleanup and containment/proof/owned cleanup only; exclusive consumption/no retry. No compiler/discovery/alternate unit/source/eSIM/JVM/phone/root/USB/data action.",
+            "after": "Separate instruction and valid read-only lease required; timers do not prove process/IO retirement."
+        }
+        name = "camera-native-platform-fixture-execute-grant-06.json"
+    raw = json.dumps(result, sort_keys=True).encode("ascii") + b"\n"
+    require(len(raw) <= 16384, "GRANT_CAP")
+    absent(BASE / "camera-native-platform-fixture-window-close-04.json")
+    fd = os.open(BASE / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+    print(json.dumps({"path": str(BASE / name), "bytes": len(raw),
+                      "sha256": hashlib.sha256(raw).hexdigest(), "status": result["status"],
+                      "deadline_monotonic": result["deadline_monotonic"]}))
+
+
+if __name__ == "__main__":
+    require(len(sys.argv) in (3, 5), "EXACT_ARGUMENTS")
+    create(*sys.argv[1:])

@@ -1,0 +1,174 @@
+"""Pure proposed-validator fixtures; no actual graph acquisition or JVM qualification."""
+import copy
+import json
+from pathlib import Path
+import unittest
+
+from graph_metadata_validator import validate_graph_metadata
+
+HERE = Path(__file__).resolve().parent
+policy = {"selected_task": ":circularbarlib:createFullJarDebug",
+          "forbidden_contains": ["externalnative", "cmake"],
+          "forbidden_prefixes": ["assemble", "package", "install", "sign", "bundle"]}
+
+
+def fixture(count=1):
+    paths = [f":circularbarlib:syntheticDependency{i}" for i in range(count - 1)] + [policy["selected_task"]]
+    rows = [{"path": path, "project": ":circularbarlib", "type": "synthetic.UnknownTask_Decorated",
+             "is_test_task": False,
+             "implementation_class": "synthetic.UnknownTask", "implementation_member": "synthetic/UnknownTask.class",
+             "implementation_location": "file:/synthetic-not-admitted.jar",
+             "implementation_hash_qualification": "UNKNOWN_NOT_OPENED", "observed_order": i,
+             "dependencies": [paths[i - 1]] if i else [], "action_types": ["synthetic.Action"],
+             "declared_outputs": ["/synthetic/output.jar"], "output_existence": "UNKNOWN_NOT_OPENED_OR_PRODUCED"}
+            for i, path in enumerate(paths)]
+    return {"token": "synthetic", "mode": "discover", "selectedTask": policy["selected_task"],
+            "source_manifest_sha256": "current-source", "current_control_manifest_sha256": "current-controls",
+            "taskExecution": "UNCONDITIONALLY_REFUSED", "taskActionsExecuted": 0, "testsExecuted": 0,
+            "dynamicClosureComplete": False, "stop": "INTENTIONAL_PRE_ACTION_STOP", "metadataFailure": None,
+            "outputExistence": "UNKNOWN_NOT_OPENED_OR_PRODUCED", "configurations": [], "unresolved": [],
+            "tasks": rows, "observedTaskOrder": paths, "observedTaskCount": count,
+            "forbiddenTasks": [], "graphState": "OBSERVED_ONLY"}
+
+
+def validate(report):
+    return validate_graph_metadata(report, policy, "synthetic", "current-source", "current-controls")
+
+
+class GraphSourceFixtures(unittest.TestCase):
+    def test_variable_genuine_observation_count_never_predetermined_sixty_or_execution_authority(self):
+        for count in (1, 2, 61):
+            value = validate(fixture(count))
+            self.assertEqual(value["observed_count"], count)
+            self.assertFalse(value["execution_authority"])
+            self.assertEqual(value["outputs"], "UNKNOWN")
+
+    def test_source_or_control_or_token_or_target_mismatch_rejects(self):
+        for key in ("token", "source_manifest_sha256", "current_control_manifest_sha256", "selectedTask"):
+            report = fixture()
+            report[key] = "stale"
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate(report)
+
+    def test_missing_or_duplicate_tasks_order_count_deps_and_metadata_error_refuse(self):
+        for mutation in ("count", "order", "duplicate", "foreign-dependency", "failure", "member"):
+            report = fixture(2)
+            if mutation == "count":
+                report["observedTaskCount"] = 60
+            elif mutation == "order":
+                report["observedTaskOrder"].reverse()
+            elif mutation == "duplicate":
+                report["tasks"].append(copy.deepcopy(report["tasks"][0]))
+            elif mutation == "foreign-dependency":
+                report["tasks"][-1]["dependencies"] = [":foreign:task"]
+            elif mutation == "member":
+                report["tasks"][-1]["implementation_member"] = "guessed.class"
+            else:
+                report["metadataFailure"] = {"message": "actual acquisition incomplete"}
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                validate(report)
+
+    def test_output_or_input_or_task_execution_success_shaped_claims_refuse(self):
+        for key, value in (("taskActionsExecuted", 1), ("testsExecuted", 1),
+                           ("dynamicClosureComplete", True), ("outputExistence", "PRODUCED"),
+                           ("configurations", [{"guessed": True}])):
+            report = fixture()
+            report[key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate(report)
+
+    def test_forbidden_project_dependency_observed_but_never_authorized_or_filtered(self):
+        report = fixture(2)
+        row = report["tasks"][0]
+        row["path"] = ":circularbarlib:packageDebug"
+        report["observedTaskOrder"][0] = row["path"]
+        report["tasks"][1]["dependencies"] = [row["path"]]
+        report["forbiddenTasks"] = [row["path"]]
+        report["graphState"] = "REFUSED_FORBIDDEN_GRAPH"
+        value = validate(report)
+        self.assertTrue(value["forbidden_graph"])
+        self.assertFalse(value["execution_authority"])
+        report["forbiddenTasks"] = []
+        report["graphState"] = "OBSERVED_ONLY"
+        with self.assertRaises(ValueError):
+            validate(report)
+
+    def test_staged_callback_never_resolves_artifacts_or_inputs_executes_test_and_stops_before_tasks(self):
+        text = (HERE / "discovery.init.gradle").read_text()
+        for forbidden in ("resolvedConfiguration", "artifactView", "task.inputs", "testClassesDirs", ".execute("):
+            self.assertNotIn(forbidden, text)
+        self.assertIn("task instanceof Test", text)
+        self.assertIn("project.owner.applyToMutableState", text)
+        self.assertIn("task.taskDependencies.getDependencies(task)", text)
+        self.assertIn("declared_outputs: task.outputs.files.files*.absolutePath", text)
+        self.assertIn("UNKNOWN_NOT_OPENED_OR_PRODUCED", text)
+        self.assertIn("PHOTON_DISCOVERY_STOP_${token}", text)
+        self.assertLess(text.index("gradle.taskGraph.beforeTask"), text.index("gradle.taskGraph.whenReady"))
+        self.assertIn("start.taskNames != [policy.selected_task]", text)
+        self.assertIn("!plan.selected_test_classes.empty", text)
+
+    def test_original_report_publication_and_unconditional_action_refusal_are_exact(self):
+        pres = json.loads((HERE / "preservation.json").read_text())
+        row = next(row for row in pres["records"] if row["path"].endswith(
+            "cooperative-retirement-discovery-control-07/discovery.init.gradle"))
+        old = Path(row["archive"]["path"]).read_text()
+        new = (HERE / "discovery.init.gradle").read_text()
+        start = "def writeReport"
+        end = "gradle.taskGraph.whenReady"
+        old_block = old[old.index(start):old.index(end)].replace(
+            "// Register before project callbacks; no later graph callback or task action is needed.",
+            "// Register before project callbacks; no later graph callback or task action is needed.")
+        self.assertEqual(old_block, new[new.index(start):new.index(end)])
+
+    def test_root_owner_normalization_preserves_real_root_and_nonroot_dependencies(self):
+        report = fixture(2)
+        root = report["tasks"][0]
+        root["path"] = ":rootDependency"
+        root["project"] = ":"
+        report["observedTaskOrder"][0] = root["path"]
+        report["tasks"][1]["dependencies"] = [root["path"]]
+        value = validate(report)
+        self.assertEqual(value["observed_count"], 2)
+        self.assertFalse(value["execution_authority"])
+        for wrong_owner in ("", ":app", ":circularbarlib"):
+            root["project"] = wrong_owner
+            with self.subTest(wrong_owner=wrong_owner), self.assertRaises(ValueError):
+                validate(report)
+
+    def test_custom_test_subclass_refusal_uses_callback_boolean_not_namespace_or_task_name(self):
+        report = fixture(2)
+        custom = report["tasks"][0]
+        custom["type"] = "custom.application.InnocuousTask_Decorated"
+        custom["implementation_class"] = "custom.application.InnocuousTask"
+        custom["implementation_member"] = "custom/application/InnocuousTask.class"
+        custom["is_test_task"] = True
+        report["forbiddenTasks"] = [custom["path"]]
+        report["graphState"] = "REFUSED_FORBIDDEN_GRAPH"
+        value = validate(report)
+        self.assertTrue(value["forbidden_graph"])
+        self.assertFalse(value["execution_authority"])
+        report["forbiddenTasks"] = []
+        report["graphState"] = "OBSERVED_ONLY"
+        with self.assertRaises(ValueError):
+            validate(report)
+
+    def test_callback_test_boolean_schema_and_false_namespace_positive_are_exact(self):
+        report = fixture()
+        row = report["tasks"][0]
+        for invalid in (None, 0, 1, "", "false", [], {}):
+            row["is_test_task"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate(report)
+        del row["is_test_task"]
+        with self.assertRaises(KeyError):
+            validate(report)
+        row["is_test_task"] = False
+        row["type"] = "org.gradle.api.tasks.testing.NamespaceOnlyNotTest"
+        self.assertFalse(validate(report)["forbidden_graph"])
+        text = (HERE / "discovery.init.gradle").read_text()
+        self.assertEqual(text.count("is_test_task: task instanceof Test"), 1)
+        self.assertIn("task instanceof Test ||", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

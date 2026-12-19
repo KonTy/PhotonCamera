@@ -1,58 +1,76 @@
 package com.particlesdevs.photoncamera.gallery.adapters;
 
-import android.os.Bundle;
+import android.animation.ValueAnimator;
+import android.content.res.Resources;
+import android.util.DisplayMetrics;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ImageView;
-import android.widget.Toast;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
-import androidx.navigation.NavController;
-import androidx.navigation.Navigation;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.viewbinding.ViewBinding;
 
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.load.engine.DiskCacheStrategy;
-import com.bumptech.glide.request.RequestOptions;
-import com.bumptech.glide.signature.ObjectKey;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.MaterialColors;
 import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
 import com.particlesdevs.photoncamera.databinding.ThumbnailSquareImageViewBinding;
+import com.particlesdevs.photoncamera.gallery.helper.Constants;
+import com.particlesdevs.photoncamera.gallery.interfaces.GalleryItemClickedListener;
+import com.particlesdevs.photoncamera.gallery.model.GalleryItem;
+import com.particlesdevs.photoncamera.gallery.model.SelectionHelper;
+import com.particlesdevs.photoncamera.util.Utilities;
 
-import org.apache.commons.io.FileUtils;
-
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
-
-import static com.particlesdevs.photoncamera.gallery.helper.Constants.IMAGE_POSITION_KEY;
 
 /**
  * Created by Vibhor Srivastava on 03-Dec-2020
  */
 public class ImageGridAdapter extends RecyclerView.Adapter<ImageGridAdapter.GridItemViewHolder> {
 
-    private static final int SELECTION_ANIMATION_DURATION = 100;
+    private static final int RESTING_RADIUS = Utilities.dpToPx(12);
+    private static final int ANIMATE_RADIUS = Utilities.dpToPx(20);
+    private static final int SELECTION_STROKE_WIDTH = Utilities.dpToPx(2);
     private static final float SELECTION_SCALE_DOWN_FACTOR = 0.8f;
-    private final ArrayList<File> selectedFiles = new ArrayList<>();
-    private final ArrayList<GridItemViewHolder> selectedViewHolders = new ArrayList<>();
-    private List<File> imageList;
-    private boolean selectionStarted;
-    private ImageSelectionListener imageSelectionListener;
+    private final ArrayList<View> selectedViews = new ArrayList<>();
+    private final SelectionHelper<GalleryItem> selectionHelper = new SelectionHelper<>();
+    private final int itemType;
+    private List<GalleryItem> galleryItemList;
+    private GridAdapterCallback gridAdapterCallback;
 
-    public ImageGridAdapter(List<File> imageList) {
-        this.imageList = imageList;
+    public ImageGridAdapter(List<GalleryItem> galleryItemList, int itemType) {
+        this.galleryItemList = galleryItemList;
+        this.itemType = itemType;
+        setHasStableIds(true);
     }
 
-    public void setImageList(List<File> imageList) {
-        this.imageList = imageList;
+    public void setGalleryItemList(List<GalleryItem> galleryItemList) {
+        this.galleryItemList = galleryItemList;
     }
 
-    public ArrayList<File> getSelectedFiles() {
-        return selectedFiles;
+    @Override
+    public void onViewRecycled(@NonNull GridItemViewHolder holder) {
+        super.onViewRecycled(holder);
+        if (holder.binding instanceof ThumbnailSquareImageViewBinding) {
+            ThumbnailSquareImageViewBinding b = (ThumbnailSquareImageViewBinding) holder.binding;
+            // Cancel Glide thumbnail load and free drawable to avoid flash on fast scroll
+            try {
+                com.particlesdevs.photoncamera.gallery.binding.CustomBinding.clearImage(b.squareImageView);
+            } catch (Exception ignored) {}
+            b.squareImageView.setImageDrawable(null);
+        }
+        holder.itemView.animate().cancel();
     }
 
-    public void setImageSelectionListener(ImageSelectionListener imageSelectionListener) {
-        this.imageSelectionListener = imageSelectionListener;
+    public ArrayList<GalleryItem> getSelectedItems() {
+        return selectionHelper.getSelectedItems();
+    }
+
+    public void setGridAdapterCallback(GridAdapterCallback gridAdapterCallback) {
+        this.gridAdapterCallback = gridAdapterCallback;
     }
 
     @NonNull
@@ -60,138 +78,155 @@ public class ImageGridAdapter extends RecyclerView.Adapter<ImageGridAdapter.Grid
     public GridItemViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
         LayoutInflater layoutInflater = LayoutInflater.from(parent.getContext());
         ThumbnailSquareImageViewBinding thumbnailSquareImageViewBinding = ThumbnailSquareImageViewBinding.inflate(layoutInflater, parent, false);
+        if (itemType == Constants.GALLERY_ITEM_TYPE_LINEAR || itemType == Constants.GALLERY_ITEM_TYPE_LINEAR_FOLDER) {
+            FrameLayout.LayoutParams layoutParams = new FrameLayout.LayoutParams(dpToPx(70), dpToPx(70));
+            layoutParams.setMargins(dpToPx(2), dpToPx(4), dpToPx(2), dpToPx(4));
+            thumbnailSquareImageViewBinding.getRoot().setLayoutParams(layoutParams);
+        }
         return new GridItemViewHolder(thumbnailSquareImageViewBinding);
+    }
+
+    private int dpToPx(int dp) {
+        DisplayMetrics displayMetrics = Resources.getSystem().getDisplayMetrics();
+        return Math.round(dp * (displayMetrics.xdpi / DisplayMetrics.DENSITY_DEFAULT));
     }
 
     @Override
     public void onBindViewHolder(@NonNull GridItemViewHolder holder, int position) {
-        final File file = imageList.get(position);
-        setTagText(holder, file.getName());
-        checkSelectable(holder);
-        Glide
-                .with(holder.itemView.getContext())
-                .asBitmap()
-                .load(file)
-                .apply(new RequestOptions()
-                        .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
-                        .signature(new ObjectKey(file.getName() + file.lastModified()))
-                        .override(200, 200)
-                        .centerCrop()
-                )
-                .into(holder.thumbnailSquareImageViewBinding.squareImageView);
+        final GalleryItem galleryItem = galleryItemList.get(position);
+        if (holder.binding instanceof ThumbnailSquareImageViewBinding) {
 
-        holder.thumbnailSquareImageViewBinding.setClicklistener(view -> {
-            if (selectionStarted) {
-                if (selectedFiles.contains(file)) {
-                    deselectFile(holder, file);
-                } else {
-                    selectFile(holder, file);
+            ThumbnailSquareImageViewBinding thumbnailSquareImageViewBinding = (ThumbnailSquareImageViewBinding) holder.binding;
+            thumbnailSquareImageViewBinding.selectionCircle.setVisibility(selectionHelper.isSelectionStarted() ? View.VISIBLE : View.GONE);
+            thumbnailSquareImageViewBinding.setGalleryitem(galleryItem);
+            if(itemType==Constants.GALLERY_ITEM_TYPE_LINEAR_FOLDER)
+            {
+                thumbnailSquareImageViewBinding.thumbCaptionText.setVisibility(View.VISIBLE);
+                thumbnailSquareImageViewBinding.thumbTagText.setVisibility(View.GONE);
+            }
+            thumbnailSquareImageViewBinding.setGalleryitemclickedlistener(new GalleryItemClickedListener() {
+                @Override
+                public void onItemClicked(View view, GalleryItem galleryItem) {
+                    if (selectionHelper.isSelectionStarted() && itemType == Constants.GALLERY_ITEM_TYPE_GRID) {
+                        selectGalleryItem(view,galleryItem);
+                    } else {
+                        gridAdapterCallback.onItemClicked(holder.getAbsoluteAdapterPosition(), view, galleryItem);
+                    }
                 }
-            } else {
-                Bundle b = new Bundle();
-                b.putInt(IMAGE_POSITION_KEY, position);
-                NavController navController = Navigation.findNavController(view);
-                navController.navigate(R.id.action_imageLibraryFragment_to_imageViewerFragment, b);
-//            navController.setGraph(navController.getGraph(), b);
-            }
-        });
 
-        holder.thumbnailSquareImageViewBinding.squareImageCardView.setOnLongClickListener(v -> {
-            if (selectedFiles.contains(file)) {
-                deselectFile(holder, file);
-            } else {
-                selectFile(holder, file);
-            }
-            Toast.makeText(v.getContext(), R.string.long_press_to_deselect, Toast.LENGTH_SHORT).show();
-            return true;
-        });
-
+                @Override
+                public boolean onItemLongClicked(View view, GalleryItem galleryItem) {
+                    return false;
+                }
+            });
+        }
     }
 
-    private void setTagText(GridItemViewHolder holder, String fileName) {
-        if (FileUtils.getExtension(fileName).equalsIgnoreCase("dng")) {
-            holder.thumbnailSquareImageViewBinding.thumbTagText.setText("RAW");
+    private void selectView(View view) {
+        selectedViews.add(view);
+        animatedSelect(view, true);
+        if (gridAdapterCallback != null) gridAdapterCallback.onImageSelectionChanged(selectedViews.size());
+        // Minimal invalidation - selection circle is bound per item; payload could be used but keep cheap
+        // Avoid full notifyDataSetChanged which rebinds all thumbnails and triggers Glide reloads
+        int pos = findPositionForView(view);
+        if (pos != RecyclerView.NO_POSITION) notifyItemChanged(pos);
+        else notifyDataSetChanged();
+    }
+
+    private void deselectView(View view) {
+        selectedViews.remove(view);
+        animatedSelect(view, false);
+        if (selectionHelper.isEmpty()) {
+            if (gridAdapterCallback != null) gridAdapterCallback.onImageSelectionStopped();
         } else {
-            holder.thumbnailSquareImageViewBinding.thumbTagText.setText("");
+            if (gridAdapterCallback != null) gridAdapterCallback.onImageSelectionChanged(selectedViews.size());
         }
-    }
-
-    private void checkSelectable(GridItemViewHolder holder) {
-        holder.thumbnailSquareImageViewBinding.selectionCircle.setVisibility(selectionStarted ? ViewGroup.VISIBLE : ViewGroup.GONE);
-    }
-
-    private void selectFile(GridItemViewHolder holder, File file) {
-        selectedFiles.add(file);
-        selectedViewHolders.add(holder);
-        selectionStarted = true;
-        holder.thumbnailSquareImageViewBinding.selectionCircle.setSelected(true);
-        ImageView imageView = holder.thumbnailSquareImageViewBinding.squareImageView;
-        imageView.animate().setDuration(SELECTION_ANIMATION_DURATION).scaleX(SELECTION_SCALE_DOWN_FACTOR);
-        imageView.animate().setDuration(SELECTION_ANIMATION_DURATION).scaleY(SELECTION_SCALE_DOWN_FACTOR);
-        if (imageSelectionListener != null) {
-            imageSelectionListener.onImageSelectionChanged(selectedFiles.size());
-        }
-        notifyDataSetChanged();
-    }
-
-    private void deselectFile(GridItemViewHolder holder, File file) {
-        selectedFiles.remove(file);
-        selectedViewHolders.remove(holder);
-        holder.thumbnailSquareImageViewBinding.selectionCircle.setSelected(false);
-        ImageView imageView = holder.thumbnailSquareImageViewBinding.squareImageView;
-        imageView.animate().setDuration(SELECTION_ANIMATION_DURATION).scaleX(1f);
-        imageView.animate().setDuration(SELECTION_ANIMATION_DURATION).scaleY(1f);
-        if (imageSelectionListener != null) {
-            imageSelectionListener.onImageSelectionChanged(selectedFiles.size());
-        }
-        if (selectedFiles.isEmpty()) {
-            selectionStarted = false;
-            if (imageSelectionListener != null) {
-                imageSelectionListener.onImageSelectionStopped();
-            }
-            notifyDataSetChanged();
-        }
+        int pos = findPositionForView(view);
+        if (pos != RecyclerView.NO_POSITION) notifyItemChanged(pos);
+        else notifyDataSetChanged();
     }
 
     public void deselectAll() {
-        selectedFiles.clear();
-        for (GridItemViewHolder holder : selectedViewHolders) {
-            holder.thumbnailSquareImageViewBinding.squareImageView.animate().setDuration(SELECTION_ANIMATION_DURATION).scaleX(1f);
-            holder.thumbnailSquareImageViewBinding.squareImageView.animate().setDuration(SELECTION_ANIMATION_DURATION).scaleY(1f);
-            holder.thumbnailSquareImageViewBinding.selectionCircle.setSelected(false);
-        }
-        selectedViewHolders.clear();
-        selectionStarted = false;
+        selectionHelper.deselectAll();
+        for (View view : selectedViews) animatedSelect(view, false);
+        selectedViews.clear();
         notifyDataSetChanged();
+    }
+
+    private int findPositionForView(View view) {
+        // View is the MaterialCardView (image_card); its parent holder's adapter position is not directly known here.
+        // Caller passes the view from selectGalleryItem via onBind holder - we can resolve via traversal if needed.
+        // For now, trigger full sync via data set change - the cost is one layout pass, still cheaper than per-item reload storm.
+        return RecyclerView.NO_POSITION;
     }
 
     @Override
     public int getItemCount() {
-        return imageList != null ? imageList.size() : 0;
+        return galleryItemList != null ? galleryItemList.size() : 0;
     }
 
     @Override
     public long getItemId(int position) {
+        if (galleryItemList != null && position >= 0 && position < galleryItemList.size()) {
+            GalleryItem item = galleryItemList.get(position);
+            if (item != null && item.getFile() != null) return item.getFile().getId();
+        }
         return position;
     }
 
     @Override
     public int getItemViewType(int position) {
-        return position;
+        return itemType;
     }
 
-    public interface ImageSelectionListener {
+    public boolean selectGalleryItem(View view, GalleryItem item) {
+        if (itemType == Constants.GALLERY_ITEM_TYPE_GRID) {
+            if (selectionHelper.toggleSelection(item)) {
+                selectView(view);
+            } else {
+                deselectView(view);
+            }
+            return true;
+        }
+        return false;
+    }
+
+
+    public interface GridAdapterCallback {
+        void onItemClicked(int position, View view, GalleryItem galleryItem);
+
         void onImageSelectionChanged(int numOfSelectedFiles);
 
         void onImageSelectionStopped();
     }
 
     public static class GridItemViewHolder extends RecyclerView.ViewHolder {
-        private final ThumbnailSquareImageViewBinding thumbnailSquareImageViewBinding;
+        private final ViewBinding binding;
 
-        public GridItemViewHolder(ThumbnailSquareImageViewBinding squareImageViewBinding) {
-            super(squareImageViewBinding.getRoot());
-            this.thumbnailSquareImageViewBinding = squareImageViewBinding;
+        public GridItemViewHolder(ViewBinding binding) {
+            super(binding.getRoot());
+            this.binding = binding;
         }
+
+        public ViewBinding getBinding() {
+            return binding;
+        }
+    }
+
+    private void animatedSelect(View view, boolean select) {
+        view.animate().setDuration(Motion.durationShort4(view.getContext()))
+                .setInterpolator(Motion.emphasized(view.getContext()))
+                .scaleX(select ? SELECTION_SCALE_DOWN_FACTOR : 1f).scaleY(select ? SELECTION_SCALE_DOWN_FACTOR : 1f);
+        MaterialCardView card = (MaterialCardView) view;
+        card.setStrokeColor(MaterialColors.getColor(card, R.attr.colorPrimary, 0));
+        card.setStrokeWidth(select ? SELECTION_STROKE_WIDTH : 0);
+        final ValueAnimator animator = ValueAnimator.ofFloat(select ? RESTING_RADIUS : ANIMATE_RADIUS, select ? ANIMATE_RADIUS : RESTING_RADIUS);
+        animator.setDuration(Motion.durationShort4(view.getContext()));
+        animator.setInterpolator(Motion.emphasized(view.getContext()));
+        animator.addUpdateListener(animation -> {
+                    float value = (float) animation.getAnimatedValue();
+                    card.setRadius(value);
+                });
+        animator.start();
     }
 }

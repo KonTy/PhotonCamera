@@ -1,0 +1,93 @@
+"""Private SOURCE packet preparation only: no work/cache setup or JVM."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-host-control-02"
+NEW = F / "cooperative-retirement-discovery-control-01"
+BRIDGE = F / "cooperative-retirement-bridge-7"
+TESTS = F / "cooperative-retirement-host-tests-03"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+assert not NEW.exists()
+pins = {
+    OLD / "host-control.json": "43db302d40910202de61b35d9a8db46c38f11c9e3bcd20fc891f15e5ee1bcbe2",
+    BRIDGE / "control.json": "2b879ea4329d65761523851cd8e2977f8c5ebdd4bef39e11d298862e301770ee",
+    TESTS / "control.json": "70b95e38180c51ed7ac31e680e81bd62d4432ba36cc0d06ae792262cbae2e098",
+    F / "retained-jdk-link-supplement-01/combined-input-seal.json":
+        "d2d1c2ca5a54c9ef26f0054474ffdd6c1f885963a6326aee54a0f767f2b2bde9",
+}
+for path, value in pins.items():
+    assert sha(path) == value, path
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+NEW.mkdir(mode=0o700)
+for name in ("control.py", "supervise.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json"):
+    shutil.copy2(OLD / name, NEW / name)
+files = []
+for relative, value in json.loads((BRIDGE / "source-manifest.json").read_text())["files"].items():
+    path = BRIDGE / "source" / relative
+    assert sha(path) == value
+    files.append({"path": relative, "origin": str(path), "sha256": value,
+                  "bytes": path.stat().st_size, "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+for relative, value in json.loads((TESTS / "test-sources.json").read_text())["files"].items():
+    path = TESTS / "test-src" / relative
+    assert sha(path) == value
+    files.append({"path": "app/src/test/java/" + relative, "origin": str(path), "sha256": value,
+                  "bytes": path.stat().st_size, "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+assert len(files) == 1226 and len({row["path"] for row in files}) == 1226
+(NEW / "source-manifest.json").write_text(json.dumps({"files": files}, indent=2) + "\n")
+old_plan = json.loads((OLD / "plan.json").read_text())
+retained = json.loads((OLD / "offline-inputs.json").read_text())
+copy_records = []
+for suffix, origin in old_plan["warm_copy_only"].items():
+    prefix = origin + "/"
+    records = [row for row in retained["files"] if row["path"].startswith(prefix)]
+    assert records
+    for row in records:
+        copy_records.append({**row, "destination": "gradle/caches/" + suffix + "/" +
+                             row["path"].removeprefix(prefix)})
+(NEW / "cache-copy-inputs.json").write_text(json.dumps({
+    "state": "RETAINED_OBSERVATIONS_FOR_FUTURE_PRIVATE_COPY_NOT_CLOSURE",
+    "retained_manifest": str(OLD / "offline-inputs.json"),
+    "retained_manifest_sha256": sha(OLD / "offline-inputs.json"),
+    "files": copy_records,
+    "no_copy_performed": True,
+}, indent=2) + "\n")
+classes = sorted({row["class"] for row in json.loads((TESTS / "case-inventory.json").read_text())["cases"]})
+assert len(classes) == 6
+binding = json.loads((BRIDGE / "binding.json").read_text())
+argv = [old_plan["gradle_argv"][0], "--offline", "--no-daemon", "--no-watch-fs",
+        "--max-workers=1", "--no-parallel", "--no-configuration-cache", "--no-build-cache",
+        "--console=plain", "--info", "--dry-run",
+        "-Pkotlin.compiler.execution.strategy=in-process", "-Dkotlin.daemon.enabled=false",
+        "-Dorg.gradle.jvmargs=-Xmx1024m", "-I", str(NEW / "discovery.init.gradle"),
+        "-PcameraStartupTiming=true", "-PcameraShutterGeometryCache=false",
+        "-PcameraInitialVideoRequestBatch=false", "-PcameraCooperativeRetirement=true",
+        "-PcameraRetirementSourceSha256=" + binding["source_sha256"],
+        "-PcameraRetirementCoverageSha256=" + binding["coverage_sha256"],
+        ":app:testDebugUnitTest"]
+for name in classes:
+    argv.extend(["--tests", name])
+(NEW / "plan.json").write_text(json.dumps({
+    "mode": "discover", "gradle_argv": argv, "selected_test_classes": classes,
+    "selected_methods_UNRUN": 71, "original156_not_selected_or_credited": True,
+    "source_inputs_count": len(files), "profile_sha256": sha(OLD / "profile.json"),
+    "external_configurations": ["debugCompileClasspath", "debugRuntimeClasspath",
+                                "debugUnitTestCompileClasspath", "debugUnitTestRuntimeClasspath",
+                                "debugAnnotationProcessor", "debugUnitTestAnnotationProcessor",
+                                "kotlinCompilerClasspath"],
+    "inputs": "Only actual selected configuration external artifacts; project outputs remain unresolved.",
+    "setup": "Future separately released copy from pinned source and retained dependency/transform records only; no source/output/task/cache setup now.",
+    "dynamic_closure_complete": False,
+}, indent=2) + "\n")
+(NEW / "predecessor.json").write_text(json.dumps({
+    "pins": {str(path): value for path, value in pins.items()},
+    "prepare_sha256": sha(Path(__file__)),
+    "state": "SOURCE_ONLY_NO_RELEASE_OR_BUDGET",
+}, indent=2) + "\n")

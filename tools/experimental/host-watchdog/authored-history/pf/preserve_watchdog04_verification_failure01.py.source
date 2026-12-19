@@ -1,0 +1,28 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-watchdog04-verification-failure01/"
+n = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+nodes = [node for node in ast.parse(open(F + "preserve_watchdog04_authority01.py", "rb").read(262145)).body
+         if isinstance(node, ast.FunctionDef) and node.name in ("read", "emit")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "METADATA_ONLY", "exec"), n)
+read, emit = n["read"], n["emit"]
+os.mkdir(H, 0o700)
+pairs = []
+for index, name in enumerate(("verify_camera_watchdog04.py", "watchdog04-postverify01.stdout.log",
+                             "watchdog04-postverify01.stderr.log")):
+    raw, pin = read(F + name)
+    pairs.append({"original": pin, "archive": emit(H + "%02d.retained" % index, raw)})
+os.chmod(__file__, 0o400)
+print(json.dumps(emit(H + "failure-preservation01.json", {
+    "state": "ACTUAL_POSTREADER_FAILURE_THIRD_VS_FOURTH_PREPARATION_RECORD_SELECTOR",
+    "pairs": pairs, "tool": read(__file__)[1],
+    "correction": "NEW_METADATA_READER_SELECTS_FOURTH_EXACT_PIN_FROM_SEALED_DIRECT_LEDGER",
+    "Source04": "UNCHANGED_NO_PRODUCT_FAILURE_OR_RETROSPECTIVE_PASS",
+    "raw_outputs": "ACTUALLY_CAPTURED_UNMODIFIED", "actual_after": None})))

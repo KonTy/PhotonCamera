@@ -1,0 +1,107 @@
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+OLD = F / "cooperative-retirement-bridge-6"
+NEW = F / "cooperative-retirement-bridge-7"
+PREV = F / "cooperative-retirement-host-tests-02"
+spec = importlib.util.spec_from_file_location("source_only", F / "cooperative-retirement-bridge-2/finalize_source.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+assert m.sha(NEW / "control.json") == "2b879ea4329d65761523851cd8e2977f8c5ebdd4bef39e11d298862e301770ee"
+assert m.sha(ROOT / "control.json") == "70b95e38180c51ed7ac31e680e81bd62d4432ba36cc0d06ae792262cbae2e098"
+for root in (OLD, NEW, PREV, ROOT):
+    m.verify(root, json.loads((root / "control.json").read_text())["pins"])
+for root in (OLD, NEW):
+    m.verify(root / "source", json.loads((root / "source-manifest.json").read_text())["files"])
+for root in (PREV, ROOT):
+    m.verify(root / "test-src", json.loads((root / "test-sources.json").read_text())["files"])
+old_manifest = json.loads((OLD / "source-manifest.json").read_text())["files"]
+new_manifest = json.loads((NEW / "source-manifest.json").read_text())["files"]
+delta = {name for name in new_manifest if new_manifest[name] != old_manifest[name]}
+assert delta == {"README.md", m.BINDING, m.JAVA + "capture/CameraRetirementBridge.java",
+                 m.JAVA + "processing/ImageSaver.java"}
+bridge_path = m.JAVA + "capture/CameraRetirementBridge.java"
+assert (NEW / "source" / bridge_path).read_text() == (OLD / "source" / bridge_path).read_text().replace(
+    "private static void preservePrimary(Throwable primary, Runnable accounting)",
+    "public static void preservePrimary(Throwable primary, Runnable accounting)")
+name = m.JAVA + "processing/ImageSaver.java"
+old = (OLD / "source" / name).read_text()
+new = (NEW / "source" / name).read_text()
+prefix = "com.particlesdevs.photoncamera.capture.CameraRetirementBridge."
+old_close = "            " + prefix + "closeImage(image);\n            throw error;"
+new_close = ("            " + prefix + "preservePrimary(error,\n"
+             "                    () -> " + prefix + "closeImage(image));\n            throw error;")
+assert old.count(old_close) == 2
+expected = old.replace(old_close, new_close)
+old_continuous = ("                " + prefix + "closeImage(mImage);\n"
+                  "                continuousFailure.accept(error);")
+new_continuous = (
+    "                " + prefix + "preservePrimary(error,\n"
+    "                        () -> " + prefix + "closeImage(mImage));\n"
+    "                try {\n"
+    "                    continuousFailure.accept(error);\n"
+    "                } catch (RuntimeException | Error secondary) {\n"
+    "                    if (secondary != error) error.addSuppressed(secondary);\n"
+    "                    throw error;\n"
+    "                }\n"
+    "            } catch (Error error) {\n"
+    "                " + prefix + "preservePrimary(error,\n"
+    "                        () -> " + prefix + "closeImage(mImage));\n"
+    "                throw error;")
+assert expected.count(old_continuous) == 1
+assert new == expected.replace(old_continuous, new_continuous)
+tree = m.javalang.parse.parse(new)
+methods = {node.name: node for _, node in tree.filter(m.javalang.tree.MethodDeclaration)}
+for caller in ("deliverIntervalImage", "initIntervalImage", "initProcess"):
+    assert any(node.member == "preservePrimary"
+               for _, node in methods[caller].filter(m.javalang.tree.MethodInvocation))
+tests = json.loads((ROOT / "test-sources.json").read_text())["files"]
+previous = json.loads((PREV / "test-sources.json").read_text())["files"]
+assert all(tests[name] == value for name, value in previous.items())
+added = set(tests) - set(previous)
+assert len(added) == 1
+test_text = (ROOT / "test-src" / next(iter(added))).read_text()
+test_tree = m.javalang.parse.parse(test_text)
+test_methods = [method for method in test_tree.types[0].methods
+                if any(a.name == "Test" for a in method.annotations)]
+assert len(test_methods) == 20
+assert all(any(node.member == "exercise" for _, node in method.filter(
+    m.javalang.tree.MethodInvocation)) for method in test_methods)
+for actual_entry in ("saver.initProcess(reader)", "saver.intervalCaptureStarted(42L)",
+                     "fixture.confirmationFaults.put(0, closeFault)"):
+    assert actual_entry in test_text
+assert "mockStatic(CameraRetirementBridge" not in test_text
+assert "getPlanes(" not in test_text
+assert "continuousFailure.accept(error)" in new
+assert json.loads((NEW / "control.json").read_text())["owners_audited"] == []
+assert json.loads((NEW / "control.json").read_text())["default_enabled"] is False
+core = json.loads((OLD / "control.json").read_text())["shared_source06"]["pins"]
+for name, value in core.items():
+    assert new_manifest["app/src/main/java/qualified/retirement/" + name] == value
+tracker = (NEW / "source/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java").read_text()
+assert "OsConstants.O_DIRECTORY" in tracker and "Os.unlink(" in tracker
+baseline = m.preserved()
+receipt = {
+    "state": "SOURCE_ONLY_STATIC_EXACT_DELTA_AND_GRAMMAR_VERIFICATION",
+    "source7_control": m.sha(NEW / "control.json"),
+    "tests03_control": m.sha(ROOT / "control.json"),
+    "source6_control": m.sha(OLD / "control.json"),
+    "tests02_control": m.sha(PREV / "control.json"),
+    "host02_control": m.sha(F / "cooperative-retirement-host-control-02/host-control.json"),
+    "source_delta": sorted(delta),
+    "retained51_bytes_unchanged": True, "added20": "UNRUN", "all71": "UNRUN",
+    "exact_three_actual_caller_sources_verified": True,
+    "shared06": "EXACT_PINNED_KNOWN_PUBLIC_SDK36_COMPILE_BLOCKERS",
+    "runtime_fault_assertions": "SOURCE_ASSERTIONS_ONLY_NOT_EXECUTED",
+    "source13_host12_and_primary_preserved": baseline,
+    "no_setup_or_runtime": True,
+    "verifier_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+}
+m.save(ROOT, "independent-successor-check.json", receipt)
+print(json.dumps({"receipt_sha256": m.sha(ROOT / "independent-successor-check.json"),
+                  "source7": receipt["source7_control"], "tests03": receipt["tests03_control"],
+                  "tests_UNRUN": 71}, sort_keys=True))

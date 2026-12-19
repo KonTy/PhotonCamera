@@ -1,0 +1,29 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+root = Path(__file__).parent
+prior = root / "cooperative-retirement-bridge-3"
+target = root / "cooperative-retirement-bridge-4"
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+assert sha(prior / "control.json") == "32d44ee2b4d41cd2a0e8e521eff9f43baae28977ae11fa56e7a8b441dc049e44"
+control = json.loads((prior / "control.json").read_text())
+for name, digest in control["pins"].items():
+    assert sha(prior / name) == digest, name
+pins = json.loads((prior / "source-manifest.json").read_text())["files"]
+for name, digest in pins.items():
+    assert sha(prior / "source" / name) == digest, name
+assert not target.exists()
+for name, digest in pins.items():
+    dest = target / "source" / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(prior / "source" / name, dest)
+    assert sha(dest) == digest
+with (target / "predecessor.json").open("x") as stream:
+    json.dump({"control_sha256": sha(prior / "control.json"),
+               "source_manifest_sha256": sha(prior / "source-manifest.json"),
+               "source3_immutable_unqualified_history": True,
+               "reason": "Duplicate root confirmation must latch failure, never retire a ticket with held cleanup children; correct merged binding documentation."}, stream, indent=2)
+    stream.write("\n")

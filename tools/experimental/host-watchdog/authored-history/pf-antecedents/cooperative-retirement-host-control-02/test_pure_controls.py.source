@@ -1,0 +1,151 @@
+"""Synthetic XML/clock fixtures only; no JVM, actual Popen, unit, camera or repair."""
+import ast
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
+
+import control
+import job
+
+BASE = Path(__file__).resolve().parent
+
+
+class XmlFixtures(unittest.TestCase):
+    def xml(self):
+        return ET.fromstring('<testsuite tests="1" failures="0" errors="0" skipped="0">'
+                             '<testcase classname="example.Tests" name="case"/></testsuite>')
+
+    def check(self, root, expected=None):
+        with tempfile.TemporaryDirectory(dir=BASE) as directory:
+            folder = Path(directory)
+            ET.ElementTree(root).write(folder / "TEST-example.Tests.xml")
+            return job.exact_junit(folder, expected or [("example.Tests", "case")])
+
+    def test_namespaced_failure_error_skipped_descendants_refused(self):
+        for name in ("failure", "error", "skipped"):
+            root = self.xml()
+            ET.SubElement(ET.SubElement(root.find("testcase"), "nested"), "{ns}" + name)
+            with self.subTest(name=name), self.assertRaises(control.Hold):
+                self.check(root)
+
+    def test_namespaced_hidden_testcase_descendants_refused(self):
+        for nested in (False, True):
+            root = self.xml()
+            parent = ET.SubElement(root, "hidden") if nested else root
+            ET.SubElement(parent, "{ns}testcase", classname="hidden.Tests", name="hidden")
+            with self.subTest(nested=nested), self.assertRaises(control.Hold):
+                self.check(root)
+
+    def test_plain_hidden_testcase_descendant_refused(self):
+        root = self.xml()
+        ET.SubElement(ET.SubElement(root, "hidden"), "testcase", classname="hidden.Tests", name="hidden")
+        with self.assertRaises(control.Hold):
+            self.check(root)
+
+    def test_mandatory_counter_and_identity_rules_refuse_bad_values(self):
+        for key in ("tests", "failures", "errors", "skipped"):
+            for value in (None, "-1", "NaN", "1.0", ""):
+                root = self.xml()
+                if value is None:
+                    root.attrib.pop(key)
+                else:
+                    root.set(key, value)
+                with self.subTest(key=key, value=value), self.assertRaises(control.Hold):
+                    self.check(root)
+        root = self.xml()
+        root.find("testcase").set("name", " case ")
+        with self.assertRaises(control.Hold):
+            self.check(root)
+
+    def test_wrong_expected_identity_refused(self):
+        with self.assertRaises(control.Hold):
+            self.check(self.xml(), [("example.Tests", "different")])
+
+    def test_valid_exact_synthetic_corpus_accepted(self):
+        self.assertEqual(self.check(self.xml()),
+                         {"suites": 1, "tests": 1, "failures": 0, "errors": 0, "skipped": 0})
+
+
+class ClockFixtures(unittest.TestCase):
+    def budget(self, directory):
+        root = Path(directory)
+        raw = json.dumps({"boot_id": "synthetic-boot", "deadline_monotonic": 1000}).encode()
+        (root / "attempt-budget.json").write_bytes(raw)
+        boot = root / "synthetic-boot-id"
+        boot.write_text("synthetic-boot")
+        return root, boot, hashlib.sha256(raw).hexdigest()
+
+    def test_actual_remaining_rejects_expiry_before_memory_or_popen(self):
+        with tempfile.TemporaryDirectory(dir=BASE) as directory:
+            work, boot, digest = self.budget(directory)
+            with patch.object(control, "ACTIVE_BUDGET_SHA", digest), \
+                    patch.object(control, "Path", side_effect=lambda value:
+                                 boot if str(value) == "/proc/sys/kernel/random/boot_id" else Path(value)), \
+                    patch.object(control.time, "monotonic", return_value=1100), \
+                    patch.object(control, "available_bytes") as memory, \
+                    patch("subprocess.Popen") as popen:
+                with self.assertRaises(control.Hold):
+                    control.pre_popen(work, 100)
+                memory.assert_not_called()
+                popen.assert_not_called()
+
+    def test_original_budget_hash_change_refused_before_launch(self):
+        with tempfile.TemporaryDirectory(dir=BASE) as directory:
+            work, boot, digest = self.budget(directory)
+            with patch.object(control, "ACTIVE_BUDGET_SHA", digest + "bad"), \
+                    patch.object(control, "available_bytes") as memory, \
+                    patch("subprocess.Popen") as popen:
+                with self.assertRaises(control.Hold):
+                    control.pre_popen(work, 100)
+                memory.assert_not_called()
+                popen.assert_not_called()
+
+    def test_fresh_memory_is_after_deadline_and_threshold_is_exact(self):
+        order = []
+        with patch.object(control, "remaining", side_effect=lambda *args:
+                          order.append("original-deadline") or 100), \
+                patch.object(control, "available_bytes", side_effect=lambda:
+                             order.append("fresh-memory") or 9 * 1024 ** 3):
+            self.assertEqual(control.pre_popen(Path("unused"), 100), 100)
+        self.assertEqual(order, ["original-deadline", "fresh-memory"])
+        with patch.object(control, "remaining", return_value=100), \
+                patch.object(control, "available_bytes", return_value=9 * 1024 ** 3 - 1), \
+                patch("subprocess.Popen") as popen:
+            with self.assertRaises(control.Hold):
+                control.pre_popen(Path("unused"), 100)
+            popen.assert_not_called()
+
+    def test_each_actual_source_popen_is_immediately_preceded_by_same_helper(self):
+        total = 0
+        for name in ("control.py", "supervise.py", "job.py"):
+            tree = ast.parse((BASE / name).read_text())
+            found = 0
+            for node in ast.walk(tree):
+                body = getattr(node, "body", None)
+                if not isinstance(body, list):
+                    continue
+                for index, statement in enumerate(body):
+                    if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Call):
+                        continue
+                    func = statement.value.func
+                    if not isinstance(func, ast.Attribute) or not isinstance(func.value, ast.Name) or \
+                            func.value.id != "subprocess" or func.attr != "Popen":
+                        continue
+                    found += 1
+                    self.assertGreater(index, 0, name)
+                    previous = body[index - 1]
+                    self.assertIsInstance(previous, ast.Expr)
+                    self.assertIsInstance(previous.value, ast.Call)
+                    target = previous.value.func
+                    self.assertEqual(target.id if isinstance(target, ast.Name) else target.attr, "pre_popen")
+            self.assertEqual(found, 1, name)
+            total += found
+        self.assertEqual(total, 3)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

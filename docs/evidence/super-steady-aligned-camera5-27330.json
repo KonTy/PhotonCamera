@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "kind": "super-steady-bounded-source-to-output-live-pass",
+  "build": {
+    "candidate": 27330,
+    "nextCounter": 27331,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727330-release.apk",
+    "apkSha256": "3a308a0e130e784780ce4d19c0c4ba3d3e11043d6278a0f4007a4702d473fbb5",
+    "apkSizeBytes": 72918137,
+    "package": "com.particlesdevs.photoncamera",
+    "sourceAnchor": "5f715d90ec73956c2abefcc2f20e6e0f9a97819d",
+    "trackedApkInputSha256": "6e3e4879cbac5c598a1914ca89db4f0470371c50a9278e19356e5f72f3334e98",
+    "trackedApkInputPaths": 103,
+    "untrackedApkInputSha256": "2acfdb86d484fa26cc77a5543b05a417aeeb42f374b4b9062bce9109b6395815",
+    "untrackedApkInputPaths": 376,
+    "certificateSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "signatureSchemes": {
+      "v1": false,
+      "v2": true,
+      "v3": false
+    },
+    "nativeLibraries": 17,
+    "nativeMemberManifestSha256": "dbfed1aae9f392d28cd1ddc41de7406fb8d90f5431f621c68bba59ac51924b70",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a"
+    ],
+    "zipIntegrity": true,
+    "zipalign": true
+  },
+  "tests": {
+    "forcedCombinedCommand": "./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest --rerun-tasks",
+    "debug": {
+      "tests": 1396,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 16
+    },
+    "release": {
+      "tests": 1396,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 16
+    }
+  },
+  "install": {
+    "method": "adb install -r -d -t",
+    "previousCandidate": 27329,
+    "previousApkSha256": "ebcae62af6ff22fa8995b2c07bccf248c5d6d565e8e50acad47bd7851444e394",
+    "installedCandidate": 27330,
+    "installedApkSha256": "3a308a0e130e784780ce4d19c0c4ba3d3e11043d6278a0f4007a4702d473fbb5",
+    "uid": 10194,
+    "firstInstallTime": "2026-11-04 09:07:30",
+    "firstInstallTimeRetained": true,
+    "dataDirRetained": true,
+    "signerRetained": true,
+    "installedByteForByte": true,
+    "preinstallActiveCameraClients": 0,
+    "preinstallThermalStatus": 0,
+    "preinstallBatteryPercent": 72
+  },
+  "capture": {
+    "mode": "camera-super-steady",
+    "deviceFingerprint": "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys",
+    "cameraId": "5",
+    "physicalProducerId": "5",
+    "zoom": "9.8x",
+    "source": "3840x2160",
+    "codec": "HEVC",
+    "requestedFps": 30,
+    "requestedVideoBitrateBps": 50000000,
+    "activeCaptureResults": 76,
+    "drainingCaptureResults": 5,
+    "gapAfterSourceSequenceZeroNs": 66776667,
+    "minimumSensorGapNs": 33388333,
+    "invalidTimestamps": 0,
+    "nonIncreasingTimestamps": 0,
+    "invalidFrameNumbers": 0,
+    "nonIncreasingFrameNumbers": 0,
+    "captureFailures": 0,
+    "bufferLosses": 0,
+    "alignment": {
+      "videoStartIndex": 2,
+      "timingStartIndex": 1,
+      "frameCount": 75,
+      "trailingVideoFrames": 3,
+      "trailingTimingFrames": 0,
+      "maximumRelativeSkewFractionOfFramePeriod": 0.2
+    }
+  },
+  "sourceMedia": {
+    "path": "/storage/emulated/0/DCIM/Camera/VID_20261122_014839_1219026114640037888.mp4",
+    "sizeBytes": 15755592,
+    "sha256": "639e4f8021b41a3681b6a68c61b91b5ef06c1dbf2d978d17384fa50ac408c0ea",
+    "codec": "HEVC",
+    "width": 3840,
+    "height": 2160,
+    "videoFrameCount": 80,
+    "videoDurationS": 2.671111,
+    "decodedWithoutError": true
+  },
+  "output": {
+    "movie": {
+      "path": "/storage/emulated/0/DCIM/Camera/SUPER_STEADY_20261122_014843_b7277cd6-3727-4ed5-acec-4d91eaabedc0.mp4",
+      "sizeBytes": 14420258,
+      "sha256": "c55799375ac19765c31ff5a8c91c7b3dee24ef17143390a5d784588a522ac96e",
+      "codec": "HEVC",
+      "width": 1920,
+      "height": 1080,
+      "frameCount": 75,
+      "fps": "18000/601",
+      "durationS": 2.504122,
+      "audioCodec": "AAC",
+      "audioFrameCount": 117,
+      "audioDurationS": 2.496,
+      "decodedWithoutError": true
+    },
+    "manifest": {
+      "path": "/storage/emulated/0/DCIM/Camera/SUPER_STEADY_20261122_014843_b7277cd6-3727-4ed5-acec-4d91eaabedc0.mp4.super-steady.json",
+      "sizeBytes": 90985,
+      "sha256": "f308b0b9e45f3d6efbdbdd5566676d7039435dc41cf35b13f8f5a00a417fa4c9",
+      "schema": 1,
+      "frameCount": 75,
+      "stabilizedFrameCount": 74,
+      "firstSourceTimestampNs": 178775926228828,
+      "lastSourceTimestampNs": 178778396965494,
+      "firstOutputTimestampNs": 0,
+      "lastOutputTimestampNs": 2470736666,
+      "presentationDurationNs": 33333333,
+      "maximumWidthCropFraction": 0.09270833333333334,
+      "maximumHeightCropFraction": 0.09351851851851851,
+      "physical8kClaim": false
+    }
+  },
+  "handback": {
+    "processRunning": false,
+    "activeCameraClients": 0,
+    "thermalStatus": 0,
+    "displayWakefulness": "Dozing"
+  },
+  "qualification": "PASS_BOUNDED_CAMERA5_SOURCE_TO_STABILIZED_OUTPUT; MOVING_SCENE_QUALITY_NOT_QUALIFIED",
+  "notProven": [
+    "walk/run/hike moving-scene quality",
+    "jitter or horizon improvement measurement",
+    "intentional-motion p95 or retained-FOV quality",
+    "camera3 live route after admission-block removal",
+    "8K physical production"
+  ]
+}

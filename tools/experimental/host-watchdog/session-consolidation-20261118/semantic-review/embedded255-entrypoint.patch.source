@@ -1,0 +1,486 @@
+--- embedded250-entrypoint.py.source
++++ embedded255-entrypoint.py.source
+@@ -1,5 +1,5 @@
+ def configure_entrypoint(admission, io=None):
+-    if not isinstance(admission, dict) or admission.get("admitted") is not True or admission.get("unit") != "photon-native-build-ca36eff3-70.service":
++    if not isinstance(admission, dict) or admission.get("admitted") is not True or admission.get("unit") != "photon-apv-compile-ca36eff3-75.service":
+         raise ValueError("fresh-specific-native-build01-release-required")
+     import pathlib,subprocess,time,json,hashlib,os,re,shutil,signal,select,posixpath,shlex,stat,copy
+     if io is not None:
+@@ -66,7 +66,6 @@
+             "-march=armv7-a", "-mthumb", "-mfloat-abi=softfp", "-mfpu=vfpv3-d16",
+             "-lc", "-ldl", "-lm", "-latomic", "-l:libunwind.a", "-lc++", "-lc++abi"
+         }
+-        static_cxx_seen = False
+         args = iter(argv[1:])
+         for arg in args:
+             if arg.startswith("@"):
+@@ -97,15 +96,6 @@
+                 if path(arg[2:]) not in ndk_dirs:
+                     return "deny:foreign-library-search"
+                 continue
+-            if arg == "-Bstatic":
+-                if (not linker or static_cxx_seen or len(sources) != 1
+-                        or pathlib.PurePosixPath(next(iter(sources))).name not in {
+-                            "CMakeCXXCompilerABI.cpp", "testCXXCompiler.cxx"}
+-                        or next(args, None) != "-lc++"
+-                        or next(args, None) != "-Bdynamic"):
+-                    return "deny:unbound-static-cxx-sequence"
+-                static_cxx_seen = True
+-                continue
+             if arg in exact_flags:
+                 continue
+             if archiver and arg in {"qc", "rcs", "-s"}:
+@@ -157,7 +147,16 @@
+         finally:
+             os.close(fd)
+ 
+-    def bind_probe_configuration(cwd, read, config):
++    def produce_probe(cwd, read, config):
++        original_read = read
++        observed_hashes = {}
++        def read(path):
++            data = original_read(path)
++            digest = hashlib.sha256(data).hexdigest()
++            if path in observed_hashes and observed_hashes[path] != digest:
++                raise ValueError("probe-context-mutated-during-binding")
++            observed_hashes[path] = digest
++            return data
+         roots = config["abi_roots"]
+         match = next(((abi, base) for abi, base in roots.items()
+                       if cwd == base + "/CMakeFiles/CMakeTmp"), None)
+@@ -165,6 +164,8 @@
+             raise ValueError("unsupported-probe-context")
+         abi, base = match
+         cmake = read(cwd + "/CMakeLists.txt").decode()
++        ninja = read(cwd + "/build.ninja").decode()
++        rules = read(cwd + "/CMakeFiles/rules.ninja").decode()
+         matches = re.findall(r'^add_executable\((cmTC_[0-9a-f]{5}) "([^"\n]+)"\)$', cmake, re.M)
+         if len(matches) != 1:
+             raise ValueError("unbound-generated-target")
+@@ -212,35 +213,6 @@
+             reference_cmake = reference_cmake.replace('add_definitions([==[-v]==])\n', '')
+         if actual_cmake != reference_cmake:
+             raise ValueError("unsupported-generated-cmake-instruction")
+-        obj = cwd + "/CMakeFiles/" + target + ".dir/" + pathlib.PurePath(src).name + ".o"
+-        probe = dict(platform, cwd=cwd, verified_rules=True, sources=[src], objects=[obj],
+-                     outputs=[cwd + "/" + target, obj, obj + ".d"], compiler_id_implicit_output=False)
+-        # This classifier call validates flags, not permission to compile generated rules.
+-        flags = cmake_flag_values
+-        compiler = config["bin"] + ("/clang" if lang == "C" else "/clang++")
+-        check = configure_native_action(config["aliases"][compiler],
+-                [compiler] + flags + ["--target=" + platform["target"], "-c", src, "-o", obj],
+-                cwd, config["aliases"], probe)
+-        if not check.startswith("allow:"):
+-            raise ValueError("unsafe-generated-flags:" + check)
+-        probe["verified_rules"] = False
+-        probe["evidence_sha256"] = {path: hashlib.sha256(read(path)).hexdigest()
+-            for path in [cwd + "/CMakeLists.txt", src]}
+-        return abi, base, cmake_flag_values, target, src, lang, platform, expected, probe
+-
+-    def produce_probe(cwd, read, config):
+-        original_read = read
+-        observed_hashes = {}
+-        def read(path):
+-            data = original_read(path)
+-            digest = hashlib.sha256(data).hexdigest()
+-            if path in observed_hashes and observed_hashes[path] != digest:
+-                raise ValueError("probe-context-mutated-during-binding")
+-            observed_hashes[path] = digest
+-            return data
+-        abi, base, cmake_flag_values, target, src, lang, platform, expected, _ = bind_probe_configuration(cwd, read, config)
+-        ninja = read(cwd + "/build.ninja").decode()
+-        rules = read(cwd + "/CMakeFiles/rules.ninja").decode()
+         normalize_flags = lambda text: re.sub(r'(?m)^  (FLAGS|LINK_FLAGS) = [^\n]*', r'  \1 = @BOUND_FLAGS@', text)
+         if normalize_flags(ninja) != normalize_flags(expected["ninja"]) or rules != expected["rules"]:
+             raise ValueError("unverified-generated-ninja-rules")
+@@ -517,10 +489,10 @@
+         if cwd in {config["root"] + "/app", base}:
+             role = "canonical-configure-working-directory"
+         elif cwd == base + "/CMakeFiles/CMakeTmp":
+-            context = bind_probe_configuration(cwd, bound_read, config["native"])[-1]
++            context = produce_probe(cwd, bound_read, config["native"])
+             if context["cwd"] != cwd or context["target"] != config["native"]["platforms"][abi]["target"]:
+                 raise ValueError("cross-abi-generated-probe")
+-            role = "source-bound-standard-trycompile-generation-directory"
++            role = "verified-standard-trycompile-working-directory"
+         else:
+             choices = {base + "/CMakeFiles/3.22.1-g37088a8/CompilerIdC": ("C", "CMakeCCompilerId.c"),
+                        base + "/CMakeFiles/3.22.1-g37088a8/CompilerIdCXX": ("CXX", "CMakeCXXCompilerId.cpp")}
+@@ -606,6 +578,8 @@
+         if "OLDPWD" in actual and actual["OLDPWD"] not in {config["root"], config["root"] + "/app"}:
+             reject("foreign-oldpwd")
+         exported_commands = set(config["underscore_values"])
++        if "helperStage" in config and any(p["exe"] == form["exe"] and p["argv"] == form["argv"] and p["cwd"] == config["root"] for form in config["helperStage"]["forms"]):
++            exported_commands.add(p["argv"][0])
+         if probe and p["exe"] in set(config["native"]["aliases"].values()):
+             exported_commands.update(config["native"]["bin"] + "/" + tool for tool in ["clang", "clang++"])
+         if "_" in actual and actual["_"] not in exported_commands:
+@@ -691,192 +665,51 @@
+         seen[int(p["pid"])] = str(p["starttime"])
+         return "allow:" + kind
+ 
++    def test_classpath_unchanged():
++        stage = config["helperStage"]
++        for directory, expected in stage["classpathDirectories"].items():
++            actual = sorted(str(path) for path in pathlib.Path(directory).rglob("*") if path.is_file())
++            if actual != expected:
++                raise ValueError("unit-test-classpath-directory-drift")
++        if any(pathlib.Path(path).exists() for path in stage["absentClasspath"]):
++            raise ValueError("unexpected-unit-test-classpath-entry")
++        return True
++
+     def project_elf_outputs():
+-        for name, record in config["project"]["outputs"].items():
++        test_classpath_unchanged()
++        expected = config["helperStage"]["outputs"]
++        actual = {str(path) for path in pathlib.Path(config["helperStage"]["directory"]).iterdir()}
++        if actual != set(expected):
++            raise ValueError("missing-or-unexpected-helper-output")
++        for name, prefix in expected.items():
+             path = pathlib.Path(name)
+-            before = path.stat()
+-            if path.is_symlink() or str(path.resolve(strict=True)) != name:
+-                raise ValueError("project-output-path-rebound:" + name)
+-            with path.open("rb") as stream:
+-                header = stream.read(64)
+-            if path.stat() != before:
+-                raise ValueError("project-output-raced:" + name)
+-            bits, machine = (2, 183) if record["abi"] == "arm64-v8a" else (1, 40)
+-            kind = 3 if record["kind"] == "shared" else 1
+-            if len(header) < 52 or header[:6] != bytes([127, 69, 76, 70, bits, 1]) or int.from_bytes(header[16:18], "little") != kind or int.from_bytes(header[18:20], "little") != machine:
+-                raise ValueError("missing-or-invalid-project-elf:" + name)
+-        for name in config["androidCompile"]["classOutputs"]:
+-            path = pathlib.Path(name)
+-            if path.is_symlink() or str(path.resolve(strict=True)) != name:
+-                raise ValueError("canonical-class-output-rebound")
+-            with path.open("rb") as stream:
+-                if stream.read(4) != bytes.fromhex("cafebabe"):
+-                    raise ValueError("missing-or-invalid-canonical-class-output")
+-        if ":app:packageDebug" not in plan["expectedTaskWhitelist"]:
+-            return True
+-        package = config["androidPackage"]
+-        path = pathlib.Path(package["apk"])
+-        if path.is_symlink() or str(path.resolve(strict=True)) != str(path) or not 0 < path.stat().st_size <= 128 * 1024 * 1024:
+-            raise ValueError("canonical-apk-path-or-size")
+-        with path.open("rb") as stream:
+-            if stream.read(4) != b"PK\x03\x04":
+-                raise ValueError("canonical-apk-format")
+-        metadata = json.loads(pathlib.Path(package["metadata"]).read_text())
+-        elements = metadata["elements"]
+-        if (metadata["applicationId"] != "com.particlesdevs.photoncamera"
+-                or metadata["variantName"] != "debug" or len(elements) != 1
+-                or elements[0]["versionCode"] != config["androidPackage"]["versionCode"] or elements[0]["versionName"] != "0.97"
+-                or elements[0]["filters"] != [] or elements[0]["outputFile"] != path.name):
+-            raise ValueError("canonical-apk-metadata-mismatch")
++            if path.is_symlink() or path.stat().st_size > 256 * 1024:
++                raise ValueError("helper-output-path-or-size")
++            if not path.read_bytes().startswith(bytes.fromhex(prefix)):
++                raise ValueError("helper-output-format")
+         return True
+ 
+-    def validate_exact_wrapper_java_fork_image(p, read_process, config, seen):
+-        check_owned_identity(p, config, seen)
+-        if (config["expected_environment"]["JAVA_TOOL_OPTIONS"] !=
+-                "-XX:ActiveProcessorCount=2 -Djdk.lang.Process.launchMechanism=FORK"
+-                or p["exe"] != config["java_exe"] or p["comm"] != "Exec process"
+-                or p["argv"] != config["java_wrapper_argv"] or p["cwd"] != config["root"]
+-                or int(p["pid"]) in {config["gate_pid"], int(p["ppid"])}
+-                or int(p["ppid"]) != config["gate_pid"]):
+-            raise ValueError("unreviewed-wrapper-java-fork-image")
+-        def exact_wrapper_parent(parent):
+-            check_owned_identity(parent, config, seen)
+-            if (int(parent["pid"]) != config["gate_pid"]
+-                    or str(parent["starttime"]) != config["gate_starttime"]
+-                    or parent["comm"] != "java"
+-                    or parent["exe"] != config["java_exe"]
+-                    or parent["argv"] != config["java_wrapper_argv"]
+-                    or parent["cwd"] != config["root"]):
+-                raise ValueError("unreviewed-wrapper-java-fork-parent")
+-            check_wrapper_environment(parent, config)
+-        parent = read_process(int(p["ppid"]))
+-        exact_wrapper_parent(parent)
+-        if int(p["starttime"]) < int(parent["starttime"]):
+-            raise ValueError("wrapper-java-fork-before-parent")
+-        copied = ("exe", "argv", "cwd", "uid", "cgroup", "environment")
+-        if any(p[name] != parent[name] for name in copied):
+-            raise ValueError("wrapper-java-fork-not-exact-parent-copy")
+-        check_wrapper_environment(p, config)
+-        parent_again = read_process(int(p["ppid"]))
+-        exact_wrapper_parent(parent_again)
+-        if (observation_key(parent_again) != observation_key(parent)
+-                or parent_again["comm"] != parent["comm"]):
+-            raise ValueError("wrapper-java-fork-parent-identity-raced")
+-        return True
+-
+-    def validate_exact_java_fork_image(p, read_process, config, seen):
+-        check_owned_identity(p, config, seen)
+-        if (config["expected_environment"]["JAVA_TOOL_OPTIONS"] !=
+-                "-XX:ActiveProcessorCount=2 -Djdk.lang.Process.launchMechanism=FORK"
+-                or p["exe"] != config["java_exe"] or p["comm"] != "Exec process"
+-                or p["argv"] != config["java_daemon_argv"]):
+-            raise ValueError("unreviewed-java-fork-image")
+-        if int(p["pid"]) in {config["gate_pid"], int(p["ppid"])}:
+-            raise ValueError("foreign-java-fork-parent")
+-        parent = read_process(int(p["ppid"]))
+-        validate_exact_daemon(parent, config, seen)
+-        if int(p["starttime"]) < int(parent["starttime"]):
+-            raise ValueError("java-fork-before-parent")
+-        copied = ("exe", "argv", "cwd", "uid", "cgroup", "environment")
+-        if any(p[name] != parent[name] for name in copied):
+-            raise ValueError("java-fork-image-not-exact-parent-copy")
+-        checked = dict(p)
+-        checked["cwd"] = p["environment"].get("PWD", p["cwd"])
+-        check_wrapper_environment(checked, config)
+-        parent_again = read_process(int(p["ppid"]))
+-        validate_exact_daemon(parent_again, config, seen)
+-        if (observation_key(parent_again) != observation_key(parent)
+-                or parent_again["comm"] != parent["comm"]):
+-            raise ValueError("java-fork-parent-identity-raced")
+-        return True
+-
+-    def validate_exact_cmake_host_query(p, read_process, read, config, seen):
+-        tool = config["cmakeHostQuery"]
+-        scoped = dict(config)
+-        scoped["underscore_values"] = config["underscore_values"] + ["/bin/sh"]
+-        def form(value):
+-            if (value["exe"] == config["shell_exe"] and value["comm"] == "sh"
+-                    and value["argv"] in tool["shellForms"]):
+-                return "shell"
+-            if (value["exe"] == tool["uname"] and value["comm"] == "uname"
+-                    and value["argv"] in tool["unameForms"]):
+-                return "uname"
+-            return None
+-        def query_identity(value):
+-            check_owned_identity(value, config, seen)
+-            if form(value) is None or value["cwd"] != config["root"] + "/app":
+-                raise ValueError("unreviewed-cmake-host-query")
+-            check_wrapper_environment(value, scoped, probe=True)
+-        def cmake_identity(value):
+-            validate_exact_cmake(value, read_process, read, config, seen)
+-            if value["cwd"] != config["root"] + "/app":
+-                raise ValueError("foreign-cmake-host-query-parent-cwd")
+-        query_identity(p)
+-        parent = read_process(int(p["ppid"]))
+-        parents = [parent]
+-        if form(p) == "uname" and form(parent) == "shell":
+-            query_identity(parent)
+-            grandparent = read_process(int(parent["ppid"]))
+-            cmake_identity(grandparent)
+-            if int(parent["starttime"]) < int(grandparent["starttime"]):
+-                raise ValueError("cmake-query-shell-before-parent")
+-            parents.append(grandparent)
+-        else:
+-            cmake_identity(parent)
+-        if int(p["starttime"]) < int(parent["starttime"]):
+-            raise ValueError("cmake-host-query-before-parent")
+-        for before in parents:
+-            again = read_process(int(before["pid"]))
+-            if form(before) == "shell":
+-                query_identity(again)
+-            else:
+-                cmake_identity(again)
+-            if observation_key(again) != observation_key(before) or again["comm"] != before["comm"]:
+-                raise ValueError("cmake-host-query-parent-raced")
+-        return True
+ 
+     def dispatch_owned_process(p, read_process, read, config, seen):
+         check_owned_identity(p, config, seen)
+         exe, argv, cwd = p["exe"], p["argv"], p["cwd"]
+-        if exe == config["androidPackage"]["strip"]:
+-            tool = config["androidPackage"]
+-            matches = [form for form in tool["stripForms"] if argv == form["argv"]]
+-            if len(matches) != 1 or cwd != config["root"] + "/app" or p["comm"] != "llvm-strip":
+-                raise ValueError("unapproved-exact-native-strip-alias")
+-            def validate_strip_environment(value):
+-                check_wrapper_environment(value, config, probe=True)
+-                environment = value["environment"]
+-                if (any(environment.get(key) != expected_value
+-                        for key, expected_value in config["expected_environment"].items())
+-                        or set(environment) - set(config["expected_environment"]) - {
+-                            "PWD", "OLDPWD", "SHLVL", "_"}):
+-                    raise ValueError("foreign-native-strip-environment")
+-            form = matches[0]
+-            validate_strip_environment(p)
+-            if sha(pathlib.Path(argv[0])) != plan["sourceFreeze"][argv[0]]:
+-                raise ValueError("native-strip-binary-drift")
+-            if sha(pathlib.Path(form["input"])) != form["inputProof"]["sha256"]:
+-                raise ValueError("native-strip-input-drift")
+-            again = read_process(int(p["pid"]))
+-            check_owned_identity(again, config, seen)
+-            validate_strip_environment(again)
+-            if again["comm"] != "llvm-strip" or observation_key(again) != observation_key(p):
+-                raise ValueError("native-strip-identity-raced")
+-            seen[int(p["pid"])] = str(p["starttime"])
+-            return "allow:exact-canonical-native-strip"
+         if classify(int(p["pid"]), p["comm"], exe, argv, set()).startswith("ambiguous:"):
+             raise ValueError("ambiguous-comm-executable-identity")
+         # Actual executable and exact JVM identity precede all shell handling.
++        if "helperStage" in config:
++            forms = config["helperStage"]["forms"]
++            if not any(exe == form["exe"] and argv == form["argv"] and cwd == config["root"] for form in forms):
++                raise ValueError("unapproved-helper-stage-action")
++            check_wrapper_environment(p, config)
++            again = read_process(int(p["pid"]))
++            check_owned_identity(again, config, seen)
++            check_wrapper_environment(again, config)
++            if observation_key(again) != observation_key(p):
++                raise ValueError("helper-stage-identity-raced")
++            seen[int(p["pid"])] = str(p["starttime"])
++            return "allow:exact-apv-helper-compile"
+         if exe == config["java_exe"]:
+-            if (config.get("wrapperJavaForkImageRole") is True
+-                    and p["comm"] == "Exec process"
+-                    and argv == config["java_wrapper_argv"]):
+-                validate_exact_wrapper_java_fork_image(p, read_process, config, seen)
+-                result = "allow:exact-wrapper-java-fork-image"
+-            elif config.get("javaForkImageRole") is True and p["comm"] == "Exec process":
+-                validate_exact_java_fork_image(p, read_process, config, seen)
+-                result = "allow:exact-java-fork-image"
+-            elif argv == config["java_wrapper_argv"] and cwd == config["root"]:
++            if argv == config["java_wrapper_argv"] and cwd == config["root"]:
+                 check_wrapper_environment(p, config)
+                 result = "allow:wrapper-java"
+             elif argv == config["java_daemon_argv"]:
+@@ -884,40 +717,9 @@
+                 result = "allow:single-use-gradle-daemon"
+             else:
+                 raise ValueError("unreviewed-java-process")
+-        elif "cmakeHostQuery" in config and (
+-                (exe == config["shell_exe"] and argv in config["cmakeHostQuery"]["shellForms"])
+-                or (exe == config["cmakeHostQuery"]["uname"] and argv and argv[0] == exe)):
+-            validate_exact_cmake_host_query(p, read_process, read, config, seen)
+-            result = "allow:exact-cmake-host-query"
+-        elif exe == config["androidCompile"]["aapt2"]:
+-            tool = config["androidCompile"]
+-            if argv != tool["argv"] or cwd != config["root"]:
+-                r["rejectedResourceDaemon"] = {
+-                    **{key: p[key] for key in ("pid", "ppid", "starttime", "uid", "comm",
+-                                              "state", "exe", "cwd", "argv", "cgroup")},
+-                    "diagnosticOnly": True, "environmentValidated": False,
+-                    "expectedArgv": tool["argv"], "expectedCwd": config["root"]}
+-                raise ValueError("unapproved-exact-resource-daemon")
+-            check_wrapper_environment(p, config)
+-            if sha(pathlib.Path(exe)) != plan["sourceFreeze"][exe]:
+-                raise ValueError("resource-daemon-binary-drift")
+-            again = read_process(int(p["pid"]))
+-            check_owned_identity(again, config, seen)
+-            check_wrapper_environment(again, config)
+-            if observation_key(again) != observation_key(p):
+-                raise ValueError("resource-daemon-identity-raced")
+-            seen[int(p["pid"])] = str(p["starttime"])
+-            return "allow:exact-canonical-aapt2-daemon"
+-        elif (argv == [config["native"]["bin"] + "/clang++", "-print-resource-dir"]
+-              and exe == config["native"]["aliases"][argv[0]]
+-              and cwd == config["root"] + "/app"):
+-            check_wrapper_environment(p, config, probe=True)
+-            result = classify_owned_native(p, read, config["native"])
+-        elif not config.get("configureOnlyProbeRouting", False) and "project" in config and (exe in set(config["native"]["aliases"].values()) or exe == "@HOME@/Android/Sdk/cmake/3.22.1/bin/ninja" or (exe == config["shell_exe"] and argv != config["shell_payload"])):
++        elif "project" in config and (exe in set(config["native"]["aliases"].values()) or exe == "@HOME@/Android/Sdk/cmake/3.22.1/bin/ninja" or (exe == config["shell_exe"] and argv != config["shell_payload"])):
+             return classify_owned_project(p, read_process, read, config, seen)
+         elif exe in set(config["native"]["aliases"].values()):
+-            if config.get("configureOnlyProbeRouting", False) and argv[1:] == ["-print-resource-dir"]:
+-                raise ValueError("unapproved-exact-configure-resource-query")
+             check_wrapper_environment(p, config, probe=True)
+             result = classify_owned_native(p, read, config["native"])
+         elif exe == config["shell_exe"]:
+@@ -961,18 +763,6 @@
+             daemon_reread_valid(p, reread, config, seen)
+         elif result == "allow:exact-canonical-cmake-configure":
+             cmake_reread_valid(p, reread, read_process, read, config, seen)
+-        elif result == "allow:exact-wrapper-java-fork-image":
+-            validate_exact_wrapper_java_fork_image(reread, read_process, config, seen)
+-            if observation_key(reread) != observation_key(p) or reread["comm"] != p["comm"]:
+-                raise ValueError("wrapper-java-fork-image-identity-raced")
+-        elif result == "allow:exact-java-fork-image":
+-            validate_exact_java_fork_image(reread, read_process, config, seen)
+-            if observation_key(reread) != observation_key(p) or reread["comm"] != p["comm"]:
+-                raise ValueError("java-fork-image-identity-raced")
+-        elif result == "allow:exact-cmake-host-query":
+-            validate_exact_cmake_host_query(reread, read_process, read, config, seen)
+-            if observation_key(reread) != observation_key(p) or reread["comm"] != p["comm"]:
+-                raise ValueError("cmake-host-query-identity-raced")
+         elif observation_key(reread) != observation_key(p):
+             raise ValueError("owned-process-identity-raced")
+         seen[int(p["pid"])] = str(p["starttime"])
+@@ -1022,9 +812,9 @@
+         raise ValueError("wrong-canonical-working-directory")
+     out=pathlib.Path("@CAMERA_EVIDENCE_ROOT@")
+     plan=frozen["plan"];transport=frozen["transport"];review=frozen["review"];native=frozen["native"];aliasproof=frozen["aliasproof"];config=copy.deepcopy(frozen["configuration"])
+-    unit="photon-native-build-ca36eff3-70.service";log=out/"native-build-70.log";receipt=out/"native-build-70.json"
+-    completion_path=out/"native-build-70.completion.json"
+-    pending_path=out/"native-build-70.pending.json"
++    unit="photon-apv-compile-ca36eff3-75.service";log=out/"apv-helper-compile-75.log";receipt=out/"apv-helper-compile-75.json"
++    completion_path=out/"apv-helper-compile-75.completion.json"
++    pending_path=out/"apv-helper-compile-75.pending.json"
+     assert not log.exists() and not receipt.exists() and not completion_path.exists() and not pending_path.exists(),"collision-existing-log-receipt-or-completion"
+     cmd=list(frozen["command"]);gargs=cmd[cmd.index("/usr/bin/bash"):]
+     expected={"memory.max":"4294967296","memory.swap.max":"0","cpuset.cpus.effective":"0-1","cpu.max":"200000 100000"}
+@@ -1180,14 +970,6 @@
+                 raise ValueError("direct-ninja-j2-unproved:" + abi)
+             ninja = take_metadata(relative + "/build.ninja")
+             rules = take_metadata(relative + "/CMakeFiles/rules.ninja")
+-            import shlex
+-            version_definitions = [token for line in ninja.splitlines()
+-                if line.lstrip().startswith("DEFINES = ")
+-                for token in shlex.split(line.split("=", 1)[1])
+-                if token.startswith("-DVERSION_BUILD=")]
+-            expected_version = '-DVERSION_BUILD="' + str(config["nativeVersionBuild"]) + '"'
+-            if not version_definitions or set(version_definitions) != {expected_version}:
+-                raise ValueError("native-version-definitions-unproved:" + abi)
+             rule_classes = re.findall(r"(?m)^rule ([A-Za-z0-9_]+)\s*$", rules)
+             if not rule_classes or not any(name.startswith("CXX_COMPILER__") for name in rule_classes) or not any(name.startswith("CXX_SHARED_LIBRARY_LINKER__") for name in rule_classes):
+                 raise ValueError("project-rule-class-inspection-incomplete")
+@@ -1203,7 +985,7 @@
+         return evidence
+ 
+     def nonprobe_outputs():
+-        allowed = set(config["project"]["outputs"])
++        allowed = {str(root / name) for name in frozen["native"]["partialBaselineRechecked"]}
+         for abi, base in config["native"]["abi_roots"].items():
+             cwd = base + "/CMakeFiles/CMakeTmp"
+             objects = [name for name in r["generatedFiles"] if name.endswith(".o") and str(root / name).startswith(cwd + "/")]
+@@ -1548,14 +1330,14 @@
+     r["freezerObservations"]=[]
+     r["freezerObservationsDropped"]=0
+     try:
+-     r['initialResources']=resources();assert r['initialResources']['memAvailableBytes']>=24*1024**3, ('initial MemAvailable below unchanged24GiB admission floor', r['initialResources'])
++     r['initialResources']=resources();assert r['initialResources']['memAvailableBytes']>=24*1024**3
+      for p,h in plan['sourceFreeze'].items():assert sha(root/p)==h,p
+      assert git('rev-parse','HEAD').decode().strip()==plan['head'] and not git('diff','--cached','--name-only');dirty={p:sha(root/p) for p in git('ls-files','-m','-o','--exclude-standard','-z').decode().split('\0') if p};assert dirty==plan['dirtySourceBookends'];source_inventory=inventory(root/'app/src/main/cpp')
+      output_before=generated();assert set(output_before)==set(native['partialBaselineRechecked'])
+      for p,v in native['partialBaselineRechecked'].items():assert output_before[p][0]==v['bytes'] and sha(root/p)==v['sha256'],p
+      r['partialBaselineBeforeVerified']=True;r['nativeOutputBefore']=output_before
+      for p,h in inputs.items():assert sha(pathlib.Path(p))==h,p
+-     aliases_unchanged();r['preflightToolCandidates']=[];r['unreadableExecutablePids']=[]
++     test_classpath_unchanged();aliases_unchanged();r['preflightToolCandidates']=[];r['unreadableExecutablePids']=[]
+      for p in pathlib.Path('/proc').iterdir():
+       if not p.name.isdigit():continue
+       try:comm=(p/'comm').read_text().strip()
+@@ -1694,24 +1476,14 @@
+         r["normalServiceOutcomeConfirmed"] = exact_normal_service(text)
+         r["rawCommandSuccess"] = abort is None and r["normalServiceOutcomeConfirmed"]
+         r["generatedFiles"] = {**inventory(root / "app/.cxx"), **inventory(root / "app/build/intermediates/cxx")}
+-        try:
+-            r["nonProbeObjectOrSharedOutputs"] = nonprobe_outputs()
+-        except (ValueError, OSError) as error:
+-            if isinstance(error, TimeoutError):
+-                raise
+-            r["nonProbeObjectOrSharedOutputs"] = None
+-            r["nonProbeOutputInspectionError"] = {
+-                "errorType": type(error).__name__, "error": str(error)}
+-            r["finalGuardErrors"].append({
+-                "stage": "final-output-inventory", "guard": "nonProbeOutputClosure",
+-                "error": type(error).__name__ + ": " + str(error)})
++        r["nonProbeObjectOrSharedOutputs"] = nonprobe_outputs()
+         r["newOrChangedGeneratedBytes"] = sum(v[0] for p, v in r["generatedFiles"].items() if output_before.get(p) != v)
+         r["finalRetiredOutputBaseline"] = {p: {"bytes": v[0], "sha256": sha(root / p)} for p, v in r["generatedFiles"].items()}
+         r["finalRetiredOutputCount"] = len(r["finalRetiredOutputBaseline"])
+         r["finalRetiredOutputBytes"] = sum(v["bytes"] for v in r["finalRetiredOutputBaseline"].values())
+         r["previousPartialComparison"] = {"removed": [p for p in native["partialBaselineRechecked"] if p not in r["finalRetiredOutputBaseline"]], "newOrChanged": [p for p, v in r["finalRetiredOutputBaseline"].items() if native["partialBaselineRechecked"].get(p) != v]}
+         guards_pass = final_checks("final-evidence")
+-        candidate = r["rawCommandSuccess"] and guards_pass and r["nonProbeObjectOrSharedOutputs"] == []
++        candidate = r["rawCommandSuccess"] and guards_pass and not r["nonProbeObjectOrSharedOutputs"]
+         r.update(status="PENDING_FINALIZATION" if candidate else "FAILED", qualificationCandidate=candidate, configureSuccess=False, qualified=False, totalWindowSeconds=budget("receipt-preparation") - admission["windowStartMonotonic"], qualificationRequires="matching exact completion + emitted completion + actual caller exit0 before deadline")
+         receipt_hash = persist_once(receipt, encode_record(r, "final-receipt"), "xb", "final-receipt")
+         sealed = final_checks("receipt-readback-seal")

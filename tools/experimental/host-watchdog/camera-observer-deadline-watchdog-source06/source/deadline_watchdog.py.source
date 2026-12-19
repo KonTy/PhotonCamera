@@ -1,0 +1,414 @@
+"""Import-free prospective pidfd deadline monitor; no module-level platform operations."""
+
+
+class WatchdogRejected(Exception):
+    def __init__(self, primary, secondary, pending):
+        self.primary, self.secondary, self.pending = primary, secondary, pending
+        super().__init__(repr({"primary": primary, "secondary": secondary, "pending": pending}))
+
+
+class OriginalDeadlineExpired(ValueError):
+    pass
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def descriptor(row):
+    require(type(row) is dict and type(row["path"]) is str and row["path"].startswith("/") and
+            all(part not in ("", ".", "..") for part in row["path"].split("/")[1:]) and
+            type(row["sha256"]) is str and len(row["sha256"]) == 64 and
+            all(ch in "0123456789abcdef" for ch in row["sha256"]) and
+            type(row["bytes"]) is int and row["bytes"] > 0 and
+            type(row["mode"]) is str and row["mode"] == "0400",
+            "EXACT_ROOT_SOURCE_OR_AUTHORITY_DESCRIPTOR")
+    return {key: row[key] for key in ("path", "sha256", "bytes", "mode")}
+
+
+def same_typed(left, right):
+    if type(left) is not type(right):
+        return False
+    if type(left) is dict:
+        return set(left) == set(right) and all(same_typed(left[key], right[key]) for key in left)
+    if type(left) is list:
+        return len(left) == len(right) and all(same_typed(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+def vector(value, length):
+    return type(value) is list and len(value) == length and all(type(item) is int for item in value)
+
+
+def snapshot(value, depth=0):
+    require(depth <= 32, "FINITE_CONTEXT_DEPTH")
+    if type(value) is dict:
+        require(all(type(key) is str for key in value), "EXACT_CONTEXT_STRING_KEYS")
+        return {key: snapshot(item, depth + 1) for key, item in value.items()}
+    if type(value) is list:
+        return [snapshot(item, depth + 1) for item in value]
+    require(type(value) in (str, int, float, bool, type(None)), "EXACT_FINITE_CONTEXT_VALUES")
+    return value
+
+
+def receive_owned(platform, ledger, channel, request, role, expected_fds):
+    raw, credentials, received, flags = platform.receive_packet_raw(channel, timeout_ms(platform, request))
+    require(type(received) is list and len(received) <= 16, "FINITE_RECEIVED_FD_ROSTER")
+    for fd in received:
+        ledger.acquire(fd, role)
+    require(type(flags) is int and flags == 0 and len(received) == expected_fds and
+            type(raw) is bytes and len(raw) <= 65536, "TRUNCATED_EXTRA_OR_MISSING_IPC_DESCRIPTOR")
+    packet = platform.decode_packet(raw)
+    require(type(packet) is dict, "EXACT_PACKET_OBJECT")
+    return packet, credentials, received[0] if received else None
+
+
+def validate_request(request):
+    require(type(request) is dict and type(request["state"]) is str and
+            request["state"] == "ROOT_PROSPECTIVE_PIDFD_WATCHDOG_REQUEST_V1",
+            "WATCHDOG_REQUEST_UNISSUED")
+    for key in ("authority", "source_manifest", "original_budget_descriptor"):
+        descriptor(request[key])
+    budget = request["original_budget"]
+    require(type(budget) is dict and type(budget["sha256"]) is str and
+            budget["sha256"] == request["original_budget_descriptor"]["sha256"] and
+            type(budget["deadline_monotonic"]) in (int, float) and
+            budget["deadline_monotonic"] == budget["deadline_monotonic"] and
+            0 < budget["deadline_monotonic"] < 1e100 and
+            type(budget["Root_pids_max"]) is str and budget["Root_pids_max"].isascii() and
+            budget["Root_pids_max"].isdecimal() and int(budget["Root_pids_max"]) > 0 and
+            type(budget["Root_cpus_effective"]) is str and budget["Root_cpus_effective"] != "" and
+            type(request["boot_id"]) is str and request["boot_id"] != "",
+            "EXACT_ORIGINAL_BUDGET_NO_TIMER_RESET")
+    require(type(request["issuer_host_pid"]) is int and request["issuer_host_pid"] > 1 and
+            vector(request["pid_namespace_identity"], 3) and
+            request["pid_namespace_identity"][2] == 0x20000000 and
+            type(request["observer_uid"]) is int and request["observer_uid"] >= 0 and
+            type(request["observer_gid"]) is int and request["observer_gid"] >= 0 and
+            type(request["target_lifetime"]) is str and
+            request["target_lifetime"] == "ATOMIC_MONITOR_CHILD_PIDFD_WITH_KERNEL_PDEATHSIG9",
+            "OBSERVER_NAMESPACE_OR_LIFETIME_BINDING_UNISSUED")
+    return snapshot(request)
+
+
+def timeout_ms(platform, request):
+    deadline = request["original_budget"]["deadline_monotonic"]
+    numerator, denominator = deadline.as_integer_ratio() if type(deadline) is float else (deadline, 1)
+    now = platform.monotonic_ns()
+    platform.require_original_request_unchanged(request)
+    require(type(now) is int and now >= 0, "EXACT_QUALIFIED_MONOTONIC_NS")
+    remaining = numerator * 1000000000 - now * denominator
+    if remaining <= 0:
+        raise OriginalDeadlineExpired("ORIGINAL_DEADLINE_ELAPSED")
+    # Floor, not ceil: poll never receives a timeout extending the original deadline.
+    return min(2147483647, remaining // (denominator * 1000000))
+
+
+def identity(row, request, parent_pid):
+    require(type(row) is dict and type(row["host_pid"]) is int and row["host_pid"] > 1 and
+            type(row["host_parent_pid"]) is int and row["host_parent_pid"] == parent_pid and
+            type(row["start_ticks"]) is str and row["start_ticks"].isascii() and
+            row["start_ticks"].isdecimal() and type(row["boot_id"]) is str and
+            int(row["start_ticks"]) > 0 and
+            row["boot_id"] == request["boot_id"] and
+            type(row["uid"]) is int and row["uid"] == request["observer_uid"] and
+            type(row["gid"]) is int and row["gid"] == request["observer_gid"] and
+            vector(row["pid_namespace_identity"], 3) and
+            row["pid_namespace_identity"] == request["pid_namespace_identity"] and
+            vector(row["pidfd_stat"], 9) and vector(row["proc_directory_stat"], 9),
+            "ACQUIRED_PIDFD_BOOT_START_PARENT_UID_NAMESPACE_IDENTITY")
+    return row
+
+
+def failure(phase, error):
+    return {"phase": phase, "type": type(error).__name__, "message": str(error),
+            "errno": getattr(error, "errno", None)}
+
+
+class OwnedDescriptors:
+    def __init__(self, platform, borrowed):
+        require(type(borrowed) is set and len(borrowed) <= 64 and
+                all(type(fd) is int and 2 < fd <= 2147483647 for fd in borrowed),
+                "EXACT_BORROWED_FD_SCOPE")
+        self.platform, self.borrowed = platform, borrowed
+        self.owned = {}
+        self.closing_fd = None
+        self.secondary = []
+        self.pending = []
+        self.platform.bind_descriptor_ledger(self)
+
+    def policy_valid(self):
+        return type(self.borrowed) is set and len(self.borrowed) <= 64 and \
+            all(type(fd) is int and 2 < fd <= 2147483647 for fd in self.borrowed) and \
+            type(self.owned) is dict and len(self.owned) <= 48 and \
+            all(type(fd) is int and 2 < fd <= 2147483647 and type(role) is str and role != ""
+                for fd, role in self.owned.items()) and not self.borrowed.intersection(self.owned) and \
+            (self.closing_fd is None or
+             (type(self.closing_fd) is int and 2 < self.closing_fd <= 2147483647 and
+              self.closing_fd not in self.borrowed and self.closing_fd not in self.owned))
+
+    def require_policy(self):
+        require(self.policy_valid(), "CURRENT_COMPLETE_DESCRIPTOR_POLICY_UNQUALIFIED")
+
+    def require_descriptor(self, fd, ownership):
+        self.require_policy()
+        require(type(fd) is int and 2 < fd <= 2147483647,
+                "EXACT_DESCRIPTOR_BEFORE_USE_OR_MUTATION")
+        require(ownership in ("owned", "borrowed", "either") and
+                ((ownership in ("owned", "either") and fd in self.owned) or
+                 (ownership in ("borrowed", "either") and fd in self.borrowed)),
+                "CURRENT_DESCRIPTOR_OWNERSHIP_BEFORE_USE")
+        return fd
+
+    def acquire(self, fd, role):
+        policy_valid = self.policy_valid()
+        if not policy_valid or type(fd) is not int or not 2 < fd <= 2147483647 or fd in self.borrowed or fd in self.owned or \
+                len(self.owned) >= 48 or fd == self.closing_fd or type(role) is not str or role == "":
+            record = {"phase": "descriptor_acquisition", "type": type(fd).__name__,
+                      "fd": fd if type(fd) is int else None, "role": role,
+                      "live_policy_qualified": policy_valid,
+                      "ownership": "UNTRUSTED_NOT_USED_OR_CLOSED"}
+            self.pending.append(record)
+            raise ValueError(repr(record))
+        self.owned[fd] = role
+        self.platform.confirm_native_descriptor_claim(fd)
+        return fd
+
+    def close(self, fd):
+        if not self.policy_valid() or self.closing_fd is not None or type(fd) is not int or \
+                not 2 < fd <= 2147483647 or fd not in self.owned:
+            recorded_fd = fd if type(fd) is int else None
+            self.secondary.append({"phase": "close_ownership", "fd": recorded_fd,
+                                   "argument_type": type(fd).__name__,
+                                   "state": "LIVE_ALIAS_REFUSED_NOT_CLOSED"})
+            self.pending.append({"fd": recorded_fd, "state": "UNRESOLVED_OWNERSHIP_NOT_CLOSED"})
+            return
+        role = self.owned.pop(fd)
+        self.closing_fd = fd
+        try:
+            self.platform.close_owned(fd)
+        except BaseException as error:
+            self.secondary.append(failure("close_once:" + role, error))
+            self.pending.append({"fd": fd, "role": role,
+                                 "state": "CLOSE_FAILURE_RETAINED_NO_RETRY_OR_OWNERSHIP_RECLAIM"})
+        finally:
+            self.closing_fd = None
+
+    def cleanup(self):
+        if not self.policy_valid():
+            self.secondary.append({"phase": "cleanup_ownership", "state": "CURRENT_COMPLETE_POLICY_UNQUALIFIED"})
+            self.pending.append({"state": "UNRESOLVED_LEDGER_RETAINED_NO_DESCRIPTOR_CLOSED"})
+            return
+        for fd in list(self.owned):
+            self.close(fd)
+
+
+class WatchdogSession:
+    """Root caller-side verifier, not a transferable live token or permission issuer."""
+    def __init__(self, platform, request, borrowed):
+        self.platform = platform
+        self.request = validate_request(request)
+        self.platform.bind_original_request(self.request)
+        self.fds = OwnedDescriptors(platform, borrowed)
+        self.monitor = None
+        self.target = None
+        self.channel = None
+        self.phase = "UNISSUED"
+
+    def start(self):
+        primary = None
+        try:
+            self.platform.qualify_launcher_source_caps_bootstrap_authority(self.request)
+            timeout_ms(self.platform, self.request)
+            channel, peer = self.platform.socket_pair()
+            self.channel = self.fds.acquire(channel, "Root_monitor_channel")
+            self.fds.acquire(peer, "child_monitor_channel")
+            acquired = self.platform.spawn_exact_monitor(self.request, peer)
+            pidfd = self.fds.acquire(acquired["pidfd"], "atomic_monitor_pidfd")
+            self.fds.close(peer)
+            require(not self.fds.secondary, "CHILD_CHANNEL_CLOSE_FAILED")
+            self.monitor = identity(self.platform.capture_spawned_identity(
+                acquired["pid"], pidfd, self.request), self.request, self.request["issuer_host_pid"])
+            require(self.monitor["host_pid"] == acquired["pid"], "ATOMIC_MONITOR_PIDFD_SOURCE")
+            packet, credentials, target_fd = receive_owned(
+                self.platform, self.fds, self.channel, self.request, "received_atomic_observer_pidfd", 1)
+            require(vector(credentials, 3) and credentials ==
+                    [self.monitor["host_pid"], self.request["observer_uid"], self.request["observer_gid"]],
+                    "LIVE_MONITOR_SCM_CREDENTIALS_NOT_PARENT_SOCKET_CREDENTIALS")
+            require(packet["state"] == "ACQUIRED_OBSERVER_WAITING_ROOT_GATE" and
+                    descriptor(packet["source_manifest"]) == descriptor(self.request["source_manifest"]) and
+                    same_typed(packet["original_budget"], self.request["original_budget"]),
+                    "WATCHDOG_READY_SOURCE_ORIGINAL_BUDGET_NOT_BOUND")
+            self.target = identity(self.platform.capture_spawned_identity(
+                packet["target"]["host_pid"], target_fd, self.request), self.request, self.monitor["host_pid"])
+            require(same_typed(self.target, packet["target"]), "OBSERVER_READY_PIDFD_PROVENANCE_CHANGED")
+            self.platform.verify_child_bootstrap_parent_death_receipt(
+                packet["startup_receipt"], self.target, self.monitor, self.request)
+            self.platform.assert_pidfd_live(pidfd, self.monitor, self.request)
+            self.platform.assert_pidfd_live(target_fd, self.target, self.request)
+            gate = self.platform.acquire_separately_issued_root_gate(
+                self.request, self.monitor, self.target)
+            timeout_ms(self.platform, self.request)
+            self.platform.send_packet(self.channel, {
+                "state": "ROOT_BOUND_OBSERVER_GATE", "gate": gate,
+                "monitor": self.monitor, "target": self.target,
+                "original_budget": self.request["original_budget"]}, None)
+            acknowledgement, credentials, unexpected = receive_owned(
+                self.platform, self.fds, self.channel, self.request, "unexpected_ack_descriptor", 0)
+            require(credentials == [self.monitor["host_pid"], self.request["observer_uid"],
+                                    self.request["observer_gid"]] and vector(credentials, 3) and
+                    acknowledgement["state"] == "ACQUIRED_INDEPENDENT_MONITOR_ENFORCING_ORIGINAL_DEADLINE" and
+                    same_typed(acknowledgement["monitor"], self.monitor) and
+                    same_typed(acknowledgement["target"], self.target) and
+                    same_typed(acknowledgement["original_budget"], self.request["original_budget"]),
+                    "MONITOR_LIVE_HANDSHAKE_NOT_QUALIFIED")
+            self.target_fd, self.monitor_fd = target_fd, pidfd
+            self.phase = "LIVE_INDEPENDENT_MONITOR_NOT_CAPTURE_ACCEPTANCE"
+            self.require_live_original_deadline_watchdog(self.request["original_budget"])
+            self.platform.send_packet(self.channel, {
+                "state": "ROOT_CONFIRM_LIVE_MONITOR_BEGIN_CAPTURE",
+                "monitor": self.monitor, "target": self.target,
+                "original_budget": self.request["original_budget"]}, None)
+            return self
+        except BaseException as error:
+            primary = failure("watchdog_start", error)
+        self.abort_owned(primary)
+
+    def require_live_original_deadline_watchdog(self, original_budget):
+        require(self.phase == "LIVE_INDEPENDENT_MONITOR_NOT_CAPTURE_ACCEPTANCE" and
+                same_typed(original_budget, self.request["original_budget"]),
+                "LIVE_WATCHDOG_ORIGINAL_BUDGET_UNISSUED_OR_CHANGED")
+        try:
+            timeout_ms(self.platform, self.request)
+            self.platform.assert_pidfd_live(self.monitor_fd, self.monitor, self.request)
+            self.platform.assert_pidfd_live(self.target_fd, self.target, self.request)
+            self.platform.recheck_source_caps_authority_and_identity(self.request, self.monitor, self.target)
+        except BaseException as error:
+            self.phase = "FAILED_NONADMITTING"
+            self.abort_owned(failure("watchdog_liveness", error))
+
+    def abort_owned(self, primary):
+        self.phase = "FAILED_NONADMITTING"
+        try:
+            self.platform.drain_native_pending_acquisitions()
+        except BaseException as error:
+            self.fds.secondary.append(failure("native_pending_ownership", error))
+        for role, proof in (("observer", self.target), ("monitor", self.monitor)):
+            if proof is not None:
+                try:
+                    self.fds.require_policy()
+                    candidates = [fd for fd, purpose in self.fds.owned.items() if purpose ==
+                                  ("received_atomic_observer_pidfd" if role == "observer" else "atomic_monitor_pidfd")]
+                    if candidates:
+                        self.platform.signal_owned_pidfd_only(candidates[0], proof, self.request, role)
+                except BaseException as error:
+                    self.fds.secondary.append(failure("terminate_owned_" + role, error))
+        self.fds.cleanup()
+        raise WatchdogRejected(primary, list(self.fds.secondary), list(self.fds.pending))
+
+    def close(self):
+        self.abort_owned({"phase": "explicit_close", "state": "NONADMITTING_STOP_OWNED_SESSION"})
+
+
+class DeadlineMonitor:
+    """Actual future monitor loop; observer is its atomic child, never a PID-only attachment."""
+    def __init__(self, platform, request, root_channel, borrowed):
+        self.platform, self.request = platform, validate_request(request)
+        self.platform.bind_original_request(self.request)
+        self.fds = OwnedDescriptors(platform, borrowed)
+        self.channel = self.fds.acquire(root_channel, "inherited_exclusive_Root_channel")
+        self.target = None
+        self.target_fd = None
+
+    def run(self):
+        primary = None
+        result = None
+        try:
+            self.platform.qualify_monitor_source_caps_bootstrap_authority(self.request)
+            timeout_ms(self.platform, self.request)
+            monitor = self.platform.capture_self_monitor_identity(self.request)
+            identity(monitor, self.request, self.request["issuer_host_pid"])
+            channel, peer = self.platform.socket_pair()
+            observer_channel = self.fds.acquire(channel, "monitor_observer_channel")
+            self.fds.acquire(peer, "child_observer_channel")
+            acquired = self.platform.spawn_exact_observer_child(self.request, peer)
+            self.target_fd = self.fds.acquire(acquired["pidfd"], "atomic_owned_observer_pidfd")
+            self.fds.close(peer)
+            require(not self.fds.secondary, "OBSERVER_CHANNEL_CLOSE_FAILED")
+            self.target = identity(self.platform.capture_spawned_identity(
+                acquired["pid"], self.target_fd, self.request), self.request, monitor["host_pid"])
+            receipt, credentials, extra = receive_owned(
+                self.platform, self.fds, observer_channel, self.request,
+                "unexpected_observer_startup_descriptor", 0)
+            require(vector(credentials, 3) and credentials ==
+                    [self.target["host_pid"], self.request["observer_uid"], self.request["observer_gid"]],
+                    "OBSERVER_STARTUP_CREDENTIALS_CHANGED")
+            self.platform.verify_child_bootstrap_parent_death_receipt(
+                receipt, self.target, monitor, self.request)
+            self.platform.send_packet(self.channel, {
+                "state": "ACQUIRED_OBSERVER_WAITING_ROOT_GATE", "target": self.target,
+                "startup_receipt": receipt, "source_manifest": self.request["source_manifest"],
+                "original_budget": self.request["original_budget"]}, self.target_fd)
+            gate_packet, credentials, extra = receive_owned(
+                self.platform, self.fds, self.channel, self.request, "unexpected_Root_gate_descriptor", 0)
+            require(vector(credentials, 3) and credentials ==
+                    [self.request["issuer_host_pid"], self.request["observer_uid"], self.request["observer_gid"]] and
+                    gate_packet["state"] == "ROOT_BOUND_OBSERVER_GATE" and
+                    same_typed(gate_packet["monitor"], monitor) and
+                    same_typed(gate_packet["target"], self.target) and
+                    same_typed(gate_packet["original_budget"], self.request["original_budget"]),
+                    "ROOT_GATE_PEER_IDENTITY_OR_BUDGET_CHANGED")
+            self.platform.validate_acquired_root_gate(gate_packet["gate"], monitor, self.target, self.request)
+            timeout_ms(self.platform, self.request)
+            self.platform.assert_pidfd_live(self.target_fd, self.target, self.request)
+            self.platform.send_packet(self.channel, {
+                "state": "ACQUIRED_INDEPENDENT_MONITOR_ENFORCING_ORIGINAL_DEADLINE",
+                "monitor": monitor, "target": self.target, "original_budget": self.request["original_budget"]}, None)
+            commit, credentials, extra = receive_owned(
+                self.platform, self.fds, self.channel, self.request, "unexpected_Root_commit_descriptor", 0)
+            require(vector(credentials, 3) and credentials ==
+                    [self.request["issuer_host_pid"], self.request["observer_uid"], self.request["observer_gid"]] and
+                    commit["state"] == "ROOT_CONFIRM_LIVE_MONITOR_BEGIN_CAPTURE" and
+                    same_typed(commit["monitor"], monitor) and same_typed(commit["target"], self.target) and
+                    same_typed(commit["original_budget"], self.request["original_budget"]),
+                    "ROOT_CAPTURE_COMMIT_NOT_BOUND_TO_LIVE_MONITOR")
+            timeout_ms(self.platform, self.request)
+            self.platform.assert_pidfd_live(self.target_fd, self.target, self.request)
+            self.platform.send_packet(observer_channel, gate_packet, None)
+            while True:
+                wait = timeout_ms(self.platform, self.request)
+                events = self.platform.poll_target_and_root(self.target_fd, self.channel, wait)
+                if events["target_exited"]:
+                    result = {"state": "TARGET_EXITED_NONADMITTING"}
+                    break
+                if events["root_channel_closed"]:
+                    raise ValueError("ROOT_MONITOR_CHANNEL_LOST")
+                self.platform.recheck_source_caps_authority_and_identity(self.request, monitor, self.target)
+        except OriginalDeadlineExpired as error:
+            if self.target is None:
+                primary = failure("deadline_before_qualified_owned_target", error)
+            else:
+                try:
+                    self.fds.require_descriptor(self.target_fd, "owned")
+                    self.platform.signal_owned_pidfd_only(self.target_fd, self.target, self.request, "observer")
+                    result = {"state": "DEADLINE_SIGKILL_REQUESTED_NOT_KERNEL_REAP_OR_CAPTURE_ACCEPTANCE"}
+                except BaseException as stop_error:
+                    primary = failure("original_deadline", error)
+                    self.fds.secondary.append(failure("deadline_terminate_owned_observer", stop_error))
+        except BaseException as error:
+            primary = failure("independent_monitor", error)
+            if self.target is not None:
+                try:
+                    self.fds.require_descriptor(self.target_fd, "owned")
+                    self.platform.signal_owned_pidfd_only(self.target_fd, self.target, self.request, "observer")
+                except BaseException as stop_error:
+                    self.fds.secondary.append(failure("terminate_owned_observer", stop_error))
+        try:
+            self.platform.drain_native_pending_acquisitions()
+        except BaseException as pending_error:
+            self.fds.secondary.append(failure("native_pending_ownership", pending_error))
+        self.fds.cleanup()
+        if primary is not None or self.fds.secondary:
+            raise WatchdogRejected(primary, list(self.fds.secondary), list(self.fds.pending))
+        return result

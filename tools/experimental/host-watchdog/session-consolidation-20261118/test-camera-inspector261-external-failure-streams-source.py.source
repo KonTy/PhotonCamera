@@ -1,0 +1,144 @@
+import ast
+import hashlib
+import json
+import math
+import pathlib
+import subprocess
+import types
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+operator_source = (OUT / "run-camera-inspector261-operator.py").read_bytes()
+assert hashlib.sha256(operator_source).hexdigest() == "53a5e336725ecfbde0e519f95aae08a1e653ac1ad1bc716b77e4fa67b5b0847b"
+reader_source = (OUT / "exercise-camera-apv.py").read_text()
+assert hashlib.sha256(reader_source.encode()).hexdigest() == "afa275f65d00b43a9d4c6b303db19860cdf0b2591bd0a415367a2b677127336d"
+node, = [node for node in ast.parse(reader_source).body
+         if isinstance(node, ast.FunctionDef) and node.name == "capped_output"]
+reader_source = ast.get_source_segment(reader_source, node)
+reader_source = reader_source.replace(
+    'return bytes(captured["stdout"])',
+    'return bytes(captured["stdout"]), bytes(captured["stderr"])',
+)
+
+
+class Clock:
+    value = 100.0
+
+    def monotonic(self):
+        self.value += .001
+        return self.value
+
+
+clock = Clock()
+buffers = {7: b"synthetic partial stdout\n", 8: b"synthetic partial stderr\n"}
+expected_retained = sum(map(len, buffers.values()))
+
+
+class Stream:
+    def __init__(self, fd):
+        self.fd, self.closed = fd, False
+
+    def fileno(self):
+        return self.fd
+
+    def close(self):
+        self.closed = True
+
+
+class Process:
+    def __init__(self, argv, **kwargs):
+        assert argv == ["synthetic-reviewed-normal-owner"]
+        self.pid, self.returncode = 123456, None
+        self.stdout, self.stderr = Stream(7), Stream(8)
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.returncode = -15
+
+    def wait(self, timeout):
+        return self.returncode
+
+    def kill(self):
+        raise AssertionError("Synthetic case should not require KILL")
+
+
+class Selector:
+    def __init__(self):
+        self.mapping, self.calls = {}, 0
+
+    def register(self, stream, event, name):
+        self.mapping[stream.fd] = types.SimpleNamespace(fd=stream.fd, fileobj=stream, data=name)
+
+    def get_map(self):
+        return self.mapping
+
+    def select(self, timeout):
+        self.calls += 1
+        if self.calls == 1:
+            return [(value, 1) for value in self.mapping.values()]
+        clock.value += 300
+        return []
+
+    def close(self):
+        pass
+
+
+def read(fd, count):
+    value = buffers[fd][:count]
+    buffers[fd] = buffers[fd][count:]
+    return value
+
+
+reader_namespace = {
+    "math": math, "time": clock,
+    "os": types.SimpleNamespace(set_blocking=lambda fd, value: None, read=read),
+    "selectors": types.SimpleNamespace(DefaultSelector=Selector, EVENT_READ=1),
+    "subprocess": types.SimpleNamespace(
+        Popen=Process, DEVNULL=-3, PIPE=-1, TimeoutExpired=subprocess.TimeoutExpired,
+        CalledProcessError=subprocess.CalledProcessError,
+    ),
+}
+exec(compile(reader_source, "<actual-exact-original-outer-reader-fake-process-IO-only>", "exec"),
+     reader_namespace)
+
+
+class MissingPath(pathlib.PurePosixPath):
+    def read_bytes(self):
+        raise FileNotFoundError("Synthetic original-owner receipt unavailable after timeout")
+
+
+prints = []
+execute, = [node for node in ast.parse(operator_source).body
+            if isinstance(node, ast.FunctionDef) and node.name == "execute"]
+namespace = {
+    "OUT": MissingPath("/synthetic"), "LABEL": "camera-inspector261",
+    "ARTIFACT_SHA": "synthetic", "time": clock, "json": json, "hashlib": hashlib,
+    "subprocess": subprocess, "print": lambda value, **kwargs: prints.append(json.loads(value)),
+}
+exec(compile(ast.Module(body=[execute], type_ignores=[]),
+             "<actual-execute-no-main-fully-synthetic-dependencies>", "exec"), namespace)
+actual_exit = namespace["execute"](
+    ({}, ["synthetic-reviewed-normal-owner"], {}, reader_namespace["capped_output"]), {"synthetic": True})
+report = prints[-1]
+phase, = report["phases"]
+observed = phase["observation"]
+assert actual_exit == 1 and report["actualCompleteInspection261OperatorResult"] is False
+assert phase["failure"]["type"] == "TimeoutExpired"
+assert observed["returncode"] == -15 and observed["reaped"] and observed["pipesClosed"]
+assert observed["retainedBytes"] == observed["acquiredBytes"] == expected_retained
+assert phase["stdout"] == phase["stderr"] == ""
+assert buffers == {7: b"", 8: b""}
+print(json.dumps({
+    "sourceOnlyCounterexampleConfirmed": True,
+    "actualOriginalReaderAndActualExternalExecute": True,
+    "allProcessesSelectorsFilesystemAndClocksSynthetic": True,
+    "actualSdkSocketPhoneOwnerCallerOriginalAnchorRuntimeInvocations": 0,
+    "failure": phase["failure"], "actualSyntheticExit": actual_exit,
+    "retainedInsideActualReaderBytes": observed["retainedBytes"],
+    "bytesPreservedInExternalOperatorPhase": len(phase["stdout"]) + len(phase["stderr"]),
+    "readerReapedAndPipesClosed": True,
+    "normalPostExecutionAndReaderFunctionAstUnchangedByCgroupOnlyAdapter": True,
+    "counterexampleIsNotRuntimeQualification": True,
+}, sort_keys=True))

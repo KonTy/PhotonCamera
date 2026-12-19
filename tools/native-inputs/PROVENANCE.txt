@@ -1,0 +1,60 @@
+PhotonCamera offline native inputs
+
+Purpose
+=======
+
+This is the portable, digest-checked entry point for restoring the exact local
+native dependency inputs expected by app/src/main/cpp/CMakeLists.txt. It never
+downloads, regenerates, signs or builds anything.
+
+Required external source
+========================
+
+The caller supplies a directory containing the four native header paths under
+app/src/main/cpp/deps/ and the exact230-file OpenCV arm64-v8a package below
+app/src/main/cpp/opencv/arm64-v8a/. INPUTS.sha256 is the complete accepted file
+set. Any missing, extra or changed managed file refuses the operation.
+
+OpenCV package identity
+=======================
+
+- Upstream: opencv/opencv
+- Tag:4.14.0
+- Peeled source commit:
+  0654a42e19215ef25b1d367d822f3c630447e7c7
+- Android ABI: arm64-v8a
+- Android minimum API:26
+- NDK:27.0.12077973 / r27
+- C++:14, static PIC,16KiB page alignment
+- Modules: core, imgproc, flann, features2d, calib3d, imgcodecs, stitching
+- Bundled codecs/components: libjpeg-turbo3.1.2, cpufeatures, tegra_hal
+- Exact package file count:230
+- Exact package byte count:221711536
+- Exact retained manifest:
+  app/src/main/cpp/opencv/arm64-v8a/OPENCV_MANIFEST.txt
+  SHA2565781bae9e39b6497dc70aa3d06c71e91d3f44a09f3671dca7c37518b7b115fcb
+
+The retained manifest contains historical absolute build paths. That file stays
+inside the external offline package because CMake pins its exact bytes. It must
+not be pasted into repository documentation or treated as a portable path.
+This PROVENANCE.txt deliberately contains no local workspace path.
+
+Pinned source headers
+=====================
+
+archive.h:
+  ea01da96b4c5e3a0e7b07e70c5b1ea8cb73bb14075056a008dbb92cba31209a5
+archive_entry.h:
+  a8d2e0f18bf9b2ebd9eace883616e481cd5c6ea4f437b23640f90a3331b4506f
+technicallyflac.h:
+  7877dfd21152cd383812a860e18feab667ac8543c55a6b80118b9c1a5f654449
+tiny_dng_writer.h:
+  0c68ee68914b949eaf194a20d83505d4debee9272d991e68e538e25611f289cc
+
+Not provisioned here
+====================
+
+ncnn and Halide archive families are already tracked by Git. The four notices
+in app/src/main/assets/native_notices/, including the exact libjpeg-turbo
+license/IJG README and the aggregate acknowledgment, are ordinary source
+patch inputs and are not copied by this script.

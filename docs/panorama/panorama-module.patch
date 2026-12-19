@@ -1,0 +1,999 @@
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/BundleAdjust.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/BundleAdjust.java
+new file mode 100644
+index 00000000..02f19768
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/BundleAdjust.java
+@@ -0,0 +1,132 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++import java.util.List;
++
++/**
++ * Rotation-only bundle adjustment (rotating camera, shared focal) with Levenberg-Marquardt.
++ * Frame 0 is the fixed reference. Camera convention: x right, y down, z forward; R maps camera rays to world.
++ * Seed rotations from gyro (rotation vectors, world<-camera) and focal from the FOV; pairwise matches refine them.
++ */
++public final class BundleAdjust {
++    private BundleAdjust() {}
++
++    public static final class Obs {
++        public final int i, j;
++        public final double xi, yi, xj, yj;
++        public Obs(int i, int j, double xi, double yi, double xj, double yj) { this.i = i; this.j = j; this.xi = xi; this.yi = yi; this.xj = xj; this.yj = yj; }
++    }
++
++    public static final class Result {
++        public final double[][] rotVec;
++        public final double focal, rms;
++        public final int iterations;
++        Result(double[][] r, double f, double rms, int it) { rotVec = r; focal = f; this.rms = rms; iterations = it; }
++    }
++
++    public static double[] rodrigues(double[] v) {
++        double t = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
++        if (t < 1e-12) return new double[]{1, 0, 0, 0, 1, 0, 0, 0, 1};
++        double x = v[0] / t, y = v[1] / t, z = v[2] / t, c = Math.cos(t), s = Math.sin(t), k = 1 - c;
++        return new double[]{c + x * x * k, x * y * k - z * s, x * z * k + y * s,
++                y * x * k + z * s, c + y * y * k, y * z * k - x * s,
++                z * x * k - y * s, z * y * k + x * s, c + z * z * k};
++    }
++
++    public static double[] transpose(double[] m) { return new double[]{m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]}; }
++
++    public static double[] apply(double[] m, double[] v) {
++        return new double[]{m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]};
++    }
++
++    /** Angle in radians of the rotation R1^T R2. */
++    public static double angleBetween(double[] r1, double[] r2) {
++        double[] a = transpose(r1), tr = new double[9];
++        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) tr[i * 3 + j] += a[i * 3 + k] * r2[k * 3 + j];
++        return Math.acos(Math.max(-1, Math.min(1, (tr[0] + tr[4] + tr[8] - 1) / 2)));
++    }
++
++    private static void residuals(double[] p, int n, List<Obs> obs, double cx, double cy, double[] out) {
++        double f = p[3 * (n - 1)];
++        double[][] R = new double[n][];
++        R[0] = rodrigues(new double[3]);
++        for (int i = 1; i < n; i++) R[i] = rodrigues(new double[]{p[3 * (i - 1)], p[3 * (i - 1) + 1], p[3 * (i - 1) + 2]});
++        for (int k = 0; k < obs.size(); k++) {
++            Obs o = obs.get(k);
++            double[] d = apply(R[o.i], new double[]{(o.xi - cx) / f, (o.yi - cy) / f, 1});
++            double[] c = apply(transpose(R[o.j]), d);
++            if (c[2] < 1e-6) { out[2 * k] = out[2 * k + 1] = 1e4; continue; }
++            out[2 * k] = f * c[0] / c[2] + cx - o.xj;
++            out[2 * k + 1] = f * c[1] / c[2] + cy - o.yj;
++        }
++    }
++
++    public static Result optimize(double[][] rotInit, double fInit, List<Obs> obs, double cx, double cy, int maxIter) {
++        int n = rotInit.length, np = 3 * (n - 1) + 1, m = 2 * obs.size();
++        double[] p = new double[np];
++        for (int i = 1; i < n; i++) System.arraycopy(rotInit[i], 0, p, 3 * (i - 1), 3);
++        p[np - 1] = fInit;
++        double[] r = new double[m], r2 = new double[m];
++        residuals(p, n, obs, cx, cy, r);
++        double cost = dot(r, r), lambda = 1e-3;
++        int it = 0;
++        for (; it < maxIter; it++) {
++            double[][] J = new double[m][np];
++            for (int c = 0; c < np; c++) {
++                double e = c == np - 1 ? 1e-3 * p[c] : 1e-6, old = p[c];
++                p[c] = old + e; residuals(p, n, obs, cx, cy, r2);
++                double[] plus = r2.clone();
++                p[c] = old - e; residuals(p, n, obs, cx, cy, r2);
++                p[c] = old;
++                for (int k = 0; k < m; k++) J[k][c] = (plus[k] - r2[k]) / (2 * e);
++            }
++            double[][] A = new double[np][np]; double[] g = new double[np];
++            for (int k = 0; k < m; k++) for (int a = 0; a < np; a++) {
++                g[a] += J[k][a] * r[k];
++                for (int b = 0; b < np; b++) A[a][b] += J[k][a] * J[k][b];
++            }
++            boolean improved = false;
++            for (int tries = 0; tries < 10; tries++) {
++                double[][] B = new double[np][np];
++                for (int a = 0; a < np; a++) { B[a] = A[a].clone(); B[a][a] += lambda * (A[a][a] + 1e-9); }
++                double[] step = solve(B, g);
++                if (step == null) { lambda *= 10; continue; }
++                double[] q = p.clone();
++                for (int a = 0; a < np; a++) q[a] -= step[a];
++                residuals(q, n, obs, cx, cy, r2);
++                double c2 = dot(r2, r2);
++                if (c2 < cost) {
++                    double rel = (cost - c2) / Math.max(cost, 1e-30);
++                    p = q; r = r2.clone(); cost = c2; lambda = Math.max(lambda / 5, 1e-9); improved = true;
++                    if (rel < 1e-10) it = maxIter;
++                    break;
++                }
++                lambda *= 10;
++            }
++            if (!improved) break;
++        }
++        double[][] out = new double[n][3];
++        for (int i = 1; i < n; i++) System.arraycopy(p, 3 * (i - 1), out[i], 0, 3);
++        return new Result(out, p[np - 1], Math.sqrt(cost / Math.max(1, obs.size())), it);
++    }
++
++    private static double dot(double[] a, double[] b) { double s = 0; for (int i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
++
++    private static double[] solve(double[][] A, double[] b) {
++        int n = b.length;
++        double[][] m = new double[n][n + 1];
++        for (int i = 0; i < n; i++) { System.arraycopy(A[i], 0, m[i], 0, n); m[i][n] = b[i]; }
++        for (int c = 0; c < n; c++) {
++            int p = c;
++            for (int r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
++            if (Math.abs(m[p][c]) < 1e-14) return null;
++            double[] t = m[c]; m[c] = m[p]; m[p] = t;
++            for (int r = 0; r < n; r++) if (r != c) {
++                double f = m[r][c] / m[c][c];
++                for (int k = c; k <= n; k++) m[r][k] -= f * m[c][k];
++            }
++        }
++        double[] x = new double[n];
++        for (int i = 0; i < n; i++) x[i] = m[i][n] / m[i][i];
++        return x;
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/DpSeam.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/DpSeam.java
+new file mode 100644
+index 00000000..828a67dd
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/DpSeam.java
+@@ -0,0 +1,28 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++/** Dynamic-programming seam through an overlap strip (top->bottom, 8-connected), minimal summed colour difference. */
++public final class DpSeam {
++    private DpSeam() {}
++
++    /** @param cost cost[y][x] = |A-B| in the overlap; returns seam x per row. */
++    public static int[] find(float[][] cost) {
++        int h = cost.length, w = cost[0].length;
++        float[][] acc = new float[h][w];
++        int[][] from = new int[h][w];
++        System.arraycopy(cost[0], 0, acc[0], 0, w);
++        for (int y = 1; y < h; y++) {
++            for (int x = 0; x < w; x++) {
++                int best = x;
++                if (x > 0 && acc[y - 1][x - 1] < acc[y - 1][best]) best = x - 1;
++                if (x < w - 1 && acc[y - 1][x + 1] < acc[y - 1][best]) best = x + 1;
++                acc[y][x] = cost[y][x] + acc[y - 1][best];
++                from[y][x] = best;
++            }
++        }
++        int x = 0;
++        for (int i = 1; i < w; i++) if (acc[h - 1][i] < acc[h - 1][x]) x = i;
++        int[] seam = new int[h];
++        for (int y = h - 1; y >= 0; y--) { seam[y] = x; x = from[y][x]; }
++        return seam;
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/ExposureGains.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/ExposureGains.java
+new file mode 100644
+index 00000000..5650bcba
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/ExposureGains.java
+@@ -0,0 +1,33 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++/** Per-image gain estimation from overlap means (pairwise log-ratio least squares, image 0 anchored). */
++public final class ExposureGains {
++    private ExposureGains() {}
++
++    /**
++     * @param meanA meanA[i][j] = mean luminance of image i inside its overlap with j (0 if none)
++     * @param valid valid[i][j] true when i and j overlap
++     * @return linear gain per image, geometric mean normalised to 1
++     */
++    public static double[] solve(double[][] meanA, boolean[][] valid) {
++        int n = meanA.length;
++        double[] logG = new double[n];
++        for (int it = 0; it < 200; it++) {
++            for (int i = 0; i < n; i++) {
++                double sum = 0; int cnt = 0;
++                for (int j = 0; j < n; j++) {
++                    if (i == j || !valid[i][j] || meanA[i][j] <= 0 || meanA[j][i] <= 0) continue;
++                    // want g_i*A_ij == g_j*A_ji
++                    sum += logG[j] + Math.log(meanA[j][i]) - Math.log(meanA[i][j]);
++                    cnt++;
++                }
++                if (cnt > 0) logG[i] = sum / cnt;
++            }
++            double m = 0; for (double v : logG) m += v; m /= n;
++            for (int i = 0; i < n; i++) logG[i] -= m;
++        }
++        double[] g = new double[n];
++        for (int i = 0; i < n; i++) g[i] = Math.exp(logG[i]);
++        return g;
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/FeatureMatcher.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/FeatureMatcher.java
+new file mode 100644
+index 00000000..bebcaa61
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/FeatureMatcher.java
+@@ -0,0 +1,111 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Random;
++
++/**
++ * Pure-Java ORB-style stage: Harris corners with grid NMS + 256-bit BRIEF descriptors on a smoothed image,
++ * Hamming matching with ratio test and cross-check. Not rotation invariant (panorama frames are roll-levelled by guidance).
++ * Output feeds {@link HomographyRansac}.
++ */
++public final class FeatureMatcher {
++    public static final int BORDER = 20, DESC_WORDS = 4;
++    private static final int[][] PAT = pattern();
++
++    public static final class Features {
++        public final double[][] pts;
++        public final long[][] desc;
++        Features(double[][] p, long[][] d) { pts = p; desc = d; }
++    }
++
++    /** Matched point pairs: src[i] in image A, dst[i] in image B. */
++    public static final class Matches {
++        public final double[][] a, b;
++        Matches(double[][] a, double[][] b) { this.a = a; this.b = b; }
++    }
++
++    private FeatureMatcher() {}
++
++    private static int[][] pattern() {
++        Random r = new Random(12345);
++        int[][] p = new int[256][4];
++        for (int[] q : p) for (int k = 0; k < 4; k++) { int v; do { v = (int) Math.round(r.nextGaussian() * 6); } while (Math.abs(v) > 14); q[k] = v; }
++        return p;
++    }
++
++    public static Features detect(float[] gray, int w, int h, int maxFeatures) {
++        float[] sm = box(box(gray, w, h), w, h);
++        float[] ix = new float[w * h], iy = new float[w * h];
++        for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) {
++            ix[y * w + x] = sm[y * w + x + 1] - sm[y * w + x - 1];
++            iy[y * w + x] = sm[(y + 1) * w + x] - sm[(y - 1) * w + x];
++        }
++        float[] xx = new float[w * h], yy = new float[w * h], xy = new float[w * h];
++        for (int i = 0; i < xx.length; i++) { xx[i] = ix[i] * ix[i]; yy[i] = iy[i] * iy[i]; xy[i] = ix[i] * iy[i]; }
++        xx = box(box(xx, w, h), w, h); yy = box(box(yy, w, h), w, h); xy = box(box(xy, w, h), w, h);
++        float[] resp = new float[w * h];
++        for (int i = 0; i < resp.length; i++) { float t = xx[i] + yy[i]; resp[i] = xx[i] * yy[i] - xy[i] * xy[i] - 0.04f * t * t; }
++        final int cell = 12;
++        List<int[]> cand = new ArrayList<>();
++        List<Float> score = new ArrayList<>();
++        for (int y = BORDER; y < h - BORDER; y++) for (int x = BORDER; x < w - BORDER; x++) {
++            float v = resp[y * w + x];
++            if (v <= 0) continue;
++            boolean max = true;
++            for (int dy = -3; dy <= 3 && max; dy++) for (int dx = -3; dx <= 3; dx++) if (resp[(y + dy) * w + x + dx] > v) { max = false; break; }
++            if (max) { cand.add(new int[]{x, y}); score.add(v); }
++        }
++        Integer[] order = new Integer[cand.size()];
++        for (int i = 0; i < order.length; i++) order[i] = i;
++        java.util.Arrays.sort(order, (p, q) -> Float.compare(score.get(q), score.get(p)));
++        List<int[]> keep = new ArrayList<>();
++        for (int o : order) {
++            if (keep.size() >= maxFeatures) break;
++            int[] c = cand.get(o); boolean ok = true;
++            for (int[] k : keep) if (Math.abs(k[0] - c[0]) < cell && Math.abs(k[1] - c[1]) < cell) { ok = false; break; }
++            if (ok) keep.add(c);
++        }
++        double[][] pts = new double[keep.size()][];
++        long[][] desc = new long[keep.size()][DESC_WORDS];
++        for (int i = 0; i < pts.length; i++) {
++            int x = keep.get(i)[0], y = keep.get(i)[1];
++            pts[i] = new double[]{x, y};
++            for (int b = 0; b < 256; b++) {
++                int[] p = PAT[b];
++                if (sm[(y + p[1]) * w + x + p[0]] < sm[(y + p[3]) * w + x + p[2]]) desc[i][b >> 6] |= 1L << (b & 63);
++            }
++        }
++        return new Features(pts, desc);
++    }
++
++    public static Matches match(Features a, Features b, double ratio, int maxDist) {
++        int[] ab = nearest(a, b, ratio, maxDist), ba = nearest(b, a, ratio, maxDist);
++        List<double[]> pa = new ArrayList<>(), pb = new ArrayList<>();
++        for (int i = 0; i < ab.length; i++) if (ab[i] >= 0 && ba[ab[i]] == i) { pa.add(a.pts[i]); pb.add(b.pts[ab[i]]); }
++        return new Matches(pa.toArray(new double[0][]), pb.toArray(new double[0][]));
++    }
++
++    private static int[] nearest(Features a, Features b, double ratio, int maxDist) {
++        int[] res = new int[a.pts.length];
++        for (int i = 0; i < res.length; i++) {
++            int d1 = Integer.MAX_VALUE, d2 = Integer.MAX_VALUE, bi = -1;
++            for (int j = 0; j < b.pts.length; j++) {
++                int d = 0;
++                for (int k = 0; k < DESC_WORDS; k++) d += Long.bitCount(a.desc[i][k] ^ b.desc[j][k]);
++                if (d < d1) { d2 = d1; d1 = d; bi = j; } else if (d < d2) d2 = d;
++            }
++            res[i] = bi >= 0 && d1 <= maxDist && d1 < ratio * d2 ? bi : -1;
++        }
++        return res;
++    }
++
++    private static float[] box(float[] s, int w, int h) {
++        float[] t = new float[w * h], o = new float[w * h];
++        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
++            t[y * w + x] = (s[y * w + Math.max(0, x - 1)] + s[y * w + x] + s[y * w + Math.min(w - 1, x + 1)]) / 3f;
++        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
++            o[y * w + x] = (t[Math.max(0, y - 1) * w + x] + t[y * w + x] + t[Math.min(h - 1, y + 1) * w + x]) / 3f;
++        return o;
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/HomographyRansac.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/HomographyRansac.java
+new file mode 100644
+index 00000000..c9a72a8f
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/HomographyRansac.java
+@@ -0,0 +1,125 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++import java.util.Random;
++
++/** Feature-free homography estimation over supplied correspondences: normalised DLT (h33=1) + RANSAC. Row-major 3x3. */
++public final class HomographyRansac {
++    private HomographyRansac() {}
++
++    public static final class Result {
++        public final double[] h;
++        public final boolean[] inliers;
++        public final int inlierCount;
++        Result(double[] h, boolean[] in, int c) { this.h = h; inliers = in; inlierCount = c; }
++    }
++
++    /** Least-squares fit over the points at idx (>=4). Returns null if degenerate. */
++    public static double[] fit(double[][] src, double[][] dst, int[] idx) {
++        if (idx.length < 4) return null;
++        double[] ts = norm(src, idx), td = norm(dst, idx); // {s, cx, cy}
++        double[][] A = new double[8][8];
++        double[] bv = new double[8];
++        for (int i : idx) {
++            double x = (src[i][0] - ts[1]) * ts[0], y = (src[i][1] - ts[2]) * ts[0];
++            double u = (dst[i][0] - td[1]) * td[0], v = (dst[i][1] - td[2]) * td[0];
++            double[] r1 = {x, y, 1, 0, 0, 0, -u * x, -u * y};
++            double[] r2 = {0, 0, 0, x, y, 1, -v * x, -v * y};
++            acc(A, bv, r1, u); acc(A, bv, r2, v);
++        }
++        double[] p = solve(A, bv);
++        if (p == null) return null;
++        double[] hn = {p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], 1};
++        double[] Ts = {ts[0], 0, -ts[0] * ts[1], 0, ts[0], -ts[0] * ts[2], 0, 0, 1};
++        double[] Tdi = {1 / td[0], 0, td[1], 0, 1 / td[0], td[2], 0, 0, 1};
++        double[] h = mul(Tdi, mul(hn, Ts));
++        if (Math.abs(h[8]) < 1e-12) return null;
++        for (int i = 0; i < 9; i++) h[i] /= h[8];
++        return h;
++    }
++
++    public static Result estimate(double[][] src, double[][] dst, double thresh, int iters, long seed) {
++        int n = src.length;
++        if (n < 4) return null;
++        Random rnd = new Random(seed);
++        double[] best = null; int bestC = -1;
++        for (int it = 0; it < iters; it++) {
++            int[] s = sample(rnd, n);
++            double[] h = fit(src, dst, s);
++            if (h == null) continue;
++            int c = 0;
++            for (int i = 0; i < n; i++) if (err(h, src[i], dst[i]) < thresh) c++;
++            if (c > bestC) { bestC = c; best = h; }
++        }
++        if (best == null || bestC < 4) return null;
++        for (int round = 0; round < 3; round++) {
++            int[] in = inlierIdx(best, src, dst, thresh);
++            double[] h = fit(src, dst, in);
++            if (h == null) break;
++            best = h;
++        }
++        boolean[] flags = new boolean[n]; int c = 0;
++        for (int i = 0; i < n; i++) if (flags[i] = err(best, src[i], dst[i]) < thresh) c++;
++        return new Result(best, flags, c);
++    }
++
++    public static double err(double[] h, double[] p, double[] q) {
++        double w = h[6] * p[0] + h[7] * p[1] + h[8];
++        if (Math.abs(w) < 1e-12) return Double.MAX_VALUE;
++        double x = (h[0] * p[0] + h[1] * p[1] + h[2]) / w, y = (h[3] * p[0] + h[4] * p[1] + h[5]) / w;
++        return Math.hypot(x - q[0], y - q[1]);
++    }
++
++    private static int[] inlierIdx(double[] h, double[][] s, double[][] d, double t) {
++        int c = 0; int[] tmp = new int[s.length];
++        for (int i = 0; i < s.length; i++) if (err(h, s[i], d[i]) < t) tmp[c++] = i;
++        return java.util.Arrays.copyOf(tmp, c);
++    }
++
++    private static int[] sample(Random r, int n) {
++        int[] s = new int[4];
++        for (int i = 0; i < 4; i++) {
++            boolean dup;
++            do { s[i] = r.nextInt(n); dup = false; for (int j = 0; j < i; j++) dup |= s[j] == s[i]; } while (dup);
++        }
++        return s;
++    }
++
++    private static double[] norm(double[][] p, int[] idx) {
++        double cx = 0, cy = 0;
++        for (int i : idx) { cx += p[i][0]; cy += p[i][1]; }
++        cx /= idx.length; cy /= idx.length;
++        double d = 0;
++        for (int i : idx) d += Math.hypot(p[i][0] - cx, p[i][1] - cy);
++        d /= idx.length;
++        return new double[]{d < 1e-12 ? 1 : Math.sqrt(2) / d, cx, cy};
++    }
++
++    private static void acc(double[][] A, double[] b, double[] r, double v) {
++        for (int i = 0; i < 8; i++) { for (int j = 0; j < 8; j++) A[i][j] += r[i] * r[j]; b[i] += r[i] * v; }
++    }
++
++    private static double[] solve(double[][] A, double[] b) {
++        int n = 8;
++        double[][] m = new double[n][n + 1];
++        for (int i = 0; i < n; i++) { System.arraycopy(A[i], 0, m[i], 0, n); m[i][n] = b[i]; }
++        for (int c = 0; c < n; c++) {
++            int p = c;
++            for (int r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
++            if (Math.abs(m[p][c]) < 1e-10) return null;
++            double[] t = m[c]; m[c] = m[p]; m[p] = t;
++            for (int r = 0; r < n; r++) if (r != c) {
++                double f = m[r][c] / m[c][c];
++                for (int k = c; k <= n; k++) m[r][k] -= f * m[c][k];
++            }
++        }
++        double[] x = new double[n];
++        for (int i = 0; i < n; i++) x[i] = m[i][n] / m[i][i];
++        return x;
++    }
++
++    private static double[] mul(double[] a, double[] b) {
++        double[] o = new double[9];
++        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) o[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j];
++        return o;
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/MultibandBlender.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/MultibandBlender.java
+new file mode 100644
+index 00000000..679de038
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/MultibandBlender.java
+@@ -0,0 +1,86 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++/** JNI-free Burt-Adelson Laplacian-pyramid blend of two single-channel float images. mask=1 selects image a. */
++public final class MultibandBlender {
++    private MultibandBlender() {}
++
++    public static float[] blend(float[] a, float[] b, float[] mask, int w, int h, int levels) {
++        int n = w * h;
++        if (a.length != n || b.length != n || mask.length != n) throw new IllegalArgumentException("size");
++        int maxLevels = 1;
++        for (int s = Math.min(w, h); s >= 8; s /= 2) maxLevels++;
++        levels = Math.max(1, Math.min(levels, maxLevels));
++        float[][] ga = gaussian(a, w, h, levels), gb = gaussian(b, w, h, levels), gm = gaussian(mask, w, h, levels);
++        int[] ws = new int[levels], hs = new int[levels];
++        ws[0] = w; hs[0] = h;
++        for (int i = 1; i < levels; i++) { ws[i] = (ws[i - 1] + 1) / 2; hs[i] = (hs[i - 1] + 1) / 2; }
++        float[] cur = null;
++        for (int i = levels - 1; i >= 0; i--) {
++            float[] out = new float[ws[i] * hs[i]];
++            float[] ua = null, ub = null;
++            if (i < levels - 1) {
++                ua = up(ga[i + 1], ws[i + 1], hs[i + 1], ws[i], hs[i]);
++                ub = up(gb[i + 1], ws[i + 1], hs[i + 1], ws[i], hs[i]);
++            }
++            for (int k = 0; k < out.length; k++) {
++                float la = ua == null ? ga[i][k] : ga[i][k] - ua[k];
++                float lb = ub == null ? gb[i][k] : gb[i][k] - ub[k];
++                out[k] = gm[i][k] * la + (1 - gm[i][k]) * lb;
++            }
++            if (cur != null) {
++                float[] uc = up(cur, ws[i + 1], hs[i + 1], ws[i], hs[i]);
++                for (int k = 0; k < out.length; k++) out[k] += uc[k];
++            }
++            cur = out;
++        }
++        return cur;
++    }
++
++    private static float[][] gaussian(float[] src, int w, int h, int levels) {
++        float[][] g = new float[levels][];
++        g[0] = src;
++        int cw = w, ch = h;
++        for (int i = 1; i < levels; i++) {
++            g[i] = down(g[i - 1], cw, ch);
++            cw = (cw + 1) / 2; ch = (ch + 1) / 2;
++        }
++        return g;
++    }
++
++    private static final float[] K = {1 / 16f, 4 / 16f, 6 / 16f, 4 / 16f, 1 / 16f};
++
++    private static float[] down(float[] s, int w, int h) {
++        float[] t = new float[w * h];
++        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
++            float v = 0;
++            for (int k = -2; k <= 2; k++) v += K[k + 2] * s[y * w + clamp(x + k, w)];
++            t[y * w + x] = v;
++        }
++        int ow = (w + 1) / 2, oh = (h + 1) / 2;
++        float[] o = new float[ow * oh];
++        for (int y = 0; y < oh; y++) for (int x = 0; x < ow; x++) {
++            float v = 0;
++            for (int k = -2; k <= 2; k++) v += K[k + 2] * t[clamp(2 * y + k, h) * w + 2 * x];
++            o[y * ow + x] = v;
++        }
++        return o;
++    }
++
++    private static float[] up(float[] s, int sw, int sh, int w, int h) {
++        float[] o = new float[w * h];
++        for (int y = 0; y < h; y++) {
++            float fy = (y - 0.5f) / 2f + 0.25f; // pixel-centre mapping
++            int y0 = (int) Math.floor(fy); float ty = fy - y0;
++            for (int x = 0; x < w; x++) {
++                float fx = (x - 0.5f) / 2f + 0.25f;
++                int x0 = (int) Math.floor(fx); float tx = fx - x0;
++                float v00 = s[clamp(y0, sh) * sw + clamp(x0, sw)], v01 = s[clamp(y0, sh) * sw + clamp(x0 + 1, sw)];
++                float v10 = s[clamp(y0 + 1, sh) * sw + clamp(x0, sw)], v11 = s[clamp(y0 + 1, sh) * sw + clamp(x0 + 1, sw)];
++                o[y * w + x] = (1 - ty) * ((1 - tx) * v00 + tx * v01) + ty * ((1 - tx) * v10 + tx * v11);
++            }
++        }
++        return o;
++    }
++
++    private static int clamp(int v, int n) { return v < 0 ? 0 : (v >= n ? n - 1 : v); }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/PanoramaController.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/PanoramaController.java
+new file mode 100644
+index 00000000..b2ccf90f
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/PanoramaController.java
+@@ -0,0 +1,112 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Android-free glue for the guided sweep: gyro -> guidance -> auto shutter -> frame store -> stitch -> output.
++ * Threading: {@code start/onOrientation/onFrameSaved/finish/cancel} must be called from ONE thread (the UI/sensor thread);
++ * the stitch runs on {@link Host#runBackground}, and only {@link PanoramaSession#cancel()} state is shared.
++ */
++public final class PanoramaController {
++    public static final double MAX_ROLL_DEG = 5.0, MAX_PITCH_DRIFT_DEG = 12.0;
++
++    /** Everything the app has to provide. Methods are called on the controller thread unless noted. */
++    public interface Host {
++        void lockExposure(boolean lock);                 // AE/AWB (and AF) lock around the sweep
++        void requestCapture(int index);                  // take one still, later call onFrameSaved(path)
++        void showSweep(SweepUi ui);                      // guided sweep overlay
++        void runBackground(Runnable r);                  // executor for the stitch
++        void showPreview(Object lowResPreview);          // called from the background thread
++        void onFinished(PanoramaSession.State state, String outputPath);   // background thread
++        StitchPipeline.Engine engine();
++    }
++
++    /** Immutable snapshot for the overlay. */
++    public static final class SweepUi {
++        public final PanoramaGuidance.Hint hint;
++        public final int frames;
++        public final double sweptDeg, stepDeg, nextShotFraction, rollDeg, pitchDriftDeg;
++        public final boolean levelOk, tooFast;
++        SweepUi(PanoramaGuidance.Hint h, int f, double sw, double st, double nf, double roll, double pd, boolean lv, boolean tf) {
++            hint = h; frames = f; sweptDeg = sw; stepDeg = st; nextShotFraction = nf; rollDeg = roll; pitchDriftDeg = pd; levelOk = lv; tooFast = tf;
++        }
++    }
++
++    private final Host host;
++    private PanoramaSession session;
++    private PanoramaGuidance guidance;
++    private final List<String> frames = new ArrayList<>();
++    private double fov, stepRad, startYaw, startPitch, lastShotYaw;
++    private int direction, maxFrames, requested;
++    private boolean pending;
++    private String output;
++
++    public PanoramaController(Host host) { this.host = host; }
++
++    public PanoramaSession session() { return session; }
++    public List<String> frames() { return frames; }
++
++    public void start(double fovRad, int direction, int maxFrames, String outputPath) {
++        this.fov = fovRad; this.direction = direction >= 0 ? 1 : -1; this.maxFrames = maxFrames; this.output = outputPath;
++        frames.clear(); requested = 0; pending = false;
++        guidance = new PanoramaGuidance(fovRad);
++        stepRad = PanoramaGuidance.yawForOverlap(fovRad, PanoramaGuidance.TARGET);
++        session = new PanoramaSession(maxFrames);
++        session.arm();
++        host.lockExposure(true);
++        startYaw = Double.NaN;
++    }
++
++    public void onOrientation(double yaw, double pitch, double roll) {
++        if (session == null || !(session.state() == PanoramaSession.State.ARMED || session.state() == PanoramaSession.State.CAPTURING)) return;
++        if (Double.isNaN(startYaw)) { startYaw = yaw; startPitch = pitch; lastShotYaw = yaw; }
++        double rollDeg = Math.toDegrees(roll), drift = Math.toDegrees(pitch - startPitch);
++        boolean level = Math.abs(rollDeg) <= MAX_ROLL_DEG && Math.abs(drift) <= MAX_PITCH_DRIFT_DEG;
++        PanoramaGuidance.Hint hint = guidance.update(yaw, direction);
++        double delta = Math.max(0, PanoramaGuidance.wrapPi(yaw - lastShotYaw) * direction);
++        boolean tooFast = hint == PanoramaGuidance.Hint.TOO_FAST;
++        double swept = Math.toDegrees(Math.max(0, PanoramaGuidance.wrapPi(yaw - startYaw) * direction));
++        host.showSweep(new SweepUi(hint, frames.size(), swept, Math.toDegrees(stepRad), Math.min(1.0, delta / stepRad),
++                rollDeg, drift, level, tooFast));
++        boolean fire = (hint == PanoramaGuidance.Hint.START || hint == PanoramaGuidance.Hint.SHOOT) && level && !pending && requested < maxFrames;
++        if (fire) {
++            guidance.markShot(yaw); lastShotYaw = yaw; pending = true;
++            host.requestCapture(requested++);
++        }
++    }
++
++    public void onFrameSaved(String path) {
++        if (session == null || !(session.state() == PanoramaSession.State.ARMED || session.state() == PanoramaSession.State.CAPTURING)) return;
++        frames.add(path); pending = false;
++        session.frameCaptured();
++        if (frames.size() >= maxFrames) finish();
++    }
++
++    /** Ends capture and stitches in the background. Returns false if fewer than 2 frames were taken. */
++    public boolean finish() {
++        if (session == null || frames.size() < 2 || pending && frames.size() < 2) return false;
++        if (session.state() != PanoramaSession.State.CAPTURING) return false;
++        session.finishCapture(2);
++        host.lockExposure(false);
++        final PanoramaSession s = session; final List<String> fr = new ArrayList<>(frames); final String out = output;
++        host.runBackground(() -> {
++            new StitchPipeline(s, host.engine(), new StitchPipeline.Listener() {
++                public void onStage(String st) {}
++                public void onPreview(Object p) { host.showPreview(p); }
++            }).run(fr, 8, out);
++            host.onFinished(s.state(), out);
++        });
++        return true;
++    }
++
++    public void cancel() {
++        if (session == null) return;
++        PanoramaSession.State before = session.state();
++        session.cancel();
++        if (before == PanoramaSession.State.ARMED || before == PanoramaSession.State.CAPTURING) {
++            host.lockExposure(false);
++            host.onFinished(PanoramaSession.State.CANCELLED, null);
++        }
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/PanoramaGuidance.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/PanoramaGuidance.java
+new file mode 100644
+index 00000000..7d8ed547
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/PanoramaGuidance.java
+@@ -0,0 +1,46 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++/** Overlap / yaw-step guidance for a horizontal panorama sweep (pure Java, no Android deps). */
++public final class PanoramaGuidance {
++    public enum Hint { START, HOLD, SHOOT, TOO_FAST }
++
++    public static final double TARGET = 0.30, MIN = 0.25, MAX = 0.35;
++
++    public static double overlapForYaw(double fov, double delta) {
++        delta = Math.abs(delta);
++        if (delta >= fov) return 0.0;
++        double h = fov / 2.0;
++        return (Math.tan(h) - Math.tan(delta - h)) / (2.0 * Math.tan(h));
++    }
++
++    public static double yawForOverlap(double fov, double overlap) {
++        double h = fov / 2.0;
++        return h + Math.atan(Math.tan(h) * (1.0 - 2.0 * overlap));
++    }
++
++    public static double wrapPi(double a) {
++        double r = (a + Math.PI) % (2 * Math.PI);
++        if (r < 0) r += 2 * Math.PI;
++        return r - Math.PI;
++    }
++
++    private final double fov;
++    private Double lastShotYaw;
++    private int shots;
++
++    public PanoramaGuidance(double fovRad) { this.fov = fovRad; }
++
++    public void markShot(double yaw) { lastShotYaw = yaw; shots++; }
++
++    public int shots() { return shots; }
++
++    /** @param direction +1 sweeping right (yaw increasing), -1 left */
++    public Hint update(double yaw, int direction) {
++        if (lastShotYaw == null) return Hint.START;
++        double delta = wrapPi(yaw - lastShotYaw) * direction;
++        double ov = delta < 0 ? 1.0 : overlapForYaw(fov, delta);
++        if (ov < MIN) return Hint.TOO_FAST;
++        if (ov <= TARGET) return Hint.SHOOT;
++        return Hint.HOLD;
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/PanoramaSession.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/PanoramaSession.java
+new file mode 100644
+index 00000000..ac848af6
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/PanoramaSession.java
+@@ -0,0 +1,66 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++import java.util.concurrent.atomic.AtomicBoolean;
++
++/** Thread-safe capture/stitch state machine with monotonic progress and cooperative cancel. */
++public final class PanoramaSession {
++    public enum State { IDLE, ARMED, CAPTURING, STITCHING, DONE, CANCELLED, FAILED }
++
++    public static final class CancelledException extends RuntimeException {}
++
++    private final AtomicBoolean cancelFlag = new AtomicBoolean();
++    private State state = State.IDLE;
++    private int frames;
++    private int expected;
++    private double progress;
++    private static final double CAPTURE_WEIGHT = 0.25;
++
++    public PanoramaSession(int expectedFrames) { expected = Math.max(1, expectedFrames); }
++
++    public synchronized State state() { return state; }
++    public synchronized double progress() { return state == State.DONE ? 1.0 : progress; }
++    public boolean isCancelled() { return cancelFlag.get(); }
++    public void checkCancel() { if (cancelFlag.get()) throw new CancelledException(); }
++
++    public synchronized void arm() { require(state == State.IDLE); state = State.ARMED; }
++
++    public synchronized void frameCaptured() {
++        if (state == State.ARMED) state = State.CAPTURING;
++        require(state == State.CAPTURING);
++        frames++;
++        expected = Math.max(expected, frames);
++        progress = Math.max(progress, CAPTURE_WEIGHT * frames / expected);
++    }
++
++    public synchronized void finishCapture(int minFrames) {
++        require(state == State.CAPTURING && frames >= minFrames);
++        progress = Math.max(progress, CAPTURE_WEIGHT);
++        state = State.STITCHING;
++    }
++
++    /** Worker: overall stitch progress in [0,1] mapped into [0.25, 0.999]. */
++    public synchronized void stitchProgress(double frac) {
++        require(state == State.STITCHING);
++        double p = CAPTURE_WEIGHT + (0.999 - CAPTURE_WEIGHT) * Math.min(Math.max(frac, 0), 1);
++        progress = Math.max(progress, p);
++    }
++
++    public synchronized void cancel() {
++        if (state == State.IDLE || state == State.DONE || state == State.CANCELLED || state == State.FAILED) return;
++        cancelFlag.set(true);
++        if (state == State.ARMED || state == State.CAPTURING) state = State.CANCELLED;
++    }
++
++    public synchronized void acknowledgeCancel() {
++        if (state == State.STITCHING && cancelFlag.get()) state = State.CANCELLED;
++    }
++
++    public synchronized void complete() {
++        require(state == State.STITCHING);
++        state = cancelFlag.get() ? State.CANCELLED : State.DONE;
++    }
++
++    public synchronized void fail() { require(state == State.CAPTURING || state == State.STITCHING); state = State.FAILED; }
++
++    private static void require(boolean ok) { if (!ok) throw new IllegalStateException(); }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/SphericalWarp.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/SphericalWarp.java
+new file mode 100644
+index 00000000..f10f7592
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/SphericalWarp.java
+@@ -0,0 +1,42 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++/**
++ * Output-to-source mapping for spherical (equirectangular) and cylindrical panoramas.
++ * Output centre is lon=0, lat=0; {@code scale} is output pixels per radian. Rays use the {@link BundleAdjust} convention.
++ * Only the spherical (equirectangular) projection is representable as GPano; cylindrical output carries no GPano packet.
++ */
++public final class SphericalWarp {
++    public enum Projection { SPHERICAL, CYLINDRICAL }
++
++    private SphericalWarp() {}
++
++    public static double[] outputToRay(Projection pr, double u, double v, int outW, int outH, double scale) {
++        double lon = (u - outW / 2.0) / scale, up = (outH / 2.0 - v) / scale;
++        double lat = pr == Projection.SPHERICAL ? up : Math.atan(up);
++        return new double[]{Math.sin(lon) * Math.cos(lat), -Math.sin(lat), Math.cos(lon) * Math.cos(lat)};
++    }
++
++    public static double[] rayToOutput(Projection pr, double[] d, int outW, int outH, double scale) {
++        double lon = Math.atan2(d[0], d[2]);
++        double len = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
++        double lat = Math.asin(-d[1] / len);
++        double up = pr == Projection.SPHERICAL ? lat : Math.tan(lat);
++        return new double[]{outW / 2.0 + lon * scale, outH / 2.0 - up * scale};
++    }
++
++    /** Source pixel in a frame with rotation R (camera->world), focal f and principal point; null if behind the camera. */
++    public static double[] sourcePixel(Projection pr, double[] R, double f, double cx, double cy, double u, double v, int outW, int outH, double scale) {
++        double[] c = BundleAdjust.apply(BundleAdjust.transpose(R), outputToRay(pr, u, v, outW, outH, scale));
++        if (c[2] < 1e-6) return null;
++        return new double[]{f * c[0] / c[2] + cx, f * c[1] / c[2] + cy};
++    }
++
++    /** Horizontal FOV in degrees covered by an output of outW pixels. */
++    public static double hfovDegrees(int outW, double scale) { return Math.toDegrees(outW / scale); }
++
++    /** GPano packet for a spherical output; null for projections GPano cannot describe. */
++    public static String gpano(Projection pr, int outW, int outH, double scale, double headingDeg, double centerPitchDeg) {
++        if (pr != Projection.SPHERICAL) return null;
++        return XmpGPano.buildPacket(outW, outH, hfovDegrees(outW, scale), headingDeg, centerPitchDeg);
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/StitchPipeline.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/StitchPipeline.java
+new file mode 100644
+index 00000000..42cf1dac
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/StitchPipeline.java
+@@ -0,0 +1,87 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++import java.util.List;
++
++/**
++ * Orchestrates the offline full-resolution stitch over a native engine (OpenCV detail pipeline via JNI),
++ * wiring stage progress, progressive preview and cancel into {@link PanoramaSession}.
++ * Stage order and weights mirror tools/panorama/panorama_core/session.py.
++ */
++public final class StitchPipeline {
++    /** Implemented by the JNI wrapper; each call must check {@link PanoramaSession#checkCancel()} internally for long loops. */
++    public interface Engine {
++        void features(List<String> frames, StageSink sink);          // SIFT/ORB on ~0.6 MP copies
++        void matchAndHomography(StageSink sink);                      // BestOf2Nearest + RANSAC H, biggest component
++        void bundleAdjust(StageSink sink);                            // ray BA + wave correction
++        void exposureCompensation(StageSink sink);                    // gains (blocks) at seam scale
++        void findSeams(StageSink sink);                               // DP / graph-cut at ~0.1 MP
++        void blendTile(int tile, int tiles, StageSink sink);          // full-res multiband strip; may emit preview
++        void encode(String outputPath, StageSink sink);               // strip-wise JPEG + EXIF + GPano
++    }
++
++    public interface StageSink {
++        void progress(double fracWithinStage);
++        void preview(Object lowResPreview);
++    }
++
++    public interface Listener {
++        void onStage(String stage);
++        void onPreview(Object preview);
++    }
++
++    private static final String[] STAGES = {"features", "match", "adjust", "exposure", "seams", "blend", "encode"};
++    private static final double[] W = {0.15, 0.10, 0.10, 0.05, 0.10, 0.20, 0.05};
++
++    private final PanoramaSession session;
++    private final Engine engine;
++    private final Listener listener;
++
++    public StitchPipeline(PanoramaSession session, Engine engine, Listener listener) {
++        this.session = session; this.engine = engine; this.listener = listener;
++    }
++
++    /** Runs on a worker thread. Returns true on DONE, false on cancel/failure (session state set accordingly). */
++    public boolean run(List<String> frames, int tiles, String out) {
++        try {
++            for (int s = 0; s < STAGES.length; s++) {
++                session.checkCancel();
++                listener.onStage(STAGES[s]);
++                final double base = cumulative(s), w = W[s] / 0.75;
++                StageSink sink = new StageSink() {
++                    public void progress(double f) { session.stitchProgress(base / 0.75 + w * Math.min(Math.max(f, 0), 1)); }
++                    public void preview(Object p) { listener.onPreview(p); }
++                };
++                switch (s) {
++                    case 0: engine.features(frames, sink); break;
++                    case 1: engine.matchAndHomography(sink); break;
++                    case 2: engine.bundleAdjust(sink); break;
++                    case 3: engine.exposureCompensation(sink); break;
++                    case 4: engine.findSeams(sink); break;
++                    case 5:
++                        for (int t = 0; t < tiles; t++) {
++                            session.checkCancel();
++                            final int tt = t;
++                            engine.blendTile(t, tiles, new StageSink() {
++                                public void progress(double f) { sink.progress((tt + f) / tiles); }
++                                public void preview(Object p) { sink.preview(p); }
++                            });
++                            sink.progress((t + 1.0) / tiles);
++                        }
++                        break;
++                    default: engine.encode(out, sink);
++                }
++                sink.progress(1.0);
++            }
++            session.complete();
++            return session.state() == PanoramaSession.State.DONE;
++        } catch (PanoramaSession.CancelledException c) {
++            session.acknowledgeCancel();
++            return false;
++        } catch (RuntimeException e) {
++            session.fail();
++            return false;
++        }
++    }
++
++    private static double cumulative(int s) { double c = 0; for (int i = 0; i < s; i++) c += W[i]; return c; }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/XmpGPano.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/XmpGPano.java
+new file mode 100644
+index 00000000..1302e469
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/XmpGPano.java
+@@ -0,0 +1,59 @@
++package com.particlesdevs.photoncamera.processing.panorama;
++
++import java.io.ByteArrayOutputStream;
++import java.nio.charset.StandardCharsets;
++import java.util.Locale;
++
++/** Builds the Google GPano XMP packet and inserts it as an APP1 segment into a JPEG. */
++public final class XmpGPano {
++    private static final byte[] XMP_ID = "http://ns.adobe.com/xap/1.0/\0".getBytes(StandardCharsets.US_ASCII);
++
++    private XmpGPano() {}
++
++    /**
++     * @param outW,outH   stitched (cropped) image size in pixels
++     * @param hfovDeg     horizontal field of view of the whole sweep
++     * @param poseHeading compass heading of the image centre (deg)
++     */
++    public static String buildPacket(int outW, int outH, double hfovDeg, double poseHeading, double centerPitchDeg) {
++        int fullW = (int) Math.round(outW * 360.0 / hfovDeg);
++        int fullH = fullW / 2;
++        int left = Math.max(0, (fullW - outW) / 2);
++        int top = (int) Math.round(fullH / 2.0 - outH / 2.0 - fullH * centerPitchDeg / 180.0);
++        top = Math.max(0, Math.min(top, fullH - outH));
++        return String.format(Locale.US,
++            "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
++            + "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
++            + "<rdf:Description rdf:about=\"\" xmlns:GPano=\"http://ns.google.com/photos/1.0/panorama/\""
++            + " GPano:UsePanoramaViewer=\"True\" GPano:ProjectionType=\"equirectangular\""
++            + " GPano:CroppedAreaImageWidthPixels=\"%d\" GPano:CroppedAreaImageHeightPixels=\"%d\""
++            + " GPano:FullPanoWidthPixels=\"%d\" GPano:FullPanoHeightPixels=\"%d\""
++            + " GPano:CroppedAreaLeftPixels=\"%d\" GPano:CroppedAreaTopPixels=\"%d\""
++            + " GPano:PoseHeadingDegrees=\"%.1f\"/></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>",
++            outW, outH, fullW, fullH, left, top, poseHeading);
++    }
++
++    /** Inserts the packet after SOI (and after an existing EXIF APP1 if first). */
++    public static byte[] insert(byte[] jpeg, String packet) {
++        if (jpeg.length < 4 || (jpeg[0] & 0xFF) != 0xFF || (jpeg[1] & 0xFF) != 0xD8)
++            throw new IllegalArgumentException("not a JPEG");
++        byte[] xml = packet.getBytes(StandardCharsets.UTF_8);
++        int len = 2 + XMP_ID.length + xml.length;
++        if (len > 0xFFFF) throw new IllegalArgumentException("XMP too large");
++        int pos = 2;
++        if ((jpeg[2] & 0xFF) == 0xFF && (jpeg[3] & 0xFF) == 0xE1 && startsWithExif(jpeg, 6)) {
++            pos = 4 + (((jpeg[4] & 0xFF) << 8) | (jpeg[5] & 0xFF));
++        }
++        ByteArrayOutputStream o = new ByteArrayOutputStream(jpeg.length + len + 2);
++        o.write(jpeg, 0, pos);
++        o.write(0xFF); o.write(0xE1); o.write(len >> 8); o.write(len & 0xFF);
++        o.write(XMP_ID, 0, XMP_ID.length);
++        o.write(xml, 0, xml.length);
++        o.write(jpeg, pos, jpeg.length - pos);
++        return o.toByteArray();
++    }
++
++    private static boolean startsWithExif(byte[] b, int off) {
++        return b.length > off + 4 && b[off] == 'E' && b[off + 1] == 'x' && b[off + 2] == 'i' && b[off + 3] == 'f';
++    }
++}

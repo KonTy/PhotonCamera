@@ -1,0 +1,107 @@
+"""Preserve failed actual02 and frozen SOURCE inputs; stage only three control proposals."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+P = F / "cooperative-retirement-producer-control-02"
+OUT = F / "producer02-collector-publication-source-proposal03"
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+ACTUAL = PF / "camera-producer02-parent-issuer-consumed02-preservation/receipt.json"
+
+
+def identity(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+
+
+def read(path):
+    before = identity(path.lstat())
+    assert path.resolve(strict=True) == path and stat.S_ISREG(before[2])
+    raw = path.read_bytes()
+    assert before == identity(path.lstat())
+    return raw, {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
+                 "bytes": len(raw), "mode": f"{before[2] & 0o7777:04o}", "stat": before}
+
+
+def publish(path, raw, mode=0o400):
+    assert path.parent.resolve(strict=True) == path.parent
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(fd)
+        os.fchmod(fd, mode)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    assert read(path)[0] == raw
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+raw, pin = read(ACTUAL)
+assert pin["sha256"] == "d7171096ff50d4e253b47e638bd0441ae8ad056dd0e29221e185746998467317"
+actual = json.loads(raw)
+assert len(actual["records"]) == 95
+paths = {ACTUAL}
+for row in actual["records"]:
+    archive = Path(row["retained"])
+    raw, pin = read(archive)
+    assert pin["sha256"] == row["sha256"] and pin["bytes"] == row["bytes"] and pin["mode"] == "0400"
+    paths.add(archive)
+counts = {}
+for root, manifest, count in (
+        (P, "control-manifest.json", 324),
+        (F / "cooperative-retirement-host-control-02", "java71-control-manifest.json", 41),
+        (F / "cooperative-retirement-bridge-8", "control-manifest.json", 45)):
+    paths.add(root / manifest)
+    rows = json.loads(read(root / manifest)[0])["files"]
+    assert len(rows) == count
+    for row in rows:
+        path = root / row["path"]
+        _, pin = read(path)
+        assert all(pin[key] == row[key] for key in ("sha256", "bytes", "mode"))
+        paths.add(path)
+    counts[root.name] = count
+for name, sha in (
+        ("source-seal.json", "6c0c8f2d5f03d17eeed0e985a459869aa47066ed69967682ada5741b7b3ae0e0"),
+        ("source-manifest.json", "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8")):
+    assert read(P / name)[1]["sha256"] == sha
+    paths.add(P / name)
+source = json.loads(read(P / "source-manifest.json")[0])
+assert len(source["files"]) == 1227
+for row in source["files"]:
+    path = Path(row["origin"])
+    _, pin = read(path)
+    assert all(pin[key] == row[key] for key in ("sha256", "bytes", "mode"))
+    paths.add(path)
+paths.add(Path(__file__).resolve())
+assert OUT.parent.resolve(strict=True) == OUT.parent
+OUT.mkdir(mode=0o700)
+archive_root = OUT / "preimages"
+archive_root.mkdir(mode=0o700)
+records = []
+for path in sorted(paths):
+    raw, pin = read(path)
+    archive = archive_root / f"{len(records):04d}-{path.name}.retained"
+    publish(archive, raw)
+    records.append({**pin, "archive": read(archive)[1]})
+for row in records:
+    assert read(Path(row["path"]))[1] == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+receipt = {
+    "state": "ACTUAL02_FAIL_AND_FROZEN_SOURCE_PREIMAGES_BEFORE_STAGED_CORRECTION03",
+    "actual95_receipt": read(ACTUAL)[1], "counts": counts, "source_rows": 1227,
+    "records": records, "execution_input_grant_authority": False,
+    "staging_only": ["producer.init.gradle", "producer_proof.py", "job.py"],
+}
+publish(OUT / "preservation.json", (json.dumps(receipt, indent=2) + "\n").encode())
+for name in receipt["staging_only"]:
+    publish(OUT / name, read(P / name)[0], 0o644)
+print(json.dumps({"preservation": read(OUT / "preservation.json")[1], "records": len(records)}))

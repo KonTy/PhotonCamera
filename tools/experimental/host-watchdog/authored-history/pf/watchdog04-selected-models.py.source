@@ -1,0 +1,490 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import sys
+import ast
+import json
+import hashlib
+from types import SimpleNamespace
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source04/"
+BASE = F + "watchdog03-selected-models.py"
+fd = os.open(BASE, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    base = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        base += block
+        assert len(base) <= 262144
+finally:
+    os.close(fd)
+tree = ast.parse(base)
+kept = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "denials" for t in node.targets):
+        break
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        continue
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and \
+            isinstance(node.value.func, ast.Name) and node.value.func.id == "exec":
+        kept.extend(ast.parse("""
+receive_nodes = [node for node in module.body if isinstance(node, ast.FunctionDef) and node.name == "receive"]
+assert len(receive_nodes) == 1
+receive_nodes[0].body.insert(1, ast.parse('ledger.acquire(20, "exclusive_receive_channel")').body[0])
+ast.fix_missing_locations(module)
+""").body)
+    kept.append(node)
+module = ast.Module(body=kept, type_ignores=[])
+for node in ast.walk(module):
+    if isinstance(node, ast.Constant) and node.value == "camera-observer-deadline-watchdog-source03/":
+        node.value = "camera-observer-deadline-watchdog-source04/"
+    elif isinstance(node, ast.Constant) and node.value == "models05.json":
+        node.value = "models03.json"
+ast.fix_missing_locations(module)
+env = {"__builtins__": __builtins__, "resource": resource, "os": os, "sys": sys, "ast": ast,
+       "json": json, "hashlib": hashlib, "SimpleNamespace": SimpleNamespace}
+exec(compile(module, BASE + ":EXACT_FAKE_FIXTURE_DERIVATION", "exec"), env)
+n, definitions, core = env["n"], env["definitions"], env["core"]
+test = env["test"]
+I = type("ExactIntSubclassCountercase", (int,), {})
+
+
+def timed(which, interruptions=1, initial=10000, times=None, mutate=None):
+    p, ledger, req = n["platform"]()
+    req["original_budget"]["deadline_monotonic"] = 10
+    p.original_request = definitions["snapshot"](req)
+    p.native.now = 0
+    ledger.acquire(17, "target")
+    ledger.acquire(20, "channel")
+    calls = []
+    times = [9000000000] if times is None else times
+    def operation(*args):
+        wait = args[-2] if which == "receive" else args[-1]
+        calls.append(wait)
+        if len(calls) <= interruptions:
+            p.native.now = times[min(len(calls) - 1, len(times) - 1)]
+            if mutate:
+                mutate(ledger)
+            raise OSError(4, "FAKE_TIMED_EINTR")
+        return (b"{}", [101, 1000, 1000], [], 0) if which == "receive" else [0, 0]
+    if which == "receive":
+        p.native.receive_packet = operation
+        action = lambda: p.receive_packet_raw(20, initial)
+    else:
+        p.native.poll_fds = operation
+        action = lambda: p.poll_target_and_root(17, 20, initial)
+    error = None
+    try:
+        action()
+    except BaseException as caught:
+        error = caught
+    if mutate:
+        assert error is not None and len(calls) == 1
+    elif times[-1] >= 10000000000:
+        assert isinstance(error, definitions["OriginalDeadlineExpired"]) and len(calls) == 1
+    elif interruptions >= 4:
+        assert isinstance(error, OSError) and error.errno == 4 and len(calls) == 4
+    else:
+        assert error is None and calls == [min(initial, 10000)] + \
+            [min(initial, (10000000000 - times[min(i, len(times) - 1)]) // 1000000)
+             for i in range(interruptions)]
+    return {"calls_ms": calls, "error": type(error).__name__ if error else None}
+
+
+for which in ("poll", "receive"):
+    test("fresh_" + which + "_EINTR_10s_at9s_retry_1s", lambda which=which: timed(which))
+    test("fresh_" + which + "_multiple_EINTR_immutable_deadline",
+         lambda which=which: timed(which, 3, times=[3000000000, 7000000000, 9999999999]))
+    test("fresh_" + which + "_elapsed_during_EINTR_no_retry",
+         lambda which=which: timed(which, times=[10000000000]))
+    test("fresh_" + which + "_four_EINTR_bound",
+         lambda which=which: timed(which, 4, times=[1000000000, 2000000000, 3000000000, 4000000000]))
+    test("fresh_" + which + "_initial_shorter_wait_preserved",
+         lambda which=which: timed(which, initial=50))
+    test("fresh_" + which + "_zero_wait_preserved", lambda which=which: timed(which, initial=0))
+    for label, mutation in (
+            ("borrowed_alias", lambda l: l.borrowed.add(20)),
+            ("malformed_borrowed", lambda l: setattr(l, "borrowed", {8.0})),
+            ("borrowed_over64", lambda l: setattr(l, "borrowed", set(range(100, 165)))),
+            ("owned_float", lambda l: setattr(l, "owned", {17.0: "target", 20: "channel"})),
+            ("owned_removed", lambda l: l.owned.pop(20))):
+        test("fresh_" + which + "_EINTR_current_" + label,
+             lambda which=which, mutation=mutation: timed(which, mutate=mutation))
+    for value in (True, 10000.0, I(10000), -1, 2147483648, None):
+        def invalid_timeout(which=which, value=value):
+            p, ledger, req = n["platform"]()
+            ledger.acquire(17, "target")
+            ledger.acquire(20, "channel")
+            called = []
+            p.native.receive_packet = lambda *a: called.append(a)
+            p.native.poll_fds = lambda *a: called.append(a)
+            try:
+                (p.receive_packet_raw(20, value) if which == "receive" else
+                 p.poll_target_and_root(17, 20, value))
+            except ValueError:
+                assert not called
+                return {"no_native_use": True}
+            raise AssertionError("MALFORMED_TIMEOUT_ACCEPTED")
+        test("fresh_" + which + "_timeout_" + type(value).__name__ + "_" + str(value), invalid_timeout)
+
+
+def untimed_bound():
+    p, ledger, req = n["platform"]()
+    calls = []
+    def operation(value):
+        calls.append(value)
+        if len(calls) < 4:
+            raise OSError(4, "FAKE_UNTIMED_EINTR")
+        return value
+    assert p.retry(req, operation, "UNCHANGED_ARG") == "UNCHANGED_ARG"
+    assert calls == ["UNCHANGED_ARG"] * 4
+    return calls
+
+
+test("fresh_untimed_retry_preserves_args_and_four_attempts", untimed_bound)
+
+
+def close_argument(value):
+    p, ledger, req = n["platform"]()
+    ledger.acquire(17, "safe")
+    ledger.close(value)
+    assert p.os.closed == [] and ledger.owned == {17: "safe"} and ledger.pending and ledger.secondary
+    return {"pending": ledger.pending, "owned17_retained": True}
+
+
+for value in (17.0, I(17), True, False, None, "17", 0, 1, 2, -1, 2147483648, [], {}):
+    test("fresh_close_nonexact_" + type(value).__name__ + "_" + str(value),
+         lambda value=value: close_argument(value))
+
+
+def mutate_policy(kind, operation):
+    p, ledger, req = n["platform"]()
+    ledger.acquire(17, "safe")
+    ledger.acquire(20, "channel")
+    if kind == "borrowed_over64":
+        ledger.borrowed = set(range(100, 165))
+    elif kind == "borrowed_float":
+        ledger.borrowed = {8.0}
+    elif kind == "borrowed_subclass":
+        ledger.borrowed = {I(8)}
+    elif kind == "borrowed_bool":
+        ledger.borrowed = {True}
+    elif kind == "borrowed_container":
+        ledger.borrowed = [8]
+    elif kind == "owned_float":
+        ledger.owned = {17.0: "safe", 20: "channel"}
+    elif kind == "owned_subclass":
+        ledger.owned = {I(17): "safe", 20: "channel"}
+    elif kind == "owned_bool":
+        ledger.owned[True] = "bad"
+    elif kind == "owned_low":
+        ledger.owned[2] = "bad"
+    elif kind == "owned_high":
+        ledger.owned[2147483648] = "bad"
+    elif kind == "owned_over48":
+        ledger.owned = {fd: "safe" for fd in range(100, 149)}
+    elif kind == "owned_role":
+        ledger.owned[17] = None
+    elif kind == "owned_container":
+        ledger.owned = [17]
+    elif kind == "overlap":
+        ledger.borrowed.add(17)
+    else:
+        raise AssertionError("UNDECLARED_POLICY_FIXTURE")
+    before = list(p.os.operations), list(p.native.operations)
+    original_owned = ledger.owned
+    if operation == "close":
+        ledger.close(17)
+        assert ledger.pending and ledger.secondary
+    elif operation == "cleanup":
+        ledger.cleanup()
+        assert ledger.pending and ledger.secondary
+    else:
+        actions = {"acquire": lambda: ledger.acquire(21, "new"),
+                   "stat": lambda: p.stat(17),
+                   "read": lambda: p.read_owned(17, 1),
+                   "open": lambda: p.open_relative("stat", 0, 8),
+                   "poll": lambda: p.poll_target_and_root(17, 20, 1),
+                   "receive": lambda: p.receive_packet_raw(20, 1),
+                   "signal": lambda: p.signal_owned_pidfd_only(17, {}, req, "observer"),
+                   "direct_close": lambda: p.close_owned(17)}
+        try:
+            actions[operation]()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("UNQUALIFIED_CURRENT_POLICY_USED")
+    assert ledger.owned is original_owned and not p.os.closed
+    assert before == (p.os.operations, p.native.operations)
+    return {"unchanged_owned_object": True, "no_platform_use_or_close": True}
+
+
+for kind in ("borrowed_over64", "borrowed_float", "borrowed_subclass", "borrowed_bool", "borrowed_container",
+             "owned_float", "owned_subclass", "owned_bool", "owned_low", "owned_high", "owned_over48",
+             "owned_role", "owned_container", "overlap"):
+    for operation in ("close", "cleanup", "acquire", "stat", "read", "open", "poll", "receive",
+                      "signal", "direct_close"):
+        test("fresh_policy_" + kind + "_before_" + operation,
+             lambda kind=kind, operation=operation: mutate_policy(kind, operation))
+
+
+def safe_policy_boundaries():
+    p, ledger, req = n["platform"]()
+    ledger.borrowed = set(range(100, 164))
+    for fd in range(3, 51):
+        ledger.acquire(fd, "safe")
+    assert len(ledger.owned) == 48 and ledger.policy_valid()
+    ledger.cleanup()
+    assert p.os.closed == list(range(3, 51)) and not ledger.owned
+    ledger.acquire(2147483647, "safe_max")
+    ledger.close(2147483647)
+    assert p.os.closed[-1] == 2147483647 and not ledger.secondary
+    return {"borrowed64_owned48_and_INTMAX_safe": True}
+
+
+test("fresh_exact_policy_boundary_positives", safe_policy_boundaries)
+
+
+def expiry_box(close_error=None, drain_error=False, borrowed_alias=False, generic=False):
+    p, req = core("Monitor")
+    p.os.fds[26] = ("socket",)
+    def cloned(execfd, argv, environment, keep, channel, parentfd, tid, box):
+        p.os.fds[24] = ("pidfd", 500)
+        p.native.box(box, [24], 500)
+        p.native.now = 60000000000
+        p.os.close_error = close_error
+        if generic:
+            raise MemoryError("FAKE_ATOMIC_RESULT_ALLOCATION_FAILURE")
+        return 500, 24
+    p.native.clone_exec_pdeath = cloned
+    monitor = definitions["DeadlineMonitor"](p, req, 26, {8, 9, 10, 12, 13, 19})
+    if borrowed_alias:
+        monitor.fds.borrowed.add(24)
+    original_drain = p.drain_native_pending_acquisitions
+    drains = []
+    def drain():
+        drains.append(True)
+        original_drain()
+        if drain_error:
+            raise ValueError("FAKE_POST_DRAIN_ERROR")
+    p.drain_native_pending_acquisitions = drain
+    try:
+        monitor.run()
+    except definitions["WatchdogRejected"] as error:
+        assert monitor.target is None and len(drains) == 1
+        assert error.primary and error.pending
+        assert not any(type(op) is tuple and op[0] == "FAKE_PIDFD_SIGKILL" for op in p.native.operations)
+        assert any(row.get("host_pid") == 500 and row["state"] ==
+                   "ATOMIC_CREATION_ONLY_LIVE_IDENTITY_UNISSUED" for row in error.pending)
+        assert (24 not in p.os.closed) if borrowed_alias else p.os.closed.count(24) == 1
+        if drain_error or close_error or borrowed_alias:
+            assert error.secondary
+        return {"primary": error.primary, "secondary": error.secondary, "pending": error.pending,
+                "drains": len(drains), "closed": p.os.closed, "no_PID_only_signal": True}
+    raise AssertionError("TARGET_NONE_BOXED_CREATION_ACCEPTED")
+
+
+test("fresh_target_none_expired_clone_FD24_PID500_drained", expiry_box)
+test("fresh_target_none_generic_clone_FD24_PID500_drained", lambda: expiry_box(generic=True))
+test("fresh_target_none_expiry_drain_error_retains_primary_secondary",
+     lambda: expiry_box(drain_error=True))
+test("fresh_target_none_expiry_close_EINTR_once_and_pending", lambda: expiry_box(close_error=4))
+test("fresh_target_none_expiry_drain_and_close_compound", lambda: expiry_box(close_error=5, drain_error=True))
+test("fresh_target_none_expiry_borrowed_FD24_no_use_close", lambda: expiry_box(borrowed_alias=True))
+
+def monitor_common_drain(target_exit=False, drain_error=False):
+    p, req = core("Monitor")
+    p.native.target_exit = target_exit
+    calls = []
+    original = p.drain_native_pending_acquisitions
+    def drain():
+        calls.append(True)
+        original()
+        if drain_error:
+            raise ValueError("FAKE_COMMON_DRAIN_ERROR")
+    p.drain_native_pending_acquisitions = drain
+    try:
+        result = definitions["DeadlineMonitor"](p, req, 24, {8, 9, 10, 12, 13, 19}).run()
+    except definitions["WatchdogRejected"] as error:
+        assert drain_error and error.secondary and len(calls) == 1
+        return {"secondary": error.secondary, "drain_once": True}
+    assert not drain_error and len(calls) == 1
+    return {"result": result, "drain_once": True}
+
+
+test("fresh_success_target_exit_common_drain", lambda: monitor_common_drain(True))
+test("fresh_qualified_deadline_common_drain", monitor_common_drain)
+test("fresh_success_drain_secondary_not_success_shaped", lambda: monitor_common_drain(True, True))
+test("fresh_qualified_deadline_drain_secondary_retained", lambda: monitor_common_drain(False, True))
+
+
+def close_revalidation():
+    p, ledger, req = n["platform"]()
+    ledger.acquire(17, "safe")
+    original = p.close_owned
+    def changed(fd):
+        ledger.borrowed.add(fd)
+        original(fd)
+    p.close_owned = changed
+    ledger.close(17)
+    assert not p.os.closed and ledger.pending and ledger.secondary
+    assert ledger.closing_fd is None and 17 not in ledger.owned
+    return {"unresolved_released_fd": ledger.pending, "no_close_retry": True}
+
+
+test("fresh_close_after_release_live_alias_pending_no_use", close_revalidation)
+
+
+def direct_close_no_release():
+    p, ledger, req = n["platform"]()
+    ledger.acquire(17, "safe")
+    try:
+        p.close_owned(17)
+    except ValueError:
+        assert not p.os.closed and ledger.owned == {17: "safe"}
+        return {"release_context_required": True}
+    raise AssertionError("UNRELEASED_PLATFORM_CLOSE_ACCEPTED")
+
+
+test("fresh_direct_platform_close_requires_exact_release_context", direct_close_no_release)
+
+
+for value in (17.0, I(17), True, 0, 2, 2147483648):
+    for operation in ("stat", "read", "poll", "receive"):
+        def alias_use(value=value, operation=operation):
+            p, ledger, req = n["platform"]()
+            ledger.acquire(17, "target")
+            ledger.acquire(20, "channel")
+            actions = {"stat": lambda: p.stat(value), "read": lambda: p.read_owned(value, 1),
+                       "poll": lambda: p.poll_target_and_root(value, 20, 1),
+                       "receive": lambda: p.receive_packet_raw(value, 1)}
+            before = list(p.os.operations), list(p.native.operations)
+            try:
+                actions[operation]()
+            except ValueError:
+                assert before == (p.os.operations, p.native.operations)
+                return {"no_aliased_use": True}
+            raise AssertionError("NONEXACT_DESCRIPTOR_USED")
+        test("fresh_use_" + operation + "_argument_" + type(value).__name__ + "_" + str(value), alias_use)
+
+
+def untimed_read_live_refresh():
+    p, ledger, req = n["platform"]()
+    ledger.acquire(17, "safe")
+    calls = []
+    def read(fd, size):
+        calls.append(fd)
+        ledger.borrowed.add(fd)
+        raise OSError(4, "FAKE_READ_EINTR_ROSTER_MUTATION")
+    p.os.read = read
+    try:
+        p.retry(req, p.read_owned, 17, 1)
+    except ValueError:
+        assert calls == [17] and ledger.owned == {17: "safe"}
+        return {"untimed_retry_still_checks_current_use_policy": True}
+    raise AssertionError("UNTIMED_RETRY_USED_NEW_BORROWED_ALIAS")
+
+
+test("fresh_untimed_read_EINTR_current_policy_before_retry", untimed_read_live_refresh)
+
+
+def final_commit_bridge_regressions():
+    root = env["root_start"]()
+    observer = env["observer_dispatch"]()
+    assert root["phase"] == "LIVE_INDEPENDENT_MONITOR_NOT_CAPTURE_ACCEPTANCE"
+    assert observer["dispatch"] == "SYNTHETIC_ONLY_NO_ACTOR"
+    return {"real_source_entry_components_fake_only": True}
+
+
+test("fresh_combined_final_commit_and_mandatory_observer_bridge", final_commit_bridge_regressions)
+
+
+def role_dispatch(role, mutation=None):
+    p, req = core("Root" if role == "Root_launcher" else "Monitor")
+    context = {"state": "ROOT_NEW_WATCHDOG_ROLE_STARTUP_CONTEXT_ACQUIRED",
+               "source_manifest_sha256": req["source_manifest"]["sha256"],
+               "budget_sha256": req["original_budget"]["sha256"]}
+    captures = []
+    capture = None
+    channel = None if role == "Root_launcher" else 24
+    borrowed = {8, 9, 10, 12, 13}
+    if role == "deadline_monitor":
+        borrowed.add(19)
+    if role == "physical_observer":
+        p.os.current = 103
+        p.os.fds[13] = ("pidfd", 102)
+        p.os.fds[25] = ("pidfd", 103)
+        p.bindings["self_lifetime"]["creator_host_pid"] = 102
+        context.update(monitor=p.native.self_monitor, target=p.os.proof(103, 25))
+        def receive(channel, timeout, box):
+            packet = {"state": "ROOT_BOUND_OBSERVER_GATE", "gate": {"state": "SYNTHETIC_GATE"},
+                      "monitor": context["monitor"], "target": context["target"],
+                      "original_budget": req["original_budget"]}
+            return json.dumps(packet).encode(), [102, 1000, 1000], [], 0
+        p.native.receive_packet = receive
+        def capture(req, gate):
+            captures.append((req, gate))
+            return "SYNTHETIC_CAPTURE_NO_ACTOR"
+    if mutation:
+        mutation(context, p)
+    result = definitions["dispatch_watchdog_role"](
+        definitions, p, req, role, channel, borrowed, context, capture)
+    if role == "Root_launcher":
+        assert result.phase == "LIVE_INDEPENDENT_MONITOR_NOT_CAPTURE_ACCEPTANCE"
+    elif role == "physical_observer":
+        assert result == "SYNTHETIC_CAPTURE_NO_ACTOR" and len(captures) == 1
+    else:
+        assert result["state"] == "DEADLINE_SIGKILL_REQUESTED_NOT_KERNEL_REAP_OR_CAPTURE_ACCEPTANCE"
+    return {"role": role, "captures": len(captures), "actual_source_dispatch_fake_only": True}
+
+
+for role in ("Root_launcher", "deadline_monitor", "physical_observer"):
+    test("fresh_exact_source_role_dispatch_" + role, lambda role=role: role_dispatch(role))
+    for label, mutation in (
+            ("unissued", lambda c, p: c.update(state="UNISSUED")),
+            ("wrong_source", lambda c, p: c.update(source_manifest_sha256="b" * 64)),
+            ("wrong_budget", lambda c, p: c.update(budget_sha256="b" * 64)),
+            ("malformed_state", lambda c, p: c.update(state=True)),
+            ("unissued_provider", lambda c, p: setattr(
+                p.qualifications, "missing", "require_new_role_context_bootstrap_source_and_parent_lifetime"))):
+        test("fresh_role_dispatch_" + role + "_" + label,
+             lambda role=role, mutation=mutation: role_dispatch(role, mutation), "REFUSE")
+
+denials = []
+for label, probe in (("outside_open", lambda: open("/watchdog04-denied", "rb")),
+                     ("integer_fd", lambda: open(0, "rb")),
+                     ("new_import", lambda: __import__("__watchdog04_denied__"))):
+    try:
+        probe()
+    except PermissionError as error:
+        denials.append({"name": label, "pass": True, "error": str(error)})
+    else:
+        denials.append({"name": label, "pass": False})
+report = {"state": "SOURCE04_FRESH_DENIED_SOURCE_AST_FAKE_COMPONENT_MODELS",
+          "cases": len(n["results"]), "passed": sum(row["pass"] for row in n["results"]),
+          "results": n["results"], "source_pins": n["pins"], "audit_denials": denials,
+          "fixture_derivation": {"base": BASE, "sha256": hashlib.sha256(base).hexdigest(), "bytes": len(base),
+                                 "ast_sha256": hashlib.sha256(ast.dump(module, include_attributes=False).encode()).hexdigest(),
+                                 "delta": "Rebind Source04/models03; truncate report; fake receive channel20 explicitly acquired; postclone-only close-error injection and exact role dispatch; rerun cases, no result transfer."},
+          "prior_C124_P202_and_all_other_count_transfer": 0,
+          "native": "STATIC_SOURCE_UNEXECUTED_NOT_COMPILED_OR_LOADED",
+          "actual_after": None, "physical_operation_or_qualification_authority": False}
+raw = (json.dumps(report, indent=2) + "\n").encode()
+assert len(raw) <= 16777216
+fd = os.open(H + "models03.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    offset = 0
+    while offset < len(raw):
+        count = os.write(fd, raw[offset:])
+        assert count > 0
+        offset += count
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps({"cases": report["cases"], "passed": report["passed"],
+                  "failed": [row for row in report["results"] if not row["pass"]]}))
+assert report["cases"] == report["passed"] and all(row["pass"] for row in denials)

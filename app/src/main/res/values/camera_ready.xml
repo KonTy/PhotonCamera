@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_camera_ready_mode_key" translatable="false">pref_camera_ready_mode</string>
+    <string name="camera_ready_title">Keep camera app ready (best effort)</string>
+    <string name="camera_ready_summary">Opt in while Settings is open. An ongoing notification keeps the app at foreground-service priority and may use extra RAM and battery. Camera and microphone stay off in the background. Android or you can stop this mode. It does not guarantee faster launch or 0.3-second readiness. After a stop or process death, enable it here again.</string>
+    <string name="camera_ready_channel">Camera app readiness</string>
+    <string name="camera_ready_notification_title">Camera app readiness enabled</string>
+    <string name="camera_ready_notification_text">Keeping app caches available uses extra RAM and may use battery. Camera and microphone are off in the background. Android may still stop the app. Tap to open; Stop ends this mode.</string>
+    <string name="camera_ready_stop">Stop</string>
+    <string name="camera_ready_notifications_required">Readiness mode is inactive. Allow app notifications and a Low-or-higher Camera app readiness notification channel in Android Settings, then enable it again.</string>
+    <string name="camera_ready_start_failed">Android could not start camera app readiness. The mode is inactive; enable it again from Settings when available.</string>
+    <string name="camera_ready_not_visible">Enable camera app readiness only while its Settings screen is open.</string>
+</resources>

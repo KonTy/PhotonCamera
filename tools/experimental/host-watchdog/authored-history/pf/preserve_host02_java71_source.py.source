@@ -1,0 +1,103 @@
+"""Preserve historical Host02 controls and immutable source-pointer context before adoption."""
+import hashlib
+import json
+import os
+from pathlib import Path
+
+F = Path(__file__).parent
+HOST = F / "cooperative-retirement-host-control-02"
+OLD_SOURCE = F / "cooperative-retirement-host-control-01/source"
+P = F / "cooperative-retirement-producer-control-02"
+B8 = F / "cooperative-retirement-bridge-8"
+OUT = F / "host02-before-java71-source-adoption"
+
+
+def sha(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def stable_read(path):
+    assert not path.is_symlink() and path.resolve(strict=True) == path
+    before = path.stat()
+    data = path.read_bytes()
+    after = path.stat()
+    fields = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_size", "st_mtime_ns", "st_ctime_ns")
+    assert all(getattr(before, field) == getattr(after, field) for field in fields)
+    return data, before, fields
+
+
+assert not OUT.exists(), "HOST02_PRESERVATION_ALREADY_EXISTS"
+assert sha(HOST / "host-control.json") == "43db302d40910202de61b35d9a8db46c38f11c9e3bcd20fc891f15e5ee1bcbe2"
+assert sha(P / "source-seal.json") == "6c0c8f2d5f03d17eeed0e985a459869aa47066ed69967682ada5741b7b3ae0e0"
+assert sha(B8 / "control.json") == "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915"
+for row in json.loads((HOST / "control-manifest.json").read_text())["files"]:
+    assert sha(HOST / row["path"]) == row["sha256"]
+source_rows = json.loads((HOST / "source-manifest.json").read_text())["files"]
+assert len(source_rows) == 1225
+source_context = []
+for row in source_rows:
+    path = OLD_SOURCE / row["path"]
+    assert not path.is_symlink() and path.resolve(strict=True) == path
+    before = path.stat()
+    assert sha(path) == row["sha256"] and before.st_size == row["bytes"]
+    after = path.stat()
+    assert (before.st_dev, before.st_ino, before.st_mtime_ns, before.st_ctime_ns) == (
+        after.st_dev, after.st_ino, after.st_mtime_ns, after.st_ctime_ns)
+    source_context.append({**row, "origin": str(path), "storage": "IMMUTABLE_HISTORICAL_SOURCE_NOT_COPIED",
+                           "stat": {key: getattr(before, key) for key in (
+                               "st_dev", "st_ino", "st_mode", "st_size", "st_mtime_ns", "st_ctime_ns")}})
+OUT.mkdir()
+(OUT / "objects").mkdir()
+contexts = [
+    P / name for name in ("source-seal.json", "control-manifest.json", "source-manifest.json",
+                         "plan.json", "predecessor.json")
+]
+contexts += [B8 / name for name in ("control.json", "control-manifest.json", "binding.json",
+                                   "code-inputs.json", "coverage-inputs.json", "source-origins.json")]
+contexts += [F / "cooperative-retirement-host-tests-03" / name for name in (
+    "test-sources.json", "case-inventory.json")]
+paths = sorted(path for path in HOST.iterdir() if path.is_file()) + contexts
+records = []
+for path in paths:
+    data, before, fields = stable_read(path)
+    digest = hashlib.sha256(data).hexdigest()
+    destination = OUT / "objects" / (digest + ".source")
+    if not destination.exists():
+        with destination.open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        destination.chmod(0o400)
+    assert sha(destination) == digest
+    records.append({
+        "original_path": str(path), "path": path.name if path.parent == HOST else str(path),
+        "scope": "HOST02_PREIMAGE" if path.parent == HOST else "CURRENT_FROZEN_CONTEXT",
+        "origin": str(destination), "sha256": digest, "bytes": before.st_size,
+        "original_mode": f"{before.st_mode & 0o7777:04o}", "archive_mode": "0400",
+        "stat": {field: getattr(before, field) for field in fields},
+    })
+original_tests = json.loads((F / "cooperative-retirement-host-tests-03/test-sources.json").read_text())["files"]
+for name, expected in original_tests.items():
+    assert sha(F / "cooperative-retirement-host-tests-03/test-src" / name) == expected
+current_source = json.loads((P / "source-manifest.json").read_text())["files"]
+assert len(current_source) == 1227
+for row in current_source:
+    assert sha(Path(row["origin"])) == row["sha256"]
+index = OUT / "reconstruction-index.json"
+value = {"state": "HISTORICAL_HOST02_EXACT_PREIMAGES_PRESERVED_BEFORE_JAVA71_SOURCE_ADOPTION",
+         "records": records, "historical_source_context": source_context,
+         "historical_source_rows": 1225, "original7_test_pins": original_tests,
+         "current_source_rows": 1227, "active_source_copies": 0, "runtime_authority": False}
+with index.open("x") as stream:
+    json.dump(value, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+index.chmod(0o400)
+print(json.dumps({"index": str(index), "sha256": sha(index), "records": len(records),
+                  "Host02_preimages": sum(row["scope"] == "HOST02_PREIMAGE" for row in records),
+                  "historical_source_rows_verified_not_copied": 1225}, sort_keys=True))

@@ -1,0 +1,77 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+from pathlib import Path
+
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+helper = F / "seal_camera_source11_composition01.py"
+fd = os.open(helper, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    before = os.fstat(fd)
+    body = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        body += block
+    identity = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+                          s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    assert identity(before) == identity(os.fstat(fd)) == identity(helper.stat())
+finally:
+    os.close(fd)
+tool = {"__name__": "metadata_only_no_main", "__file__": str(helper)}
+exec(compile(body, str(helper), "exec", dont_inherit=True), tool)
+read, publish, emit, require = (tool[name] for name in ("read", "publish", "emit", "require"))
+failure_dir = F / "camera-source11-composition02-preparation-failure01"
+failure_dir.mkdir(mode=0o700)
+original = F / "prepare_camera_source11_composition02.py"
+os.chmod(original, 0o400)
+source, source_pin = read(original)
+archive = publish(failure_dir / "first-preparer.py.retained", source)
+failure = emit(failure_dir / "failure01.json", {
+    "state": "PRIVATE_SOURCE02_METADATA_PREPARATION_REFUSAL_BEFORE_DESTINATION_CREATION",
+    "reason": "AssertionError: original history archive changed",
+    "cause": "Metadata read helper returns (bytes,pin); preparer mistakenly compared entire tuples with different legitimate paths/stats",
+    "Source_or_model_failure": False, "models": "NOT_EXECUTED",
+    "Source11_Source01_changed": False, "Source02_destination_created": False,
+    "first_preparer": source_pin, "archive": archive,
+    "correction": "Explicit byte component for equality/publication/decoding; metadata pin component unchanged. Not weakening any hash/stat/type/startup check."})
+text = source.decode()
+replacements = [
+    ('read(row["path"], row) == read(row["archive"]["path"], row["archive"])',
+     'read(row["path"], row)[0] == read(row["archive"]["path"], row["archive"])[0]', 1),
+    ('read(row["original"]["path"], row["original"]) ==',
+     'read(row["original"]["path"], row["original"])[0] ==', 2),
+    ('read(row["archive"]["path"], row["archive"]),',
+     'read(row["archive"]["path"], row["archive"])[0],', 2),
+    ('read(pin["path"], pin))', 'read(pin["path"], pin)[0])', 2),
+    ('old_prelude = read(old_prelude_pin["path"], old_prelude_pin)',
+     'old_prelude = read(old_prelude_pin["path"], old_prelude_pin)[0]', 1),
+    ('read(packet01["wrapper"]["path"], packet01["wrapper"]))',
+     'read(packet01["wrapper"]["path"], packet01["wrapper"])[0])', 1),
+    ('read(pin["path"], pin) == read(HERE / "stage" / name)[0]',
+     'read(pin["path"], pin)[0] == read(HERE / "stage" / name)[0]', 1),
+    ('read(wrapper["path"], wrapper) == read(packet01["wrapper"]["path"], packet01["wrapper"]),',
+     'read(wrapper["path"], wrapper)[0] == read(packet01["wrapper"]["path"], packet01["wrapper"])[0],', 1),
+]
+for before, after, count in replacements:
+    require(text.count(before) == count, "unexpected metadata protocol callsite")
+    text = text.replace(before, after)
+os.chmod(__file__, 0o400)
+extras = [source_pin, archive, failure, read(__file__)[1]]
+json = tool["json"]
+text = text.replace("direct = {}\n", "preparation_failure_pins = " + repr(extras) + "\ndirect = {pin['path']: pin for pin in preparation_failure_pins}\n", 1)
+text = text.replace("predecessor_members = [*manifest01", "predecessor_members = [*preparation_failure_pins, *manifest01", 1)
+text = text.replace('    "P_models": "NOT_EXECUTED", "static_validation":',
+                    '    "metadata_preparation_failure_pins": preparation_failure_pins,\n    "P_models": "NOT_EXECUTED", "static_validation":', 1)
+repair_record = emit(failure_dir / "repair-source-deltas01.json", {
+    "state": "EXPLICIT_METADATA_TOOL_PROTOCOL_REPAIR_NO_OPERATIONAL_SOURCE_DELTA",
+    "first_preparer": source_pin, "replacements": replacements, "failure": failure,
+    "models": "NOT_EXECUTED"})
+text = text.replace("preparation_failure_pins = " + repr(extras),
+                    "preparation_failure_pins = " + repr([*extras, repair_record]), 1)
+path = F / "prepare_camera_source11_composition02r2.py"
+compile(text, str(path), "exec", dont_inherit=True)
+new = publish(path, text.encode())
+require(read(original, source_pin)[0] == read(archive["path"], archive)[0], "failed source archive changed")
+print(json.dumps({"failure": failure, "repair_record": repair_record, "new_preparer": new}, indent=2))

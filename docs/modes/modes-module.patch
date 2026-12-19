@@ -1,0 +1,255 @@
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/HyperlapseSelector.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/HyperlapseSelector.java
+new file mode 100644
+index 00000000..ccb72cac
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/HyperlapseSelector.java
+@@ -0,0 +1,47 @@
++package com.particlesdevs.photoncamera.processing.modes;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Picks source frames for a hyperlapse at a target speed-up: nominal stride = speed, but within +-window it chooses the
++ * frame whose orientation is closest to the ideal smooth path (linear interpolation of yaw/pitch/roll between anchors),
++ * which drops frames taken during hand jitter. Orientations are per-frame yaw/pitch/roll in radians.
++ */
++public final class HyperlapseSelector {
++    private HyperlapseSelector() {}
++
++    public static List<Integer> select(double[][] ypr, int speed, int window) {
++        List<Integer> out = new ArrayList<>();
++        int n = ypr.length;
++        if (n == 0) return out;
++        out.add(0);
++        int prev = 0;
++        while (prev + speed < n) {
++            int target = prev + speed, best = target; double bestCost = Double.MAX_VALUE;
++            int nextTarget = Math.min(n - 1, target + speed);
++            for (int c = Math.max(prev + 1, target - window); c <= Math.min(n - 1, target + window); c++) {
++                double cost = 0;
++                for (int k = 0; k < 3; k++) {
++                    double ideal = ypr[prev][k] + (ypr[nextTarget][k] - ypr[prev][k]) * (double) (c - prev) / Math.max(1, nextTarget - prev);
++                    double d = ypr[c][k] - ideal; cost += d * d;
++                }
++                // prefer frames close to the nominal stride on ties
++                cost += 1e-9 * Math.abs(c - target);
++                if (cost < bestCost) { bestCost = cost; best = c; }
++            }
++            out.add(best); prev = best;
++        }
++        return out;
++    }
++
++    /** RMS of frame-to-frame orientation change over the selected sequence (lower = smoother). */
++    public static double jitter(double[][] ypr, List<Integer> sel) {
++        double s = 0; int n = 0;
++        for (int i = 2; i < sel.size(); i++) for (int k = 0; k < 3; k++) {
++            double d2 = ypr[sel.get(i)][k] - 2 * ypr[sel.get(i - 1)][k] + ypr[sel.get(i - 2)][k];
++            s += d2 * d2; n++;
++        }
++        return n == 0 ? 0 : Math.sqrt(s / n);
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/ModeCatalog.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/ModeCatalog.java
+new file mode 100644
+index 00000000..d6d2aad2
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/ModeCatalog.java
+@@ -0,0 +1,27 @@
++package com.particlesdevs.photoncamera.processing.modes;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Easy-UI entry: modes are grouped into two rows of big tiles ("Photo" row, "Time" row) and a single "More" tile; each tile
++ * carries one default preset so one tap + shutter works with zero settings. Capability gating hides unsupported tiles.
++ */
++public final class ModeCatalog {
++    public enum Mode { PANORAMA, TIMELAPSE, NIGHT_SKY, HYPERLAPSE, SLOW_MO, SCREEN_OFF }
++    public static final class Tile {
++        public final Mode mode; public final String label, group, summary;
++        Tile(Mode m, String l, String g, String s) { mode = m; label = l; group = g; summary = s; }
++    }
++
++    public static List<Tile> tiles(boolean slowMoSupported, boolean gyro, boolean foregroundServiceAllowed) {
++        List<Tile> t = new ArrayList<>();
++        if (gyro) t.add(new Tile(Mode.PANORAMA, "Panorama", "Photo", "Sweep slowly; auto-shoots"));
++        t.add(new Tile(Mode.TIMELAPSE, "Timelapse", "Time", "1 shot / 5 s, 120 shots"));
++        t.add(new Tile(Mode.NIGHT_SKY, "Night sky", "Time", "Tripod; 20 s frames, 30 min"));
++        if (gyro) t.add(new Tile(Mode.HYPERLAPSE, "Hyperlapse", "Time", "8x smooth walk video"));
++        if (slowMoSupported) t.add(new Tile(Mode.SLOW_MO, "Slow-mo", "Time", "Highest fps, 4x slower"));
++        if (foregroundServiceAllowed) t.add(new Tile(Mode.SCREEN_OFF, "Screen off", "More", "Keeps shooting with screen off"));
++        return t;
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/NightSkyPlan.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/NightSkyPlan.java
+new file mode 100644
+index 00000000..c4a7d28d
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/NightSkyPlan.java
+@@ -0,0 +1,22 @@
++package com.particlesdevs.photoncamera.processing.modes;
++
++/** Exposure planning for astro shots: NPF rule (max sharp-star exposure), stack count and total integration. */
++public final class NightSkyPlan {
++    private NightSkyPlan() {}
++
++    /** NPF rule: t = (35*N + 30*p) / f, with N f-number, p pixel pitch in micrometres, f focal length in mm (35 mm equivalent not needed). */
++    public static double maxExposureSeconds(double fNumber, double pixelPitchUm, double focalLengthMm) {
++        return (35.0 * fNumber + 30.0 * pixelPitchUm) / focalLengthMm;
++    }
++
++    /** Frames needed to reach a total integration time, with each frame capped by the NPF limit and the sensor's max exposure. */
++    public static int framesFor(double totalSeconds, double frameSeconds) { return (int) Math.ceil(totalSeconds / frameSeconds); }
++
++    public static double clampExposure(double wantedSec, double npfSec, double sensorMaxSec) { return Math.min(wantedSec, Math.min(npfSec, sensorMaxSec)); }
++
++    /** SNR gain of stacking n equal frames with read-noise-limited sky: sqrt(n). */
++    public static double stackSnrGain(int n) { return Math.sqrt(n); }
++
++    /** Star-trail length in pixels for an exposure (Earth rotation 15 deg/h at the celestial equator). */
++    public static double trailPixels(double exposureSec, double focalPx) { return Math.toRadians(15.0 / 3600.0) * exposureSec * focalPx; }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/SavedModes.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/SavedModes.java
+new file mode 100644
+index 00000000..8dd3f458
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/SavedModes.java
+@@ -0,0 +1,38 @@
++package com.particlesdevs.photoncamera.processing.modes;
++
++import java.util.Map;
++import java.util.TreeMap;
++
++/**
++ * Saved mode presets keyed by mode NAME (not enum ordinal). Serialised as "v1;name;k=v;k=v". Unknown keys survive a round trip,
++ * unknown versions and malformed entries are rejected (null) so a bad preference can never crash the camera.
++ */
++public final class SavedModes {
++    public final String mode; public final Map<String, String> params = new TreeMap<>();
++
++    public SavedModes(String mode) { this.mode = mode; }
++
++    public SavedModes put(String k, String v) {
++        if (k.matches(".*[;=].*") || v.matches(".*[;].*")) throw new IllegalArgumentException("reserved char");
++        params.put(k, v); return this;
++    }
++
++    public String serialize() {
++        StringBuilder sb = new StringBuilder("v1;").append(mode);
++        for (Map.Entry<String, String> e : params.entrySet()) sb.append(';').append(e.getKey()).append('=').append(e.getValue());
++        return sb.toString();
++    }
++
++    public static SavedModes parse(String s) {
++        if (s == null) return null;
++        String[] p = s.split(";");
++        if (p.length < 2 || !p[0].equals("v1") || p[1].isEmpty()) return null;
++        SavedModes m = new SavedModes(p[1]);
++        for (int i = 2; i < p.length; i++) {
++            int eq = p[i].indexOf('=');
++            if (eq <= 0) return null;
++            m.params.put(p[i].substring(0, eq), p[i].substring(eq + 1));
++        }
++        return m;
++    }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/ScreenOffPolicy.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/ScreenOffPolicy.java
+new file mode 100644
+index 00000000..b31a32b2
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/ScreenOffPolicy.java
+@@ -0,0 +1,24 @@
++package com.particlesdevs.photoncamera.processing.modes;
++
++/** Safety policy for screen-off capture (foreground service + wake lock). Pure state machine; the app feeds it readings. */
++public final class ScreenOffPolicy {
++    public enum Stop { NONE, LOW_BATTERY, THERMAL, STORAGE_FULL, USER }
++    private final int minBatteryPct; private final long minFreeBytes, bytesPerShot; private Stop stopped = Stop.NONE;
++
++    public ScreenOffPolicy(int minBatteryPct, long minFreeBytes, long bytesPerShot) {
++        this.minBatteryPct = minBatteryPct; this.minFreeBytes = minFreeBytes; this.bytesPerShot = bytesPerShot;
++    }
++
++    /** Call before every shot. thermalStatus uses PowerManager levels: >= 4 (SEVERE) stops. */
++    public Stop check(int batteryPct, boolean charging, int thermalStatus, long freeBytes) {
++        if (stopped != Stop.NONE) return stopped;
++        if (thermalStatus >= 4) stopped = Stop.THERMAL;
++        else if (!charging && batteryPct <= minBatteryPct) stopped = Stop.LOW_BATTERY;
++        else if (freeBytes - bytesPerShot < minFreeBytes) stopped = Stop.STORAGE_FULL;
++        return stopped;
++    }
++
++    public void userStop() { if (stopped == Stop.NONE) stopped = Stop.USER; }
++    public boolean running() { return stopped == Stop.NONE; }
++    public Stop reason() { return stopped; }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/SlowMoPlan.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/SlowMoPlan.java
+new file mode 100644
+index 00000000..34a02435
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/SlowMoPlan.java
+@@ -0,0 +1,18 @@
++package com.particlesdevs.photoncamera.processing.modes;
++
++/** Chooses a high-speed capture range from CameraCharacteristics' high-speed FPS ranges (each {min,max}). */
++public final class SlowMoPlan {
++    private SlowMoPlan() {}
++
++    /** Returns the fixed-fps range {fps,fps} with the highest fps <= wantedFps, or null if none (mode must be hidden). */
++    public static int[] pick(int[][] ranges, int wantedFps) {
++        int best = -1;
++        for (int[] r : ranges) if (r[0] == r[1] && r[1] <= wantedFps && r[1] > best && r[1] >= 60) best = r[1];
++        return best < 0 ? null : new int[]{best, best};
++    }
++
++    public static boolean supported(int[][] ranges) { return pick(ranges, Integer.MAX_VALUE) != null; }
++
++    /** Slowdown factor when played back at playbackFps. */
++    public static double slowdown(int captureFps, int playbackFps) { return captureFps / (double) playbackFps; }
++}
+diff --git a/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/TimelapseScheduler.java b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/TimelapseScheduler.java
+new file mode 100644
+index 00000000..95cb6157
+--- /dev/null
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/modes/TimelapseScheduler.java
+@@ -0,0 +1,37 @@
++package com.particlesdevs.photoncamera.processing.modes;
++
++/**
++ * Drift-free interval schedule: shot k is due at start + k*interval on a monotonic clock, so slow captures never accumulate delay.
++ * Call {@link #poll(long)} from a timer/handler; it returns true when a shot should be requested now.
++ * A shot still in flight skips the slot (counted in {@link #skipped()}) instead of queueing.
++ */
++public final class TimelapseScheduler {
++    private final long intervalNs; private final int maxShots; private long startNs; private int issued, skipped;
++    private boolean started, cancelled, inFlight;
++
++    public TimelapseScheduler(long intervalMs, int maxShots) {
++        if (intervalMs <= 0 || maxShots <= 0) throw new IllegalArgumentException();
++        intervalNs = intervalMs * 1_000_000L; this.maxShots = maxShots;
++    }
++
++    public void start(long nowNs) { startNs = nowNs; started = true; }
++    public void cancel() { cancelled = true; }
++    public void shotDone() { inFlight = false; }
++    public int issued() { return issued; }
++    public int skipped() { return skipped; }
++    public boolean finished() { return cancelled || issued + skipped >= maxShots; }
++    public double progress() { return Math.min(1.0, (issued + skipped) / (double) maxShots); }
++
++    public boolean poll(long nowNs) {
++        if (!started || finished()) return false;
++        long slot = (nowNs - startNs) / intervalNs;
++        long due = issued + skipped;
++        if (slot < due) return false;
++        if (inFlight) { skipped++; return false; }
++        inFlight = true; issued++;
++        return true;
++    }
++
++    /** Output video length for a given playback fps. */
++    public static double videoSeconds(int frames, int fps) { return frames / (double) fps; }
++}

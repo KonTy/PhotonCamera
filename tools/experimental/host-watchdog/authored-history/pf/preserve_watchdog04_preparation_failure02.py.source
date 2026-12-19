@@ -1,0 +1,35 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-watchdog04-preparation-failure02/"
+scope = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+nodes = [n for n in ast.parse(open(F + "preserve_watchdog04_authority01.py", "rb").read(262145)).body
+         if isinstance(n, ast.FunctionDef) and n.name in ("read", "emit")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "EXACT_PRIVATE_METADATA_HELPERS", "exec"), scope)
+read, emit = scope["read"], scope["emit"]
+os.mkdir(H, 0o700)
+pairs = []
+for index, name in enumerate(("prepare_camera_watchdog05.py", "watchdog04-preparation01.stdout.log",
+                             "watchdog04-preparation01.stderr.log", "preserve_watchdog04_preparation_failure01.py",
+                             "watchdog04-preparation-failure01.stdout.log", "watchdog04-preparation-failure01.stderr.log")):
+    raw, pin = read(F + name)
+    archive = emit(H + "%02d.retained" % index, raw)
+    assert read(pin["path"], pin)[0] == read(archive["path"], archive)[0]
+    pairs.append({"original": pin, "archive": archive})
+partial = [read(F + "camera-observer-deadline-watchdog-source04/preimages/" + name)[1]
+           for name in sorted(os.listdir(F + "camera-observer-deadline-watchdog-source04/preimages"))]
+first_failure_archives = [read(F + "camera-watchdog04-preparation-failure01/" + name)[1]
+                          for name in sorted(os.listdir(F + "camera-watchdog04-preparation-failure01"))]
+os.chmod(__file__, 0o400)
+print(json.dumps(emit(H + "failure-preservation02.json", {
+    "state": "TWO_ACTUAL_METADATA_OPERATOR_FAILURES_PRESERVED_BEFORE_NEW_CORRECTION",
+    "pairs": pairs, "partial_preimages": partial, "first_failure_archives": first_failure_archives,
+    "tool": read(__file__)[1], "failures": ["ENAMETOOLONG_ARCHIVE_BASENAME", "POSIXPATH_PIN_NOT_JSON_SERIALIZABLE"],
+    "raw_redirects": "ACTUALLY_CAPTURED_UNMODIFIED", "source04_sources_created": False,
+    "actual_after": None})))

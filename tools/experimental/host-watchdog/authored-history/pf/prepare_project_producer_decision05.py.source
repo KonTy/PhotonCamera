@@ -1,0 +1,192 @@
+"""Private SOURCE decision packet with explicit UNKNOWN expanded producer graph."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+P = F / "cooperative-retirement-producer-control-02"
+OLD = F / "producer03-artifact-selection-source-proposal04"
+OUT = F / "producer-project-producer-decision-source05"
+tree = ast.parse((F / "prepare_producer02_collector_correction03.py").read_text())
+functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and
+             node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=functions, type_ignores=[]), "existing-source-preservation-helper", "exec"), globals())
+index = OLD / "preservation.json"
+assert read(index)[1]["sha256"] == "c3a18296377a6ea040aba271003df45915cbeff0bb62d18ac3c615712aad04ba"
+prior = json.loads(read(index)[0])
+assert len(prior["records"]) == 1743
+for row in prior["records"]:
+    assert read(Path(row["archive"]["path"]))[1] == row["archive"]
+    assert read(Path(row["path"]))[1] == {
+        key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+paths = [index, OLD / "source-preparation04.json", OLD / "producer.init.gradle",
+         OLD / "test_artifact_selection_source.py", OLD / "final-readback04.json",
+         P / "control-manifest.json", P / "source-seal.json", P / "plan.json",
+         P / "producer-policy.json", P / "implementation-origins.json",
+         P / "source-manifest.json", P / "producer.init.gradle", P / "producer_proof.py",
+         P / "job.py", P / "work/producer02-intermediates-03/reports/producer-observation.json",
+         P / "work/producer02-intermediates-03/final.json",
+         P / "agp-source/com/android/build/gradle/internal/scope/InternalArtifactType.kt",
+         Path(__file__).resolve(), F / "prepare_producer02_collector_correction03.py"]
+OUT.mkdir(mode=0o700)
+records = []
+for path in paths:
+    raw, pin = read(path)
+    archive = OUT / f"{len(records):02d}-{path.name}.retained"
+    publish(archive, raw)
+    records.append({**pin, "archive": read(archive)[1]})
+for row in records:
+    assert read(Path(row["path"]))[1] == {
+        key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+preservation = {
+    "state": "SOURCE05_DECISION_PREIMAGES_PRIOR1743_VERIFIED_PLUS19_LOCAL_ARCHIVES",
+    "prior_complete1743": read(index)[1], "records": records,
+    "current_and_consumed03_and_stage04_mutations": 0, "runtime_authority": False}
+publish(OUT / "preservation.json", (json.dumps(preservation, indent=2) + "\n").encode())
+report = json.loads(read(P / "work/producer02-intermediates-03/reports/producer-observation.json")[0])
+policy = json.loads(read(P / "producer-policy.json")[0])
+plan = json.loads(read(P / "plan.json")[0])
+failures = [row for row in report["collectionFailures"] if ".view." in row["phase"]]
+candidate = ":circularbarlib:createFullJarDebug"
+observed_paths = []
+for row in failures:
+    cause = row["failure"]
+    while cause:
+        message = cause.get("message", "")
+        if "input file does not exist" in message:
+            observed_paths.append(message)
+        cause = cause.get("cause")
+assert len(observed_paths) == 3
+assert len(policy["tasks"]) == 59 and len(policy["requested_tasks"]) == 9
+assert policy["requested_tasks"] == plan["requested_tasks"]
+assert candidate not in {row["path"] for row in policy["tasks"]}
+origins = json.loads(read(P / "implementation-origins.json")[0])
+matching_members = [
+    {"archive_origin": row["origin"], "sha256": row["sha256"], "member": member, "class_sha256": digest}
+    for row in origins["archives"] for member, digest in row["classes"].items()
+    if "FullJar" in member]
+enum = read(P / "agp-source/com/android/build/gradle/internal/scope/InternalArtifactType.kt")[0].decode()
+assert "object FULL_JAR: InternalArtifactType<RegularFile>(FILE), Replaceable" in enum
+assert not list((P / "agp-source").rglob("*FullJar*"))
+packet = {
+    "state": "PRIVATE_SOURCE_EXPLICIT_PROJECT_PRODUCER_SUCCESSOR_DECISION_PACKET_NONADMITTING",
+    "authorization": "Autonomous SOURCE preparation only. User unavailable is not fixed59/runtime waiver.",
+    "SOURCE04_review_dependency": "Focused SOURCE04 review still required; no new acceptance inferred",
+    "preservation": read(OUT / "preservation.json")[1],
+    "current59_task_records_preserved_exact": policy["tasks"],
+    "original9_mandatory_roots_order_preserved_exact": policy["requested_tasks"],
+    "original9_requested_output_obligations": [
+        {"task": task, "declared_output_rows": [
+            {"event_occurrence": i + 1, "outputs": event["outputs"],
+             "failure": event["failure"], "no_source": event.get("noSource")}
+            for i, event in enumerate(report["taskEvents"]) if event["task"] == task]}
+        for task in policy["requested_tasks"]],
+    "confirmed_relationships": {
+        "failure_phases_component_attributes": failures,
+        "missing_input_observations_not_output_property_qualification": observed_paths,
+        "candidate_task": candidate,
+        "candidate_name_evidence": "Only observed AGP private output path segment createFullJarDebug; "
+                                   "no Task descriptor/type/signature/actual dependency graph receipt retained.",
+        "AGP_enum_SOURCE": "InternalArtifactType.FULL_JAR is a replaceable RegularFile(FILE); "
+                           "does not identify creation task/action/inputs/dependencies.",
+        "recorded_candidate_class_members": matching_members,
+        "task_completion59": "Candidate absent; recorded outputs/events cannot prove absent task dependency closure.",
+    },
+    "proposed_additions_SEPARATE_NOT_EXECUTABLE": [{
+        "path_candidate": candidate, "status": "NAME_FROM_MISSING_PATH_ONLY_NOT_ACCEPTED_TASK",
+        "task_type": "UNKNOWN", "implementation_class": "UNKNOWN",
+        "implementation_archive_and_class_sha256": "UNKNOWN",
+        "action_count_and_types": "UNKNOWN", "dependencies_and_order": "UNKNOWN",
+        "input_properties_and_paths": "UNKNOWN",
+        "declared_output_property": "UNKNOWN",
+        "observed_missing_output_path": str(P / "work/producer02-intermediates-03/build/circularbarlib/"
+                                          "intermediates/full_jar/debug/createFullJarDebug/full.jar"),
+        "prospective_role": "Produce genuine typed project FULL_JAR consumed by required android-java-res views; "
+                            "not an APK/AAR/package/test/native action waiver.",
+    }],
+    "expanded_count_and_order": {
+        "current_tasks": 59, "minimum_if_candidate_is_valid_additional_task": 60,
+        "genuine_required_expanded_count": "UNKNOWN",
+        "transitive_additions": "UNKNOWN; must not invent one task ==complete closure",
+        "proposed_request_order": "Original9 prefix remains exact; candidate appended only after exact task "
+                                  "descriptor/dependency/action policy review. Not an executable argv.",
+        "actual_execution_order": "UNKNOWN_DEPENDENCY_GRAPH_REQUIRES_SEPARATE_ADMISSION",
+    },
+    "smallest_prospective_coherent_changes_NOT_AUTHORED": [
+        {"surface": "producer-policy.json", "requirement": "Preserve59 entries and original9; add only exact "
+         "reviewed descriptor/implementation/action/outputs/dependencies; seal explicit expanded roster/version "
+         "without broad prefixes or package/native/Test exceptions. Refuse UNKNOWN."},
+        {"surface": "plan.json", "requirement": "Explicit successor plan pin/task request after original9, "
+         "bound expanded exact policy; no implicit resolution-triggered task workaround."},
+        {"surface": "implementation-origins.json", "requirement": "Genuine pinned candidate archive/class plus "
+         "source/API semantics; no guessed signature, payload admission or copied E support."},
+        {"surface": "producer.init.gradle", "requirement": "Replace fixed count59 only in explicitly reviewed "
+         "successor with sealed exact count+paths/order/implementation; retain Test/native/action/owner/time guards. "
+         "Before required typed view resolution prove exact declared FULL_JAR task completion/output dependencies; "
+         "missing/ambiguous/foreign/extra tasks refuse. Keep all original facets/components/attributes/occurrences."},
+        {"surface": "producer_proof.py", "requirement": "Preserve59 and original9 as mandatory subset but require "
+         "exact full successor roster and genuine additional completion; hash/owned-singleton/private-root FULL_JAR "
+         "and correlate typed view entry dependency/actual producer. Never use alternate jar or allowed-absence waiver."},
+        {"surface": "job.py/control.py/supervise.py/nested_launch.py", "requirement": "Exact successor release/plan "
+         "bindings and argv only; original lifecycle/cleanup/publication/budget/resource/fullrehash unchanged. "
+         "No additional actor or replacement clock."},
+        {"surface": "parent issuer/independent closure/source bindings/C contracts", "requirement": "Separate explicit "
+         "expanded schema/roster/count/required producer and current source review after canonical adoption; original "
+         "parent59 validators cannot accept additions. Distinct UNUSED one-use envelope/authority if separately approved."},
+        {"surface": "source seals/control manifest/provenance/new SOURCE fixtures", "requirement": "Preservation-first "
+         "precise delta/test body retention and SOURCE review; original330/source1227/core/H41/B845 unaffected now."},
+    ],
+    "new_required_SOURCE_regressions_not_faked": [
+        "Reject unknown task type/implementation hash/dependency closure/action semantics/count/order.",
+        "Exact original59+9 preserved and proposed additions separately enumerated; extra/duplicate/omitted task fails.",
+        "Component=:circularbarlib, artifactType=android-java-res, all three actual phases bind genuine FULL_JAR producer.",
+        "Missing/foreign/unowned/changed FULL_JAR and dependency outside sealed policy fail; no alternate resource jar.",
+        "Failed task/facet/transform/original resolution remains FAIL; first/later causes and artifact multiplicity retained.",
+        "No Test/native/package device execution; same original1800/4GiB/1024/fresh9+512/reserve5/owner/clock/retirement.",
+    ],
+    "required_before_any_actual_expanded_graph": [
+        "Exact candidate registration/source/task metadata and dependency/action/output evidence, currently UNKNOWN.",
+        "Separate approved input/tool/API/graph acquisition route; this packet authorizes none.",
+        "C review of SOURCE04 and this decision boundary; parent explicit successor policy decision.",
+        "New implemented SOURCE successor with pure regressions, independent review and preservation-first adoption.",
+        "Separately current parent envelope/input gates, explicit unused one-use decision and ordinary resource/clock admission.",
+    ],
+    "decision": "HOLD expanded implementation/execution. Concrete missing project output is established, but exact "
+                "task descriptor/transitive graph is not. Safest smallest packet is a bounded change map, not guessed "
+                "policy/implementation hashes or acceptance-shaped graph60. Autonomous preparation complete.",
+    "source1227_code_coverage_CORE_H41_B845_stage04": "UNCHANGED",
+    "old20_105_71_50_17_bodies": "UNCHANGED_NO_QUALIFICATION",
+    "caps": "Original1800/4GiB/swap0/CPU01/nice19/pids256/Gradle1024/worker1/fresh9+512/reserve5 unchanged",
+    "input_execution_runtime_grant_authority": False,
+    "SDK_archive_payload_JVM_process_proc_sys_resource_clock_cache_device_actions": 0,
+}
+assert all(row["task_type"] == "UNKNOWN" and row["dependencies_and_order"] == "UNKNOWN"
+           for row in packet["proposed_additions_SEPARATE_NOT_EXECUTABLE"])
+assert packet["expanded_count_and_order"]["genuine_required_expanded_count"] == "UNKNOWN"
+assert len(packet["current59_task_records_preserved_exact"]) == 59
+assert packet["original9_mandatory_roots_order_preserved_exact"] == plan["requested_tasks"]
+assert all(len(row["declared_output_rows"]) == 1 for row in packet["original9_requested_output_obligations"])
+publish(OUT / "decision-proposal.json", (json.dumps(packet, indent=2) + "\n").encode())
+pins = [read(Path(row["path"]))[1] for row in records]
+for row, current in zip(records, pins):
+    assert current == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+readback = {
+    "state": "SOURCE05_PACKET_READBACK_NO_CURRENT_CHANGE_NO_ACCEPTANCE",
+    "packet": read(OUT / "decision-proposal.json")[1],
+    "preservation": read(OUT / "preservation.json")[1],
+    "original1743_before_after_stable": True,
+    "exact19_local_preimages": [read(Path(row["archive"]["path"]))[1] for row in records],
+    "source_assertions": {"original59_exact": True, "original9_order_and_obligations_exact": True,
+                          "three_actual_typed_missing_failures": True,
+                          "candidate_absent_original_graph": True, "no_guessed_expanded_count": True},
+    "runtime_authority": False}
+for row in prior["records"]:
+    assert read(Path(row["path"]))[1] == {
+        key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+publish(OUT / "final-readback.json", (json.dumps(readback, indent=2) + "\n").encode())
+print(json.dumps({"packet": read(OUT / "decision-proposal.json")[1],
+                  "preservation": read(OUT / "preservation.json")[1],
+                  "readback": read(OUT / "final-readback.json")[1]}))

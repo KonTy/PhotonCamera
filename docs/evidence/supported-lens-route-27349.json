@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "kind": "camera3-preview-frame-handoff-diagnostic",
+  "status": "SOURCE_AND_PACKAGE_PASS_POST_ADMISSION_GL_CALLBACK_FAIL",
+  "build": {
+    "candidate": 27349,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727349-release.apk",
+    "apkSha256": "c58b868c7552837df79fef2db12ab1f9d50921a14d39b1ee0d46382d40e19c6c",
+    "certificateSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "tests": {
+      "debug": 1418,
+      "release": 1418,
+      "failuresPerVariant": 0,
+      "errorsPerVariant": 0,
+      "skippedPerVariant": 16
+    }
+  },
+  "routePolicy": {
+    "visibleRearControls": [
+      {
+        "label": "0.6x",
+        "cameraId": "3"
+      },
+      {
+        "label": "9.8x",
+        "cameraId": "5"
+      }
+    ],
+    "hiddenRoutes": [
+      "1x/physical2",
+      "3x/physical4",
+      "bare logical0"
+    ]
+  },
+  "frameHandoff": {
+    "cameraId": "3",
+    "pid": 11719,
+    "captureResult": {
+      "present": true,
+      "sensorTimestampNs": 4565213940614
+    },
+    "surfaceTexture": {
+      "firstObserved": true,
+      "firstTextureTimestampNs": 4565078640614,
+      "initialResultCount": 0
+    },
+    "ownedAdmission": {
+      "present": true,
+      "postTransitionTextureFrames": 3,
+      "latchedTextureTimestampNs": 4565180115614
+    },
+    "postGlDrawObserver": {
+      "renderedPreviewFrameLogPresent": false
+    },
+    "classification": "SurfaceTexture and CaptureResult reach generation/token-owned admission; failure is after owned buffer admission and before the post-GL-draw completion callback/screenshot.",
+    "viewfinderScreenshot": {
+      "path": "session-state/files/photon27349-cold.png",
+      "sha256": "5c19adebffee830dc9af38145fe5136fdac1b7238e2f1a410c6633e97e747ffa",
+      "renderedCameraFrame": false
+    }
+  },
+  "install": {
+    "method": "adb install -r -d -t",
+    "performed": true,
+    "installedApkSha256": "c58b868c7552837df79fef2db12ab1f9d50921a14d39b1ee0d46382d40e19c6c",
+    "uid": 10194,
+    "firstInstallTimeRetained": true,
+    "dataDirectoryRetained": true
+  },
+  "finalRoutesAttempted": {
+    "camera2": 0,
+    "camera4": 0,
+    "camera3": 1
+  },
+  "handback": {
+    "photonPid": null,
+    "activeCameraClients": 0,
+    "oledWakefulness": "Asleep",
+    "thermalStatus": 0
+  },
+  "acceptance": {
+    "deadControlsRemoved": true,
+    "camera3RenderedFrame": false,
+    "camera5Retested": false,
+    "movingSuperSteady": "unqualified",
+    "result": "FAILED"
+  }
+}

@@ -1,0 +1,682 @@
+{
+  "status": "EXPLICIT_PATH_CANDIDATES_ONLY_NO_USER_COMMIT_AUTHORIZATION",
+  "files": [
+    {
+      "path": "docs/evidence/camera-20261118/README.md",
+      "bytes": 11377,
+      "sha256": "7db547a98134bc74d51730a110767acc031588508d13b83cb5e142cfde0ae26a"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/capture-receipt-accounting.json",
+      "bytes": 814,
+      "sha256": "8ead192f6d79dc983ca14e69890988a4ebc1d19855d5a8edd1bd4494101619e5"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/hal-provenance.json",
+      "bytes": 4988,
+      "sha256": "76c49f1ef169af006ab4f28ffd16c23217114518c7da3f395bb4d89c3342d5dd"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/media-accounting.json",
+      "bytes": 595781,
+      "sha256": "f07683dc407485d916bce6e375ee14a97b73099f5a123505869c83e3f3a63397"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/provenance-dependencies.json",
+      "bytes": 382142,
+      "sha256": "77202ea82dc196191ae83555768e79b3bc7757b48870b6c67844f17240653f5c"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/provenance-index.json",
+      "bytes": 31618,
+      "sha256": "1c149cd4280f9436157b945392d844f9bca56fdc82a33aad49601be1a515e7f6"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/qualification-inputs.json",
+      "bytes": 103820,
+      "sha256": "2d8c64a724e7461aa059281c039ed0f7b8d52cf40751c41234d7d7c0a5b0c1b6"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/remaining-source-candidates.json",
+      "bytes": 21226,
+      "sha256": "85094918b1dd5f0408de74075ea7c2bdf6594ca9f93b136fb4fbdc70db31708b"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/semantic-review-provenance.json",
+      "bytes": 8186,
+      "sha256": "eeb1133fd4fa3bce986bf6c7b4683535f2ca354ae714726b34acf846cbd87ad7"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/source-dispositions.json",
+      "bytes": 78537,
+      "sha256": "78eed69522f6c077e89ba4db87ea9b7616d260fd30ebd246a25dc83ea6b3cd03"
+    },
+    {
+      "path": "docs/evidence/camera-20261118/source-index.json",
+      "bytes": 27367,
+      "sha256": "e90d81a5d8619103fba6df3ff200c67a70d5438d8040f599da4d853a949e908d"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/camera-inspection-core-inventory.py.source",
+      "bytes": 2687,
+      "sha256": "b89dcd02c3f57799b33409072b0232d5e00ebf06aa0afcefe86494a4503e6573"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/camera-inspection-core.py.source",
+      "bytes": 2509,
+      "sha256": "dd631c4af5f909e693b2d1a32f4f1402b395f560ef9a23e96ef3432680b99fc3"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/exercise-camera-apv.py.source",
+      "bytes": 35486,
+      "sha256": "3c152fbc8a505fdb10b1fd2269c9788853b0a1bc36fd05ac9b5d4ee749784435"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/inspect-camera.py.source",
+      "bytes": 10301,
+      "sha256": "14306b1c57597daab7fe3210d871215fa59e4b18ee8774b4925f924d94eca2cc"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/inspect-retained-hdr570-controls.py.source",
+      "bytes": 6485,
+      "sha256": "f6c5a28ff026841921c83b9fc5ab970d182e21897b045053bd512ca0b06c326b"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection-current.py.source",
+      "bytes": 4126,
+      "sha256": "1611b5951e0050564fe184858b0658af96ccc1085c9fe1e3fa839c06c2d07796"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection-export.py.source",
+      "bytes": 6322,
+      "sha256": "087dbbcd710f98c88588528d27166e0291fcff1552b72b46d20b6649411ad7b6"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection-helper.py.source",
+      "bytes": 6259,
+      "sha256": "f9774cc79b570c2e54f340768436acecc777a04012aa43d7723ad895734c6e73"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection-inventory.py.source",
+      "bytes": 3242,
+      "sha256": "a11b9530b70f3a2335032d09b6ef46be19dc31b70a67c4465ce463162f2a9cfb"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/prepare-camera-inspection.py.source",
+      "bytes": 19505,
+      "sha256": "ee2c59926986a2d6483b51dd777466712811912c3c5adde1059b7d7ccd4a62fd"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/qualify-camera-inspector262-source.py.source",
+      "bytes": 16056,
+      "sha256": "836aba07466f157e113a22da931bab9530cfa28a5bf81110daa5e61eb6f7daa5"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/reconcile-endurance552-frame-index.py.source",
+      "bytes": 3935,
+      "sha256": "469b6aa3eefa65d6a2fcc180d6c9ab44aebd1e98cdceb481cb7e85509ee303f6"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/reconcile-endurance563-preservation.py.source",
+      "bytes": 5012,
+      "sha256": "3e10ffda692a8e0931a98f3ea98c89f5ea925c9db0e8b4523701a024173fb541"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/run-apv-telemetry-qualification.py.source",
+      "bytes": 3775,
+      "sha256": "269046d37a8a17aae55c081ccc7216acc4c5a1b2319b8abeb7b5a4a97c02a6ff"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-boundary-complete.py.source",
+      "bytes": 21191,
+      "sha256": "042d7ac8262ffc6674e0ed312d620ccde2a2314c5dc969823011e6ec54e1d569"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-compile-complete.py.source",
+      "bytes": 16295,
+      "sha256": "f1ebc90695f578b0c68ff02a1c085448da96a75da9ed64f44973c7c0efef515c"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspection-complete.py.source",
+      "bytes": 8601,
+      "sha256": "acaa49d471f3d1f7c74430834716041e4ed4e49ed543622b5d43316fd9840ae6"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspector261-bound-cgroup-operator.py.source",
+      "bytes": 2486,
+      "sha256": "10ee6ca29771ce7b61c9bcdbd65e21b2a57ed0d9ee237ff629bd240a22843b99"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspector261-operator.py.source",
+      "bytes": 14907,
+      "sha256": "132ed1a25205b49afd4760aa5fe4031681d57a5599e041714999f28bca8feb02"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspector261-terminal-operator.py.source",
+      "bytes": 18348,
+      "sha256": "ebfd11092d0840c4e8af704cccdc2179a1ccbba628394c6845eea25a3369608b"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/run-camera-inspector262-terminal-operator.py.source",
+      "bytes": 2570,
+      "sha256": "5283bc5b44a54c808227f1a1a6f87458bb88de1f54cb5a019b0c70ee9741e31c"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/README.md",
+      "bytes": 2130,
+      "sha256": "2f16ded01516b88fdfee77fa51a9f189f82ab50164fe1b52771bb0c2da5b9e99"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/advance-camera-controller.py.source",
+      "bytes": 196999,
+      "sha256": "fea9c1817e10882a8f9f7e542bbec5026a08a8ac10ef3c2655e87028526e6c68"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/advance-camera-helper.py.source",
+      "bytes": 212389,
+      "sha256": "e662fafa30ab99ce2689c48fadf6173adcad6580ee2ab041ecf435a54e473919"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/audit-current-apv.py.source",
+      "bytes": 7087,
+      "sha256": "cc384be283d6e09f6627c70aab43aa0f7375b9886a978a3a64f9229eb86b8627"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/audit-test-app-retirement-data.py.source",
+      "bytes": 9221,
+      "sha256": "058f245881f8ea1f5f7b3806c64c9a77c4e6afb8bc0b9e001f497c48240d23c2"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/camera-census-handback-checks.py.source",
+      "bytes": 21950,
+      "sha256": "46049a2cc4fdd79dea23725da942a841c3ffc2847b2044e9c84b68cf0680b9f6"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/camera-phone-retirement-census.py.source",
+      "bytes": 6972,
+      "sha256": "af8065143573cf7f3fd357bc007160681f2627a0a3a7dd6c4cbc5433210faaf4"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/camera_gate_readiness.py.source",
+      "bytes": 3694,
+      "sha256": "ee937d7852ff5476d69ba442acd6742cf614a07954c9d09288e30247a7d145f1"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/camera_observation_freezer.py.source",
+      "bytes": 21324,
+      "sha256": "e9ab28fcee106ebbbfe750c4a2c32e1b71102f87f8eb1fc36b751ee060a25fca"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/check-camera-capture-deadline-source.py.source",
+      "bytes": 6791,
+      "sha256": "ad8b4a1878636f5c91eeb88ce04e9bdd398c1f9b5b5bbd476c7ffacc211bdc7b"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/check-camera-compile-post-return.py.source",
+      "bytes": 6040,
+      "sha256": "99e82b046df935732de6f8da3624d090c3f6b618f3d58d01bdf0e983b4e681ae"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/check-camera-sustained-source.py.source",
+      "bytes": 8469,
+      "sha256": "da5cbff62e5225b926fa17ec58a4fd3f50d19622329b477bf89b0f246f843d63"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/deliver-camera-basics.py.source",
+      "bytes": 6701,
+      "sha256": "f5f3fe5fe340225134d2a2be09c48c47b8bda7ac24451d85651e40f2b95eaee5"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/deliver-camera.py.source",
+      "bytes": 25536,
+      "sha256": "b91ca25f1db84c35c3043f5de318c62a7233bbd22ba0b34683f745515297e939"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded250-entrypoint.patch.source",
+      "bytes": 66024,
+      "sha256": "ce9fdfeb48868676fe4288ba7e6961fdcd48c23ccd73b38a4050d4f617ed9eba"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded255-entrypoint.patch.source",
+      "bytes": 31108,
+      "sha256": "9b59ace6be51129234afd8abae355eab3bd2cd17b7726994d08cf2ba685a82e3"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded257-entrypoint.patch.source",
+      "bytes": 238,
+      "sha256": "00e1f02f0a5c6f423e175cb3ccaecb641293ae30f08a706513ee9fc6965cc47b"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded262-entrypoint.patch.source",
+      "bytes": 146,
+      "sha256": "434ffc7f1cc5d83f87eaca9e4466587c6337443cac84be001eb145f1798e702f"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/embedded262-entrypoint.py.source",
+      "bytes": 114788,
+      "sha256": "fa7ebc84cba3f693d0287d8c49ffd944e1f5d401397366b62a160f1d153a7781"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/inspect-mcraw-27232.py.source",
+      "bytes": 7263,
+      "sha256": "53ccf49f8695ae4162aafd576b78760abeba76c38fee197f9a4f1410dbe6c58e"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/inspect-native-archive-identities.py.source",
+      "bytes": 5775,
+      "sha256": "a6e744e2de807ef99b9914fa2dc5d63b35a5025b4e60b0450ea8a33f2facdfe6"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/inspect-retained-apv-tables.py.source",
+      "bytes": 14261,
+      "sha256": "414bec9e6ad911e02ea2e80dd93477353d1b0e4303386d7f51ba327897b63dd9"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/investigate-apv-muxer-timestamps.py.source",
+      "bytes": 4368,
+      "sha256": "9f98810fc1fa0849448f548a879dc1f8f87158c739ecbc213e5c4ce198dd3c05"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-acceptanceAndFinalizationSource.py.source",
+      "bytes": 13496,
+      "sha256": "a34822ce6755d79421ddb5bc5496fd6410a1e1e5e0ac0ce37dfad666ae9227ad"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-assemblySelectorSource.py.source",
+      "bytes": 1615,
+      "sha256": "8249c3243e81100861723ec00ad4759ffefb87233984b1d3268127e367be4198"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-entrypoint.py.source",
+      "bytes": 74123,
+      "sha256": "76ad10d4ec965c64fdeb6047467b1b9173b4120aaac07e49e7959a9765f9d6b5"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-entrypointLoaderSource.py.source",
+      "bytes": 881,
+      "sha256": "5d8e5c82b4cb24af60ae1a972d05a19d51fcd76689652495d7be3e603713a107"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-exactInvocationSource.py.source",
+      "bytes": 928,
+      "sha256": "21b2c9ec07e5ce6faf7a0972f24f0f21e4a49b2481bc34a6f680db13cdf18ebc"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-fakePreparationSource.py.source",
+      "bytes": 1544,
+      "sha256": "b23f87a75b2d2775ce0e34aa95950dade4d10476456ef390a6bbd1cbfc0fba5d"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-finalizationFakeIoBaseSource.py.source",
+      "bytes": 12419,
+      "sha256": "c22d4c17870d39343574237a54029b68edd1e99361b84292a246ae73ea97e80c"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/observer16-finalizationFakeIoSource.py.source",
+      "bytes": 10389,
+      "sha256": "434008d2a059c714d6d427122ec4a40ed5df9691231677b39d5cc90d58eea3c7"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/prepare-camera-hlg-census.py.source",
+      "bytes": 15348,
+      "sha256": "c3e27309b8a10d6f8fe7df571b387b8d804de272a62456466722d87f13f086d8"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/prepare-camera-package-current.py.source",
+      "bytes": 3283,
+      "sha256": "f161e49301cf1bfa89442850efbaa08043bda61b8f9052fd3009551ae7d3d927"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/prepare-camera-package.py.source",
+      "bytes": 17181,
+      "sha256": "1ab0654d903eba04b4eec5a86d85853b39a4457597483c7b666260088c73bb32"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/qualify-camera-hdr-bitrate-policy.py.source",
+      "bytes": 6591,
+      "sha256": "e22d52a78847e0e37f17a474219d6fef37b092811e5a07ad2f646ea2fea13e28"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/qualify-camera-inspector262-identity-source.py.source",
+      "bytes": 4068,
+      "sha256": "9e461e9b2bb4953b0610019a2058b19340ae66fbf8bf18c7257a5c470659cc7c"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/reconcile-retained-8k-hdr.py.source",
+      "bytes": 3844,
+      "sha256": "63ca10c039157f08226743b9be0cb91dad9eef991a4180395c5b32f644010bc7"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-census-complete.py.source",
+      "bytes": 22512,
+      "sha256": "d6952280008a71811b9e146b2ef5f2cc7de4b8d1a56a4b5a31513877e7f18cea"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-inspector262-terminal-identity-operator.py.source",
+      "bytes": 1732,
+      "sha256": "bfb5f4317ed65a1b8abf63910d540022743143aa3d0195a560fd2913545a7006"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-package-complete-current.py.source",
+      "bytes": 1823,
+      "sha256": "e9920e6f0b3871ccad26424671ba454be3c5fe325d2babaa04fd6a6db86ed65d"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-package-complete.py.source",
+      "bytes": 7456,
+      "sha256": "723472a1f3286afd90c00de89ac1646589572244f47efd64bff8df4091ebf1a0"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-phone-census-current.py.source",
+      "bytes": 3840,
+      "sha256": "50ab7a3784efd63b27ee46b5e6142dc9be56bdf64d9fc5c81087622d36baa482"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/run-camera-phone-census.py.source",
+      "bytes": 20954,
+      "sha256": "e4eacbf7400122c02295c72523697b74b93d12ab7285488bbe634234b3bcd361"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-author-gates-source.py.source",
+      "bytes": 6850,
+      "sha256": "164e129a99b067d6476182d4226a5cf3ab73b5e9d290cd2aaccb19dd747e2dfd"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-current-binary-source.py.source",
+      "bytes": 11457,
+      "sha256": "03eb8eef7ad239fe0b4b97526e86aee1c10ba54fe5d48a7df1d2ace3c4960ddc"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-handback-checks-source.py.source",
+      "bytes": 17122,
+      "sha256": "1061adee7143cd4ee0ebe1963590f85bee45ac0c81ee95cdd2b89b66daaddeab"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-owned-pipeline-source.py.source",
+      "bytes": 10553,
+      "sha256": "6341667bf569bc5e2212ddbf7dc7cc9f8ca2b8120978667b21ef95b4112b38a0"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-persistence-source.py.source",
+      "bytes": 4699,
+      "sha256": "9c582bf20f489e351b828e7d0ecff275fbae85fe7c0b3756097427ac3e4ecfe2"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-census-protocol-source.py.source",
+      "bytes": 4000,
+      "sha256": "11472a86b1aba74d4dcdd35598833475292f4a4267de16cbedf8e9679bdc2be0"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-current-census.py.source",
+      "bytes": 7594,
+      "sha256": "3cb7f03fd34c9da8d95f7bfa2e73474ad87c4db67139cabc55e54594add58ab3"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-inspector-sdk-source.py.source",
+      "bytes": 4062,
+      "sha256": "1a4c6d413f04155d7a850912c7d9a30fe3ae1b8d446356834a7832ceea7a4e21"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-inspector261-external-operator-source.py.source",
+      "bytes": 10517,
+      "sha256": "4e5063be9b36e8c4910b06591e9552cab6713ecb973ca897b7f8bcffbf05f695"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-inspector262-terminal-identity-source.py.source",
+      "bytes": 2894,
+      "sha256": "7a324de880f9f4a29f9adef0cd4467d570ecb4807c9ff777aa5bdb250ea22e81"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-native-admission-source.py.source",
+      "bytes": 4614,
+      "sha256": "03438ff4f5899299910c2ae04c96d78eb5b6a7f3adff7cd5a0e58f7bf96ce5d5"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-count.py.source",
+      "bytes": 5180,
+      "sha256": "66f8f703162044f3286a7f396ec771ffeba8e689e4ec110f092a56c3b8edac00"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-owner-current-source.py.source",
+      "bytes": 970,
+      "sha256": "eda2098be1786741d5432a37a21f56402f567d28c61c654e997f4bb9bb15df6a"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-owner-source.py.source",
+      "bytes": 5522,
+      "sha256": "88bbbe2c3dc80242beaca308b71ed7d972617784e013db1a1e68968ff0fc547b"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-positive-current-source.py.source",
+      "bytes": 5173,
+      "sha256": "59cdf1be121c5784f8ac53f04fdf7735f71224837e8aed6425d386e32b701ebf"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-package-positive-source.py.source",
+      "bytes": 10970,
+      "sha256": "604c72df0d18d8b06c67a89a261271ac136b6a7b246197ccb54bca96e55a2acb"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-camera-terminal-binding.py.source",
+      "bytes": 94427,
+      "sha256": "d97b9fab7f14a6ff5d8b67a2dafad920b6f402f44c625630d0608513c351c330"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-exercise-camera-apv.py.source",
+      "bytes": 18074,
+      "sha256": "d2da8c5adf4c2f1723d0a33a8c88987fbc8484052144f74b65656ed0d1d8b8c2"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/test-retained-apv-verifier.py.source",
+      "bytes": 8547,
+      "sha256": "7177c156a967361c57f13fe1270fda76253440a441b34af4040257d8a4619ab8"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/verify-4k-high-rate-coverage.py.source",
+      "bytes": 11225,
+      "sha256": "fac1fc7eef0e9152893c7c52977a8fbce8bd442f8f856440c72864ca609c3d80"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/verify-rear-color-coverage.py.source",
+      "bytes": 6171,
+      "sha256": "edd33c4c06fc48c9fc84c97c9efe861e2b1cd50b600721a027402113acd549f4"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/semantic-review/verify-retained-apv-decode.py.source",
+      "bytes": 22738,
+      "sha256": "190a376732c17e636ee36edf833b559830700952950c997d0dafc3e2c0b1ba65"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-boundary-owner-source.py.source",
+      "bytes": 21133,
+      "sha256": "b023509f5907fbd9de1ad5f904e7d68cdfd58f3f0e0722602cc1868c6fa6a549"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-core-source.py.source",
+      "bytes": 16780,
+      "sha256": "b25d2e3f62ded3657d396d3687186137e3825e8880fd4c9787baabb5450d0d91"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-export-source.py.source",
+      "bytes": 7489,
+      "sha256": "dd1f84edf6e639880c1b6a2f470de4d5383f87f6f37861355869a6cf232eae7e"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-inventory-source.py.source",
+      "bytes": 12706,
+      "sha256": "eb34ad40e2775940249528f172bd7e39b0c4f597f542b17ca7aed758cffdaff9"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-owner-source.py.source",
+      "bytes": 6082,
+      "sha256": "782036f11d9ec15ec0bf37ec167d8f18db2685f7148628f9674132b1126203ce"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-current-source.py.source",
+      "bytes": 822,
+      "sha256": "15471a130f6589fe32bf1b69fbc141dba628089d1d225c30ea10ffed115bcdc2"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-export-source.py.source",
+      "bytes": 690,
+      "sha256": "94ba00fdc52d4ff857a4d8abf5cfaf5e945bcbed4695c29aa155bb5fee4f4bf0"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-helper-source.py.source",
+      "bytes": 818,
+      "sha256": "c185d55b41c27c17d5eb5bff0c4c0c157b117480a1e0348ec9288e395e3ceaad"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-inventory-source.py.source",
+      "bytes": 687,
+      "sha256": "67a1eb8a6cb80fc52008c417471cce313ec9268521964ccd614fff4e22be33f5"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspection-positive-source.py.source",
+      "bytes": 18230,
+      "sha256": "ae0ed66ed33196a013115daf988498bdb3578a0d66697b4a4d618426b816b7e5"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspector261-export-environment-source.py.source",
+      "bytes": 5032,
+      "sha256": "e5b6ec1beae5ed50e83298129d303a99ab9ea3a43357fed8663fd79c10c39e4f"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspector261-external-failure-streams-source.py.source",
+      "bytes": 4974,
+      "sha256": "c7aabd1edbb4a981cbec1256de6b5c4e46c45a34920656a2662eca15e313f499"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspector261-terminal-operator-source.py.source",
+      "bytes": 20463,
+      "sha256": "10b15f3cb095f31d755d6c3c39fde89b6f0f9147660cb63e2f8289fb3e323356"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/test-camera-inspector262-terminal-operator-source.py.source",
+      "bytes": 2254,
+      "sha256": "3831368ed04878ec4fc78b9b1dbfbb45dccd5b859f6cf9e5735dd69376c83866"
+    },
+    {
+      "path": "tools/experimental/host-watchdog/session-consolidation-20261118/verify-configure-handback.py.source",
+      "bytes": 6132,
+      "sha256": "2d1243deb3f39ed0b5eb022a4364db8c80493957d2ff70bc1d9fdc92db65e741"
+    },
+    {
+      "path": "tools/video-lab/operators/README.md",
+      "bytes": 1814,
+      "sha256": "df15b3cc0ef3cf1b79f6800ecdfcea2fc9c1f1fde08808a96633198f06a84b4f"
+    },
+    {
+      "path": "tools/video-lab/operators/camera-ui.py",
+      "bytes": 1555,
+      "sha256": "54ff6bc1666914bcf220949d9be7e9679b641f12848db907b373ddc166b390cf"
+    },
+    {
+      "path": "tools/video-lab/operators/cleanup-phone-test-videos471.py",
+      "bytes": 10674,
+      "sha256": "1d75f67500d2a39a9289bad2bf121dc71c442516f8e54c4395196a8f0937ab46"
+    },
+    {
+      "path": "tools/video-lab/operators/cleanup-verified-camera-media.py",
+      "bytes": 8404,
+      "sha256": "2abbb84bdc38e27527aa8b573cce0f124211ab0972946f6905d15b2878e3cd4a"
+    },
+    {
+      "path": "tools/video-lab/operators/configure-internal-apv.py",
+      "bytes": 6560,
+      "sha256": "6ec9a9c9beb13eabd84e0c26a15ff42960c4cb125c76daa4bffb11ccf002acb6"
+    },
+    {
+      "path": "tools/video-lab/operators/operator_paths.py",
+      "bytes": 1030,
+      "sha256": "61c77d1c8f03f47a92eb418f6edb23439269c8af6a97a3a9bfe0a7516af12292"
+    },
+    {
+      "path": "tools/video-lab/operators/preserve-camera-data.py",
+      "bytes": 5761,
+      "sha256": "9508c20b50b028e5f437bedbaa2a95639da56104bbf25ef2f06b2f19a9e47abe"
+    },
+    {
+      "path": "tools/video-lab/operators/preserve-current-camera-captures.py",
+      "bytes": 5738,
+      "sha256": "59fc80346cf89723e80962c09256b01aa1d3fb8fe211efd97d9f122d88ad660f"
+    },
+    {
+      "path": "tools/video-lab/operators/reconcile-camera-sdr462.py",
+      "bytes": 19812,
+      "sha256": "a2aedb190df9361ee1c560f28af2cf355ef00a41dd8732c00627171ecabccb9d"
+    },
+    {
+      "path": "tools/video-lab/operators/reconcile-phone-cleanup472.py",
+      "bytes": 3281,
+      "sha256": "f72eb278ba7c9fdd1d6d65c3ad647ea19a83f3b4ad59ed2a0e49851193986ca8"
+    },
+    {
+      "path": "tools/video-lab/operators/run-camera-basics-sdr-matrix.py",
+      "bytes": 49495,
+      "sha256": "147692035c4beefa528b01f18ded6f78b2a55affcb46bf5088fd3dda69f3badc"
+    },
+    {
+      "path": "tools/video-lab/operators/run-camera-color-bitrate-boundaries.py",
+      "bytes": 25154,
+      "sha256": "6ca36fe58b7925afc90d52d5a9c28c41fdd0ded0997531aae6dc0d7ee6792cf5"
+    },
+    {
+      "path": "tools/video-lab/operators/run-internal-apv-control.py",
+      "bytes": 3345,
+      "sha256": "9a4b842b8227c816ae647c189b81a5a58880339718d9c4905cc89d02ff326561"
+    },
+    {
+      "path": "tools/video-lab/operators/test-camera-basics-ui-controls.py",
+      "bytes": 77904,
+      "sha256": "cc8ba81b4effe08023384af418d3d6a66bffe863b677f2891344c660652e984d"
+    },
+    {
+      "path": "tools/video-lab/operators/test-camera-endurance546-reconciliation.py",
+      "bytes": 8191,
+      "sha256": "9435fc5b28fdb0dd1738fa04c32e194042cdd151233b9e2c9c709c1af77b55d5"
+    },
+    {
+      "path": "tools/video-lab/operators/test-cleanup-verified-camera-media.py",
+      "bytes": 6766,
+      "sha256": "9c8cff2077e0a1e0ffa88208ba84afda8545c90e5f5afd52b94c1d014dcf663f"
+    }
+  ],
+  "fileCount": 128,
+  "bytes": 3112390,
+  "thisManifestPath": "docs/evidence/camera-20261118/source-durability-selection.json",
+  "existingCanonicalDependenciesOutsideAutomaticSelection": [
+    {
+      "path": "tools/video-lab/analyze.py",
+      "sha256": "bbe4c860f53664e806b86b00e223b75bc7e11515fa4075f0909ef103de3e36b9",
+      "disposition": "EXISTING_CANONICAL_DEPENDENCY_NOT_AUTO_SELECTED_OR_STAGED"
+    },
+    {
+      "path": "tools/video-lab/matrix.py",
+      "sha256": "d73327a5bc2fd38acba48230987b131b203d7ee77385e22cd92bd712bc67d2fc",
+      "disposition": "EXISTING_CANONICAL_DEPENDENCY_NOT_AUTO_SELECTED_OR_STAGED"
+    },
+    {
+      "path": "tools/video-lab/record.py",
+      "sha256": "1b6bfa3671e4b1a611e83f03741d253336b0e827c797714eff3f52bed8965635",
+      "disposition": "EXISTING_CANONICAL_DEPENDENCY_NOT_AUTO_SELECTED_OR_STAGED"
+    },
+    {
+      "path": "tools/video-lab/report_io.py",
+      "sha256": "9be92b8e5cfe28926ea327c90ac9fabb2f4afe4db9ee3e8c2c8b36a8653a6f51",
+      "disposition": "EXISTING_CANONICAL_DEPENDENCY_NOT_AUTO_SELECTED_OR_STAGED"
+    },
+    {
+      "path": "tools/video-lab/bitrate.py",
+      "sha256": "7ffd01d573111a8029a5db2fd7d60241e11616917646027b9bd4ba0f1b22e51a",
+      "disposition": "EXISTING_CANONICAL_DEPENDENCY_NOT_AUTO_SELECTED_OR_STAGED"
+    }
+  ],
+  "excluded": [
+    "All raw records/, recordings, metadata payloads, SDK, class/native/APK/build/cache outputs.",
+    "All pre-existing dirty/untracked app implementation and parent analyzer/recorder helpers.",
+    "Whole docs/CAMERA_HANDOFF.md: contains pre-existing dirty work; new evidence README is self-contained.",
+    "Git refs/config/identity edits, staging, commits and pushes."
+  ],
+  "nextGate": "Master must obtain explicit user commit authorization and verify unrelated index/worktree changes before choosing exact paths. This file is not a git-add instruction or a claim that parent dependencies are already committed."
+}

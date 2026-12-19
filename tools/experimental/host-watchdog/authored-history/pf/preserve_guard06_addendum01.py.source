@@ -1,0 +1,71 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import stat
+import hashlib
+import json
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-source11-composition-source06/"
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+ROWS = [
+    ("source05-guard-contract-addendum01-attempt02.json", "c3d65b3c19e5bad1a42bc31c30e8a851812b030fbed2844dc7d7cbc67c219991", 6291),
+    ("source05-guard-contract-addendum01-models-attempt02.json", "f721b2b0da13f0dfb1be088eb6281d01f4ea05d74780f5a3113dd676ff86b9b2", 95157),
+    ("source05-guard-contract-addendum01-readback-attempt02.json", "ef6ff1ee1963fdcc5cc268794604a945a0b9b31da6a6b38672f8451059f5a313", 964),
+    ("source05-guard-contract-addendum01-tool-readback.json", "31a3b2f52a213828cce052f034b5704bec216fed68f3d6e383335dbc13e9f2e3", 28515),
+]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+        assert key(before) == key(os.fstat(fd)) == key(os.lstat(path)) and len(raw) == before.st_size
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "stat": key(before)}
+    if expected:
+        for name in expected:
+            assert pin[name] == expected[name]
+    return raw, pin
+
+
+os.mkdir(H + "addendum-preimages01", 0o700)
+pins = [read(C + name, {"sha256": sha, "bytes": size, "mode": "0400"})[1] for name, sha, size in ROWS]
+saved = pins + [read(F + "guard06-selected-models.py")[1],
+                read(H + "adapter/qualified_capture_guard.py")[1], read(H + "guard-fd-models02.json")[1]]
+pairs = []
+for index, pin in enumerate(saved):
+    archive = H + "addendum-preimages01/%02d.retained" % index
+    raw = read(pin["path"], pin)[0]
+    fd = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            offset += os.write(fd, raw[offset:])
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    pairs.append({"preimage": pin, "archive": read(archive)[1]})
+fd = os.open(H + "addendum-preservation06.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+try:
+    raw = (json.dumps({"state": "C05_TYPED_AFTER_BOOKENDS_ADDENDUM_AND_38_MODEL_SOURCE_PRESERVED_BEFORE_FIX",
+                       "C_addendum": pins, "pairs": pairs,
+                       "observation_only_path_replacement": "NOT_PRODUCT_FINDING_NOT_IN_REPAIR_SCOPE",
+                       "C_own_EINTR_typename_failure": "NOT_PRODUCT_DEFECT_NOT_REQUALIFIED",
+                       "C75_model_credit_transfer": 0}, indent=2) + "\n").encode()
+    os.write(fd, raw)
+    os.fsync(fd)
+finally:
+    os.close(fd)
+os.chmod(__file__, 0o400)

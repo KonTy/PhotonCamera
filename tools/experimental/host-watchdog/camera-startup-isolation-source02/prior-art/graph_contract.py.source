@@ -1,0 +1,129 @@
+"""Shared current no-action graph contract for the maintained discovery route and parent closure."""
+from pathlib import Path
+
+SCHEMA = "CURRENT_NO_ACTION_GRAPH_METADATA_V1"
+SELECTED_TASK = ":circularbarlib:createFullJarDebug"
+SELECTED_IMPLEMENTATION = "com.android.build.gradle.tasks.ZipMergingTask"
+SOURCE_SHA = "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8"
+P_CONTROL_SHA = "ccfa0d4f934f9236e7d1664107dea54fb4381f8ba08634bec2a7c5cb9992e87a"
+CODE_SHA = "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0"
+COVERAGE_SHA = "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956"
+GRADLE = "/home/blin/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_plan(plan, policy, intended_base):
+    require(plan["mode"] == "discover" and plan["graph_metadata_only"] is True and
+            plan["dynamic_closure_complete"] is False and plan["source_inputs_count"] == 1227 and
+            plan["selected_test_classes"] == [] and plan["external_configurations"] == [] and
+            plan["source_manifest_sha256"] == SOURCE_SHA and
+            plan["current_control_manifest_sha256"] == P_CONTROL_SHA and
+            plan["graph_schema"] == SCHEMA and policy["selected_task"] == SELECTED_TASK and
+            policy["all_task_execution"] == "UNCONDITIONALLY_REFUSED",
+            "CURRENT_GRAPH_PLAN_SCOPE_OR_PROVENANCE_CHANGED")
+    argv = plan["gradle_argv"]
+    expected = [
+        GRADLE, "--offline", "--no-daemon", "--no-watch-fs", "--max-workers=1", "--no-parallel",
+        "--no-configuration-cache", "--no-build-cache", "--no-problems-report", "--console=plain",
+        "--info", "--dry-run", "-Pkotlin.compiler.execution.strategy=in-process",
+        "-Dkotlin.daemon.enabled=false", "-Dorg.gradle.jvmargs=-Xmx1024m",
+        "-Pandroid.builder.sdkDownload=false", "-Porg.gradle.java.installations.auto-download=false",
+        "-I", str(Path(intended_base) / "discovery.init.gradle"), "-PcameraStartupTiming=true",
+        "-PcameraShutterGeometryCache=false", "-PcameraInitialVideoRequestBatch=false",
+        "-PcameraCooperativeRetirement=true", "-PcameraRetirementSourceSha256=" + CODE_SHA,
+        "-PcameraRetirementCoverageSha256=" + COVERAGE_SHA, SELECTED_TASK,
+    ]
+    require(argv == expected, "CURRENT_GRAPH_EXACT_ARGV_CHANGED")
+    require(argv.count("-I") == 1 and argv[argv.index("-I") + 1] ==
+            str(Path(intended_base) / "discovery.init.gradle") and
+            argv[-1] == SELECTED_TASK and [arg for arg in argv if arg.startswith(":")] == [SELECTED_TASK] and
+            "--tests" not in argv and "-x" not in argv and
+            "-PcameraRetirementSourceSha256=" + CODE_SHA in argv and
+            "-PcameraRetirementCoverageSha256=" + COVERAGE_SHA in argv,
+            "CURRENT_GRAPH_SELECTED_TASK_OR_CODE_FLAGS_CHANGED")
+    require(all(flag in argv for flag in ("--offline", "--dry-run", "--no-daemon", "--no-watch-fs",
+            "--max-workers=1", "--no-parallel", "--no-configuration-cache", "--no-build-cache",
+            "-Dorg.gradle.jvmargs=-Xmx1024m", "-Pandroid.builder.sdkDownload=false",
+            "-Porg.gradle.java.installations.auto-download=false")),
+            "CURRENT_GRAPH_OFFLINE_HEAP_OR_NO_ACTION_OPTIONS_CHANGED")
+
+
+def validate_scope(release):
+    require(release["graph_schema"] == SCHEMA and release["graph_metadata_only"] is True and
+            release["selected_task"] == SELECTED_TASK and release["source_inputs_count"] == 1227 and
+            release["source_manifest_sha256"] == SOURCE_SHA and
+            release["current_P_control_manifest_sha256"] == P_CONTROL_SHA,
+            "CURRENT_GRAPH_RELEASE_SCOPE_OR_P_SOURCE_CHANGED")
+    require(all(release[name] is False for name in (
+        "graph_task_execution_authority", "artifact_resolution_authority", "output_production_authority",
+        "java_compile_authority", "kotlin_compile_authority", "test_authority", "native_authority",
+        "package_authority", "device_authority", "complete_dynamic_closure_claim")),
+        "CURRENT_GRAPH_RELEASE_HAS_EXECUTION_OR_READINESS_AUTHORITY")
+
+
+def validate_parent_record(record, state, issuer, source_sha, control_sha, plan_sha, cache_sha):
+    require(record["state"] == state and record["issuer_session"] == issuer and
+            record["source_only"] is True and record["runtime_authority"] is False and
+            record["source_manifest_sha256"] == source_sha and
+            record["control_manifest_sha256"] == control_sha and record["plan_sha256"] == plan_sha and
+            record["cache_copy_manifest_sha256"] == cache_sha,
+            "CURRENT_GRAPH_PARENT_SOURCE_OR_INPUT_RECORD_UNBOUND")
+
+
+def validate_report(report, policy, token, plan):
+    from graph_metadata_validator import validate_graph_metadata
+    require(type(report["observedTaskCount"]) is int and
+            all(type(report[key]) is int for key in ("taskActionsExecuted", "testsExecuted")) and
+            all(type(row["observed_order"]) is int for row in report["tasks"]),
+            "CURRENT_GRAPH_INTEGER_OBSERVATIONS_NOT_TYPED")
+    value = validate_graph_metadata(report, policy, token, plan["source_manifest_sha256"],
+                                    plan["current_control_manifest_sha256"])
+    selected = [row for row in report["tasks"] if row["path"] == SELECTED_TASK]
+    require(len(selected) == 1 and selected[0]["implementation_class"] == SELECTED_IMPLEMENTATION and
+            report["requiredProjectOutputs"] == [] and report["configurations"] == [] and
+            report["outputExistence"] == "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+            "CURRENT_GRAPH_SELECTED_IMPLEMENTATION_OR_OUTPUT_PROMOTION")
+    return value
+
+
+def validate_job_final(final, report, token, observation_sha, plan, plan_sha):
+    require(final["state"] == "OBSERVATION_ONLY_NOT_READINESS" and final["mode"] == "discover" and
+            final["graph_schema"] == SCHEMA and final["graph_metadata_only"] is True and
+            final["child_exit"] == 0 and final["gradle_exit"] == 1 and final["post_validation_complete"] is True and
+            final["task_actions_executed"] == 0 and final["tests_executed"] == 0 and
+            final["dynamic_closure_complete"] is False and final["input_readiness"] is False and
+            final["output_readiness"] is False and final["budget_sha256"] == token and
+            final["observation_sha256"] == observation_sha and final["plan_sha256"] == plan_sha and
+            final["source_manifest_sha256"] == plan["source_manifest_sha256"] and
+            final["current_P_control_manifest_sha256"] == plan["current_control_manifest_sha256"] and
+            final["graph_state"] == report["graphState"] and
+            final["observed_task_count"] == report["observedTaskCount"] and
+            final["outputs"] == "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+            "CURRENT_GRAPH_FINAL_BINDING_OR_AUTHORITY_CHANGED")
+
+
+def validate_parent_closure(final, report, token, observation_sha, plan, plan_sha, policy):
+    value = validate_report(report, policy, token, plan)
+    validate_job_final(final, report, token, observation_sha, plan, plan_sha)
+    return {"state": "NO_ACTION_GRAPH_OBSERVATION_ONLY_NOT_INPUT_OR_RUNTIME_READINESS",
+            "observed_count": value["observed_count"], "forbidden_graph": value["forbidden_graph"],
+            "runtime_authority": False, "output_readiness": False, "input_readiness": False}
+
+
+def validate_parent_retired_closure(final, report, token, observation_sha, plan, plan_sha, policy,
+                                   controller, retirement, retirement_sha, budget, budget_sha, binding, binding_sha, parent_pid):
+    from retirement_provenance import validate_retirement
+    require(controller["state"] == "PASS_DISCOVERY_CONTROL_EXACT_RETIRED_NOT_READINESS" and
+            controller["parent_retirement_raw_sha256"] == retirement_sha and
+            controller["cli_exit"] == retirement["reaped_returncode"] == 0 and
+            controller["original_deadline_monotonic"] == budget["deadline_monotonic"] and
+            retirement["query_finished_monotonic"] <= controller["finished_monotonic"] <= budget["deadline_monotonic"],
+            "FAILED_CONTROLLER_CANNOT_PROMOTE_PARENT_CLOSURE")
+    value = validate_parent_closure(final, report, token, observation_sha, plan, plan_sha, policy)
+    validate_retirement(retirement, budget, budget_sha, binding, binding_sha, parent_pid)
+    require(token == budget_sha, "PARENT_GRAPH_AND_DIRECT_RETIREMENT_BUDGET_DIFFER")
+    return value

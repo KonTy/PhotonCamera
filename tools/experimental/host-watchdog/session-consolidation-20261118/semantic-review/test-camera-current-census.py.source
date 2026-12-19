@@ -1,0 +1,148 @@
+import argparse
+import ast
+import contextlib
+import datetime
+import hashlib
+import io
+import json
+import pathlib
+import re
+import shlex
+import sys
+import tempfile
+import types
+
+
+OUT = pathlib.Path(__file__).parent
+source_path = OUT / "camera-phone-retirement-census.py"
+source = source_path.read_bytes()
+tree = ast.parse(source)
+main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
+PACKAGE = "com.particlesdevs.photoncamera"
+SERIAL = "3B164H00N0900000"
+BOOT = "78457fd4-2383-45be-bd4e-b6d8792fe599"
+LEGACY_APK = "52e337a3d73dd833164edb0ceef0a21d1d0d26edad5256a08f6ff9c1d58854e6"
+CURRENT_APK = "4ac23c8d90dcaa5b9b2d148e3a0f2c3faed536ed4d616e3249d1208a7617da4c"
+results = []
+original_argv = sys.argv
+with tempfile.TemporaryDirectory(prefix="census-source-fixture-", dir=OUT) as temporary:
+    for label, revision, digest, uid, signer_matches, expected in (
+        ("legacy-default", None, LEGACY_APK, 10194, True, True),
+        ("current-explicit", "p21003", CURRENT_APK, 10194, True, True),
+        ("current-rejects-legacy-apk", "p21003", LEGACY_APK, 10194, True, False),
+        ("legacy-rejects-current-apk", None, CURRENT_APK, 10194, True, False),
+        ("current-rejects-unknown-apk", "p21003", "0" * 64, 10194, True, False),
+        ("current-rejects-wrong-uid", "p21003", CURRENT_APK, 10195, True, False),
+        ("current-rejects-signer-readback-mismatch", "p21003", CURRENT_APK, 10194, False, False),
+        ("current-rejects-wrong-version", "p21003", CURRENT_APK, 10194, True, False),
+        ("bound-current-explicit", "p21003", CURRENT_APK, 10194, True, True),
+        ("bound-rejects-ADB_SERVER_SOCKET", "p21003", CURRENT_APK, 10194, True, False),
+        ("bound-rejects-ANDROID_ADB_SERVER_PORT", "p21003", CURRENT_APK, 10194, True, False),
+        ("bound-rejects-ANDROID_SERIAL", "p21003", CURRENT_APK, 10194, True, False),
+        ("bound-rejects-LD_PRELOAD", "p21003", CURRENT_APK, 10194, True, False),
+        ("bound-rejects-PYTHONPATH", "p21003", CURRENT_APK, 10194, True, False),
+    ):
+        requests = []
+        bound = label.startswith("bound-")
+        overrides = {label.removeprefix("bound-rejects-"): "unreviewed"} if (
+            label.startswith("bound-rejects-")) else {}
+
+        def text(*args):
+            requests.append(args)
+            responses = {
+                ("get-state",): "device\n",
+                ("shell", "getprop", "ro.serialno"): SERIAL + "\n",
+                ("shell", "getprop", "ro.product.model"): "PMA110\n",
+                ("shell", "am", "get-current-user"): "0\n",
+                ("shell", "cat", "/proc/sys/kernel/random/boot_id"): BOOT + "\n",
+                ("shell", "pm", "list", "packages", "--user", "0", "-U", PACKAGE):
+                    "package:" + PACKAGE + " uid:" + str(uid) + "\n",
+                ("shell", "run-as", PACKAGE, "id", "-u"): str(uid) + "\n",
+                ("shell", "dumpsys", "package", PACKAGE): (
+                    " versionCode=27234 minSdk=26\n" if label == "current-rejects-wrong-version"
+                    else " versionCode=27235 minSdk=26\n"),
+                ("shell", "pm", "path", PACKAGE): "package:/data/app/camera/base.apk\n",
+                ("shell", "sha256sum /data/app/camera/base.apk"):
+                    digest + "  /data/app/camera/base.apk\n",
+            }
+            assert args in responses, ("Unexpected SDK command in source fixture", args)
+            return responses[args]
+
+        def signer(argv, timeout):
+            expected_argv = [
+                sys.executable, str(pathlib.Path(temporary) / "inspect-camera.py"),
+                PACKAGE, "--signer-only"]
+            if bound:
+                expected_argv[1:1] = ["-I", "-B"]
+                expected_argv.append("--bound-sdk-server")
+            assert argv == expected_argv
+            return json.dumps({
+                "installed_apk_sha256": digest if signer_matches else "1" * 64,
+                "installed_signer_sha256": ["expected-source-fixture-only"],
+            }).encode()
+
+        namespace = {
+            "argparse": argparse, "datetime": datetime, "hashlib": hashlib, "json": json,
+            "pathlib": pathlib, "re": re, "sys": sys, "text": text,
+            "shlex": shlex,
+            "os": types.SimpleNamespace(environ=overrides),
+            "ADB": ["legacy-fixture-prefix"],
+            "subprocess": types.SimpleNamespace(check_output=signer),
+            "OUT": pathlib.Path(temporary), "PACKAGE": PACKAGE,
+            "LEGACY": [PACKAGE + suffix for suffix in (
+                ".eightkconfig", ".nighttest", ".nighttest.test", ".videotest", ".videotest.test")],
+            "__file__": str(source_path),
+            "idle": lambda: {"fixture": True, "noRealPhoneQuery": True},
+        }
+        exec(compile(ast.Module(body=[main], type_ignores=[]), str(source_path), "exec"), namespace)
+        name = label.lower().replace("_", "-") + ".json"
+        sys.argv = ["source-fixture", "--report", name]
+        if revision is not None:
+            sys.argv += ["--revision", revision]
+        if bound:
+            sys.argv.append("--bound-sdk-server")
+        failure = None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                namespace["main"]()
+        except AssertionError as error:
+            failure = error
+        finally:
+            sys.argv = original_argv
+        report = json.loads((pathlib.Path(temporary) / name).read_bytes())
+        assert report["passed"] is expected
+        assert (failure is None) is expected
+        assert report["phoneDataModified"] is False
+        assert report["revision"] == (revision or "lifecycle01")
+        assert report["boundSdkServer"] is bound
+        if expected and bound:
+            assert namespace["ADB"] == [
+                "@HOME@/Android/Sdk/platform-tools/adb", "-H", "127.0.0.1",
+                "-P", "5037", "-s", SERIAL]
+        assert report["sourceSha256"] == hashlib.sha256(source).hexdigest()
+        results.append({"name": label, "passed": True, "expectedCensusPass": expected,
+                        "sdkCommandShapesCheckedNotExecuted": len(requests)})
+target = OUT / "camera-hlg-current-census-source-fixtures02.json"
+with target.open("x") as stream:
+    json.dump({
+        "sourceOnly": True, "sourceSha256": hashlib.sha256(source).hexdigest(),
+        "fixtureSourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+        "cases": results, "realSdkPhoneCensusInvocations": 0,
+        "initialFixtureNamespaceFailurePreserved": {
+            "shellId": "hlg-census-fixtures01", "exitCode": 1,
+            "type": "NameError", "message": "name 'shlex' is not defined",
+            "fixtureOnlyCorrection": "Provide the maintained main's existing shlex dependency",
+            "censusSourceUnchangedByFixtureCorrection": True,
+            "notARuntimeAttemptOrDeviceFailure": True,
+        },
+        "initialBoundFixtureLabelFailurePreserved": {
+            "shellId": "camera-census-bound-sdk-fixtures01", "exitCode": 1,
+            "cause": "Uppercase/underscore fixture report label violated the maintained filename guard",
+            "fixtureOnlyCorrection": "Normalize the synthetic report filename, not the SDK override name",
+            "noRuntimeAttemptOrSdkPhoneQuery": True,
+        },
+        "notActualIdentitySignerIdleOrDeviceAcceptance": True,
+    }, stream, indent=2)
+    stream.write("\n")
+print(json.dumps({"checksPassed": len(results), "proof": str(target),
+                  "sha256": hashlib.sha256(target.read_bytes()).hexdigest()}))

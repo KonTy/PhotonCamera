@@ -1,0 +1,175 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+import difflib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source05/"
+helpers = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+helper_path = F + "preserve_watchdog05_scope51_first01.py"
+helper_raw = open(helper_path, "rb").read(262145)
+assert len(helper_raw) <= 262144
+nodes = [node for node in ast.parse(helper_raw).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("read", "emit")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), helper_path + ":PRIVATE_METADATA_ONLY", "exec"), helpers)
+read, emit = helpers["read"], helpers["emit"]
+p_raw, p_pin = read(H + "preservation05.json", {
+    "sha256": "3d707df85c8b5bf100d9675fa24b1f7b68a79eac71fde390ad9bd49502256a7b",
+    "bytes": 179482, "mode": "0400"})
+p = json.loads(p_raw)
+
+
+def verify_pairs(pairs):
+    for pair in pairs:
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+
+
+verify_pairs(p["FIRST_pairs"])
+verify_pairs(p["metadata_pairs"])
+verify_pairs(p["fixture_pairs"])
+model = json.loads(read(H + "models01.json")[0])
+assert model["cases"] == model["passed"] == 547 and all(row["pass"] for row in model["results"])
+assert len(model["audit_denials"]) == 3 and all(row["pass"] for row in model["audit_denials"])
+assert model["P447_C176_P202_D104_patch49_count_transfer"] == 0
+for pin in model["source_pins"]:
+    read(pin["path"], {"sha256": pin["sha256"], "bytes": pin["bytes"]})
+delta_rows = []
+source_old = {pin["path"].rsplit("/", 1)[1]: pin for pin in p["source_preimages"]}
+for name, preimage in sorted(source_old.items()):
+    old = read(preimage["path"], preimage)[0]
+    current = read(H + "source/" + name)[0]
+    changed = []
+    tree_hash = None
+    if name.endswith(".py"):
+        def inventory(raw):
+            result = {}
+            tree = ast.parse(raw)
+            for node in tree.body:
+                if isinstance(node, ast.FunctionDef):
+                    result[node.name] = ast.dump(node, include_attributes=False)
+                elif isinstance(node, ast.ClassDef):
+                    for method in node.body:
+                        if isinstance(method, ast.FunctionDef):
+                            result[node.name + "." + method.name] = ast.dump(method, include_attributes=False)
+            return result, tree
+        before, _ = inventory(old)
+        after, tree = inventory(current)
+        changed = [key for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)]
+        assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree))
+        tree_hash = hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest()
+    if name == "linux_watchdog_platform.py":
+        assert changed == ["LinuxWatchdogPlatform.spawn"]
+    else:
+        assert current == old and not changed
+    patch = emit(H + name + ".Source04-to-Source05.patch", "".join(difflib.unified_diff(
+        old.decode().splitlines(True), current.decode().splitlines(True),
+        fromfile=preimage["path"], tofile=H + "source/" + name)).encode())
+    delta_rows.append({"basename": name, "preimage": preimage, "patch": patch,
+                       "changed_definitions": changed, "ast_sha256": tree_hash,
+                       "wholebyte_unchanged": current == old})
+candidate_pin = p["candidate_before_tightly_coupled_repairs"]
+patch_raw = read(p["patch_DATA"]["path"], p["patch_DATA"])[0].decode().splitlines(True)
+header = patch_raw[2].strip().split()
+start, count = [int(x) for x in header[1][1:].split(",")]
+removed = [line[1:] for line in patch_raw[3:] if line.startswith("-")]
+added = [line[1:] for line in patch_raw[3:] if line.startswith("+")]
+old = read(source_old["linux_watchdog_platform.py"]["path"], source_old["linux_watchdog_platform.py"])[0]
+lines = old.decode().splitlines(True)
+assert lines[start - 1:start - 1 + count] == removed
+candidate = "".join(lines[:start - 1] + added + lines[start - 1 + count:]).encode()
+assert hashlib.sha256(candidate).hexdigest() == candidate_pin["sha256"] and len(candidate) == candidate_pin["bytes"]
+role_insert = ('            self.require(type(role) is str and role in ("deadline_monitor", "physical_observer"),\n'
+               '                         "CURRENT_EXACT_CLONE_ROLE")\n')
+expected_current = candidate.replace(
+    b"        def guarded_clone():\n            self.ledger.require_policy()\n",
+    b"        def guarded_clone():\n            self.ledger.require_policy()\n" + role_insert.encode(), 1)
+assert read(H + "source/linux_watchdog_platform.py")[0] == expected_current
+tools = [F + name for name in ("preserve_watchdog05_scope51_first01.py",
+                               "prepare_watchdog05_source51_01.py", "watchdog05-selected-models51_01.py",
+                               "seal_watchdog05_source51_01.py")]
+for name in source_old:
+    os.chmod(H + "source/" + name, 0o400)
+for path in tools:
+    if stat.S_IMODE(os.lstat(path).st_mode) != 0o400:
+        os.chmod(path, 0o400)
+sources = [read(H + "source/" + name)[1] for name in sorted(source_old)]
+contract = emit(H + "watchdog-contract05.json", {
+    "state": "PRIVATE_SOURCE05_CLONE_GUARD_REPAIR_PROPOSAL_NOT_QUALIFIED",
+    "scope51_FIRST": {"reads": 77, "issuer": 1, "pairs": 78, "preservation": p["FIRST"],
+                      "grantreadback51_not_FIRST": True},
+    "implementation": "Exact Source04 single-hunk patch49 candidate applied only in exclusive Source05; added exact type(role)is str and known deadline_monitor/physical_observer check as tightly coupled role regression. Only LinuxWatchdogPlatform.spawn AST changes.",
+    "per_attempt": "Original retry(request,guarded_clone) retains four-attempt and original deadline semantics. Every clone attempt reacquires exact current launch_specs/role spec, finite argv/env noNUL/UTF8<=4096, exact descriptor list; snapshots current spec and invokes existing fresh exact source/argv/env/unchanged-credentials qualifier, rechecks immutable original deadline, rejects map/spec replacement or typed snapshot mutation after callbacks. Complete CURRENT policy, owned actual channel/thread, borrowed actual exec/inherited descriptors and sorted unique keep<=66 validated before native call. No FD normalization before exact checks.",
+    "unchanged_Source04": "deadline_watchdog.py/watchdog_entry_protocol.py/watchdog_native.c WHOLEBYTE EXACT04. All three04 deadline/pending/current ownership repairs, release token/error semantics and original Root handshake/final commit/mandatory bridge preserved. No old artifacts edited.",
+    "candidate_provenance": "Patch candidate SHA/bytes and actual historical acquired FDpath9 recorded before exact-role insertion; candidate reconstructed for content verification solely from preserved exact04+patch49, not acquired as CURRENT body or represented as current inode/stat. No failed candidate model claim.",
+    "model_scope": "547 freshly executed denied selected-AST/fake OS/native/clock/pidfd cases +3 audit denials. Relevant447 fixture cases reexecuted, not report/count transferred;100 new first/secondEINTR/current callback/spec UTF8/argv/env/role/snapshot/policy and expiry cleanup cases. Exact newSource source pins and exact fixture derivation captured.",
+    "count_transfer": "P447/C176/P202/D104/patch49/all inherited transfer0",
+    "historical_limits": {
+        "scope49": "10 pairs were preserved vs8+issuer nine required; extra Rootreadback49 explicit FIRST roster discrepancy, NOT exact49 compliance, general authority, final-C FIRST or retrogranted by51. Original49 metadata retained verbatim; current artifacts newly read-granted by51.",
+        "C4_and_Root": "Four C genuine reader failures and Root classifier51/selector52 failures retained through EXACT enumerated source/trace records, no product allegation or retrospective PASS. Current successful tools after0400; before0644 tuples history only; eight empty/status DATA captures current stable0400 not Source mode transport.",
+        "C30": "30 missing-body descriptor occurrences remain metadata-only/unqualified; no referenced body reads or inferred fullbyte qualification.",
+        "P396_398": "Original independent body/capture/schema qualification remains UNQUALIFIED. Historical original metadata/failures not reclassified or replayed.",
+        "P429": "Exact historical fixture/stat UNKNOWN; current fresh fixture derivation is not historical recovery or transfer.",
+        "Source03": "Original184/185 captured defect and honest inverse-derived models04 content/stat limitation preserved as metadata chronology without reopening ungranted body pointers.",
+    },
+    "preservation_roles": "78 FIRST original/private pairs current fullbyte/fullFDpath9 independently bound.51 own predecessor packet/manifest/contract/delta/ledger-part metadata pairs and3 selected fixture Source pairs preserved. Inherited9079 direct-row descriptions and old pair groups/held are METADATA ONLY: no fullbody roster recopy/rehash, no body authority expanded by references.",
+    "schema": "New pins explicit FDpath9 order dev/ino/mode/uid/gid/nlink/size/mtime_ns/ctime_ns. Old C watchdog stat order dev/ino/mode/uid/gid/size/mtime_ns/ctime_ns/nlink remains independent unchanged metadata. Exact explicit translation only for EXPECTED qualified current descriptors; never vector equality or before/current-mode conflation.",
+    "native_provider_shared_input_boundary": "Provider-after-validation/native/shared-input handoff and physical/maintained/Root reachability separately UNISSUED. Fakes cannot issue actual source/clock/boot/pidfd/credential/lifetime proof. Existing launcher/thread/PDEATHSIG9/pkexec/bootstrap/cgroup headroom/original budget/clock/namespace/native ABI and qualification dependencies unchanged.",
+    "bounds": {"own_AS": 536870912, "per_file": 16777216, "part": 2097152,
+               "Source": 262144},
+    "fresh_own_failures": [],
+    "required_next_step": "Separate Root full allowed-input/new-source binding and fresh finite C Source05 review before any future admission.",
+    "actual_after": None, "Sourcecopy": "HELD", "acceptance": None,
+    "actual_native_kernel_clock_observer_runtime_currentinput_canonical_repo_device_authority": False})
+delta = emit(H + "watchdog-deltas05.json", {
+    "state": "SOURCE05_EXACT_SINGLE_METHOD_CANDIDATE_ROLE_AND_FRESH_FIXTURE_DELTAS",
+    "sources": sources, "deltas": delta_rows, "contract": contract,
+    "patch49_candidate": p["patch_DATA"], "candidate_historical_descriptor": candidate_pin,
+    "post_candidate_edit": role_insert, "FIRST": p["FIRST"], "preservation": p_pin,
+    "models": read(H + "models01.json")[1],
+    "fixture": read(F + "watchdog05-selected-models51_01.py")[1],
+    "fixture_derivation": model["fixture_derivation"],
+    "history_discrepancies_not_retroqualified": True, "actual_after": None, "Sourcecopy": "HELD"})
+own = [read(path)[1] for path in tools]
+own.extend(read(F + name)[1] for name in ("watchdog05-FIRST51.stdout.log", "watchdog05-FIRST51.stderr.log",
+                                        "watchdog05-preparation51.stdout.log", "watchdog05-preparation51.stderr.log"))
+own.append(read(p["FIRST"]["path"], p["FIRST"])[1])
+own.extend(pair["archive"] for pair in p["FIRST_pairs"])
+for directory, dirs, files in os.walk(H):
+    assert not any(stat.S_ISLNK(os.lstat(directory + "/" + name).st_mode) for name in dirs)
+    own.extend(read(directory + "/" + name)[1] for name in sorted(files))
+assert len({pin["path"] for pin in own}) == len(own)
+for pin in own:
+    read(pin["path"], pin)
+manifest = emit(H + "source-manifest05.json", {
+    "state": "SOURCE05_FINITE_NEW_MEMBERS_AUTHORIZED_INPUTS_AND_METADATA_ONLY_HISTORY",
+    "files": own, "FIRST_pairs": p["FIRST_pairs"], "metadata_pairs": p["metadata_pairs"],
+    "fixture_pairs": p["fixture_pairs"], "inherited_metadata_ledgers": p["inherited_metadata_ledgers"],
+    "inherited_body_reverification": False, "actual_after": None, "Sourcecopy": "HELD"})
+verify_pairs(p["FIRST_pairs"])
+verify_pairs(p["metadata_pairs"])
+verify_pairs(p["fixture_pairs"])
+counts = {"members": len(own), "FIRST_reads": 77, "issuer": 1, "FIRST_pairs": 78,
+          "metadata_pairs": len(p["metadata_pairs"]), "fixture_pairs": len(p["fixture_pairs"]),
+          "inherited_direct_rows_METADATA_ONLY": p["inherited_metadata_ledgers"]["direct"]["total"],
+          "inherited_pair_rows_METADATA_ONLY": {name: value["total"] for name, value in
+                                               p["inherited_metadata_ledgers"]["pairs"].items()},
+          "held_METADATA_ONLY": 1, "fresh_cases": 547, "passed": 547, "audit_denials": 3}
+packet = emit(H + "source-preparation05.json", {
+    "state": "SEALED_PRIVATE_WATCHDOG_SOURCE05_SCOPE51_PROPOSAL_NOT_ACCEPTANCE",
+    "manifest": manifest, "contract": contract, "scope": delta, "preservation": p_pin,
+    "sources": sources, "models": read(H + "models01.json")[1], "counts": counts,
+    "actual_after": None, "Sourcecopy": "HELD", "acceptance": None,
+    "watchdog_ready_live_receipt_permission": False})
+for pin in own:
+    read(pin["path"], pin)
+readback = emit(H + "final-readback05.json", {
+    "state": "SOURCE05_POSTSEAL_FINITE_AUTHORIZED_INPUT_SOURCE_READBACK",
+    "packet": packet, "manifest": manifest, "scope": delta, "counts": counts,
+    "actual_after": None, "Sourcecopy": "HELD"})
+print(json.dumps({"packet": packet, "readback": readback, "manifest": manifest,
+                  "contract": contract, "scope": delta, "sources": sources, "counts": counts}, indent=2))

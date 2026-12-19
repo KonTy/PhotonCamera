@@ -1,0 +1,35 @@
+--------- beginning of main
+11-16 01:36:04.274  2401  2425 I vs.photoncamera: Explicit concurrent mark compact GC freed 22MB AllocSpace bytes, 7(532KB) LOS objects, 75% free, 9679KB/37MB, paused 162us,1.983ms total 39.693ms
+11-16 01:36:04.405  2401  2401 W VideoLab: EXPERIMENTAL_VIDEO_LAB candidate=c2.qti.hevc.encoder;requested=7680x4320@60/200000000;color=sdr10;profile=2;level=33554432;mime=video/hevc;playback_fps=60;silent=false;advertised: width=true;height=true;alignment=true;size=false;fps_range=true;size_rate=false;bitrate=false;exact_level_listed=true;level_qualifies_requested_fps=true;whole_format=false;fps_is_probe=true;override=size/rate/bitrate/level;actual_encoder=UNKNOWN;native_sensor_input=UNKNOWN;decoded_output=UNVERIFIED
+11-16 01:36:04.407  2401  2401 D SensorConfigInjector: Injected CaptureController.exposureBalanceIsoLimit [2] = -1
+11-16 01:36:04.408  2401  2401 D SensorConfigInjector: Injected CaptureController.exposureBalanceMultiplier [2] = 1.0
+11-16 01:36:04.409  2401  2401 D SensorConfigInjector: Injected CaptureController.exposureBalanceShutterLimit [2] = -1.0
+11-16 01:36:04.409  2401  2401 D SensorConfigInjector: Injected CaptureController.oisMode [2] = 0
+11-16 01:36:04.409  2401  2401 D SensorConfigInjector: Injected CaptureController.sessionType [2] = 0
+11-16 01:36:04.410  2401  2401 D CaptureController: createCameraPreviewSession() mTextureView:com.particlesdevs.photoncamera.ui.camera.views.viewfinder.GLPreview{d3b86bd V.E...... ........ 0,0-1440,3168 #7f090297 app:id/texture}
+11-16 01:36:04.410  2401  2401 D CaptureController: createCameraPreviewSession() Texture:android.graphics.SurfaceTexture@1071b56
+11-16 01:36:04.410  2401  2401 D CaptureController: bufferSize:1080x1920
+11-16 01:36:04.411  2401  2401 D CaptureController: previewSize:2560x1440
+11-16 01:36:04.411  2401  2401 D CaptureController: ID:2 deviceID:2 logicalID:2 physicalID:2
+11-16 01:36:04.412  2401  2401 W CaptureController: EXPERIMENTAL_VIDEO_LAB exact SDR input=0;routed_camera=2;record_only_hdr=false;preview_during_record=true;record_only_capture=false
+11-16 01:36:04.414  2401  2401 D CaptureController: video record 7680x4320 -> 7680x4320 (attempt 1)
+11-16 01:36:04.415  2401  2401 D CaptureController: video bitrate requested=200000000; not measured output
+11-16 01:36:04.416  2401  2401 W CaptureController: EXPERIMENTAL_VIDEO_LAB recorder request profile=2;level=33554432;fps=60;playback_fps=60;silent=false;bitrate=200000000;color=sdr10;actual_encoder=UNKNOWN;camera_input_precision=UNKNOWN
+11-16 01:36:04.417  2401  2401 D CaptureController: video audio source=MIC channels=2 bitrate=128000 rate=48000
+11-16 01:36:04.477  2401  2401 D VideoCodecSupport: Recorder configuration (not decoded output): android.media.mediarecorder.width=7680 android.media.mediarecorder.height=4320 android.media.mediarecorder.frame-rate=60 android.media.mediarecorder.video-bitrate=200000000 android.media.mediarecorder.audio-bitrate=128000 android.media.mediarecorder.audio-channels=2 android.media.mediarecorder.audio-samplerate=48000
+11-16 01:36:04.478  2401  2401 D VideoLab: Recorder configuration (not bitstream proof): android.media.mediarecorder.video-encoder-profile=2;requested=2
+11-16 01:36:04.478  2401  2401 D VideoLab: Recorder configuration (not bitstream proof): android.media.mediarecorder.video-encoder-level=33554432;requested=33554432
+11-16 01:36:04.478  2401  2401 D CaptureController: Exact recorder configuration metrics match requested video/audio; decoded output and native sensor input remain unverified
+11-16 01:36:04.478  2401  2401 D CaptureController: video record start
+11-16 01:36:04.478  2401  2401 D CaptureController: createCameraPreviewSession() surfaces:[Surface(name=android.graphics.SurfaceTexture@1071b56 mNativeObject=-5476376667103950704)/@0xb6f3592, Surface(name=null mNativeObject=-5476376667103761184)/@0x395a0e5]
+11-16 01:36:04.480  2401  2401 D CaptureController: buildSessionParams: fps range=[60, 60]
+11-16 01:36:04.481  2401  2401 D CaptureController: buildSessionParams: applied 1 session params
+11-16 01:36:04.744  2401  2543 D CaptureController: CameraCaptureSession onConfigured():android.hardware.camera2.impl.CameraCaptureSessionImpl@3d977ba
+11-16 01:36:04.745  2401  2543 D CaptureController: applyAeMeteringRegions mode:-1
+11-16 01:36:04.745  2401  2543 W VendorTagUtils: vendor tag com.xiaomi.sessionparams.clientName is not supported
+11-16 01:36:04.746  2401  2543 D CaptureController: OIS mode=ON source=video-toggle member=2
+11-16 01:36:04.755  2401  2401 D VideoCodecSupport: Recorder configuration (not decoded output): android.media.mediarecorder.width=7680 android.media.mediarecorder.height=4320 android.media.mediarecorder.frame-rate=60 android.media.mediarecorder.video-bitrate=200000000 android.media.mediarecorder.audio-bitrate=128000 android.media.mediarecorder.audio-channels=2 android.media.mediarecorder.audio-samplerate=48000
+11-16 01:36:04.756  2401  2401 D VideoLab: Recorder configuration (not bitstream proof): android.media.mediarecorder.video-encoder-profile=2;requested=2
+11-16 01:36:04.756  2401  2401 D VideoLab: Recorder configuration (not bitstream proof): android.media.mediarecorder.video-encoder-level=33554432;requested=33554432
+--------- beginning of kernel
+11-16 01:36:05.460  2401  2401 E         : osvelte_pgalloc  2401  2401 I vs.photoncamera : vs.photoncamera : pgalloc:425984 anon:64700 file:80114 shmem:6120 swap:1072 rss:152006

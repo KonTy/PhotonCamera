@@ -1,0 +1,77 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+PRESERVED = {
+    "run-camera-inspector262-terminal-operator.py": "5283bc5b44a54c808227f1a1a6f87458bb88de1f54cb5a019b0c70ee9741e31c",
+    "test-camera-inspector262-terminal-operator-source.py": "3831368ed04878ec4fc78b9b1dbfbb45dccd5b859f6cf9e5735dd69376c83866",
+    "camera-inspector262-complete-source-cases.json": "51dd8e06909b89deee6a15e100320c3100ec2def85a7c580c774254d3489325f",
+    "camera-inspector262-complete-source-handback.json": "4ca8aa978e0cdb087843855fe13b83c3eddec7ba958fa833ebb5be8f126e6224",
+    "qualify-camera-inspector262-source.py": "7a547df62d0bd91380b2706e44e327c77d39bdc630ea58c80692f664ad8ed6f2",
+}
+for name, expected in PRESERVED.items():
+    assert hashlib.sha256((OUT / name).read_bytes()).hexdigest() == expected, name
+tree = ast.parse((OUT / "qualify-camera-inspector262-source.py").read_bytes())
+owned, = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "owned"]
+loop, = [node for node in ast.walk(owned) if isinstance(node, ast.For)]
+assert isinstance(loop.iter, ast.Tuple)
+loop.iter.elts.append(ast.Tuple(
+    elts=[ast.Constant("candidateCompleteInspection261OperatorResult"),
+          ast.Constant("candidateCompleteInspection262OperatorResult")], ctx=ast.Load()))
+
+
+class IdentityQualification(ast.NodeTransformer):
+    def visit_Constant(self, node):
+        names = {
+            "run-camera-inspector262-terminal-operator.py": "run-camera-inspector262-terminal-identity-operator.py",
+            "test-camera-inspector262-terminal-operator-source.py": "test-camera-inspector262-terminal-identity-source.py",
+            "camera-inspector262-complete-source-cases.json": "camera-inspector262-identity-source-cases.json",
+            "camera-inspector262-complete-source-handback.json": "camera-inspector262-identity-source-handback.json",
+            "qualify-camera-inspector262-source.py": "qualify-camera-inspector262-identity-source.py",
+        }
+        if isinstance(node.value, str):
+            node.value = names.get(node.value, node.value)
+        return node
+
+    def visit_Assign(self, node):
+        node = self.generic_visit(node)
+        if (isinstance(node.value, ast.Dict)
+                and any(isinstance(target, ast.Name) and target.id == "report" for target in node.targets)):
+            node.value.keys.extend([
+                ast.Constant("soleNewExternalContractChange"),
+                ast.Constant("preservedBlocked262OriginalPins"),
+                ast.Constant("actualPersistedPositiveSchemaRegressedWithAll37PriorCases"),
+            ])
+            node.value.values.extend([
+                ast.Constant("candidateCompleteInspection261OperatorResult -> candidateCompleteInspection262OperatorResult; "
+                             "all actual result/pending/failure/nonpromotion/stream/deadline logic unchanged"),
+                ast.parse(repr(PRESERVED), mode="eval").body,
+                ast.Constant(True),
+            ])
+        return node
+
+
+tree = ast.fix_missing_locations(IdentityQualification().visit(tree))
+namespace = {"__file__": str(pathlib.Path(__file__)), "__name__": "__262_identity_qualification_definitions_only__"}
+exec(compile(tree, "<same-reviewed262-source-closure-plus-one-distinct-persisted-result-key>", "exec"), namespace)
+qualified_main = namespace["main"]
+
+
+def main():
+    before = namespace["definitions"]("run-camera-inspector262-terminal-operator.py")
+    after = namespace["definitions"]("run-camera-inspector262-terminal-identity-operator.py")
+    prior, _ = before["build_terminal_operator_tree"]()
+    current, _ = after["build_terminal_operator_tree"]()
+    changed = 0
+    for node in ast.walk(prior):
+        if isinstance(node, ast.Constant) and node.value == "candidateCompleteInspection261OperatorResult":
+            node.value = "candidateCompleteInspection262OperatorResult"
+            changed += 1
+    assert changed == 1 and ast.dump(prior) == ast.dump(current)
+    qualified_main()
+
+
+if __name__ == "__main__":
+    main()

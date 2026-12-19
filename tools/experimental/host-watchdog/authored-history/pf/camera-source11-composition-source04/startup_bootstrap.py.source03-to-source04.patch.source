@@ -1,0 +1,47 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/stage/startup_bootstrap.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source04/stage/startup_bootstrap.py
+@@ -8,7 +8,7 @@
+ stat = __import__("_stat")
+ 
+ ROLES = ("root", "control", "supervise", "job", "nested_launch")
+-HELPERS = ("graph_metadata_validator", "retirement_provenance", "graph_contract",
++HELPERS = ("graph_metadata_validator", "retirement_provenance", "parent_visibility_protocol", "graph_contract",
+            "v3_helpers", "delegation", "control", "job", "nested_launch", "supervise")
+ ROOT_WRAPPER = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/run-camera-source11-graph-once-01.py"
+ CANONICAL_BASE = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-11"
+@@ -127,7 +127,8 @@
+     result.update(PYTHONPYCACHEPREFIX=absolute_path(parent) + "/" + role,
+                   PYTHONDONTWRITEBYTECODE="1",
+                   PHOTON_STARTUP_MANIFEST_SHA256=context["manifest_sha256"],
+-                  PHOTON_STARTUP_CONSUMPTION_SHA256=context["startup_consumption_sha256"])
++                  PHOTON_STARTUP_CONSUMPTION_SHA256=context["startup_consumption_sha256"],
++                  PHOTON_PARENT_VISIBILITY_PROTOCOL="ACQUIRED_PARENT_VISIBILITY_PROOF_V1")
+     if role in ("supervise", "job", "nested_launch"):
+         require(type(context.get("budget_sha256")) is str and len(context["budget_sha256"]) == 64 and
+                 type(context.get("work")) is str, "SOURCE11_STARTUP_BUDGET_NOT_BOUND")
+@@ -187,6 +188,7 @@
+         "role": context["role"], "visible_pid": posix.getpid(), "visible_uid": posix.getuid(),
+         "visible_gid": posix.getgid(),
+         "visible_parent_pid": posix.getppid(),
++        "parent_visibility_protocol": "ACQUIRED_PARENT_VISIBILITY_PROOF_V1",
+         "prefix": context["prefix"], "prefix_stat": context["prefix_stat"],
+         "manifest_sha256": context["manifest_sha256"], "manifest_stat": manifest_stat,
+         "source_stats": {name: pin for name, (_, pin) in captured.items()},
+@@ -246,7 +248,7 @@
+             "STARTUP_SOURCE_MANIFEST_SCHEMA_CHANGED")
+     rows = manifest["files"]
+     names = [row["path"] for row in rows]
+-    require(all(type(name) is str for name in names) and len(rows) == len(set(names)) == 11 and
++    require(all(type(name) is str for name in names) and len(rows) == len(set(names)) == 12 and
+             set(names) == {name + ".py" for name in HELPERS} | {"startup_bootstrap.py", "root_startup_prelude.py"},
+             "STARTUP_EXACT_HELPER_SOURCE_CENSUS_CHANGED")
+     captured = {}
+@@ -265,6 +267,8 @@
+             "STARTUP_MANIFEST_POSTPIN_CHANGED")
+     context["manifest_sha256"] = expected
+     if role != "root":
++        require(posix.environ.get(b"PHOTON_PARENT_VISIBILITY_PROTOCOL") ==
++                b"ACQUIRED_PARENT_VISIBILITY_PROOF_V1", "PARENT_VISIBILITY_PROTOCOL_CONTEXT_NOT_FORWARDED")
+         consumption_sha = posix.environ.get(b"PHOTON_STARTUP_CONSUMPTION_SHA256", b"").decode()
+         require(len(consumption_sha) == 64 and all(ch in "0123456789abcdef" for ch in consumption_sha),
+                 "SOURCE11_STARTUP_CONSUMPTION_NOT_FORWARDED")

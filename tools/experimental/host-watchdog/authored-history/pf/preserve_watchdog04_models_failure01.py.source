@@ -1,0 +1,31 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source04/"
+OUT = H + "model-failure01/"
+n = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+nodes = [node for node in ast.parse(open(F + "preserve_watchdog04_authority01.py", "rb").read(262145)).body
+         if isinstance(node, ast.FunctionDef) and node.name in ("read", "emit")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "METADATA_ONLY", "exec"), n)
+read, emit = n["read"], n["emit"]
+os.mkdir(OUT, 0o700)
+pairs = []
+paths = [H + "source/" + name for name in (
+    "deadline_watchdog.py", "linux_watchdog_platform.py", "watchdog_entry_protocol.py", "watchdog_native.c")]
+paths.extend([F + "watchdog04-selected-models.py", H + "models01.json",
+              H + "models01.stdout.log", H + "models01.stderr.log"])
+for index, path in enumerate(paths):
+    raw, pin = read(path)
+    pairs.append({"preimage": pin, "archive": emit(OUT + "%02d.retained" % index, raw)})
+os.chmod(__file__, 0o400)
+print(json.dumps(emit(OUT + "failure-preservation01.json", {
+    "state": "ACTUAL_396_OF398_FAKE_MODEL_FAILURE_PRESERVED_BEFORE_FIXTURE_CORRECTION",
+    "pairs": pairs, "tool": read(__file__)[1],
+    "classification": "CLOSE_ERROR_INJECTED_BEFORE_ATOMIC_CLONE_STOPS_SETUP_NOT_REQUESTED_POSTCLONE_CASE",
+    "raw_stdout_stderr": "ACTUALLY_CAPTURED_NO_RECONSTRUCTION", "actual_after": None})))

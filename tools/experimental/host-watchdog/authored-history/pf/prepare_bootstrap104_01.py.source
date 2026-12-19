@@ -1,0 +1,86 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import ast
+import json
+import hashlib
+import stat
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-host-bootstrap-source104/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(p):
+    fd = os.open(p["path"], os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and vec(s) == p["Root_FD9"] and s.st_size <= 2097152
+        raw = b""
+        while chunk := os.read(fd, 65536):
+            raw += chunk
+        assert vec(s) == vec(os.fstat(fd)) == vec(os.lstat(p["path"]))
+        assert len(raw) == p["bytes"] and hashlib.sha256(raw).hexdigest() == p["sha256"]
+        assert format(stat.S_IMODE(s.st_mode), "04o") == p["mode"]
+        return raw
+    finally:
+        os.close(fd)
+
+
+first_path = F + "retained-bootstrap104-FIRST01/FIRST104.json"
+with open(first_path, "rb") as handle:
+    raw = handle.read(2097153)
+assert hashlib.sha256(raw).hexdigest() == "41724da8c0e9c679cc6b7a08d7dd54d75c197cbbad736d6db38399f5f94f5759"
+first = json.loads(raw)
+assert len(first["pairs"]) == 24
+for p in first["pairs"]:
+    assert read(p["original"]) == read(p["archive"])
+os.mkdir(D, 0o700)
+
+
+def put(name, raw):
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        view = memoryview(raw)
+        while view:
+            n = os.write(fd, view)
+            assert n > 0
+            view = view[n:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+put("common.py", read(first["pairs"][17]["archive"]))
+put("raw_bus.py", read(first["pairs"][18]["archive"]))
+runner = read(first["pairs"][20]["archive"]).decode()
+tree = ast.parse(runner)
+selected = {"UNIT_INTERFACE", "SERVICE_INTERFACE", "PROPERTIES", "failure", "CaptureWriter",
+            "Providers", "strict_worker", "verify_prework"}
+pieces = ["import os\nfrom common import require, Refusal, identity, exact_text, fd9, read_pin\n"]
+for node in tree.body:
+    name = node.name if isinstance(node, (ast.FunctionDef, ast.ClassDef)) else (
+        node.targets[0].id if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) else None)
+    if name in selected:
+        pieces.append(ast.get_source_segment(runner, node) + "\n")
+put("lifecycle.py", "\n".join(pieces).encode())
+authority = ast.parse(read(first["pairs"][21]["archive"]).decode())
+fields = {n.targets[0].id: ast.literal_eval(n.value) for n in authority.body if isinstance(n, ast.Assign)}
+abi = json.loads(read(first["pairs"][2]["archive"]))
+assert abi["observation"]["state"] == "ACTUAL_HOST_C_LAYOUT_OBSERVED"
+assert abi["observation"]["compiler_exit"] == abi["observation"]["probe_exit"] == 0
+put("bootstrap_authority.py", (
+    "EXPERIMENT_GRANT = None\nSOURCES = []\nLIBRARY = " + repr(fields["LIBRARY"]) +
+    "\nLAYOUT_RECORD = " + repr(first["pairs"][2]["original"]) +
+    "\nLAYOUT_VALUES = " + repr(abi["observation"]["values"]) + "\n").encode())
+put("preparation104.json", (json.dumps({
+    "state": "FIRST24_BEFORE_EXCLUSIVE_SOURCE_PREPARATION",
+    "FIRST_index": first_path, "unchanged96": ["common.py", "raw_bus.py"],
+    "lifecycle_selected_whole_AST_Source96_fragments": sorted(selected),
+    "layout": "NARROW_ACTUAL_C19_ONLY_NOT_TRANSPORT_QUALIFICATION",
+    "Source_models_imports_library_header_actor_clock": 0}, indent=2) + "\n").encode())
+print(json.dumps({"state": "EXCLUSIVE_SOURCE_PREPARATION_ONLY", "directory": D, "FIRST": 24}))

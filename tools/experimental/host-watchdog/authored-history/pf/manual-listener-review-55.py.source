@@ -1,0 +1,207 @@
+import difflib
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import stat
+import subprocess
+
+root = pathlib.Path("__CANONICAL_CAMERA_SOURCE__")
+base = pathlib.Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+builder = pathlib.Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+out = base / "manual-listener-review-55"
+assert not out.exists()
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=root)
+
+
+def write(name, value):
+    (out / name).write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+
+
+def pin(path):
+    return {
+        "sha256": sha(path),
+        "bytes": path.stat().st_size,
+        "mode": "100%03o" % stat.S_IMODE(path.stat().st_mode),
+    }
+
+
+docs = base / "qualification-docs-54"
+freeze = base / "fn-hit-target-review-48"
+assert sha(docs / "full-source-bindings.json") == "93145ac56a713ed606475c68c416834b199d1730d55d9cf8edec7450daa7fa9c"
+old = json.loads((docs / "full-source-bindings.json").read_text())
+production = "circularbarlib/src/main/java/com/particlesdevs/photoncamera/circularbarlib/console/ManualModeConsoleImpl.java"
+test = "app/src/test/java/com/particlesdevs/photoncamera/ui/camera/ManualConsoleLifecycleTest.java"
+changed = ["README.md", production]
+assert len(old) == 1150 and test not in old
+assert sorted(p for p, value in old.items() if sha(root / p) != value) == sorted(changed)
+new = {p: sha(root / p) for p in old}
+new[test] = sha(root / test)
+assert len(new) == 1151
+
+receipt48 = json.loads((freeze / "source-review-receipt.json").read_text())
+cumulative = sorted(set(receipt48["cumulative19_source_path_pins"]) | {production, test})
+assert len(cumulative) == 21
+actual_changes = set(git("diff", "--name-only", "HEAD").decode().splitlines())
+untracked = git("ls-files", "--others", "--exclude-standard").decode().splitlines()
+actual_changes.update(untracked)
+assert actual_changes == set(cumulative), sorted(actual_changes ^ set(cumulative))
+
+protected = json.loads((docs / "immutable-evidence-bindings.json").read_text())
+for folder in [freeze, docs]:
+    for path in folder.rglob("*"):
+        if path.is_file():
+            protected.setdefault(str(path), sha(path))
+for name in ["fn-exhaustive-qa-catalogue-51.json", "fn-exhaustive-qa-catalogue-51-receipt.json"]:
+    protected[str(base / name)] = sha(base / name)
+evidence = {
+    builder / "current-camera-error-diagnosis-01/diagnosis-evidence.private.json":
+        "bb81563d27538bed9a9de7f53eba74945a2b815c1ff1e1bd090e7d69fb60d2c0",
+    builder / "current-camera-error-diagnosis-01/interpretation-r2.json":
+        "862f140539e1e31dae5cd8471e189f8f2afcb3724c68d0bfad3ad3310987230c",
+    builder / "current-camera-error-diagnosis-01/interpretation.json":
+        "dc19d47c3182a7d4e408d42260772c986c75e53cb280986b7b9485e298172d43",
+}
+protected.update({str(p): value for p, value in evidence.items()})
+for p, value in protected.items():
+    assert sha(pathlib.Path(p)) == value, p
+
+head = git("rev-parse", "HEAD").decode().strip()
+index = root / git("rev-parse", "--git-path", "index").decode().strip()
+assert head == "c8ce961b8581fa0aed22d744f6875c18c93e437e"
+assert sha(index) == "0040020ee569ea48b70ad98ca5a6a6b5aabf8ebeb9dc8dfd08a15fda295bf1b9"
+subprocess.run(["git", "diff", "--check"], cwd=root, check=True)
+before_production = git("show", "HEAD:" + production).decode()
+assert hashlib.sha256(before_production.encode()).hexdigest() == old[production]
+after_production = (root / production).read_text()
+assert before_production.split("    private void addObserver()", 1)[1] == after_production.split("    private void addObserver()", 1)[1]
+assert "catch (" not in after_production
+before_readme = (docs / "README.after.md").read_text()
+after_readme = (root / "README.md").read_text()
+start = after_readme.index("Source review after a user-reported launch error")
+end = after_readme.index("Three keys are new", start)
+assert after_readme[:start] + after_readme[end:] == before_readme
+
+selectors = json.loads((freeze / "selector-test-names.json").read_text())
+assert sum(map(len, selectors.values())) == 98
+new_class = "com.particlesdevs.photoncamera.ui.camera.ManualConsoleLifecycleTest"
+names = re.findall(r"@Test\s+public\s+void\s+(\w+)\(", (root / test).read_text())
+assert len(names) == 6 and len(set(names)) == 6
+selectors[new_class] = names
+assert sum(map(len, selectors.values())) == 104
+related = {}
+for name in ["ManualParameterResetTest", "ManualLabelGestureTest", "ManualPanelWiringTest"]:
+    path = root / "app/src/test/java/com/particlesdevs/photoncamera/ui/camera" / (name + ".java")
+    related["com.particlesdevs.photoncamera.ui.camera." + name] = re.findall(
+        r"@Test\s+public\s+void\s+(\w+)\(", path.read_text())
+assert sum(map(len, related.values())) == 16
+
+out.mkdir()
+for p in cumulative:
+    dest = out / "source" / p
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(root / p, dest)
+shutil.copy2(base / "manual-listener-review-55-handoff.json", out / "handoff.json")
+shutil.copy2(pathlib.Path(__file__), out / "freeze-generator.py")
+write("docs54-preimage-bindings.json", old)
+write("full-source-bindings.json", new)
+write("full-source-file-pins.json", {p: pin(root / p) for p in new})
+write("immutable-evidence-bindings.json", protected)
+write("selector-test-names.json", selectors)
+write("related-manual-test-names.json", related)
+delta = ""
+for p in changed + [test]:
+    if p == "README.md":
+        before = before_readme
+    elif p == production:
+        before = before_production
+    else:
+        before = ""
+    after = (root / p).read_text()
+    delta += "diff --git a/%s b/%s\n" % (p, p)
+    delta += "".join(difflib.unified_diff(
+        before.splitlines(True), after.splitlines(True),
+        fromfile="a/" + p if before else "/dev/null", tofile="b/" + p))
+(out / "delta-from-docs54.patch").write_text(delta)
+patch = git("diff", "--binary", "--full-index", "HEAD", "--", *cumulative)
+for p in untracked:
+    result = subprocess.run(
+        ["git", "diff", "--no-index", "--binary", "--full-index", "--", "/dev/null", p],
+        cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 1, result.stderr
+    patch += result.stdout
+(out / "source.patch").write_bytes(patch)
+artifact_map = {
+    str(p.relative_to(out)): pin(p) for p in out.rglob("*") if p.is_file()
+}
+write("review-artifact-bindings.json", artifact_map)
+receipt = {
+    "status": "REVIEW55_SOURCE_ONLY_UNCOMPILED_UNRUN",
+    "preimage_count": 1150,
+    "preimage_full_map_sha256": sha(docs / "full-source-bindings.json"),
+    "changed_existing_paths": {p: {"before": old[p], "after": new[p]} for p in changed},
+    "new_paths": {test: pin(root / test)},
+    "unchanged_preimage_bindings": 1148,
+    "candidate_binding_count": 1151,
+    "cumulative_path_count": 21,
+    "cumulative_path_pins": {p: pin(out / "source" / p) for p in cumulative},
+    "full_source_map_sha256": sha(out / "full-source-bindings.json"),
+    "delta_from_docs54_sha256": sha(out / "delta-from-docs54.patch"),
+    "complete_source_patch_sha256": sha(out / "source.patch"),
+    "artifact_bindings_sha256": sha(out / "review-artifact-bindings.json"),
+    "historical_evidence_count": len(protected),
+    "historical_evidence_bindings_sha256": sha(out / "immutable-evidence-bindings.json"),
+    "HEAD_unchanged": head,
+    "index_unchanged_sha256": sha(index),
+    "new_proposed_cases": 6,
+    "prior_matrix_proposed_cases": 98,
+    "combined_proposed_cases": 104,
+    "additional_related_manual_cases": 16,
+    "combined_with_related_proposed_cases": 120,
+    "static_checks": [
+        "Exact docs54 preimage1150 verified before editing",
+        "Exactly README and ManualModeConsoleImpl changed among existing1150; one new test",
+        "All earlier test bytes and all other1148 inputs unchanged",
+        "ManualModeConsoleImpl addObserver and all later methods byte-identical to preimage",
+        "README removes to exact docs54 when only new qualification paragraph is removed",
+        "Existing Robolectric sensor shadow API and static registration scope inspected, no execution",
+        "Whitespace check, exact selector identities/counts, copies/hashes/modes verified",
+        "All protected historical evidence rehashed; HEAD/index/version preserved"
+    ],
+    "limits": "NO compile/test/build/APK reservation/install/device/media/Git mutation/cleanup. Actual128 reproduction and repair execution not performed. Prior98 and accepted27217 remain frozen48 evidence only. Camera6 stream failure separate, causal direction not established.",
+    "accepted_apk_unchanged_reference": {
+        "version": 27217,
+        "sha256": "47e9db7e14faaca804f7b3a038d0310dd6fccd089b4deb3c1a294f596146d394",
+        "deployed": False,
+        "read_or_modified_here": False
+    },
+    "builder_preimage": "Review55 delta is FROM docs54, not private GO50 identity overlay; no builder mutation performed. Complete cumulative patch is relative to HEAD, not an overlay patch."
+}
+write("source-review-receipt.json", receipt)
+for p, value in new.items():
+    assert sha(root / p) == value, p
+for p, value in protected.items():
+    assert sha(pathlib.Path(p)) == value, p
+for p, value in artifact_map.items():
+    assert pin(out / p) == value, p
+assert sha(index) == receipt["index_unchanged_sha256"]
+print(json.dumps({
+    "directory": str(out),
+    "receipt_sha256": sha(out / "source-review-receipt.json"),
+    "full1151_map_sha256": sha(out / "full-source-bindings.json"),
+    "delta_from_docs54_sha256": sha(out / "delta-from-docs54.patch"),
+    "source_patch_sha256": sha(out / "source.patch"),
+    "handoff_sha256": sha(out / "handoff.json"),
+    "production_sha256": new[production],
+    "test_sha256": new[test],
+    "README_sha256": new["README.md"],
+    "protected_artifacts": len(protected)
+}, indent=2))

@@ -20,6 +20,8 @@
 
 package com.particlesdevs.photoncamera.ui.camera.viewmodel;
 
+import android.view.View;
+
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModel;
 
@@ -44,7 +46,11 @@ public class SettingsBarEntryProvider extends ViewModel {
     private final SettingsBarEntryModel eisEntry = SettingsBarEntryModel.newEntry(R.id.eis_entry_layout, R.string.eis_toggle_text, SettingType.EIS);
     private final SettingsBarEntryModel saveRawEntry = SettingsBarEntryModel.newEntry(R.id.saveraw_entry_layout, R.string.raw_string, SettingType.RAW);
     private final SettingsBarEntryModel batterySaverEntry = SettingsBarEntryModel.newEntry(R.id.batterysaver_entry_layout, R.string.energy_saving, SettingType.BATTERY_SAVER);
+    private final SettingsBarEntryModel bracketingEntry = SettingsBarEntryModel.newEntry(R.id.bracketing_entry_layout, R.string.exposure_bracketing, SettingType.BRACKETING);
+    private final SettingsBarEntryModel aeMeteringStdEntry = SettingsBarEntryModel.newEntry(R.id.ae_metering_std_entry_layout, R.string.ae_metering_std, SettingType.AE_METERING_STD);
     private final List<SettingsBarEntryModel> allEntries = new ArrayList<>(8);
+    /** Which label set the Save buttons were last built with (JPEG vs HEIC). */
+    private boolean saveLabelsHeic = false;
 
     public SettingsBarEntryProvider() {
 //        allEntries.add(hdrxEntry);
@@ -56,6 +62,8 @@ public class SettingsBarEntryProvider extends ViewModel {
         allEntries.add(fpsEntry);
         allEntries.add(gridEntry);
         allEntries.add(batterySaverEntry);
+        allEntries.add(bracketingEntry);
+        allEntries.add(aeMeteringStdEntry);
     }
 
     public void createEntries() {
@@ -68,6 +76,8 @@ public class SettingsBarEntryProvider extends ViewModel {
         createSaveRawEntry();
         createGridEntry();
         createBatterySaverEntry();
+        createBracketingEntry();
+        createAeMeteringStdEntry();
         updateAllEntries();
     }
 
@@ -76,11 +86,19 @@ public class SettingsBarEntryProvider extends ViewModel {
         updateEntry(flashEntry, PreferenceKeys.getAeMode());
         updateEntry(timerEntry, PreferenceKeys.getCountdownTimerIndex());
         updateEntry(hdrxEntry, PreferenceKeys.isHdrXOn());
-        updateEntry(eisEntry, PreferenceKeys.isEisPhotoOn());
-        updateEntry(fpsEntry, PreferenceKeys.isFpsPreviewOn());
+        updateEntry(eisEntry, PreferenceKeys.getVideoStabilization());
+        updateEntry(fpsEntry, PreferenceKeys.getFpsMode());
         updateEntry(quadEntry, PreferenceKeys.isQuadBayerOn());
-        updateEntry(saveRawEntry, PreferenceKeys.isSaveRawOn());
+        if (PreferenceKeys.isHeicSave() != saveLabelsHeic) {
+            // Toggle flipped since the buttons were built (e.g. changed in
+            // Settings) — rebuild so JPEG/HEIC labels match. Views are
+            // recreated from these models by addEntries().
+            createSaveRawEntry();
+        }
+        updateEntry(saveRawEntry, PreferenceKeys.isSaveRaw());
         updateEntry(batterySaverEntry, PreferenceKeys.isBatterySaverOn());
+        updateEntry(bracketingEntry, PreferenceKeys.getBracketingMode());
+        updateEntry(aeMeteringStdEntry, PreferenceKeys.getAeMeteringStd());
     }
 
     public void addObserver(Observer<TopBarSettingsData<?, ?>> observer) {
@@ -94,6 +112,19 @@ public class SettingsBarEntryProvider extends ViewModel {
     public void addEntries(SettingsBarLayout settingsBarLayout) {
         settingsBarLayout.removeEntries();
         allEntries.forEach(settingsBarLayout::addEntry);
+    }
+
+    public void refreshEntries(SettingsBarLayout settingsBarLayout) {
+        updateAllEntries();
+        int[] visibility = new int[allEntries.size()];
+        for (int i = 0; i < allEntries.size(); i++) {
+            View row = settingsBarLayout.findViewById(allEntries.get(i).getId());
+            visibility[i] = row == null ? View.VISIBLE : row.getVisibility();
+        }
+        addEntries(settingsBarLayout);
+        for (int i = 0; i < allEntries.size(); i++) {
+            settingsBarLayout.setChildVisibility(allEntries.get(i).getId(), visibility[i]);
+        }
     }
 
     private void createHdrxEntry() {
@@ -113,14 +144,21 @@ public class SettingsBarEntryProvider extends ViewModel {
     private void createEisEntry() {
         eisEntry.addSettingsBarButtonModels(
                 SettingsBarButtonModel.newButtonModel(R.id.eis_off_button, R.drawable.ic_eis_off, R.string.off, 0, eisEntry),
-                SettingsBarButtonModel.newButtonModel(R.id.eis_on_button, R.drawable.ic_eis_on, R.string.on, 1, eisEntry)
+                SettingsBarButtonModel.newButtonModel(R.id.eis_on_button, R.drawable.ic_eis_on, R.string.eis_standard, 1, eisEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.eis_super_button, R.drawable.ic_eis_on, R.string.eis_super_steady, 2, eisEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.eis_horizon_button, R.drawable.ic_eis_on, R.string.eis_horizon_lock, 3, eisEntry)
         );
     }
 
     private void  createSaveRawEntry() {
+        // JPEG mentions swap to HEIC while the Save HEIC toggle is on.
+        saveLabelsHeic = PreferenceKeys.isHeicSave();
+        int stillOnly = saveLabelsHeic ? R.string.heic_only : R.string.jpg_only;
+        int stillPlusRaw = saveLabelsHeic ? R.string.raw_plus_heic : R.string.raw_plus_jpg;
         saveRawEntry.addSettingsBarButtonModels(
-                SettingsBarButtonModel.newButtonModel(R.id.raw_off_button, R.drawable.ic_raw_off, R.string.jpg_only, 0, saveRawEntry),
-                SettingsBarButtonModel.newButtonModel(R.id.raw_on_button, R.drawable.ic_raw, R.string.raw_plus_jpg, 1, saveRawEntry)
+                SettingsBarButtonModel.newButtonModel(R.id.raw_off_button, R.drawable.ic_raw_off, stillOnly, 0, saveRawEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.raw_on_button, R.drawable.ic_raw, stillPlusRaw, 1, saveRawEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.raw_only_button, R.drawable.ic_raw, R.string.raw_string, 2, saveRawEntry)
         );
     }
 
@@ -131,19 +169,27 @@ public class SettingsBarEntryProvider extends ViewModel {
         );
     }
 
+    private void createBracketingEntry() {
+        bracketingEntry.addSettingsBarButtonModels(
+                SettingsBarButtonModel.newButtonModel(R.id.bracketing_off_button, R.drawable.ic_exposure, R.string.bracketing_off, 0, bracketingEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.bracketing_normal_button, R.drawable.ic_exposure, R.string.bracketing_normal, 1, bracketingEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.bracketing_high_button, R.drawable.ic_exposure, R.string.bracketing_high, 2, bracketingEntry)
+        );
+    }
+
     private void createFlashEntry() {
         flashEntry.addSettingsBarButtonModels(
                 SettingsBarButtonModel.newButtonModel(R.id.torch_button, R.drawable.ic_torch, R.string.torch, 0, flashEntry),
-                SettingsBarButtonModel.newButtonModel(R.id.flash_odd_button, R.drawable.ic_flash_off, R.string.off, 1, flashEntry),
-                SettingsBarButtonModel.newButtonModel(R.id.flash_auto_button, R.drawable.ic_flash_auto, R.string.auto, 2, flashEntry),
-                SettingsBarButtonModel.newButtonModel(R.id.flash_on_button, R.drawable.ic_flash_on, R.string.on, 3, flashEntry)
+                SettingsBarButtonModel.newButtonModel(R.id.flash_odd_button, R.drawable.ic_flash_off, R.string.off, 1, flashEntry)
         );
     }
 
     private void createFpsEntry() {
         fpsEntry.addSettingsBarButtonModels(
-                SettingsBarButtonModel.newButtonModel(R.id.fps60_off_button, R.drawable.ic_60fps_off, R.string.off, 0, fpsEntry),
-                SettingsBarButtonModel.newButtonModel(R.id.fps60_on_button, R.drawable.ic_60fps_on, R.string.on, 1, fpsEntry)
+                SettingsBarButtonModel.newButtonModel(R.id.fps_auto_button, R.drawable.autofps_select_24px, R.string.fps_auto, 0, fpsEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.fps24_button, R.drawable.fps24_select_24px, R.string.fps_24, 1, fpsEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.fps30_button, R.drawable.fps30_select_24px, R.string.fps_30, 2, fpsEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.fps60_button, R.drawable.fps60_select_24px, R.string.fps_60, 3, fpsEntry)
         );
     }
 
@@ -165,14 +211,33 @@ public class SettingsBarEntryProvider extends ViewModel {
         );
     }
 
+  private void createAeMeteringStdEntry() {
+        aeMeteringStdEntry.addSettingsBarButtonModels(
+                SettingsBarButtonModel.newButtonModel(R.id.ae_metering_std_off_button, R.drawable.ic_exposure, R.string.ae_metering_off, -1, aeMeteringStdEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.ae_metering_std_center_button, R.drawable.ic_exposure, R.string.ae_metering_center, 0, aeMeteringStdEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.ae_metering_std_average_button, R.drawable.ic_exposure, R.string.ae_metering_average, 1, aeMeteringStdEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.ae_metering_std_spot_button, R.drawable.ic_exposure, R.string.ae_metering_spot, 2, aeMeteringStdEntry)
+        );
+    }
+
     private void updateEntry(SettingsBarEntryModel entry, int value) {
+        boolean matched = false;
         for (SettingsBarButtonModel buttonModel : entry.getSettingsBarButtonModels()) {
             if (buttonModel.getButtonValue() == value) {
                 buttonModel.setSelected(true);
                 entry.setStateTextStringId(buttonModel.getButtonStateNameStringId());
+                matched = true;
             } else {
                 buttonModel.setSelected(false);
             }
+        }
+        // Defense-in-depth: an unknown persisted value must never leave the
+        // state label unset (setText(0) crashes). Fall back to the first button.
+        if (!matched && entry.getSettingsBarButtonModels() != null
+                && entry.getSettingsBarButtonModels().length > 0) {
+            SettingsBarButtonModel first = entry.getSettingsBarButtonModels()[0];
+            first.setSelected(true);
+            entry.setStateTextStringId(first.getButtonStateNameStringId());
         }
     }
 

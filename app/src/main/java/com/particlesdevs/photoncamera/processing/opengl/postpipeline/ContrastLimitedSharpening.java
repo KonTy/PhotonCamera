@@ -1,7 +1,7 @@
 package com.particlesdevs.photoncamera.processing.opengl.postpipeline;
 
 import android.hardware.camera2.CaptureResult;
-import android.util.Log;
+import com.particlesdevs.photoncamera.util.Log;
 
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.capture.CaptureController;
@@ -12,7 +12,7 @@ import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 public class ContrastLimitedSharpening extends Node {
 
     public ContrastLimitedSharpening() {
-        super(0, "Sharpening");
+        super("", "Sharpening");
     }
 
     @Override
@@ -23,7 +23,7 @@ public class ContrastLimitedSharpening extends Node {
     @Override
     public void Run() {
         sharpSize = getTuning("SharpSize", sharpSize);
-        glProg.useProgram(R.raw.lsharpening);
+        glProg.useAssetProgram("lsharpening");
         float sharpnessLevel = (float) Math.sqrt((CaptureController.mCaptureResult.get(CaptureResult.SENSOR_SENSITIVITY)) * IsoExpoSelector.getMPY() - 50.) / 14.2f;
         sharpnessLevel = Math.max(0.5f, sharpnessLevel);
         sharpnessLevel = Math.min(1.5f, sharpnessLevel);

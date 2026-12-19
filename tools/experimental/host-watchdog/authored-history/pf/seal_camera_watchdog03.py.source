@@ -1,0 +1,214 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+import difflib
+from pathlib import Path
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+H = F / "camera-observer-deadline-watchdog-source03"
+OLD = F / "camera-observer-deadline-watchdog-source02"
+
+
+def read(path, expected=None):
+    path = Path(path)
+    assert all(not stat.S_ISLNK(item.lstat().st_mode) for item in (path, *path.parents))
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(path.lstat())
+    finally:
+        os.close(fd)
+    pin = {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "stat": key(before)}
+    if expected:
+        assert all(pin[name] == value for name, value in expected.items() if name in pin), str(path)
+    return raw, pin
+
+
+def emit(path, value, is_raw=False):
+    raw = value if is_raw else (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    primary = secondary = None
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = os.write(fd, raw[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    except BaseException as error:
+        primary = {"type": type(error).__name__, "message": str(error)}
+    try:
+        os.close(fd)
+    except BaseException as error:
+        secondary = {"type": type(error).__name__, "message": str(error)}
+    if primary or secondary:
+        raise RuntimeError(repr({"path": str(path), "primary": primary, "secondary": secondary,
+                                 "pending": "OUTPUT_RETAINED_NO_SILENT_CLEANUP"}))
+    return read(path)[1]
+
+
+p_raw, p_pin = read(H / "preservation03.json")
+p = json.loads(p_raw)
+groups = {"current_preimages": p["pairs"], **p["inherited_pair_groups"]}
+
+
+def verify_predecessors():
+    for pin in p["direct_pins"]:
+        read(pin["path"], pin)
+    for pairs in groups.values():
+        for pair in pairs:
+            assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+    pair = p["held_Sourcecopy"]
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+    try:
+        (F / "cooperative-retirement-discovery-current-11").lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("CANONICAL11_EXISTS")
+
+
+verify_predecessors()
+model = json.loads(read(H / "models05.json")[0])
+assert model["cases"] == model["passed"] == 202 and all(row["pass"] for row in model["results"])
+assert len(model["audit_denials"]) == 3 and all(row["pass"] for row in model["audit_denials"])
+for pin in model["source_pins"]:
+    read(pin["path"], {"sha256": pin["sha256"], "bytes": pin["bytes"]})
+failure = json.loads(read(H / "model-failure03/failure-preservation03.json")[0])
+for pair in failure["pairs"]:
+    raw, _ = read(pair["archive"]["path"], pair["archive"])
+    assert len(raw) == pair["preimage"]["bytes"] and hashlib.sha256(raw).hexdigest() == pair["preimage"]["sha256"]
+history = json.loads(read(H / "models04-history/preservation04.json")[0])
+for record in history["records"]:
+    raw, _ = read(record["archive"]["path"], record["archive"])
+    expected = record.get("model_source_descriptor", record.get("original"))
+    assert len(raw) == expected["bytes"] and hashlib.sha256(raw).hexdigest() == expected["sha256"]
+deltas = []
+for path in sorted((H / "source").iterdir()):
+    raw, _ = read(path)
+    if path.suffix == ".py":
+        tree = ast.parse(raw)
+        assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree))
+        compile(raw, str(path), "exec", dont_inherit=True)
+        ast_hash = hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest()
+    else:
+        ast_hash = None
+    predecessor = OLD / "source" / path.name
+    if predecessor.exists():
+        old_raw, old_pin = read(predecessor)
+        patch = emit(H / (path.name + ".Source02-to-Source03.patch"),
+                     "".join(difflib.unified_diff(old_raw.decode().splitlines(True), raw.decode().splitlines(True),
+                                                 fromfile=str(predecessor), tofile=str(path))).encode(), True)
+    else:
+        old_pin, patch = None, None
+    deltas.append({"path": str(path), "preimage": old_pin, "patch": patch, "ast_sha256": ast_hash,
+                   "native_execution": False})
+tools = [F / name for name in ("prepare_camera_watchdog04.py", "watchdog03-selected-models.py",
+                               "preserve_watchdog03_failure01.py", "preserve_watchdog03_models04.py")]
+tools.append(Path(__file__))
+for path in [*H.rglob("*"), *tools]:
+    if path.is_file() and stat.S_IMODE(path.stat().st_mode) != 0o400:
+        os.chmod(path, 0o400)
+sources = [read(path)[1] for path in sorted((H / "source").iterdir())]
+contract = emit(H / "watchdog-contract03.json", {
+    "state": "PRIVATE_PROSPECTIVE_WATCHDOG_SOURCE_ONLY_PROPOSAL_NOT_QUALIFIED",
+    "actual_after": None, "actual_monitor_observer_capture_live_receipt_or_permission": False,
+    "Sourcecopy": "HELD", "acceptance": None,
+    "source": [Path(pin["path"]).name for pin in sources],
+    "entry": "Root qualified receiver must compile exact captured Python source engine/platform/protocol into one explicit closed namespace after separately qualified native/preimport/prefix initialization; no adjacent import/SourceFileLoader. dispatch_watchdog_role is actual source dispatch for new Root_launcher/deadline_monitor/physical_observer roles, never an existing frozen06 observer reinterpretation.",
+    "platform": "Import-free LinuxWatchdogPlatform source invokes finite qualified os/native/codec/Root-verifier providers. Real descriptor-relative proc stat/status/boot/fdinfo/nsfs reads, typed FD9 bookends and exact initial PID/user namespace/proc mount authority. Atomically acquired target pidfd coupled to Pid fdinfo, actual raw boot/start/PPID/status UID/GID/NSpid and nsfs magic/type. No PID-only signal or namespace-prefix fallback.",
+    "native": "Source-only CPython C extension exposes11 named methods: monotonic_ns/open_self_thread_pidfd/get_parent_death_signal/ns_type/fstatfs_magic/pidfd_sigkill/poll_fds/socket_pair/clone_exec_pdeath/send_packet/receive_packet. No native import/build/load/execution performed.",
+    "lifetime": "New future monitor is observer creator-parent/main-thread. clone3 CLONE_PIDFD atomically returns process pidfd; native requires creator getpid==gettid and separately acquired PIDFD_THREAD self-thread descriptor. Child sets PDEATHSIG9 then tests exact getppid and creator-thread pidfd readiness before exec and again before execveat. Creator-thread pidfd, not process-TGID liveness, closes create-to-arm thread-exit race. Missing PIDFD_THREAD/clone3/close_range/execveat or errno EPERM/EINVAL/ENOSYS/EOPNOTSUPP refuses; no attach-existing observer or PID-only fallback.",
+    "exec_credentials": "Exact FD-bound ELF exec, sorted finite inherited descriptors, no setuid/setgid mode, security.capability must be absent via FD fgetxattr; unchanged real/effective UID/GID native bookends. Postexec source gate rechecks PR_GET_PDEATHSIG9, exact parent and retained creator-thread pidfd liveness plus separately authenticated boot/start/namespace/credential/ELF/xattr bookend proof. Unknown/changed/unissued facts refuse before capture. Root must additionally qualify absence of concurrent exec-inode/credential/lifetime mutation; no race-proof claim from fake models.",
+    "privilege": "Any required privilege setup must be separately authorized and source-bound before the qualified immutable-credential launcher. Desktop authentication pkexec only, never sudo or inner setuid/pkexec assumed to preserve PDEATHSIG. No escalation/privilege action issued. Privileged owner/UID/GID/initial namespaces and cap/source/output/cgroup authority require fresh independent actual capture.",
+    "deadline": "Original immutable Root budget descriptor/SHA/deadline only. Deep finite context snapshot, exact typed comparisons, CLOCK_MONOTONIC ns on same acquired boot, float as_integer_ratio and floor ms prevent timeout extension. Original caps512MiB/swap0/exact pids/cpus/task headroom required before future operations; no timer creation/reset/renewal, no task/cap/clock grants expanded. Independent original-deadline launcher bootstrap containment qualification required separately and cannot be issued by this not-yet-live monitor.",
+    "handshake": "Root captures atomically owned monitor identity; monitor captures child waiting postexec. SOCK_SEQPACKET/SO_PASSCRED per-message SCM_CREDENTIALS, not inherited socket SO_PEERCRED. SCM_RIGHTS target pidfd owned before JSON decode. Ready source/budget/target/boot/start/namespace/parent proof -> separately Root-issued exact gate -> monitor acknowledgement -> Root live pidfd/context/originaldeadline checks -> exact final Root capture commit -> monitor forwards gate to observer. No potentially blocking capture before this handshake; missing/bootstrap/stale/wrong budget/source/boot/start/parent/UID/namespace/credentials/FD/context/commit refuses.",
+    "observer_guard_bridge": "ObserverDeadlineBridge supplies actual source method require_live_original_deadline_watchdog(original_budget) for a newly bound observer qualification provider: exact original budget, deadline, postexec9+creator-thread pidfd/parent checks, actual self/monitor PID and authenticated gate/source/budget/target/PIDFD binding. Required bind_new_observer_original_deadline_watchdog_source_bridge happens before capture, followed by final bridge recheck. Root must separately implement/qualify this finite binding and fresh Source07 guard/observer/caller context; frozen07 APIs/bodies not edited.",
+    "termination": "Only authorized newly owned acquired pidfd -> pidfd_send_signal SIGKILL. Pinned original target FD9/authority required; ESRCH only accepted with separately acquired original-target-exited proof. Original deadline expiry from any monitor wait/recheck routes once to explicit deadline SIGKILL request. Monitor crash protected prospectively by kernel parent-thread PDEATHSIG. SIGKILL request is not guaranteed immediate kernel reap or termination of uninterruptible D-state syscall; timing/scheduler/kernel/lifetime qualification unissued.",
+    "FD_ownership": "Exact-int3..INT_MAX/current bounded borrowed64/live-owned keys; <=48 newly owned. Unknown/low/nonexact/borrowed/owned aliases refuse before use/close and retain unresolved pending. Safe acquired closes exactly once, removal before close, no close(EINTR) retry; live alias prevents close and retains pending. Native fixed96B acquisition boxes record up to16 delivered FDs+atomic created PID before fallible Python result allocation; failure drains only safely claimed descriptors, preserves untrusted pending and primary/secondary errors. IPC requires exact expected count0/1 and no truncation/unknown/duplicate credentials, every delivered FD accounted before decode. C allocation/error behavior still requires independent native qualification.",
+    "bounds": "Root original512MiB/swap0/pids/cpus/deadline and original task budget unchanged. Own Source models512MiB before ingestion, declaredSource<=262144, artifact<=16MiB. Proc leaf<=262144/FDinfo<=65536/boot<=64; packets<=65536/ancillary delivered<=16, borrowed<=64/owned<=48,4 EINTR attempts, argv/environment64 strings<=4096 each, inheritedFD66 including exact exec/channel/thread slots. Source manifest uses separately hashed bounded direct/pair parts rather than exceeding16MiB.",
+    "qualification_dependencies": [
+        "New distinct Root launcher/observer parent/lifetime/bootstrap/gate/cgroup-headroom authority and exact release/current-source/input bindings; no old1270/current/control/default manifest.",
+        "Actual interpreter FD/ELF/xattr/native DSO/CPython ABI/libc/kernel/syscall/header/PIDFD_THREAD/clone3/execveat/procfs/nsfs/pidfd SCM credential qualification and finite prescript/loader closure.",
+        "Qualified Root initial PID+user namespace reader, fresh real borrowed/proc/fdinfo/cgroup/boot/namespace FD9 provenance and actual Root/monitor/observer boot/start/UID/GID/thread/lifetime relations.",
+        "Original immutable budget/clock epoch/boot/cgroup512/swap0/pids/cpus/headroom/launch containment and independently qualified Source-only-to-actual startup receiver/native gate binding.",
+        "Exact owned empty0500 prefixes, no-site/no-write/-I -S -B -X bootstrap receiver/helper/new Source manifest and actual metadata acquisition, fresh accepting/admitting/currentinput plus NEWUNUSED input.",
+        "New source-qualified observer guard bridge binding/qualified captured gate/current-context and original Root cleanup/retirement/compound errors.",
+    ],
+    "models": "202 fresh regenerated Source-AST/fake platform cases including integrated proc/native/FD/JSON/Root handshake/finalcommit, independent monitor deadline, unsupported APIs, parent/thread/pre/postexec/credential cases, observer bridge/gated dispatch and3 audited denials. Native C static checks only. Source02 previous156 and C07/C06/all prior counts transfer0; fake primitive behavior not physical kernel qualification.",
+    "genuine_failure": "184/185 initial Source03 deadline-transition failure preserved before dedicated OriginalDeadlineExpired repair; exact Source/fixture/results/ACTUALLY_CAPTURED stdout+stderr retained. No reconstructed failure.",
+    "history_limitation": "Two prebridge passed-model04 Python preimages were recovered AFTER edit by declared inverse deltas and exact full-byte SHA/length match; retained without original pre-edit inode/stat/timing claim. This is disclosed content provenance, not retroactive before-edit capture or model transfer.",
+    "no_authority": "Repository/canonical/sourcecopy/currentinput/SDK/cache/units/clock/proc/syscall/native/observer/actors/phone/media/default app/pixel data operations excluded. Only authorized private metadata preservation and denied fake Source models executed. Source05/06/07/wrappers/original preparers/earlier partials remain exact unchanged.",
+})
+scope = emit(H / "watchdog-deltas03.json", {
+    "state": "WATCHDOG_SOURCE03_FINITE_SOURCE_NATIVE_PROTOCOL_CALLER_DELTAS",
+    "sources": sources, "deltas": deltas, "contract": contract,
+    "models": read(H / "models05.json")[1], "model_source_AST": model["source_pins"],
+    "fixture_derivation": model["fixture_derivation"],
+    "genuine_failure": read(H / "model-failure03/failure-preservation03.json")[1],
+    "passed04_content_history": read(H / "models04-history/preservation04.json")[1],
+    "C07": p["C07"], "actual_after": None, "Sourcecopy": "HELD", "acceptance": None})
+os.mkdir(H / "ledgers", 0o700)
+
+
+def parts(name, rows, maximum):
+    descriptors = []
+    for start in range(0, len(rows), maximum):
+        chunk = rows[start:start + maximum]
+        value = {"state": "EXACT_BOUNDED_SOURCE_LEDGER_PART", "kind": name,
+                 "start": start, "count": len(chunk), "rows": chunk}
+        encoded = (json.dumps(value, indent=2) + "\n").encode()
+        assert len(encoded) <= 2097152
+        pin = emit(H / "ledgers" / (name + "-%03d.json" % len(descriptors)), encoded, True)
+        descriptors.append({"part": pin, "start": start, "count": len(chunk)})
+    return {"total": len(rows), "parts": descriptors}
+
+
+direct_parts = parts("direct", p["direct_pins"], 1024)
+pair_parts = {name: parts("pairs-" + name, rows, 256) for name, rows in groups.items()}
+own = [read(path)[1] for path in tools]
+own.extend(read(path)[1] for path in sorted(H.rglob("*")) if path.is_file())
+manifest = emit(H / "source-manifest03.json", {
+    "state": "WATCHDOG_SOURCE03_EXACT_BOUNDED_SOURCE_ONLY_MANIFEST",
+    "files": own, "direct_predecessors": direct_parts, "wholebyte_pair_ledgers": pair_parts,
+    "held_Sourcecopy": p["held_Sourcecopy"], "actual_after": None, "Sourcecopy": "HELD"})
+verify_predecessors()
+for pin in own:
+    read(pin["path"], pin)
+counts = {"direct_pins": len(p["direct_pins"]), "private_tool_members": len(own),
+          "pair_counts": {name: len(rows) for name, rows in groups.items()}, "held_pair": 1,
+          "fresh_cases": 202, "passed": 202, "audit_denials": 3,
+          "direct_parts": len(direct_parts["parts"]),
+          "pair_parts": sum(len(value["parts"]) for value in pair_parts.values())}
+packet = emit(H / "source-preparation03.json", {
+    "state": "PRIVATE_WATCHDOG_SOURCE03_PROPOSAL_NO_RUNTIME_QUALIFICATION",
+    "manifest": manifest, "preservation": p_pin, "scope": scope, "contract": contract,
+    "sources": sources, "models": read(H / "models05.json")[1], "C07": p["C07"],
+    "counts": counts, "actual_after": None, "Sourcecopy": "HELD", "acceptance": None,
+    "actual_monitor_capture_live_receipt_or_permission": False})
+verify_predecessors()
+for pin in own:
+    read(pin["path"], pin)
+readback = emit(H / "final-readback03.json", {
+    "state": "WATCHDOG_SOURCE03_POSTSEAL_SOURCE_ONLY_READBACK",
+    "packet": packet, "manifest": manifest, "scope": scope, "counts": counts,
+    "actual_after": None, "Sourcecopy": "HELD", "canonical11": "ABSENT"})
+print(json.dumps({"packet": packet, "readback": readback, "manifest": manifest, "scope": scope,
+                  "contract": contract, "sources": sources, "counts": counts}, indent=2))

@@ -1,0 +1,66 @@
+import hashlib
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import types
+
+BASE = Path(__file__).resolve().parent
+SOURCE08 = BASE / "camera-native-window-tools-08.py"
+SOURCE08_SHA = "2759b3e9fcc1189c336407706c24622c3fff6f448f49a300034be6004d923f7c"
+
+
+def require(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def frozen_source():
+    fd = os.open(SOURCE08, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == 1000
+                and before.st_nlink == 1 and before.st_size == 4981, "FROZEN_TOOLS_POLICY")
+        raw = bytearray()
+        while len(raw) < before.st_size:
+            part = os.read(fd, before.st_size - len(raw))
+            require(bool(part), "SHORT_READ")
+            raw.extend(part)
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        require(key(before) == key(os.fstat(fd)) == key(SOURCE08.lstat()), "CHANGED")
+        require(hashlib.sha256(raw).hexdigest() == SOURCE08_SHA, "FROZEN_TOOLS_HASH")
+        return bytes(raw)
+    finally:
+        os.close(fd)
+
+
+def load_tools():
+    raw = frozen_source()
+    for old, new, count in (
+        (b"SOURCE06_R1_SHA", b"SOURCE06_R2_SHA", 2),
+        (b"6b70b320e93dc3ea464ba62a4cfadb9f4b1ed7ea64c6c3f1411b961a2f026435",
+         b"dcaa3600f3493315b7c53416191029b7e2a1ef63d21078fb9f64750cace3bca8", 1),
+        (b"camera-native-platform-fixture-06-r1.py",
+         b"camera-native-platform-fixture-06-r2.py", 1),
+        (b"Parent ONE exact frozen SOURCE06-R1 fixture",
+         b"Parent ONE exact frozen SOURCE06-R2 fixture", 1)
+    ):
+        require(raw.count(old) == count, "EXACT_TOOLS_TRANSFORM")
+        raw = raw.replace(old, new)
+    module = types.ModuleType("window08_r1_tools")
+    module.__file__ = str(SOURCE08)
+    exec(compile(raw, str(SOURCE08), "exec"), module.__dict__)
+    return module
+
+
+def run(stage, plan_digest, *args):
+    require(stage in ("readonly", "execute", "launch"), "EXACT_STAGE")
+    require(re.fullmatch("[0-9a-f]{64}", plan_digest) is not None, "PLAN_DIGEST")
+    load_tools().run(stage, plan_digest, *args)
+
+
+if __name__ == "__main__":
+    require(len(sys.argv) in (4, 6), "EXACT_ARGUMENTS")
+    run(*sys.argv[1:])

@@ -1,0 +1,193 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+P = F + "watchdog04-clone-patch49-input-preservation01/preservation01.json"
+H = F + "watchdog04-clone-guard-unapplied-patch49-data01/"
+
+
+def read(path, expected=None):
+    assert type(path) is str and path.startswith("/")
+    parent = path
+    while parent != "/":
+        assert not stat.S_ISLNK(os.lstat(parent).st_mode), parent
+        parent = parent.rsplit("/", 1)[0] or "/"
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert 0 <= before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "FDpath9": key(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode", "FDpath9"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+    return raw, pin
+
+
+def emit(path, value):
+    raw = value if type(value) is bytes else (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = os.write(fd, raw[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+preservation_raw, preservation_pin = read(P, {
+    "sha256": "cf16adfcbabd7e48443cdf2726f78d196f40831c675a46920400a4e93d150026",
+    "bytes": 11407, "mode": "0400"})
+preservation = json.loads(preservation_raw)
+assert preservation["inputs"] == 8 and preservation["issuer_records"] == 2
+assert preservation["actual_after"] is None and not preservation["Source05_creation_or_models_authority"]
+for pair in preservation["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+preimage = next(pair["original"] for pair in preservation["pairs"]
+                if pair["original"]["path"].endswith("/source/linux_watchdog_platform.py"))
+raw, _ = read(preimage["path"], preimage)
+assert len(raw) <= 262144
+tree = ast.parse(raw)
+source_class = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "LinuxWatchdogPlatform")
+spawn = next(n for n in source_class.body if isinstance(n, ast.FunctionDef) and n.name == "spawn")
+old = """        # The child retains the exact creator-thread pidfd through post-exec bootstrap.
+        result = self.retry(request, self.native_call, self.native.clone_exec_pdeath,
+                            spec["exec_fd"], spec["argv"], spec["environment"],
+                            sorted(set(spec["inherited_fds"] + [spec["exec_fd"], channel, thread_fd])),
+                            channel, thread_fd, tid)
+"""
+new = """        # Retry callbacks must not carry stale exec/FD qualification into clone.
+        def guarded_clone():
+            self.ledger.require_policy()
+            current_specs = self.bindings["launch_specs"]
+            self.require(type(current_specs) is dict and role in current_specs and
+                         type(current_specs[role]) is dict, "CURRENT_EXACT_CLONE_SPEC")
+            current_spec = current_specs[role]
+            self.require(all(key in current_spec for key in
+                             ("exec_fd", "argv", "environment", "inherited_fds")),
+                         "CURRENT_COMPLETE_CLONE_SPEC")
+            self.require(type(current_spec["exec_fd"]) is int and
+                         type(current_spec["inherited_fds"]) is list and
+                         len(current_spec["inherited_fds"]) <= 64 and
+                         all(type(fd) is int for fd in current_spec["inherited_fds"]),
+                         "CURRENT_EXACT_CLONE_DESCRIPTOR_VECTORS")
+            for key, minimum in (("argv", 1), ("environment", 0)):
+                values = current_spec[key]
+                self.require(type(values) is list and minimum <= len(values) <= 64 and
+                             all(type(value) is str and "\\x00" not in value and
+                                 len(value.encode("utf-8", "strict")) <= 4096 for value in values),
+                             "CURRENT_EXACT_BOUNDED_CLONE_EXEC_STRINGS")
+            checked_spec = self.snapshot(current_spec)
+            self.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials(
+                request, self.bindings, role, current_spec)
+            self.timeout_ms(self, request)
+            self.require(self.bindings["launch_specs"] is current_specs and
+                         current_specs[role] is current_spec and
+                         self.same_typed(current_spec, checked_spec),
+                         "CLONE_SPEC_CHANGED_DURING_CURRENT_QUALIFICATION")
+            self.ledger.require_policy()
+            self.ledger.require_descriptor(channel, "owned")
+            self.ledger.require_descriptor(thread_fd, "owned")
+            self.ledger.require_descriptor(current_spec["exec_fd"], "borrowed")
+            for fd in current_spec["inherited_fds"]:
+                self.ledger.require_descriptor(fd, "borrowed")
+            keep = sorted(set(current_spec["inherited_fds"] +
+                              [current_spec["exec_fd"], channel, thread_fd]))
+            self.require(len(keep) <= 66, "CURRENT_BOUNDED_CLONE_KEEP_ROSTER")
+            for fd in keep:
+                ownership = "owned" if fd == channel or fd == thread_fd else "borrowed"
+                self.ledger.require_descriptor(fd, ownership)
+            self.require(type(tid) is int and tid > 1 and
+                         type(thread["host_pid"]) is int and thread["host_pid"] == tid,
+                         "CURRENT_EXACT_ACQUIRED_CREATOR_THREAD_BINDING")
+            return self.native_call(self.native.clone_exec_pdeath,
+                                    current_spec["exec_fd"], current_spec["argv"],
+                                    current_spec["environment"], keep, channel, thread_fd, tid)
+        result = self.retry(request, guarded_clone)
+"""
+text = raw.decode("utf-8", "strict")
+assert text.count(old) == 1
+start = text.index(old)
+line = text[:start].count("\n") + 1
+old_lines, new_lines = old.splitlines(True), new.splitlines(True)
+assert spawn.lineno <= line and line + len(old_lines) - 1 <= spawn.end_lineno
+syntax_fragment = "def syntax_only_spawn_fragment():\n" + "".join(
+    part[4:] if part.startswith("    ") else part for part in new_lines)
+fragment_tree = ast.parse(syntax_fragment)
+assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(fragment_tree))
+fragment_def = fragment_tree.body[0]
+assert isinstance(fragment_def, ast.FunctionDef)
+guard = next(node for node in fragment_def.body if isinstance(node, ast.FunctionDef))
+assert guard.name == "guarded_clone"
+assert isinstance(fragment_def.body[-1], ast.Assign)
+retry_call = fragment_def.body[-1].value
+assert ast.unparse(retry_call.func) == "self.retry"
+assert [ast.unparse(arg) for arg in retry_call.args] == ["request", "guarded_clone"]
+returns = [node for node in ast.walk(guard) if isinstance(node, ast.Return)]
+assert len(returns) == 1 and ast.unparse(returns[0].value.func) == "self.native_call"
+patch = ("--- " + preimage["path"] + "\n" +
+         "+++ UNAPPLIED-DATA/source/linux_watchdog_platform.py\n" +
+         "@@ -%d,%d +%d,%d @@\n" % (line, len(old_lines), line, len(new_lines)) +
+         "".join("-" + part for part in old_lines) +
+         "".join("+" + part for part in new_lines)).encode()
+assert len(patch) <= 262144
+os.mkdir(H, 0o700)
+patch_pin = emit(H + "clone-per-attempt-current-guard49.patch", patch)
+metadata = emit(H + "patch-boundary49.json", {
+    "state": "SEALED_UNAPPLIED_SURGICAL_CLONE_GUARD_PATCH_TEXT_DATA_NOT_SOURCE05",
+    "patch": patch_pin, "preimage": preimage, "preservation": preservation_pin,
+    "method": "LinuxWatchdogPlatform.spawn",
+    "edit": {"start_line": line, "old_lines": len(old_lines), "new_lines": len(new_lines),
+             "old_block_sha256": hashlib.sha256(old.encode()).hexdigest(),
+             "new_patch_block_sha256": hashlib.sha256(new.encode()).hexdigest()},
+    "syntax": {"input_ast_sha256": hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest(),
+               "patch_fragment_ast_sha256": hashlib.sha256(
+                   ast.dump(fragment_tree, include_attributes=False).encode()).hexdigest(),
+               "parsed_only": True, "compiled_or_executed": False,
+               "successor_body_assembled_or_written": False},
+    "per_attempt": "Original untimed retry(request,guarded_clone), four-attempt bound and original-deadline checks retained. Every call reacquires current launch_specs/role spec, exact finite exec strings/descriptor vector, reissues existing source/argv/env/credential qualification and checks immutable spec after callbacks; then refreshes complete current policy and validates actual channel/thread owned, exec/inherited borrowed, every actual keep FD before native call.",
+    "not_cached": "Old spec variable remains only for original earlier setup. Clone args come exclusively from freshly qualified current_spec each attempt. No FD cast/int normalization before exact checks. Keep sorting/dedup follows exact range/ownership validation, preserving existing native keep semantics.",
+    "current_creator": "Exact locally acquired tid bound to captured thread host_pid and current owned thread_fd; existing identity/lifetime/bookends and kernel creator checks retained. No new actual liveness or provider-after-validation qualification issued.",
+    "preliminary_context": "Granted C core reports preliminary only; second-EINTR callback message informs per-attempt code but grants no extra reads, final classification or case credit.",
+    "unchanged": "No Source04/prior writes; protocol/native bytes exact, retry/timed/pending/cleanup/release implementations untouched. No runnable successor Source05 or patch apply.",
+    "future_boundary": "Separate Root grant after definitive C04/Root final records preserved FIRST required for Source05 assembly/apply/models. This patch DATA is not acceptance or Source05 preimage.",
+    "remaining_limits": "Provider/native handoff after last validation, kernel lifetime/bootstrap/clock/privilege/currentinput/Root reachability remain independently UNISSUED. No physical claims or Source model passes.",
+    "actual_after": None, "Sourcecopy": "HELD", "model_count_transfer": 0,
+    "source_models_native_runtime_device_acceptance": False})
+for pair in preservation["pairs"]:
+    read(pair["original"]["path"], pair["original"])
+    read(pair["archive"]["path"], pair["archive"])
+read(patch_pin["path"], patch_pin)
+os.chmod(__file__, 0o400)
+receipt = emit(H + "patch-data-readback49.json", {
+    "state": "UNAPPLIED_PATCH_DATA_POSTWRITE_METADATA_SYNTAX_ONLY",
+    "patch": patch_pin, "metadata": metadata, "operator": read(__file__)[1],
+    "preservation": preservation_pin, "exact_input_pairs": 10,
+    "patch_applied": False, "source_successor_created": False, "source_models_run": False,
+    "actual_after": None, "Sourcecopy": "HELD"})
+print(json.dumps({"patch": patch_pin, "metadata": metadata, "readback": receipt}, indent=2))

@@ -1,0 +1,61 @@
+import importlib.util
+from pathlib import Path
+import types
+import unittest
+from unittest import mock
+
+BASE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("adapter08r1", BASE / "camera-native-window-tools-08-r1.py")
+adapter = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(adapter)
+
+
+def inherited_tests():
+    tools = adapter.load_tools()
+    name = "test-camera-native-window-tools-08.py"
+    raw = tools.read(name, 5856, "66b707491be1920f7acd2f1f9a406ea19789a458ecd3556d65ec9e9aacdba26d")
+    for old, new, count in (
+        ('"camera-native-window-tools-08.py"', '"camera-native-window-tools-08-r1.py"', 1),
+        ("spec.loader.exec_module(tools)", "spec.loader.exec_module(tools)\ntools = tools.load_tools()", 1),
+        ("tools.SOURCE06_R1_SHA", "tools.SOURCE06_R2_SHA", 2),
+        ("camera-native-platform-fixture-06-r1.py", "camera-native-platform-fixture-06-r2.py", 2),
+        ("exact frozen SOURCE06-R1 fixture", "exact frozen SOURCE06-R2 fixture", 1)
+    ):
+        raw = tools.replace(raw, old, new, count)
+    module = types.ModuleType("window08r1_mock_tests")
+    module.__file__ = str(BASE / name)
+    exec(compile(raw, str(BASE / name), "exec"), module.__dict__)
+    suite = module.inherited_mock_suite()
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(module.WrapperTests))
+    return suite
+
+
+class AdapterTests(unittest.TestCase):
+    def test_bad_stage_before_frozen_source_read(self):
+        with mock.patch.object(adapter, "load_tools") as loaded:
+            with self.assertRaisesRegex(RuntimeError, "EXACT_STAGE"):
+                adapter.run("foreign", "a" * 64, "b" * 64)
+        loaded.assert_not_called()
+
+    def test_bad_digest_before_frozen_source_read(self):
+        with mock.patch.object(adapter, "load_tools") as loaded:
+            with self.assertRaisesRegex(RuntimeError, "PLAN_DIGEST"):
+                adapter.run("launch", "bad", "b" * 64)
+        loaded.assert_not_called()
+
+    def test_stage_and_arguments_forwarded_unchanged(self):
+        for stage, args in (("readonly", ("b" * 64,)),
+                            ("execute", ("b" * 64, "c" * 64, "d" * 64)),
+                            ("launch", ("b" * 64,))):
+            with self.subTest(stage=stage):
+                target = types.SimpleNamespace(run=mock.Mock())
+                with mock.patch.object(adapter, "load_tools", return_value=target):
+                    adapter.run(stage, "a" * 64, *args)
+                target.run.assert_called_once_with(stage, "a" * 64, *args)
+
+
+if __name__ == "__main__":
+    suite = inherited_tests()
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AdapterTests))
+    result = unittest.TextTestRunner().run(suite)
+    raise SystemExit(not result.wasSuccessful())

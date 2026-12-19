@@ -1,0 +1,29 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+original = F + "verify_camera_guard06.py"
+fd = os.open(original, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    before = os.fstat(fd)
+    raw = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        raw += block
+    key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                     s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+    assert key(before) == key(os.fstat(fd)) == key(os.lstat(original))
+finally:
+    os.close(fd)
+assert len(raw) == 5031 and hashlib.sha256(raw).hexdigest() == "544ce754d7e8d9abb129f68c6896ae14f3e220c902942db6cb663866a0fcb9f6"
+source = raw.decode()
+old = '        read(H + "stage/" + row["path"], row)'
+new = '''        assert type(row["path"]) is str and row["path"] not in ("", ".", "..") and "/" not in row["path"]
+        read(H + "stage/" + row["path"], {key: row[key] for key in ("sha256", "bytes", "mode")})'''
+assert source.count(old) == 1
+source = source.replace(old, new)
+scope = {"__file__": __file__, "__name__": "corrected_metadata_verifier_only"}
+exec(compile(source, original + ":DECLARED_RELATIVE_DESCRIPTOR_PROJECTION_ONLY", "exec"), scope)

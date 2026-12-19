@@ -1,0 +1,125 @@
+import base64
+import json
+from pathlib import Path
+import runpy
+from types import SimpleNamespace
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).with_name("camera-native-manager-read-01.py")
+MODULE = runpy.run_path(str(SCRIPT), run_name="observer_source_test")
+GLOBALS = MODULE["capture_once"].__globals__
+HELPER_DATA, HELPER_PIN = MODULE["private_read"](MODULE["HELPER"], MODULE["HELPER_SHA"])
+
+
+class Stream:
+    def __init__(self, number):
+        self.number = number
+
+    def fileno(self):
+        return self.number
+
+    def close(self):
+        pass
+
+
+class Process:
+    def __init__(self, *args, **kwargs):
+        self.stdout, self.stderr = Stream(101), Stream(102)
+        self.pid, self.returncode = 42, 0
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout):
+        return self.returncode
+
+
+class Selector:
+    def __init__(self):
+        self.entries = {}
+
+    def register(self, stream, event, name):
+        self.entries[stream.fileno()] = SimpleNamespace(fileobj=stream, data=name)
+
+    def get_map(self):
+        return self.entries
+
+    def select(self, timeout):
+        return [(value, None) for value in list(self.entries.values())]
+
+    def unregister(self, stream):
+        del self.entries[stream.fileno()]
+
+    def close(self):
+        pass
+
+
+count = MODULE["self_test"]()["pure_decoder_cases"]
+for payload in (b'v s "262.1-1-arch"\n', b"bad\xff", b"x" * 8193):
+    chunks = {101: [payload, b""], 102: [b""]}
+    with patch.object(GLOBALS["subprocess"], "Popen", Process), \
+            patch.object(GLOBALS["selectors"], "DefaultSelector", Selector), \
+            patch.object(GLOBALS["os"], "read", lambda fd, maximum: chunks[fd].pop(0)), \
+            patch.object(GLOBALS["os"], "set_blocking"):
+        value = MODULE["capture_once"](["synthetic-only"], HELPER_DATA)
+    assert value["raw_bytes"] == min(len(payload), 8192)
+    assert value["owned_clients"][0]["terminal"]
+    assert base64.b64decode(value["raw_base64"]["stdout"]) == payload[:8192]
+    if payload == b"bad\xff":
+        assert value["result"]["error_enum"] == "STATUS_UTF8_INVALID"
+    if len(payload) > 8192:
+        assert value["result"]["error_enum"] == "STATUS_BYTES_EXCEEDED"
+    count += 1
+
+with patch.object(GLOBALS["subprocess"], "Popen", side_effect=OSError("synthetic spawn failure")):
+    value = MODULE["capture_once"](["synthetic-only"], HELPER_DATA)
+assert value["spawn_creation_unknown"] and not value["owned_clients"]
+assert value["result"]["return_code"] is None
+count += 1
+
+argv = [["synthetic-version"], ["synthetic-features"]]
+read_pin, controller_pin = {"sha256": "grant"}, {"sha256": "controller"}
+proposal_pin = {"sha256": MODULE["PROPOSAL_SHA"]}
+before = {"read_grant": read_pin, "controller": controller_pin, "proposal": proposal_pin,
+          "helper": HELPER_PIN, "tool": {"owned": "mock"}, "runtime": {"owned": "mock"}}
+grant = {"authority": "PARENT_TWO_FIXED_GETS_ONCE", "read_grant_sha256": "grant",
+         "controller_sha256": "controller", "argv": argv}
+
+for kind in ("schema", "capture-error", "unknown-spawn"):
+    called, published = [], []
+
+    def fake_capture(command, helper):
+        called.append(command)
+        assert len(called) == 1
+        return {"exception": None, "result": {
+            "return_code": 0, "error_enum": "MOCK_ERROR" if kind == "capture-error" else None,
+            "abort": None, "stdout": ""},
+            "owned_clients": [{"terminal": True}] if kind != "unknown-spawn" else [],
+            "spawn_creation_unknown": kind == "unknown-spawn"}
+
+    def fake_read(path, expected=None, limit=1048576):
+        if path == MODULE["HELPER"]:
+            return HELPER_DATA, HELPER_PIN
+        if path == MODULE["PROPOSAL"]:
+            return json.dumps({"argv": argv}).encode(), proposal_pin
+        if path == SCRIPT:
+            return b"mock", controller_pin
+        raise AssertionError(path)
+
+    replacements = {
+        "active_window": lambda: ({}, read_pin),
+        "read_json": lambda path: (grant if path == MODULE["EXEC_GRANT"] else before, {}),
+        "private_read": fake_read, "tool_pin": lambda: before["tool"],
+        "runtime_snapshot": lambda: before["runtime"], "capture_once": fake_capture,
+        "publish": lambda path, value: published.append(path.name) or {"mock": True},
+    }
+    with patch.dict(MODULE["execute"].__globals__, replacements):
+        value = MODULE["execute"]()
+    assert len(called) == len(value["captures"]) == 1 and value["status"] == "FAILED"
+    assert not any("consumed-2" in name for name in published)
+    if kind == "unknown-spawn":
+        assert value["all_created_clients_terminal"] is False
+    count += 1
+
+print(json.dumps({"pure_mock_cases": count, "real_client_spawns": 0,
+                  "tool_runtime_bus_or_sdk_reads": 0, "private_frozen_source_read_only": True}))

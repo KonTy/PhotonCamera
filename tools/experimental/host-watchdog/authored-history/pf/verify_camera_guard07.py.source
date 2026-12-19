@@ -1,0 +1,120 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-source11-composition-source07/"
+OUT = F + "camera-guard07-postreadback-proof.json"
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        key = lambda t: [t.st_dev, t.st_ino, t.st_mode, t.st_uid, t.st_gid,
+                         t.st_size, t.st_mtime_ns, t.st_ctime_ns, t.st_nlink]
+        assert stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and s.st_nlink == 1 and s.st_size <= 16777216
+        raw = b""
+        while True:
+            part = os.read(fd, 65536)
+            if not part:
+                break
+            raw += part
+        assert len(raw) == s.st_size and key(s) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "stat": key(s)}
+    if expected:
+        assert all(pin[name] == value for name, value in expected.items() if name in pin), path
+    return raw, pin
+
+
+packet_raw, packet_pin = read(H + "source-preparation07.json", {
+    "sha256": "23eeb5c4d64e12fd2f9681253cef3fd80f02b11925ca8976874d6870516d544a",
+    "bytes": 7742, "mode": "0400"})
+p = json.loads(packet_raw)
+manifest_raw, manifest_pin = read(p["manifest"]["path"], p["manifest"])
+m = json.loads(manifest_raw)
+readback_raw, readback_pin = read(H + "final-readback07.json", {
+    "sha256": "c40d1d4176f9f05f04073fd67c8f52f1da692d3ddeb9d80fc31d6d84731a3c08",
+    "bytes": 1705, "mode": "0400"})
+rb = json.loads(readback_raw)
+assert rb["packet"] == packet_pin and rb["manifest"] == manifest_pin
+assert p["actual_after"] is None and p["Source_C_review"] is None and p["Sourcecopy"] == "HELD"
+for pin in m["direct_predecessor_pins"] + m["files"]:
+    read(pin["path"], pin)
+groups = ("predecessor_archive_pairs", "inherited_pairs06", "inherited_pairs05", "inherited_pairs04",
+          "inherited_pairs03", "inherited_pairs02", "watchdog_inherited_pairs01", "watchdog_pause_partial_pairs")
+pair_counts = {}
+for name in groups:
+    pair_counts[name] = len(m[name])
+    for pair in m[name]:
+        # Each mode/stat is checked independently. Original0644 and retained0400 remain distinct.
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+held = m["held_Sourcecopy"]
+assert read(held["original"]["path"], held["original"])[0] == read(held["archive"]["path"], held["archive"])[0]
+delta = json.loads(read(p["scope"]["path"], p["scope"])[0])
+guard_raw, guard_pin = read(p["guard"]["path"], p["guard"])
+old_raw = read(delta["preimage"]["path"], delta["preimage"])[0]
+new_tree, old_tree = ast.parse(guard_raw), ast.parse(old_raw)
+
+
+def method_rows(tree):
+    result = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            result[node.name] = ast.dump(node, include_attributes=False)
+        elif isinstance(node, ast.ClassDef):
+            for child in node.body:
+                if isinstance(child, ast.FunctionDef):
+                    result[node.name + "." + child.name] = ast.dump(child, include_attributes=False)
+    return result
+
+
+old_methods, new_methods = method_rows(old_tree), method_rows(new_tree)
+changed = sorted(name for name in old_methods.keys() | new_methods.keys()
+                 if old_methods.get(name) != new_methods.get(name))
+assert changed == delta["changed_methods"] == ["QualifiedCaptureGuard.claim_cap_descriptor"]
+models = json.loads(read(p["models"]["path"], p["models"])[0])
+assert models["cases"] == models["passed"] == 171 and all(row["pass"] for row in models["results"])
+assert len(models["audit_denials"]) == 3 and all(row["pass"] for row in models["audit_denials"])
+for pin in m["files"]:
+    prefix = H + "stage/"
+    if pin["path"].startswith(prefix):
+        old = F + "camera-source11-composition-source06/stage/" + pin["path"][len(prefix):]
+        assert read(pin["path"], pin)[0] == read(old)[0]
+for key in ("adapter", "native", "wrapper"):
+    basename = p[key]["path"].rsplit("/", 1)[1]
+    old = F + "camera-source11-composition-source06/" + ("adapter/" if key in ("adapter", "native") else "") + basename
+    assert read(p[key]["path"], p[key])[0] == read(old)[0]
+os.chmod(__file__, 0o400)
+value = {"state": "SOURCE07_INDEPENDENT_POSTREADBACK_METADATA_AST_BYTES_ONLY",
+         "packet": packet_pin, "manifest": manifest_pin, "readback": readback_pin,
+         "guard": guard_pin, "verifier": read(__file__)[1],
+         "direct_pins": len(m["direct_predecessor_pins"]), "members": len(m["files"]),
+         "pair_counts": pair_counts, "held_pair": 1, "changed_methods": changed,
+         "fresh_models_verified_from_sealed_report": 171, "models_reexecuted": False,
+         "actual_after": None, "Sourcecopy": "HELD", "acceptance_runtime_or_permission": False}
+try:
+    os.lstat(F + "cooperative-retirement-discovery-current-11")
+except FileNotFoundError:
+    value["canonical11"] = "ABSENT"
+else:
+    raise AssertionError("CANONICAL11_EXISTS")
+fd = os.open(OUT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    position = 0
+    while position < len(raw):
+        count = os.write(fd, raw[position:])
+        assert count > 0
+        position += count
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps(read(OUT)[1]))

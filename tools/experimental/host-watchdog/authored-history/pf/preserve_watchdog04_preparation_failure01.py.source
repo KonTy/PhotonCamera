@@ -1,0 +1,32 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+from pathlib import Path
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+H = F / "camera-watchdog04-preparation-failure01"
+scope = {"os": os, "stat": stat, "json": json, "hashlib": hashlib, "Path": Path}
+for name, selected in (("verify_camera_watchdog03.py", ("read",)),
+                       ("seal_camera_watchdog03.py", ("emit",))):
+    nodes = [n for n in ast.parse((F / name).read_bytes()).body
+             if isinstance(n, ast.FunctionDef) and n.name in selected]
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(F / name) + ":METADATA_ONLY", "exec"), scope)
+read, emit = scope["read"], scope["emit"]
+os.mkdir(H, 0o700)
+pairs = []
+for name in ("prepare_camera_watchdog05.py", "watchdog04-preparation01.stdout.log",
+             "watchdog04-preparation01.stderr.log"):
+    raw, pin = read(F / name)
+    pairs.append({"original": pin, "archive": emit(H / (name + ".retained"), raw, True)})
+partial = [read(p)[1] for p in sorted((F / "camera-observer-deadline-watchdog-source04/preimages").iterdir())]
+os.chmod(__file__, 0o400)
+print(json.dumps(emit(H / "failure-preservation01.json", {
+    "state": "ACTUAL_PREPARER_ENAMETOOLONG_FAILURE_BEFORE_SOURCE_REPAIR",
+    "pairs": pairs, "partial_preimages": partial, "tool": read(__file__)[1],
+    "source04_sources_created": False, "raw_redirects": "ACTUALLY_CAPTURED_UNMODIFIED",
+    "correction": "NEW_OPERATOR_BOUNDED_NUMERIC_ARCHIVE_NAMES_REUSE_EXACT_VERIFIED_EXISTING_ARCHIVES",
+    "actual_after": None})))

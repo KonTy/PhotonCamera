@@ -1,0 +1,510 @@
+#!/usr/bin/env python3
+"""Separate configuration-only discovery; no execution without exact discovery release."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+from v3_helpers import available_bytes, write
+import graph_contract
+import retirement_provenance
+
+BASE = Path(__file__).resolve().parent
+INTENDED_BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10")
+FILES = BASE.parent
+SDK = Path("/home/blin/Android/Sdk")
+RETAINED_SDK = SDK
+PARENT = "a8f018da-272c-4a44-a8e9-7273d301d94a"
+OWNER_KEYS = ("Description", "InvocationID", "ExecMainPID",
+              "ExecMainStartTimestampMonotonic", "ControlGroup")
+ACTIVE_WORK = None
+ACTIVE_BUDGET_SHA = None
+
+
+class Hold(RuntimeError):
+    pass
+
+
+def require(value, message):
+    if not value:
+        raise Hold(message)
+
+
+def remaining(work, reserve=0):
+    raw = (work / "attempt-budget.json").read_bytes()
+    require(ACTIVE_BUDGET_SHA is not None and hashlib.sha256(raw).hexdigest() == ACTIVE_BUDGET_SHA,
+            "IMMUTABLE_ATTEMPT_BUDGET_CHANGED")
+    budget = json.loads(raw)
+    require(budget["boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+            "ATTEMPT_BOOT_CHANGED")
+    seconds = budget["deadline_monotonic"] - time.monotonic() - reserve
+    require(seconds > 0, "ORIGINAL_WHOLE_ATTEMPT_DEADLINE_EXHAUSTED")
+    return seconds
+
+
+def pre_popen(work, reserve):
+    timeout = remaining(work, reserve)
+    require(available_bytes() >= 9 * 1024 ** 3, "IMMEDIATE_POPEN_FRESH_MEMORY_BELOW_9GIB")
+    return timeout
+
+
+def digest(path):
+    with Path(path).open("rb") as stream:
+        value = hashlib.sha256()
+        while True:
+            if ACTIVE_WORK is not None:
+                remaining(ACTIVE_WORK, 30)
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                return value.hexdigest()
+            value.update(chunk)
+
+
+def verify_manifest(path, root=None):
+    value = json.loads(Path(path).read_text())
+    for item in value["files"]:
+        target = Path(item["path"]) if root is None else Path(root) / item["path"]
+        require(target.is_file() and digest(target) == item["sha256"] and
+                target.stat().st_size == item["bytes"] and
+                f"{target.stat().st_mode & 0o7777:04o}" == item["mode"], "INPUT_PIN_CHANGED:" + str(target))
+    return value
+
+
+def check():
+    verify_manifest(BASE / "control-manifest.json", BASE)
+    require_historical_provenance()
+    verify_source_inputs()
+    references = json.loads((BASE / "predecessor.json").read_text())
+    for path, expected in references["pins"].items():
+        require(digest(path) == expected, "RETAINED_REFERENCE_CHANGED:" + path)
+    plan = json.loads((BASE / "plan.json").read_text())
+    graph_contract.validate_plan(plan, json.loads((BASE / "task-policy.json").read_text()), INTENDED_BASE)
+    require(plan["mode"] == "discover" and plan["dynamic_closure_complete"] is False,
+            "DISCOVERY_MUST_NOT_ASSERT_COMPLETE_CLOSURE")
+    return {"state": "HOLD", "heavy_commands": 0, "device_commands": 0,
+            "blockers": ["NO_EXACT_SEPARATE_DISCOVERY_RELEASE"],
+            "dynamic_closure_complete": False, "tests_executed": 0}
+
+
+def verify_source_inputs():
+    manifest = json.loads((BASE / "source-manifest.json").read_text())
+    require(digest(BASE / "source-manifest.json") == graph_contract.SOURCE_SHA,
+            "CURRENT1227_SOURCE_MANIFEST_BINDING_CHANGED")
+    paths = [item["path"] for item in manifest["files"]]
+    require(len(paths) == len(set(paths)) == 1227, "DISCOVERY_SOURCE_SET_CHANGED")
+    for item in manifest["files"]:
+        relative = Path(item["path"])
+        require(not relative.is_absolute() and ".." not in relative.parts,
+                "UNSAFE_SOURCE_DESTINATION")
+        target = Path(item["origin"])
+        require(target.resolve(strict=True) == target and target.is_file() and
+                digest(target) == item["sha256"] and target.stat().st_size == item["bytes"],
+                "DISCOVERY_SOURCE_PIN_CHANGED:" + str(target))
+    return manifest
+
+def capability_contract(delegated, controllers, cpuset_present):
+    require({"cpu", "cpuset", "memory", "pids"} <= set(delegated.split()) and
+            {"cpu", "cpuset", "memory", "pids"} <= set(controllers.split()) and cpuset_present is True,
+            "PRE_ATTEMPT_CPUSET_OR_REQUIRED_CONTROLLER_NOT_DELEGATED")
+
+
+def delegation_preflight():
+    from delegation import delegation_report
+    hierarchy = delegation_report()
+    require(hierarchy["state"] == "AVAILABLE", "PRE_ATTEMPT_EXACT_ANCESTOR_APP_SLICE_CPUSET_UNAVAILABLE")
+    result = subprocess.run(["systemctl", "show", f"user@{os.getuid()}.service",
+                             "-p", "DelegateControllers", "-p", "ControlGroup", "--no-pager"],
+                            capture_output=True, text=True, timeout=5)
+    require(result.returncode == 0, "PRE_ATTEMPT_USER_MANAGER_UNKNOWN")
+    fields = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    relative = fields.get("ControlGroup", "")
+    require(relative.startswith("/user.slice/") and ".." not in Path(relative).parts,
+            "PRE_ATTEMPT_USER_MANAGER_CGROUP_UNKNOWN")
+    group = Path("/sys/fs/cgroup" + relative)
+    require(str(group) == hierarchy["hierarchy"][-2]["path"] and
+            str(group / "app.slice") == hierarchy["hierarchy"][-1]["path"],
+            "PRE_ATTEMPT_ACTUAL_MANAGER_APP_PARENT_CHANGED")
+    capability_contract(fields.get("DelegateControllers", ""),
+                        (group / "cgroup.controllers").read_text(),
+                        (group / "cpuset.cpus.effective").is_file())
+
+
+def unit_properties(unit, timeout=5):
+    result = subprocess.run(["systemctl", "--user", "show", unit, "--no-pager",
+                             *[argument for key in ("LoadState", "ActiveState", "SubState", *OWNER_KEYS)
+                               for argument in ("-p", key)]], capture_output=True, text=True, timeout=timeout)
+    value = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    require(result.returncode == 0 or value.get("LoadState") == "not-found", "UNIT_PROPERTIES_UNKNOWN")
+    return value
+
+
+def owner_matches(owner, live):
+    pid = live.get("ExecMainPID")
+    return isinstance(pid, str) and pid.isdecimal() and int(pid) > 0 and \
+        all(live.get(key) == owner["actual_unit"].get(key) for key in OWNER_KEYS) and \
+        bool(live.get("InvocationID"))
+
+
+def kernel_owner_contract(owner, boot, start, membership, inode):
+    relative = owner["actual_unit"]["ControlGroup"]
+    return boot == owner["boot_id"] and start == owner["exec_main_start_ticks"] and \
+        membership.splitlines().count("0::" + relative) == 1 and \
+        owner["exact_cgroup_path"] == "/sys/fs/cgroup" + relative and \
+        inode == (owner["kernel_cgroup_device"], owner["kernel_cgroup_inode"])
+
+
+def kernel_owner_matches(owner):
+    pid = owner["actual_unit"]["ExecMainPID"]
+    require(isinstance(pid, str) and pid.isdecimal() and int(pid) > 0, "KERNEL_OWNER_PID_UNKNOWN")
+    proc = Path("/proc") / pid
+    return kernel_owner_contract(
+        owner, Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+        (proc / "stat").read_text().rsplit(") ", 1)[1].split()[19],
+        (proc / "cgroup").read_text(),
+        (Path(owner["exact_cgroup_path"]).stat().st_dev, Path(owner["exact_cgroup_path"]).stat().st_ino))
+
+
+def stop_owned(work):
+    owner = json.loads((work / "unit-binding.json").read_text())
+    budget = json.loads((work / "attempt-budget.json").read_text())
+    require(owner["budget_sha256"] == digest(work / "attempt-budget.json") and
+            owner["boot_id"] == budget["boot_id"], "STOP_BUDGET_BINDING_CHANGED")
+    live = unit_properties(budget["unit"], min(5, remaining(work, 10)))
+    group = Path(owner["exact_cgroup_path"])
+    require(owner_matches(owner, live) and group.is_dir() and kernel_owner_matches(owner),
+            "REFUSING_STOP_DIFFERENT_OR_UNKNOWN_OWNER")
+    write(work / "owned-stop.json", {"actual_live": live, "binding_sha256": digest(work / "unit-binding.json")})
+    subprocess.run(["systemctl", "--user", "stop", budget["unit"]], check=True,
+                   timeout=min(15, remaining(work, 5)))
+
+
+def final_evidence(work):
+    result = {"state": "UNKNOWN", "missing": [], "invalid": []}
+    binding = work / "unit-binding.json"
+    paths = [work / ("actual-final-" + label + ".json") for label in ("before-rehash", "after-rehash")]
+    for path in [binding, *paths]:
+        if not path.is_file() or path.is_symlink():
+            result["missing"].append(path.name)
+    if result["missing"]:
+        return result
+    try:
+        owner = json.loads(binding.read_text())
+        for path in paths:
+            value = json.loads(path.read_text())
+            require(value["state"] == "CAPTURED_BOUND_COUNTERS" and
+                    value["binding_sha256"] == digest(binding) and
+                    value["kernel_cgroup_device"] == owner["kernel_cgroup_device"] and
+                    value["kernel_cgroup_inode"] == owner["kernel_cgroup_inode"] and
+                    value["actual"]["path"] == owner["exact_cgroup_path"],
+                    "FINAL_COUNTER_BINDING_MISMATCH")
+        result["state"] = "CAPTURED_BOUND_FINAL_PAIR"
+    except (Hold, OSError, ValueError, KeyError, TypeError) as error:
+        result["invalid"].append({"type": type(error).__name__, "message": str(error)})
+    return result
+
+
+def require_maintained_current_route():
+    require(BASE == INTENDED_BASE, "PRIVATE_STAGED_SOURCE_IS_NOT_ADOPTED_MAINTAINED_DISCOVERY_ROUTE")
+    require_historical_provenance()
+
+
+def require_historical_provenance():
+    value = json.loads((BASE / "predecessor.json").read_text())
+    require(value["historical_antecedents_complete"] is True,
+            "MISSING_EXACT_HISTORICAL_SOURCE_ANTECEDENTS_NO_DISCOVERY_OR_CLOCK_AUTHORITY")
+
+
+def validate_current_parent_records(release):
+    for field, state in (
+        ("current_source_adoption", "CURRENT_GRAPH_SOURCE_ADOPTED_FOR_LATER_SEPARATE_DECISION"),
+        ("current_input_provenance", "CURRENT_GRAPH_INPUT_PROVENANCE_ACCEPTED_FOR_LATER_SEPARATE_DECISION"),
+    ):
+        path = Path(release[field + "_path"])
+        require(path.resolve(strict=True) == path and path.is_file() and not path.is_symlink() and
+                digest(path) == release[field + "_sha256"], "CURRENT_PARENT_GRAPH_RECORD_UNBOUND")
+        record = json.loads(path.read_text())
+        graph_contract.validate_parent_record(
+            record, state, PARENT, digest(BASE / "source-manifest.json"),
+            digest(BASE / "control-manifest.json"), digest(BASE / "plan.json"),
+            digest(BASE / "cache-copy-inputs.json"))
+        require(record["independently_verified_current_SOURCE_C_review"] is True,
+                "CURRENT_SOURCE_C_REVIEW_NOT_PARENT_VERIFIED")
+        for prefix in ("current_SOURCE_C_review", "reviewed_SOURCE_packet"):
+            evidence = Path(record[prefix + "_path"])
+            require(evidence.resolve(strict=True) == evidence and evidence.is_file() and
+                    not evidence.is_symlink() and digest(evidence) == record[prefix + "_sha256"] and
+                    record[prefix + "_sha256"] == release[prefix + "_sha256"],
+                    "CURRENT_SOURCE_REVIEW_PACKET_OR_C_EVIDENCE_UNBOUND")
+
+
+def validate_current_graph_final(work):
+    plan = json.loads((BASE / "plan.json").read_text())
+    policy = json.loads((BASE / "task-policy.json").read_text())
+    owner = json.loads((work / "unit-binding.json").read_text())
+    observed = work / "reports/discovery-observation.json"
+    return graph_contract.validate_parent_closure(
+        json.loads((work / "final.json").read_text()), json.loads(observed.read_text()),
+        owner["budget_sha256"], digest(observed), plan, digest(BASE / "plan.json"), policy)
+
+
+def capture_direct_cli_owner(process, release):
+    raw_boot = Path("/proc/sys/kernel/random/boot_id").read_text()
+    stat_path = Path("/proc") / str(process.pid) / "stat"
+    raw_stat = stat_path.read_text()
+    fields = raw_stat.rsplit(") ", 1)[1].split()
+    owner = {"pid": process.pid, "parent_pid": os.getpid(), "parent_uid": os.getuid(), "start_ticks": fields[19],
+             "boot_id": raw_boot.strip(), "raw_boot": raw_boot, "raw_stat": raw_stat,
+             "stat_path": str(stat_path), "ownership": "EXACT_ACQUIRED_POPEN_CHILD"}
+    retirement_provenance.validate_direct_owner(owner, process.pid, os.getpid(), release["boot_id"])
+    return owner
+
+
+def exact_absence(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def capture_retirement_same_query(work, release, process, direct_owner, reaped):
+    require(process is not None and direct_owner is not None and reaped is True and
+            type(process.returncode) is int, "DIRECT_CLI_REAP_OR_OWNER_UNKNOWN")
+    retirement_provenance.validate_direct_owner(direct_owner, process.pid, os.getpid(), release["boot_id"])
+    budget = json.loads((work / "attempt-budget.json").read_text())
+    binding = json.loads((work / "unit-binding.json").read_text())
+    binding_sha = digest(work / "unit-binding.json")
+    budget_sha = digest(work / "attempt-budget.json")
+    unit = budget["unit"]
+    argv = ["systemctl", "--user", "show", unit, "--no-pager",
+            *[arg for key in ("LoadState", "ActiveState", "SubState", *OWNER_KEYS) for arg in ("-p", key)]]
+    timeout = min(5, remaining(work, 2))
+    started = time.monotonic()
+    completed = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    observation = {
+        "state": "PARTIAL_SAME_QUERY_UNKNOWN_NO_SUCCESS_OR_RETRY",
+        "unit": unit, "release_id": release["release_id"], "direct_owner": dict(direct_owner),
+        "reaped": reaped, "reaped_returncode": process.returncode,
+        "budget_sha256": binding["budget_sha256"], "binding_sha256": binding_sha,
+        "argv": list(completed.args), "stdout": completed.stdout, "stderr": completed.stderr,
+        "query_returncode": completed.returncode, "query_started_monotonic": started,
+        "properties": "UNKNOWN", "post_query_boot": "UNKNOWN", "direct_cli_absent": "UNKNOWN",
+        "supervisor_absent": "UNKNOWN", "bound_cgroup_absent": "UNKNOWN", "query_finished_monotonic": "UNKNOWN",
+    }
+    try:
+        observation["properties"] = retirement_provenance.parse_properties(completed.stdout)
+        observation["post_query_boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        observation["direct_cli_absent"] = exact_absence(Path("/proc") / str(direct_owner["pid"]))
+        observation["supervisor_absent"] = exact_absence(Path("/proc") / binding["actual_unit"]["ExecMainPID"])
+        observation["bound_cgroup_absent"] = exact_absence(Path(binding["exact_cgroup_path"]))
+        observation["query_finished_monotonic"] = time.monotonic()
+        remaining(work, 2)
+        observation["state"] = "CAPTURED_SAME_QUERY_COMPLETE_NOT_ATOMIC_KERNEL_OBSERVATION"
+        retirement_provenance.validate_retirement(observation, budget, budget_sha, binding, binding_sha, os.getpid())
+    except Exception as error:
+        observation["state"] = "PARTIAL_SAME_QUERY_UNKNOWN_NO_SUCCESS_OR_RETRY"
+        observation["error"] = {"type": type(error).__name__, "message": str(error)}
+        raise retirement_provenance.RetirementObservationRejected(observation, error) from error
+    return observation
+
+
+def validate_release(release, mode, started):
+    require_maintained_current_route()
+    graph_contract.validate_scope(release)
+    graph_contract.validate_plan(json.loads((BASE / "plan.json").read_text()),
+                                 json.loads((BASE / "task-policy.json").read_text()), INTENDED_BASE)
+    validate_current_parent_records(release)
+    require(release.get("state") == "RELEASED_DISCOVERY_ONLY" and release.get("issuer_session") == PARENT,
+            "NO_EXACT_PARENT_RELEASE")
+    require(mode == "discover" and release.get("discovery_authority") is True and
+            release.get("private_cache_setup_authority") is True and
+            all(release.get(key) is False for key in
+                ("java_compile_authority", "kotlin_compile_authority", "test_authority",
+                 "complete_dynamic_closure_claim")),
+            "DISCOVERY_ONLY_SCOPE_AND_INCOMPLETE_INPUTS_NOT_EXPLICITLY_RELEASED")
+    require(release.get("plan_sha256") == digest(BASE / "plan.json") and
+            release.get("profile_sha256") == digest(BASE / "profile.json") and
+            release.get("cache_copy_manifest_sha256") == digest(BASE / "cache-copy-inputs.json"),
+            "DISCOVERY_PLAN_PROFILE_COPY_INPUT_CHANGED")
+    require(release.get("mode") == mode and release.get("source_manifest_sha256") ==
+            digest(BASE / "source-manifest.json") and release.get("control_manifest_sha256") ==
+            digest(BASE / "control-manifest.json"), "RELEASE_SOURCE_CONTROL_MODE_CHANGED")
+    require(release.get("boot_id") == Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+            "RELEASE_BOOT_CHANGED")
+    require(release.get("memory_max_bytes") == 4294967296 and release.get("swap_max_bytes") == 0 and
+            release.get("cpus") == [0, 1] and release.get("nice") == 19, "RELEASE_BOUNDS_CHANGED")
+    require(release.get("whole_clock_seconds") == 1800 and release.get("pids_max") == 256,
+            "RELEASE_RETAINED_P12_PROFILE_CHANGED")
+    require(release.get("parent_policy_sha256") ==
+            digest(BASE / "parent-policy.json"), "RELEASE_SOURCE_POLICY_CHANGED")
+    require(release.get("native_authority") is False and release.get("package_authority") is False and
+            release.get("device_authority") is False, "HOST_ONLY_RELEASE_REQUIRED")
+    repair_path = release.get("host_repair_acceptance_path")
+    repair_sha = release.get("host_repair_acceptance_sha256")
+    require(isinstance(repair_path, str) and isinstance(repair_sha, str),
+            "NO_INDEPENDENT_PARENT_HOST_REPAIR_ACCEPTANCE")
+    repair = Path(repair_path)
+    require(repair.is_file() and not repair.is_symlink() and digest(repair) == repair_sha,
+            "HOST_REPAIR_ACCEPTANCE_UNBOUND")
+    value = json.loads(repair.read_text())
+    require(value.get("state") == "HOST_REPAIR_ACCEPTED" and value.get("issuer_session") == PARENT and
+            value.get("independently_verified") is True and value.get("boot_id") == release["boot_id"],
+            "HOST_REPAIR_NOT_INDEPENDENTLY_ACCEPTED_ON_CURRENT_BOOT")
+    deadline = release.get("deadline_monotonic")
+    require(type(deadline) in (int, float) and 120 <= deadline - started <= 1800,
+            "ORIGINAL_RELEASE_CLOCK_INVALID")
+    require(isinstance(release.get("release_id"), str) and
+            re.fullmatch(r"[a-z0-9-]{1,45}", release["release_id"]), "RELEASE_ID_INVALID")
+    return deadline
+
+
+def launch(mode, release_path, release_sha):
+    global ACTIVE_WORK, ACTIVE_BUDGET_SHA
+    require_maintained_current_route()
+    started = time.monotonic()
+    require(release_path and release_sha, "NO_PARENT_RELEASE")
+    path = Path(release_path)
+    require(path.is_file() and not path.is_symlink() and digest(path) == release_sha, "RELEASE_FILE_UNQUALIFIED")
+    release = json.loads(path.read_text())
+    deadline = validate_release(release, mode, started)
+    require(mode == "discover", "DISCOVERY_MODE_ONLY")
+    delegation_preflight()
+    root = BASE / "work"
+    root.mkdir(mode=0o700, exist_ok=True)
+    require(root.resolve() == root.absolute(), "ATTEMPT_ROOT_SYMLINK")
+    work = root / release["release_id"]
+    work.mkdir(mode=0o700, exist_ok=False)
+    unit = "photon-retirement-discovery01-" + release["release_id"] + ".service"
+    budget = {"start_monotonic": started, "deadline_monotonic": deadline,
+              "boot_id": release["boot_id"], "unit": unit, "release_sha256": release_sha,
+              "release_canonical_sha256": hashlib.sha256(
+                  json.dumps(release, sort_keys=True, separators=(",", ":")).encode()).hexdigest()}
+    state = {"state": "FAIL", "heavy_commands": 0, "errors": [], "unit": unit}
+    process = None
+    direct_owner = None
+    reaped = False
+    try:
+        ACTIVE_WORK = work
+        write(work / "attempt-budget.json", budget)
+        ACTIVE_BUDGET_SHA = hashlib.sha256((work / "attempt-budget.json").read_bytes()).hexdigest()
+        write(work / "release.json", release)
+        description = "Photon retirement immutable budget SHA256 " + digest(work / "attempt-budget.json")
+        initial = unit_properties(unit, min(5, remaining(work, 90)))
+        require(initial.get("LoadState") == "not-found" and not initial.get("InvocationID"),
+                "EXACT_NEW_UNIT_ALREADY_EXISTS")
+        write(work / "unit-before.json", initial)
+        check()
+        require(available_bytes() >= 9 * 1024 ** 3, "PRE_UNIT_FRESH_MEMORY_BELOW_9GIB")
+        command = ["systemd-run", "--user", "--wait", "--pipe", "--collect", "--unit=" + unit,
+                   "--description=" + description, "-p", "Slice=app.slice",
+                   "-p", "MemoryMax=4294967296", "-p", "MemorySwapMax=0",
+                   "-p", "MemoryAccounting=yes", "-p", "KillMode=control-group", "-p", "OOMPolicy=kill",
+                   "-p", "AllowedCPUs=0,1", "-p", "CPUAffinity=0 1", "-p", "Nice=19",
+                   "-p", "TasksMax=256", "-p", "RuntimeMaxSec=" + str(int(remaining(work, 60))),
+                   "-p", "TimeoutStopSec=15", "-p", "SendSIGKILL=yes",
+                   "/usr/bin/taskset", "-c", "0,1", "/usr/bin/python3", "-B",
+                   str(BASE / "supervise.py"), str(work), ACTIVE_BUDGET_SHA]
+        write(work / "launch-command.json", {"argv": command, "description": description})
+        with (work / "controller.log").open("xb") as log:
+            pre_popen(work, 60)
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            state["heavy_commands"] = 1
+            direct_owner = capture_direct_cli_owner(process, release)
+            write(work / "direct-cli-owner.json", direct_owner)
+            while process.poll() is None:
+                if time.monotonic() >= deadline - 40 or available_bytes() < 5 * 1024 ** 3:
+                    stop_owned(work)
+                    raise Hold("ORIGINAL_DEADLINE_OR_5GIB_RESERVE_STOP")
+                time.sleep(0.2)
+            state["cli_exit"] = process.wait()
+            reaped = True
+            log.flush()
+            os.fsync(log.fileno())
+        require(state["cli_exit"] == 0, "HOST_UNIT_FAILED")
+        inner = json.loads((work / "supervisor-final.json").read_text())
+        require(inner["state"] == "PASS", "SUPERVISOR_FAILED_OR_UNKNOWN")
+        state["graph_observation_only"] = validate_current_graph_final(work)
+        require(final_evidence(work)["state"] == "CAPTURED_BOUND_FINAL_PAIR",
+                "FINAL_COUNTERS_MISSING_INVALID_OR_UNCATCHABLE_TERMINATION")
+        owner = json.loads((work / "unit-binding.json").read_text())
+        live = unit_properties(unit, min(5, remaining(work, 5)))
+        require((live.get("LoadState") == "not-found" or
+                 (live.get("ActiveState") == "inactive" and live.get("SubState") == "dead" and
+                  not live.get("ControlGroup"))) and not Path(owner["exact_cgroup_path"]).exists(),
+                "EXACT_UNIT_OR_BOUND_CGROUP_NOT_RETIRED")
+        write(work / "exact-retirement.json", {"live": live, "bound_cgroup_absent": True,
+                                             "binding_sha256": digest(work / "unit-binding.json")})
+        state["state"] = "PASS_DISCOVERY_CONTROL_EXACT_RETIRED_NOT_READINESS"
+    except BaseException as error:
+        state["errors"].append({"type": type(error).__name__, "message": str(error)})
+        if process is not None and process.poll() is None:
+            try:
+                stop_owned(work)
+                process.wait(timeout=min(10, remaining(work, 3)))
+                reaped = True
+            except BaseException as retirement_error:
+                state["errors"].append({"phase": "retirement", "state": "UNKNOWN",
+                                        "type": type(retirement_error).__name__, "message": str(retirement_error)})
+    finally:
+        state["final_evidence"] = final_evidence(work)
+        if state["final_evidence"]["state"] != "CAPTURED_BOUND_FINAL_PAIR":
+            state["state"] = "FAIL"
+            state["errors"].append({"phase": "actual_final_counters", "state": "UNKNOWN",
+                                    "message": "No bound before/after pair; no SIGKILL/OOM retention guarantee"})
+        try:
+            owner = json.loads((work / "unit-binding.json").read_text())
+            raw_retirement = capture_retirement_same_query(work, release, process, direct_owner, reaped)
+            write(work / "parent-retirement-raw.json", raw_retirement)
+            state["parent_retirement_raw_sha256"] = digest(work / "parent-retirement-raw.json")
+            retired = raw_retirement["properties"]
+            absent = not Path(owner["exact_cgroup_path"]).exists()
+            write(work / "retirement-final-observation.json", {
+                "live": retired, "exact_cgroup_absent": absent,
+                "binding_sha256": digest(work / "unit-binding.json"),
+            })
+            require(retired.get("LoadState") == "not-found" and
+                    retired.get("ActiveState") == "inactive" and
+                    not retired.get("InvocationID") and not retired.get("ControlGroup") and
+                    retired.get("ExecMainPID") == "0" and absent,
+                    "EXACT_DISCOVERY_UNIT_RETIREMENT_UNKNOWN_OR_INCOMPLETE")
+            state["parent_graph_closure"] = validate_current_graph_final(work)
+        except BaseException as error:
+            state["state"] = "FAIL"
+            state["errors"].append({"phase": "exact_retirement_final", "state": "UNKNOWN",
+                                    "type": type(error).__name__, "message": str(error)})
+            if isinstance(error, retirement_provenance.RetirementObservationRejected):
+                try:
+                    write(work / "parent-retirement-raw.json", error.observation)
+                except Exception as publication_error:
+                    state["errors"].append({"phase": "partial_retirement_raw_publication", "state": "UNKNOWN",
+                                            "type": type(publication_error).__name__,
+                                            "message": str(publication_error)})
+        state["finished_monotonic"] = time.monotonic()
+        state["original_deadline_monotonic"] = deadline
+        write(work / "controller-final.json", state)
+    require(state["state"] == "PASS_DISCOVERY_CONTROL_EXACT_RETIRED_NOT_READINESS",
+            "FAIL_OR_UNKNOWN; raw owned discovery attempt retained:" + str(work))
+    return state
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", nargs="?", default="check", choices=("check", "discover"))
+    parser.add_argument("--release")
+    parser.add_argument("--release-sha256")
+    args = parser.parse_args()
+    try:
+        result = check() if args.mode == "check" else launch(args.mode, args.release, args.release_sha256)
+        print(json.dumps(result, indent=2))
+        return 2 if result["state"] == "HOLD" else 0
+    except (Hold, OSError, ValueError, KeyError) as error:
+        print(json.dumps({"state": "HOLD_OR_FAILURE", "reason": str(error), "device_commands": 0}))
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

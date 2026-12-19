@@ -1,0 +1,58 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source = (OUT / "prepare-camera-package.py").read_bytes()
+assert hashlib.sha256(source).hexdigest() == "7eb56feb02f34536f1e8e5f5a3f644c849220ae613cca27ec74f4b38c37433ec"
+extra_pins = {
+    "native-build-controller-256.json": "1f49f8de13093b6c91a6e5ee1e61f7b747e7fedc6778c670b8c1842da7b0dc40",
+    "camera-package256-source-proof.json": "99b25dc98039fc7086bdcfadc670b0e7961d91a30d56e535278e3461fd375cf0",
+    "run-camera-package-complete.py": "723472a1f3286afd90c00de89ac1646589572244f47efd64bff8df4091ebf1a0",
+    "prepare-camera-package.py": "7eb56feb02f34536f1e8e5f5a3f644c849220ae613cca27ec74f4b38c37433ec",
+    "test-camera-package-owner-source.py": "88bbbe2c3dc80242beaca308b71ed7d972617784e013db1a1e68968ff0fc547b",
+    "test-camera-package-positive-source.py": "604c72df0d18d8b06c67a89a261271ac136b6a7b246197ccb54bca96e55a2acb",
+    "camera-package-owner-source-fixtures01.json": "13cda11250ae7fd84e2d63d2160454e8b352563c0ccbc43f1a2c9f467fb9ca9b",
+}
+
+
+class CurrentAuthor(ast.NodeTransformer):
+    def visit_Constant(self, node):
+        names = {
+            "native-build-controller-256.json": "native-build-controller-257.json",
+            "camera-package256-source-proof.json": "camera-package257-source-proof.json",
+            "camera-package256-packaged-output.json": "camera-package257-packaged-output.json",
+            "camera-package256": "camera-package257",
+            "photon-native-build-ca36eff3-76.service": "photon-native-build-ca36eff3-77.service",
+            "native-build-76": "native-build-77",
+            "prepare-camera-package.py": "prepare-camera-package-current.py",
+            "run-camera-package-complete.py": "run-camera-package-complete-current.py",
+            "test-camera-package-owner-source.py": "test-camera-package-owner-current-source.py",
+            "camera-package-owner-source-fixtures01.json": "camera-package-owner-source-fixtures02.json",
+        }
+        if isinstance(node.value, str):
+            node.value = names.get(node.value, node.value)
+        return node
+
+    def visit_Assign(self, node):
+        node = self.generic_visit(node)
+        if any(isinstance(target, ast.Name) and target.id == "pins" for target in node.targets):
+            for name, digest in extra_pins.items():
+                node.value.keys.append(ast.Constant(name))
+                node.value.values.append(ast.Constant(digest))
+        return node
+
+    def visit_For(self, node):
+        if (isinstance(node.target, ast.Name) and node.target.id == "name"
+                and isinstance(node.iter, ast.Tuple)
+                and any(isinstance(item, ast.Constant) and item.value == "prepare-camera-package.py"
+                        for item in node.iter.elts)):
+            node.iter.elts.extend(ast.Constant(name) for name in (
+                "test-camera-package-positive-current-source.py", "camera-package-owner-source-fixtures01.json"))
+        return self.generic_visit(node)
+
+
+tree = ast.fix_missing_locations(CurrentAuthor().visit(ast.parse(source)))
+exec(compile(tree, "<maintained-package-author-distinct257-only-no-runtime>", "exec"),
+     {"__file__": str(pathlib.Path(__file__)), "__name__": "__package257_source_preparation_only__"})

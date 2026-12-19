@@ -1,0 +1,93 @@
+import resource
+
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import stat
+
+
+ROOT = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files"
+path = ROOT + "/builtin-startup-sha256-source01.py"
+fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    before = os.fstat(fd)
+    body = os.read(fd, 65537)
+    fields = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                       s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+    if (not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid()
+            or before.st_gid != os.getgid() or before.st_nlink != 1
+            or len(body) != before.st_size or len(body) > 65536
+            or fields(before) != fields(os.fstat(fd))
+            or fields(before) != fields(os.stat(path, follow_symlinks=False))):
+        raise RuntimeError("Exact startup SHA Source acquisition refused")
+finally:
+    os.close(fd)
+tree = ast.parse(body, filename=path)
+if (len(tree.body) != 1 or not isinstance(tree.body[0], ast.FunctionDef)
+        or any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree))):
+    raise RuntimeError("SHA Source is not one import-free function")
+namespace = {}
+exec(compile(tree, path, "exec"), namespace)
+digest = namespace["builtin_startup_sha256"]
+known = [
+    (b"", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    (b"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+    (b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+     "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"),
+    (b"a" * 1000000, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"),
+]
+for data, expected in known:
+    if digest(data) != expected or hashlib.sha256(data).hexdigest() != expected:
+        raise RuntimeError("Known SHA256 vector failed")
+sizes = [1, 2, 3, 7, 31, 32, 54, 55, 56, 57, 62, 63, 64, 65, 66,
+         119, 120, 127, 128, 129, 255, 256, 511, 512, 1023, 1024, 4096, 65536]
+for size in sizes:
+    data = (bytes(range(256)) * ((size + 255) // 256))[:size]
+    actual = digest(data)
+    if actual != hashlib.sha256(data).hexdigest() or len(actual) != 64:
+        raise RuntimeError("SHA256 padding/multiblock case failed: " + str(size))
+
+
+class BytesSubclass(bytes):
+    pass
+
+
+for invalid in (None, "abc", bytearray(b"abc"), memoryview(b"abc"), BytesSubclass(b"abc")):
+    try:
+        digest(invalid)
+    except TypeError:
+        continue
+    raise RuntimeError("Startup SHA accepted a non-exact byte input")
+result = {
+    "state": "IMPORT_FREE_STARTUP_SHA256_SOURCE_GENERATED_VECTORS_ONLY",
+    "source": {"path": path, "sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)},
+    "source_text": body.decode(), "known_vectors": len(known),
+    "generated_padding_and_multiblock_cases": sizes,
+    "exact_byte_type_refusals": 5,
+    "caller_capture_size_caps_and_deadlines_required": True,
+    "native_hash_import_required_by_this_function": False,
+    "actual_startup_tool_namespace_capacity_or_adoption_qualified": False,
+    "reference_tool_bootstrap": "UNQUALIFIED_FOR_PRODUCER_USE",
+}
+output = (json.dumps(result, indent=2) + "\n").encode()
+outpath = ROOT + "/builtin-startup-sha256-source01-check.json"
+fd = os.open(outpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    view = memoryview(output)
+    while view:
+        written = os.write(fd, view)
+        if written <= 0:
+            raise OSError("Startup SHA evidence short write")
+        view = view[written:]
+    os.fsync(fd)
+finally:
+    os.close(fd)
+directory = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    os.fsync(directory)
+finally:
+    os.close(directory)
+print(json.dumps({"path": outpath, "sha256": hashlib.sha256(output).hexdigest(),
+                  "bytes": len(output), "mode": "0400"}))

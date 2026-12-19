@@ -1,0 +1,185 @@
+package com.particlesdevs.photoncamera.processing;
+
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CaptureResult;
+import android.media.Image;
+import android.media.ImageReader;
+
+import android.graphics.Rect;
+import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.capture.ZoomController;
+import com.particlesdevs.photoncamera.control.GyroBurst;
+import com.particlesdevs.photoncamera.processing.processor.ProcessorBase;
+import com.particlesdevs.photoncamera.util.Allocator;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+public class SaverImplementation {
+    public com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy nightPolicy;
+    private static final String TAG = "SaverImplementation";
+    public volatile boolean bufferLock = true;
+    public volatile boolean newBurst = false;
+    public static ArrayList<ImageFrame> IMAGE_BUFFER = new ArrayList<>();
+    public int frameCount = 0;
+    private int imageFormat;
+    Integer forcedStillSaveMode;
+    public final ProcessingEventsListener processingEventsListener;
+    Path externalStillBasePath;
+
+    public ImageFrame getFrame(Image image){
+        try {
+            image.getFormat();
+        } catch (Exception e) {
+            // This image is not valid, skip it
+            return null;
+        }
+        int width;
+        int height;
+        int offset = 0;
+        int capacity = image.getPlanes()[0].getBuffer().capacity();
+        int rowStride = image.getPlanes()[0].getRowStride();
+        int pixelStride = image.getPlanes()[0].getPixelStride();
+        if(image.getFormat() == 0x25){
+            width = image.getWidth();
+            height = image.getHeight();
+        } else {
+            width = rowStride / pixelStride;
+            height = image.getHeight();
+        }
+
+        // Digital zoom: crop a rectangular region of the RAW buffer that the
+        // preview already reflects. This crops both the stored JPEG and RAW/DNG
+        // because both derive from this single ImageFrame.
+        CaptureController captureController = PhotonCamera.getCaptureController();
+        if (captureController != null && captureController.zoomController.isZoomed()) {
+            int logicalW = image.getWidth();
+            int logicalH = image.getHeight();
+            ZoomController.CropRegion cropRegion =
+                    captureController.zoomController.computeCropRegion(logicalW, logicalH);
+            boolean useZoomCrop = cropRegion.width < logicalW || cropRegion.height < logicalH;
+            if (useZoomCrop) {
+                ImageFrame frame = ImageFrame.fromCrop(
+                        image.getPlanes()[0].getBuffer(), image.getFormat(),
+                        logicalW, logicalH, rowStride, pixelStride, cropRegion,
+                        PhotonCamera.getSettings().binning);
+                if (frame == null) return null;
+                frame.timestamp = image.getTimestamp();
+                return frame;
+            }
+        }
+
+        if (nightPolicy != null && nightPolicy.enabled()) {
+            int logicalWidth = image.getWidth(), logicalHeight = image.getHeight();
+            ImageFrame frame = ImageFrame.fromCrop(image.getPlanes()[0].getBuffer(), image.getFormat(),
+                    logicalWidth, logicalHeight, rowStride, pixelStride,
+                    new Rect(0, 0, logicalWidth, logicalHeight), false);
+            if (frame == null) {
+                com.particlesdevs.photoncamera.util.Log.e(TAG, "Night RAW row staging failed");
+                processingEventsListener.onProcessingError("Night RAW row staging failed");
+                return null;
+            }
+            frame.fullWidth = logicalWidth;
+            frame.fullHeight = logicalHeight;
+            frame.timestamp = image.getTimestamp();
+            return frame;
+        }
+
+        if(PhotonCamera.getSettings().aspect169){
+            if(width > height){
+                height = width * 9 / 16;
+                int offsetH;
+                if (ImageSaver.SETTINGS.cropType) {
+                    // Do nothing
+                } else {
+                    offsetH = (image.getHeight() - height) / 2;
+                    offsetH -= offsetH % 2;
+                    offset = rowStride * offsetH;
+                }
+                capacity = rowStride * height;
+            }
+        }
+        boolean doBinning = PhotonCamera.getSettings().binning;
+        ImageFrame frame;
+        synchronized (Allocator.class) {
+            Allocator.binning = doBinning;
+            frame = new ImageFrame(image.getPlanes()[0].getBuffer(), image.getFormat(), width, rowStride, offset, capacity);
+        }
+        frame.timestamp = image.getTimestamp();
+        if (doBinning) {
+            frame.width = width / 2;
+            frame.height = height / 2;
+        } else {
+            frame.width = width;
+            frame.height = height;
+        }
+
+        return frame;
+    }
+
+    final ProcessorBase.ProcessingCallback processingCallback = new ProcessorBase.ProcessingCallback() {
+        @Override
+        public void onStarted() {
+            CaptureController.isProcessing = true;
+        }
+
+        @Override
+        public void onFailed() {
+            onFinished();
+        }
+
+        @Override
+        public void onFinished() {
+            //clearImageReader(imageReader);
+            CaptureController.isProcessing = false;
+        }
+    };
+    public SaverImplementation(ProcessingEventsListener processingEventsListener){
+        this.processingEventsListener = processingEventsListener;
+    }
+
+    protected Path stillOutputBasePath() {
+        return externalStillBasePath != null
+                ? externalStillBasePath : ImagePath.newImageFilePath();
+    }
+
+    protected Path stillJpegOutputPath() {
+        if (externalStillBasePath == null) return ImagePath.getNewImageFilePath("jpg");
+        return Paths.get(externalStillBasePath.toAbsolutePath() + ".jpg");
+    }
+
+    protected boolean hasExternalStillOutput() {
+        return externalStillBasePath != null;
+    }
+
+    public void addImage(Image image) {
+        //image.close();
+    }
+
+    void addRAW10(Image image){
+        //image.close();
+    }
+    protected void clearImageReader(ImageReader reader) {
+        while (true) {
+            try {
+                reader.acquireNextImage().close();
+            } catch (Exception ignored){
+                break;
+            }
+        }
+        //reader.close();
+    }
+
+    public void runRaw(int imageFormat, CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, ArrayList<GyroBurst> burstShakiness, int cameraRotation, HashMap<Long, Double> exposures) {
+        this.imageFormat = imageFormat;
+    }
+    public void processStart(int imageFormat, CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, int cameraRotation) {
+        this.imageFormat = imageFormat;
+    }
+    public void processEnd(){
+    }
+}

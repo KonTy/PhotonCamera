@@ -1,0 +1,237 @@
+"""Bounded read-only retained-input observations, never complete dynamic build closure."""
+from collections import deque
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import time
+
+BASE = Path(__file__).resolve().parent
+OLD = BASE.parent / "cooperative-retirement-host-control-01"
+plan = json.loads((OLD / "plan.json").read_text())
+P12 = Path("__PRIVATE_HOST_SCRATCH__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/interval-host-12")
+roots = [
+    ("gradle_distribution", str(Path(plan["gradle_argv"][0]).parent.parent)),
+    ("jdk17", "/usr/lib/jvm/java-17-openjdk"),
+    ("android_sdk_retained", "__PRIVATE_HOME__/Android/Sdk"),
+    ("p12_modules_dependencies", plan["warm_copy_only"]["modules-2"]),
+    ("p12_transforms", plan["warm_copy_only"]["8.11.1/transforms"]),
+    ("p12_robolectric_links", str(P12 / "robolectric")),
+    *[("robolectric_target_" + str(n), path) for n, path in enumerate(plan["robolectric_inputs"])],
+]
+allowed = [Path(path) for _, path in roots] + [
+    Path("/usr/lib/jvm"), Path("/etc/java-17-openjdk"), Path("/etc/ssl/certs/java/cacerts")]
+started = time.monotonic()
+read_bytes = 0
+deadline_seconds = 900
+max_read_bytes = 64 * 1024 ** 3
+hashes = {}
+records_count = 0
+unknown_count = 0
+
+
+def bounded():
+    if time.monotonic() - started >= deadline_seconds or read_bytes > max_read_bytes:
+        raise TimeoutError("SOURCE_INVENTORY_BOUND_REACHED_NOT_COMPLETE")
+
+
+def semantics(value):
+    return {name: getattr(value, "st_" + name) for name in
+            ("dev", "ino", "mode", "uid", "gid", "size", "nlink", "mtime_ns", "ctime_ns")}
+
+
+def in_scope(path, ancestors=False):
+    return any(path == root or root in path.parents or
+               (ancestors and path in root.parents) for root in allowed)
+
+
+def resolve_checked(path):
+    queue = deque(path.absolute().parts[1:])
+    current = Path("/")
+    trace = []
+    links = 0
+    while queue:
+        bounded()
+        part = queue.popleft()
+        if part == ".":
+            continue
+        if part == "..":
+            current = current.parent
+            continue
+        candidate = current / part
+        if not in_scope(candidate, ancestors=True):
+            raise PermissionError("TARGET_OUTSIDE_APPROVED_TOOL_INPUT_SCOPE:" + str(candidate))
+        info = candidate.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            links += 1
+            if links > 40:
+                raise OSError("SYMLINK_LOOP_OR_EXCESSIVE_CHAIN")
+            raw = os.readlink(candidate)
+            trace.append({"path": str(candidate), "raw_target": raw, "lstat": semantics(info)})
+            destination = Path(raw)
+            if destination.is_absolute():
+                current = Path("/")
+                queue.extendleft(reversed(destination.parts[1:]))
+            else:
+                queue.extendleft(reversed(destination.parts))
+        else:
+            current = candidate
+    if not in_scope(current):
+        raise PermissionError("RESOLVED_TARGET_OUTSIDE_SCOPE:" + str(current))
+    return current, trace
+
+
+def open_no_symlink_components(target):
+    descriptor = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for part in target.parts[1:-1]:
+            next_descriptor = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                      dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = next_descriptor
+        return os.open(target.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                       dir_fd=descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def hash_file(target, expected):
+    global read_bytes
+    key = tuple(expected[name] for name in ("dev", "ino", "size", "mtime_ns", "ctime_ns"))
+    if key in hashes:
+        if semantics(target.stat()) != expected:
+            raise OSError("TARGET_CHANGED_BEFORE_CACHED_HASH_REUSE")
+        return hashes[key], True
+    descriptor = open_no_symlink_components(target)
+    digest = hashlib.sha256()
+    try:
+        actual = os.fstat(descriptor)
+        if not stat.S_ISREG(actual.st_mode) or semantics(actual) != expected:
+            raise OSError("OPENED_INPUT_IDENTITY_CHANGED_OR_NONREGULAR")
+        while True:
+            bounded()
+            chunk = os.read(descriptor, 1024 * 1024)
+            if not chunk:
+                break
+            read_bytes += len(chunk)
+            digest.update(chunk)
+        if semantics(os.fstat(descriptor)) != expected:
+            raise OSError("INPUT_CHANGED_DURING_READ")
+    finally:
+        os.close(descriptor)
+    if semantics(target.stat()) != expected:
+        raise OSError("INPUT_CHANGED_AFTER_READ")
+    value = digest.hexdigest()
+    hashes[key] = value
+    return value, False
+
+
+def walk(path, label, output, ancestors):
+    global records_count, unknown_count
+    bounded()
+    row = {"root": label, "logical_path": str(path), "state": "UNKNOWN"}
+    records_count += 1
+    children = []
+    identity = None
+    try:
+        logical_before = semantics(path.lstat())
+        target, chain = resolve_checked(path)
+        target_before = semantics(target.stat())
+        row.update({"lstat_before": logical_before, "resolved_target": str(target),
+                    "symlink_chain": chain, "target_stat_before": target_before})
+        if stat.S_ISREG(target_before["mode"]):
+            value, reused = hash_file(target, target_before)
+            row.update({"sha256": value, "hash_reused_same_inode_version": reused})
+        elif stat.S_ISDIR(target_before["mode"]):
+            identity = (target_before["dev"], target_before["ino"])
+            if identity in ancestors:
+                raise OSError("DIRECTORY_LINK_CYCLE")
+            children = sorted(os.listdir(target))
+            row["child_names"] = children
+        else:
+            raise OSError("NONREGULAR_INPUT_NOT_READ")
+        again, after_chain = resolve_checked(path)
+        if again != target or chain != after_chain or semantics(path.lstat()) != logical_before or \
+                semantics(target.stat()) != target_before:
+            raise OSError("LOGICAL_LINK_OR_TARGET_CHANGED")
+        row["target_stat_after"] = semantics(target.stat())
+        row["state"] = "OBSERVED_STABLE_RETAINED_ENTRY_NOT_DYNAMIC_CLOSURE"
+    except (OSError, ValueError) as error:
+        row["error"] = {"type": type(error).__name__, "message": str(error)}
+        unknown_count += 1
+        children = []
+    output.write(json.dumps(row, sort_keys=True) + "\n")
+    observations = [(str(path), row)]
+    if children:
+        for name in children:
+            observations.extend(walk(path / name, label, output, ancestors | {identity}))
+    return observations
+
+
+def main():
+    reports = []
+    path = BASE / "retained-input-records.jsonl"
+    with path.open("x") as output:
+        for label, origin in roots:
+            root_report = {"label": label, "root": origin, "state": "UNKNOWN"}
+            try:
+                observations = walk(Path(origin), label, output, set())
+                drift = []
+                for logical, row in observations:
+                    bounded()
+                    if row["state"] == "UNKNOWN":
+                        drift.append({"path": logical, "reason": "INITIAL_OBSERVATION_UNKNOWN"})
+                        continue
+                    try:
+                        target, trace = resolve_checked(Path(logical))
+                        if str(target) != row["resolved_target"] or trace != row["symlink_chain"] or \
+                                semantics(Path(logical).lstat()) != row["lstat_before"] or \
+                                semantics(target.stat()) != row["target_stat_after"]:
+                            raise OSError("ROOT_POST_CENSUS_STAT_OR_LINK_DRIFT")
+                        if "child_names" in row and sorted(os.listdir(target)) != row["child_names"]:
+                            raise OSError("ROOT_POST_CENSUS_MEMBER_DRIFT")
+                    except (OSError, ValueError) as error:
+                        drift.append({"path": logical, "reason": str(error)})
+                root_report.update({"entries": len(observations), "post_census_unknown_or_drift": drift,
+                                    "state": "OBSERVED_ROOT_STABLE" if not drift else "UNKNOWN_OR_DRIFT"})
+            except (OSError, TimeoutError) as error:
+                root_report["error"] = {"type": type(error).__name__, "message": str(error)}
+            reports.append(root_report)
+            output.flush()
+            os.fsync(output.fileno())
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    result = {
+        "state": "RETAINED_INPUT_OBSERVATIONS_NOT_COMPLETE_DYNAMIC_INPUT_CLOSURE",
+        "records_sha256": digest.hexdigest(), "records": records_count, "unknown_records": unknown_count,
+        "unique_inode_versions_hashed": len(hashes), "content_bytes_read": read_bytes,
+        "elapsed_seconds": time.monotonic() - started, "read_only_inventory_bounds":
+            {"seconds": deadline_seconds, "content_read_bytes": max_read_bytes},
+        "roots": reports,
+        "semantics": "Logical lstat/raw link chain and resolved-target stat; dev/inode/mode/UID/GID/size/nlink/mtime/ctime before+after hash and root post-census. atime excluded from stability because read-only reads may update atime. No symlink components followed when opening resolved input; out-of-scope targets are not read.",
+        "remaining_unknown": [
+            "No executed selected dependency/task graph: future dynamic classpath, plugin/tool/config/native discovery can add inputs.",
+            "Full retained SDK inventory does not establish which SDK/build-tools/NDK/CMake input is selected; native graph remains forbidden.",
+            "Copies/transforms/source outputs are not created or qualified; future copy fidelity, lock/metadata behavior, symlink policy and input-use rehash still required.",
+            "External target refusals/missing/unreadable/drift entries are UNKNOWN, never positive defaults.",
+            "Package/signing callbacks, user keystore/config and environment-dependent lookup are not read or qualified; packages/signing forbidden.",
+            "Host repair/foreground Polkit and fresh exact release remain absent; no runtime readiness from inventory."
+        ],
+        "actual_actions": "Read-only file/stat/hash and private metadata output only. No cache copy/install/JVM/unit/native/device/repair.",
+    }
+    with (BASE / "retained-input-inventory.json").open("x") as stream:
+        json.dump(result, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    print(json.dumps({"inventory_sha256": hashlib.sha256(
+        (BASE / "retained-input-inventory.json").read_bytes()).hexdigest(),
+                      "records": records_count, "unknown": unknown_count,
+                      "state": result["state"]}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

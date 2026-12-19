@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "kind": "supported-lens-route-live-qualification",
+  "status": "SOURCE_AND_PACKAGE_PASS_DEVICE_RENDERING_FAIL",
+  "build": {
+    "candidate": 27345,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727345-release.apk",
+    "apkSha256": "e0952961a0d6f7dd729d6858aff6af6b78e9edd902c0e1fee3df3b2ba5e3ac80",
+    "certificateSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "tests": {
+      "debug": 1416,
+      "release": 1416,
+      "failuresPerVariant": 0,
+      "errorsPerVariant": 0,
+      "skippedPerVariant": 16
+    }
+  },
+  "install": {
+    "method": "adb install -r -d -t",
+    "performed": true,
+    "installedApkSha256": "e0952961a0d6f7dd729d6858aff6af6b78e9edd902c0e1fee3df3b2ba5e3ac80",
+    "uid": 10194,
+    "firstInstallTime": "2026-11-04 09:07:30",
+    "dataDir": "/data/user/0/com.particlesdevs.photoncamera",
+    "firstInstallTimeAndDataRetained": true,
+    "preinstallSettingsBackup": {
+      "path": "PCAM_BKP_20261122_27337_PREINSTALL.json",
+      "sha256": "813e78f0a16311e1e0962152a08d0b8d52d4fadf85f8927f003d0f0b243b0937",
+      "sizeBytes": 14576,
+      "mainPreferences": 105,
+      "perLensSettings": 6
+    }
+  },
+  "routePolicy": {
+    "fingerprint": "OPPO/CPH2841IN/OP627CL1",
+    "visibleRearControls": [
+      {
+        "label": "0.6x",
+        "cameraId": "3"
+      },
+      {
+        "label": "9.8x",
+        "cameraId": "5"
+      }
+    ],
+    "hiddenRoutes": [
+      "1x/physical2",
+      "3x/physical4",
+      "bare logical0"
+    ],
+    "persistedDeadRouteRedirect": "camera3"
+  },
+  "live": {
+    "candidate27345ColdLaunch": {
+      "pid": 8109,
+      "selectedControl": "0.6x",
+      "cameraId": "3",
+      "sessionConfigured": true,
+      "previewScreenshot": {
+        "path": "session-state/files/photon27345-wide.png",
+        "sha256": "0a68c14492bb8ccf528d95ab67f10d7e04a2efd89596e60ef7f5a5ce4470b4e5",
+        "renderedCameraFrame": false,
+        "result": "black viewfinder"
+      },
+      "routeUnavailableShown": false,
+      "providerError": false
+    },
+    "candidate27341SupportedRouteCycle": {
+      "pid": 16408,
+      "events": [
+        "connect camera3",
+        "disconnect camera3",
+        "connect camera5",
+        "disconnect camera5",
+        "connect camera3"
+      ],
+      "pidStable": true,
+      "camera2Connects": 0,
+      "camera4Connects": 0,
+      "routeUnavailableShown": false,
+      "providerOrAppCrash": 0,
+      "camera3ScreenshotHashes": [
+        "d8874e6c68b5958df7b3f7e7c4a05364a13bf4fe8698399b4baee7ceb418333d",
+        "b8fcbf79873bc083b32bc4da7d424b1c463fe5928e2698bc5306f2ec927df211"
+      ],
+      "camera5ScreenshotRenderedCameraFrame": false,
+      "result": "camera route IDs and sessions switched, but 9.8x remained black"
+    },
+    "camera4Qualification": {
+      "directPhysical4": "configure Broken pipe",
+      "logical0Member4": "configure Broken pipe",
+      "rawlessNormalAfRetry": "configure failed; fallback camera3",
+      "admitted": false
+    }
+  },
+  "handback": {
+    "photonPid": null,
+    "activeCameraClients": 0,
+    "oledWakefulness": "Asleep",
+    "thermalStatus": 0
+  },
+  "acceptance": {
+    "deadControlsRemoved": true,
+    "supportedRouteSequenceRendered": false,
+    "reason": "The final 0.6x cold preview is black after a configured camera3 session, so the user-visible lens pass is not accepted.",
+    "movingSuperSteady": "unqualified"
+  }
+}

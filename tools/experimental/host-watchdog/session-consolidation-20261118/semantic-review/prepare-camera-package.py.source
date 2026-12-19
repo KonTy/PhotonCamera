@@ -1,0 +1,273 @@
+import ast
+import copy
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+
+
+ROOT = pathlib.Path("@PHOTON_CAMERA_ROOT@")
+OUT = pathlib.Path(__file__).resolve().parent
+TARGET = OUT / "native-build-controller-256.json"
+PROOF = OUT / "camera-package256-source-proof.json"
+OLD_UNIT, UNIT = "photon-native-build-ca36eff3-57.service", "photon-native-build-ca36eff3-76.service"
+OLD_STEM, STEM = "native-build-57", "native-build-76"
+
+
+def sha(path):
+    with pathlib.Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def load(name):
+    return json.loads((OUT / name).read_bytes())
+
+
+def git(*args):
+    return subprocess.check_output(
+        ["git", *args], cwd=ROOT, timeout=10,
+        env=dict(os.environ, GIT_OPTIONAL_LOCKS="0")).decode("utf-8", "strict")
+
+
+def save(path, value):
+    encoded = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+    with path.open("xb") as stream:
+        assert stream.write(encoded) == len(encoded)
+        stream.flush()
+        os.fsync(stream.fileno())
+    assert path.read_bytes() == encoded
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+assert not TARGET.exists() and not PROOF.exists()
+pins = {
+    "native-build-controller-243.json": "3fe9a99672c7e8b17f286385edc5ebd623d15ec8a77f36c256f185067a2b8d0f",
+    "native-build-controller-250.json": "c2b85be76d80be977167ddadd6eb14fe9f70d41c4242f8182f9dc05b8d546d2b",
+    "camera-compile250-source-proof.json": "4db63d5f3b5279ab404c917933a6d8eff1df299361a237870f2a2776d5ce6589",
+    "camera-compile250-owner-handback.json": "50dcf2e13f268ac63b056b977ccea5fb004ac109e17c15e129fd0edd6162a59b",
+    "camera-compile250-post-return.json": "9be2fafc623d6cad90e71e08e08ecd8763b364f548b2f62bb1b32bb0fc0614c3",
+    "apv-helper-controller-255.json": "7e2b949da1955c7ac52ff277f22ecc2149d37d9dc3cf7ddcd8de101790465e5e",
+    "camera-boundary255-source-proof.json": "31f88572f6fb87e3c563b221971186ec340cc86a8a41211339f96bbacfa6b6f3",
+    "camera-boundary255-owner-handback.json": "d900cf607fc4ff985d5089785d1f2a2ace00bd3f0a6c7a4cdced9da1824e8274",
+    "camera-boundary255-post-return.json": "97f8c839a5585632009cdaa24683abc4b0df4b55993c8a91c6aed302443e2e9e",
+    "camera-boundary255-independent-handback.json": "3d0822c0e81dde5399b95ba72e0a662031b8b20f2658f60a3031ddb36a73fd62",
+    "apv-helper-compile-75-handback.json": "9cdd0321bfc47490d926ff338486fd6ab28f22809569fa433ba920c3c00b6e95",
+    "camera-boundary255-result.json": "449a62bb48d95278741ab6f97fb3e25280f6ebc5b09119f71a8c8b8909d210b5",
+}
+for name, digest in pins.items():
+    assert sha(OUT / name) == digest, name
+parent = load("native-build-controller-243.json")
+compiled = load("native-build-controller-250.json")
+tested = load("apv-helper-controller-255.json")
+compile_owner = load("camera-compile250-owner-handback.json")
+compile_post = load("camera-compile250-post-return.json")
+test_owner = load("camera-boundary255-owner-handback.json")
+test_post = load("camera-boundary255-post-return.json")
+test_result = load("camera-boundary255-result.json")
+assert compile_owner["candidateCompleteCompileQualified"] is True
+assert compile_post["candidatePostReturnCompileQualified"] is True
+assert compile_post["actualOwnerExitFromCompletedShell"] == 0
+assert test_owner["candidateBoundaryTestsQualified"] is test_post["candidateBoundaryTestsQualified"] is True
+assert test_post["postReturnPreservationAuditQualified"] is True
+assert test_post["actualOwnerExitFromCompletedShell"] == 0
+assert test_owner["successfulBoundaryEvidence"]["actualStrictCLIExit"] == 0
+assert test_owner["successfulBoundaryEvidence"]["strictTRUE"] is True
+assert test_result["completedTestCount"] == test_result["expectedTestCount"] == 171
+classes = tested["frozenInputs"]["plan"]["completeBoundaryTests"]["qualifiedCompileOutputs"]
+assert test_result["actualQualifiedCompileOutputs"] == classes and len(classes) == 36
+for name, record in classes.items():
+    path = pathlib.Path(name)
+    assert path.is_file() and not path.is_symlink() and path.read_bytes()[:4] == b"\xca\xfe\xba\xbe"
+    assert {"bytes": path.stat().st_size, "sha256": sha(path)} == record, name
+fixture = load("camera-package-owner-source-fixtures01.json")
+assert fixture["adapterSha256"] == sha(OUT / "run-camera-package-complete.py")
+assert fixture["fixtureSha256"] == sha(OUT / "test-camera-package-owner-source.py")
+owner_path = OUT / "run-camera-package-complete.py"
+owner_tree = ast.parse(owner_path.read_bytes())
+assert isinstance(owner_tree.body[-1], ast.If)
+owner_namespace = {"__file__": str(owner_path), "__name__": "__package_source_readiness__"}
+exec(compile(ast.Module(body=owner_tree.body[:-1], type_ignores=[]),
+             "<package-owner-definitions-only-no-main>", "exec"), owner_namespace)
+resolved_owner = owner_namespace["build_owner_tree"]()
+compile(resolved_owner, "<complete-package-owner-source-readiness-only>", "exec")
+assert fixture["sourceSha256"] == hashlib.sha256(ast.unparse(resolved_owner).encode()).hexdigest()
+assert fixture["sourceOnly"] is True and len(fixture["checks"]) == 108
+assert len(fixture["packageNativeChecks"]) == 8 and all(row["passed"] for row in fixture["packageNativeChecks"])
+assert all(row["allIndependentCommonChecksInvoked"] and row["actualPersistTailInvoked"]
+           for row in fixture["checks"])
+assert fixture["callerUnitJVMJUnitSDKPhoneRawServerDecoderOrHostAdmissionInvocations"] == 0
+head, index, staged = git("rev-parse", "HEAD").strip(), sha(ROOT / ".git/index"), git("diff", "--cached", "--raw", "-z")
+assert not staged and head == tested["frozenInputs"]["plan"]["head"]
+dirty = {name: sha(ROOT / name) for name in git("ls-files", "-m", "-o", "--exclude-standard", "-z").split("\0") if name}
+plan = copy.deepcopy(tested["frozenInputs"]["plan"])
+docs = {(ROOT / name).resolve() for name in ("README.md", "docs/CAMERA_HANDOFF.md", "docs/CAMERA_BACKLOG.md")}
+assert set(dirty) == set(plan["dirtySourceBookends"])
+refreshes = {}
+for mapping in (plan["sourceFreeze"], plan["dirtySourceBookends"]):
+    for name, old in list(mapping.items()):
+        actual = sha(ROOT / name)
+        if actual != old:
+            assert (ROOT / name).resolve() in docs, name
+            refreshes[name] = {"accepted255": old, "current": actual}
+        mapping[name] = actual
+assert plan["dirtySourceBookends"] == dirty
+frozen = copy.deepcopy(parent["frozenInputs"])
+frozen["plan"] = plan
+config = frozen["configuration"]
+config["androidCompile"] = copy.deepcopy(compiled["frozenInputs"]["configuration"]["androidCompile"])
+assert set(config["androidCompile"]["classOutputs"]) == set(classes)
+stage = tested["frozenInputs"]["configuration"]["helperStage"]
+plan["qualifiedClasspathDirectories"] = copy.deepcopy(stage["classpathDirectories"])
+plan["qualifiedAbsentClasspath"] = copy.deepcopy(stage["absentClasspath"])
+for directory, expected in plan["qualifiedClasspathDirectories"].items():
+    assert sorted(str(child) for child in pathlib.Path(directory).rglob("*") if child.is_file()) == expected
+assert not any(pathlib.Path(name).exists() for name in plan["qualifiedAbsentClasspath"])
+apk = pathlib.Path(config["androidPackage"]["apk"])
+previous = {"path": str(apk), "bytes": apk.stat().st_size, "sha256": sha(apk)}
+assert previous["bytes"] == 71177147
+assert previous["sha256"] == "4ac23c8d90dcaa5b9b2d148e3a0f2c3faed536ed4d616e3249d1208a7617da4c"
+removed = {name: digest for name, digest in plan["sourceFreeze"].items()
+           if (ROOT / name).resolve() == apk.resolve()}
+assert removed and all(digest == previous["sha256"] for digest in removed.values())
+for name in removed:
+    del plan["sourceFreeze"][name]
+del plan["completeBoundaryTests"]
+plan["completePackage"] = {
+    "compiledClasses": {name: record["sha256"] for name, record in classes.items()},
+    "qualifiedCompileOutputs": classes, "previousApkSha256": previous["sha256"],
+    "previousApkAdmission": previous, "output": "camera-package256-packaged-output.json",
+    "allowedFinalNativeMetadataPaths": copy.deepcopy(
+        parent["frozenInputs"]["plan"]["completePackage"]["allowedFinalNativeMetadataPaths"]),
+}
+plan["expectedTaskWhitelist"] = copy.deepcopy(parent["frozenInputs"]["plan"]["expectedTaskWhitelist"])
+assert len(plan["expectedTaskWhitelist"]) == 76 and ":app:packageDebug" in plan["expectedTaskWhitelist"]
+plan["scope"] = (
+    "Package ONLY canonical27235 public-API recorder ownership/cadence integration from accepted250 "
+    "compilation and actual25514-class171-test evidence; exact :app:packageDebug/76 tasks. "
+    "All36 compiled classes remain immutable. No tests, native source compilation, APK inspection, "
+    "SDKADB/phone/rawserver, decode, cleanup, version increment or physical/performance acceptance. "
+    "Only exact existing4ac APK is moved from immutable source binding to before-only admission.")
+plan["commandsProposed"] = {"actualOfflinePackage": frozen["command"]}
+plan["forbidden"] = [
+    "No native source compilation, JUnit, inspection, SDKADB, phone, raw-server, decoder or cleanup.",
+    "No data/cache/preferences/signing/version mutation or retry; installed p21003 is not queried.",
+    "No HLG/cadence/no-drop/GPU/performance/physical/device acceptance from packaging.",
+]
+plan["outputOwnershipProposed"] = [
+    "Exact canonical APK/output-metadata packaging outputs and declared76/256 host receipts/logs only.",
+    "All36 genuine250 class outputs and qualified classpath/resources remain immutable.",
+    "Native file set150/stable146 unchanged; only four already-reviewed metadata paths may advance.",
+    "Hold exact source/tools/classes/native/output/evidence through independent disposition.",
+]
+plan["budgetProposed"] = {
+    "originalAdmissionSeconds": 30, "originalFullHandbackSeconds": 240, "unitRuntimeMaxSeconds": 180,
+    "memoryMaxBytes": 4 * 1024**3, "memorySwapMaxBytes": 0, "allowedCPUs": "0-1",
+    "cpuQuotaPercent": 200, "initialRamFloorBytes": 24 * 1024**3,
+    "liveRamFloorBytes": 6 * 1024**3, "bothDiskFreeFloorBytes": 25 * 1024**3,
+    "textReceiptsMaxBytes": 8 * 1024**2, "GradleHeap": "768MiB", "workers": 1,
+}
+plan["acceptedCompileAndTestEvidence"] = {
+    "compileArtifact": pins["native-build-controller-250.json"],
+    "compileOwner": pins["camera-compile250-owner-handback.json"],
+    "compilePostReturn": pins["camera-compile250-post-return.json"],
+    "testArtifact": pins["apv-helper-controller-255.json"],
+    "testOwner": pins["camera-boundary255-owner-handback.json"],
+    "testPostReturn": pins["camera-boundary255-post-return.json"],
+    "testResult": pins["camera-boundary255-result.json"], "actualCompletedTests": 171,
+    "independent255DispositionReceived": True, "nonCompilationDocumentationRefreshes": refreshes,
+    "exactOldApkBindingsMovedToBeforeOnlyAdmission": removed,
+}
+for name, digest in pins.items():
+    plan["sourceFreeze"][str(OUT / name)] = digest
+for receipt in (test_owner, test_post):
+    for name, expected in receipt["evidence"].items():
+        path = OUT / name
+        assert {"bytes": path.stat().st_size, "sha256": sha(path)} == expected, name
+        plan["sourceFreeze"][str(path)] = expected["sha256"]
+for name in ("prepare-camera-package.py", "run-camera-package-complete.py",
+             "test-camera-package-owner-source.py", "camera-package-owner-source-fixtures01.json",
+             "apv-helper-compile-75/junit.txt"):
+    plan["sourceFreeze"][str(OUT / name)] = sha(OUT / name)
+plan["sourceBookendCount"] = len(plan["sourceFreeze"])
+native = {}
+for directory in (ROOT / "app/.cxx", ROOT / "app/build/intermediates/cxx"):
+    for path in directory.rglob("*"):
+        if path.is_file():
+            native[str(path.relative_to(ROOT))] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+assert native == compiled["partialBaseline"] == test_owner["commonChecks"]["native"] == test_post["commonChecks"]["native"]
+assert len(native) == 150 and sum(record["bytes"] for record in native.values()) == 119843798
+frozen["native"]["partialBaselineRechecked"] = copy.deepcopy(native)
+assert set(frozen["native"]) == {"partialBaselineRechecked"}
+frozen["command"] = [arg.replace(OLD_UNIT, UNIT) for arg in frozen["command"]]
+config["cgroup"] = config["cgroup"].replace(OLD_UNIT, UNIT)
+plan["commandsProposed"]["actualOfflinePackage"] = frozen["command"]
+source = parent["entrypointSource"].replace(OLD_UNIT, UNIT).replace(OLD_STEM, STEM)
+binding, = [node for node in ast.parse(source).body[0].body if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "frozen" for target in node.targets)]
+lines = source.splitlines(keepends=True)
+lines[binding.lineno - 1:binding.end_lineno] = [
+    "    frozen=json.loads(" + repr(json.dumps(frozen, separators=(",", ":"))) + ")\n"]
+source = "".join(lines)
+embedded, = [node for node in ast.parse(source).body[0].body if isinstance(node, ast.Assign)
+             and any(isinstance(target, ast.Name) and target.id == "frozen" for target in node.targets)]
+assert json.loads(ast.literal_eval(embedded.value.args[0])) == frozen
+normalized, original = copy.deepcopy(ast.parse(source)), copy.deepcopy(ast.parse(parent["entrypointSource"]))
+for tree in (normalized, original):
+    item, = [node for node in tree.body[0].body if isinstance(node, ast.Assign)
+             and any(isinstance(target, ast.Name) and target.id == "frozen" for target in node.targets)]
+    item.value = ast.Constant("REVIEWED_FROZEN_CONFIGURATION")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            node.value = node.value.replace(OLD_UNIT, UNIT).replace(OLD_STEM, STEM)
+assert ast.dump(normalized, include_attributes=False) == ast.dump(original, include_attributes=False)
+driver = parent["completeOuterDriverSource"]
+invocation = parent["exactInvocationSource"].replace("native-build-controller-243.json", TARGET.name).replace(OLD_UNIT, UNIT)
+for value in (source, driver, invocation, parent["entrypointLoaderSource"]):
+    compile(value, "<source-only-package256-preparation>", "exec")
+entry_sha = hashlib.sha256(source.encode()).hexdigest()
+driver_sha = hashlib.sha256(driver.encode()).hexdigest()
+artifact = {
+    "scope": plan["scope"], "frozenInputs": frozen, "entrypointSource": source, "entrypointSha256": entry_sha,
+    "entrypointLoaderSource": parent["entrypointLoaderSource"], "exactInvocationSource": invocation,
+    "exactCommand": frozen["command"], "completeOuterDriverSource": driver,
+    "completeOuterDriverSha256": driver_sha,
+    "completeOuterDriverArgv": ["/usr/bin/python3", "-B", "-c", driver, str(TARGET),
+                              "EXTERNALLY_REVIEWED_ARTIFACT_SHA256", driver_sha],
+    "durablePaths": {key: value.replace(OLD_STEM, STEM) for key, value in parent["durablePaths"].items()},
+    "partialBaseline": native, "partialBaselineCount": 150, "partialBaselineBytes": 119843798,
+    "canonicalPackage": True, "runtimeResults": None, "runtimeRelease": False, "candidateOnly": True,
+    "functionalAcceptanceQualified": False, "inspectionQualified": False,
+    "assemblyStatus": "SOURCE-ONLY; NO PREFLIGHT OR PACKAGING EXECUTED",
+    "originalDeadlineSeconds": 240, "originalAdmissionSeconds": 30,
+    "inheritedSourceParentSha256": pins["native-build-controller-243.json"],
+    "wholeCoreAstParityOutsideFrozenAndOwnedPaths": True,
+}
+fresh = [OUT / (STEM + suffix) for suffix in
+         (".json", ".pending.json", ".completion.json", ".log", "-handback.json",
+          ".actual.stdout", ".actual.stderr", ".strict-verifier.stdout", ".strict-verifier.stderr")]
+fresh += [OUT / ("camera-package256" + suffix) for suffix in
+          ("-original-anchor.json", "-independent-handback.json", "-packaged-output.json",
+           "-owner-handback.json", "-post-return.json", "-full-driver.stdout", "-full-driver.stderr")]
+assert not any(path.exists() for path in fresh)
+assert head == git("rev-parse", "HEAD").strip() and index == sha(ROOT / ".git/index")
+assert staged == git("diff", "--cached", "--raw", "-z")
+assert dirty == {name: sha(ROOT / name) for name in git("ls-files", "-m", "-o", "--exclude-standard", "-z").split("\0") if name}
+save(TARGET, artifact)
+save(PROOF, {
+    "artifactSha256": sha(TARGET), "entrypointSha256": entry_sha, "driverSha256": driver_sha,
+    "head": head, "indexSha256": index, "stagedRaw": staged, "dirtySourceBookends": dirty,
+    "sourceFreeze": plan["sourceFreeze"], "nativeBaseline": native, "classOutputs": classes,
+    "previousApkAdmission": previous, "exactBeforeOnlyApkBinding": removed,
+    "actualRuntimeOrPreflightInvocations": 0, "sourceOnly": True, "runtimeAllocation": None,
+    "independentCompleteOwnerCallerModelReviewAndFreshAdmissionRequired": True,
+    "sourceOwnerFixtureReportSha256": sha(OUT / "camera-package-owner-source-fixtures01.json"),
+    "accepted250Compile255RegressionEvidence": plan["acceptedCompileAndTestEvidence"],
+    "noOriginal255ReceiptOrDispositionFlagRewritten": True,
+})
+print(json.dumps({"artifact": sha(TARGET), "entry": entry_sha, "driver": driver_sha,
+                  "proof": sha(PROOF), "classes": 36, "tasks": 76, "runtimeInvocations": 0}))

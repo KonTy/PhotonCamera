@@ -1,0 +1,31 @@
+"""Preserve the first SOURCE test module before correcting its erroneous helper-count assertion."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-current-discovery-source08"
+hp = next(row for row in json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+path = OUT / "stage/test_current_graph_route_source.py"
+raw, source_pin = read(path)
+archive = OUT / "test-current-graph-route-attempt01.py.retained"
+publish(archive, raw)
+status_raw, status_pin = read(OUT / "source-tests-attempt01.json")
+assert json.loads(status_raw)["failures"] == 1 and json.loads(status_raw)["errors"] == 0
+publish(OUT / "source-tests-attempt01-preservation.json", (json.dumps({
+    "state": "FAILED_SOURCE_ATTEMPT01_PRESERVED_BEFORE_TEST_ONLY_CORRECTION",
+    "source": source_pin, "archive": read(archive)[1], "status": status_pin,
+    "log": read(OUT / "source-tests-attempt01.log")[1],
+    "failure": "All compared helper AST/bytes matched; test wrongly assumed more than40, actual35.",
+    "no_runtime_or_graph_evidence": True,
+}, indent=2) + "\n").encode())
+print("Preserved SOURCE attempt01 test/count-assertion failure.")

@@ -1,0 +1,85 @@
+"""Seal authorized static facts from the receipt only, without reopening AGP."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-static-task-provider07"
+pres_raw = (F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+hp = next(row for row in json.loads(pres_raw)["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+raw, rp = read(OUT / "task-provider-receipt07.json")
+assert rp["sha256"] == "31129ec8f8b71ac47362c98518a23d308907da003259e1bd9de4a4c88064ff98"
+r = json.loads(raw)
+task, provider = r["members"]
+assert task["sha256"] == "a9d4b1568ffe766ae644a00ef6894f320973caf8682665343a0bae287b65cb02"
+assert provider["sha256"] == "a556da394e03ae5bca8f0340f2495721f65716bb1447180fc4cf2130242bdce2"
+assert task["bytes_read"] + provider["bytes_read"] == 5013
+methods = task["static_metadata"]["methods"]
+assert all("selected_static_code" not in row for row in methods)
+props = [row for row in methods if row["name"] in (
+    "getLibraryInputFile", "getJavaResDirectory", "getOutputFile")]
+assert len(props) == 3
+output = next(row for row in props if row["name"] == "getOutputFile")
+assert output["descriptor"] == "()Lorg/gradle/api/file/RegularFileProperty;"
+assert "Lorg/gradle/api/tasks/OutputFile;" in [a["descriptor"] for a in output["annotations"]]
+getter = next(row for row in provider["static_metadata"]["methods"]
+              if row["name"] == "get" and row["descriptor"] == "(Ljava/lang/Object;)Ljava/lang/Object;")
+refs = getter["selected_static_code"]["constant_and_member_references_in_instruction_order"]
+assert refs[-1]["reference"]["owner"]["value"] == "com/android/build/gradle/tasks/ZipMergingTask"
+assert refs[-1]["reference"]["name"] == "getOutputFile"
+assert refs[-1]["reference"]["descriptor"] == output["descriptor"]
+facts = {
+    "state": "PASS_STATIC_FULLJAR_TASK_PROPERTY_PROVIDER_METADATA_NOT_CONFIGURED_GRAPH",
+    "receipt": rp, "consumed": r["consumed"], "authorization": r["authorization"],
+    "members": [{k: m[k] for k in ("name", "sha256", "bytes_read")} for m in r["members"]],
+    "properties": props, "provider_getter": getter,
+    "facts": [
+        "ZipMergingTask extends NonIncrementalTask; getLibraryInputFile returns RegularFileProperty "
+        "with InputFiles and PathSensitive(NONE).",
+        "getJavaResDirectory returns DirectoryProperty with InputFiles, PathSensitive(NONE), Optional.",
+        "getOutputFile returns RegularFileProperty with OutputFile.",
+        "Exact handleProvider$1 is PropertyReference1Impl: constructor identifies outputFile/"
+        "getOutputFile()Lorg/gradle/api/file/RegularFileProperty;, and get(Object) casts ZipMergingTask "
+        "then references that exact getter.",
+        "Together with separately inspected manager05/CreationAction06 this completes genuine static "
+        "createFullJar/ZipMergingTask/FULL_JAR output-property wiring; configured debug registration, "
+        "dependency graph/order/count and produced full.jar remain UNKNOWN.",
+    ],
+    "task_constructor_and_doTaskAction_Code": "UNINSPECTED",
+    "provider_clinit_Code": "UNINSPECTED",
+    "additional_body_request": None,
+    "limits": "No further class body is needed for the current static property question. Any later body "
+              "inspection still requires a new exact authorization. No JVM/SDK/task/graph/current input/"
+              "source adoption/runtime/capacity authority; fixed59+9 unchanged.",
+    "preparation_failure": read(F / "phase07-parser-selector-preparation-failure.json")[1],
+    "preparation_failure_detail": "Initial SOURCE selector assertion failed before main, output creation, "
+                                  "consumption or archive access; failed inspector was preserved before "
+                                  "the exact selector correction. Operation07 was subsequently consumed once.",
+}
+publish(OUT / "fulljar-static-facts07.json", (json.dumps(facts, indent=2) + "\n").encode())
+pins = [read(OUT / n)[1] for n in (
+    "authorization07-retained.json", "request07-retained.json", "consumed07.json",
+    "task-provider-receipt07.json", "fulljar-static-facts07.json")]
+pins += [read(F / n)[1] for n in (
+    "inspect_fulljar_task_provider07.py", "report_fulljar_task_provider07.py",
+    "phase07-parser-selector-preparation-failure.json",
+    "phase07-parser-selector-preparation-failure-inspector.py.retained",
+    "preserve_phase07_parser_selector_preparation_failure.py")]
+for pin in pins:
+    assert read(Path(pin["path"]))[1] == pin
+publish(OUT / "final-readback07.json", (json.dumps({
+    "state": "STATIC_TASK_PROVIDER_FACTS_EXACT_READBACK_NO_ARCHIVE_REOPEN",
+    "pins": pins, "graph_and_outputs": "UNKNOWN_UNRUN", "runtime_authority": False,
+}, indent=2) + "\n").encode())
+print(json.dumps({"facts": read(OUT / "fulljar-static-facts07.json")[1],
+                  "readback": read(OUT / "final-readback07.json")[1]}))

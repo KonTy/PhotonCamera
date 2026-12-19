@@ -1,0 +1,395 @@
+"""Private source manifests/three-way merge only. Never invokes a compiler or app."""
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+ACCEPTED = Path("__PRIVATE_HOST_SCRATCH__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/functional-subject-controls-27225/source")
+PRIMARY = Path("__CANONICAL_CAMERA_SOURCE__")
+INTERVAL = F / "interval-capture-1"
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-source-06")
+JAVA = "app/src/main/java/com/particlesdevs/photoncamera/"
+BINDING = JAVA + "capture/GeneratedRetirementBindings.java"
+sys.path.insert(0, str(C / "python-parser-deps"))
+import javalang
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha(path):
+    return digest(path.read_bytes())
+
+
+def save(root, name, value):
+    with (root / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def manifest(source):
+    return {str(p.relative_to(source)): sha(p) for p in sorted(source.rglob("*")) if p.is_file()}
+
+
+def verify(root, pins):
+    for name, expected in pins.items():
+        assert sha(root / name) == expected, (root, name)
+
+
+def normalize_binding(text):
+    for field in ("SOURCE_SHA256", "COVERAGE_SHA256"):
+        text, count = re.subn(r'(static final String ' + field + r' = ")[^"]*(";)',
+                             r'\1<' + field + r'>\2', text)
+        assert count == 1, field
+    return text
+
+
+def parse_source(name, text, previous_text):
+    try:
+        javalang.parse.parse(text)
+        return {"status": "JAVA8_GRAMMAR_PASS"}
+    except javalang.parser.JavaSyntaxError as error:
+        assert name in (JAVA + "ui/camera/CameraFragment.java",
+                        JAVA + "capture/CaptureController.java"), (name, error.description, error.at)
+        try:
+            javalang.parse.parse(previous_text)
+        except javalang.parser.JavaSyntaxError as previous:
+            assert previous.description == error.description
+            assert previous_text.splitlines()[previous.at.position.line - 1] == text.splitlines()[error.at.position.line - 1]
+        else:
+            raise AssertionError("New grammar failure rather than inherited Java17 pattern")
+        pattern = r"\binstanceof ([A-Za-z_$][\w.$]*) ([A-Za-z_$][\w$]*)(?=\s*(?:&&|\)))"
+        old_patterns = re.findall(pattern, previous_text)
+        assert old_patterns and re.findall(pattern, text) == old_patterns
+        # Projection validates remaining grammar, not variable binding/type semantics.
+        projected = re.sub(pattern, r"instanceof \1", text)
+        previous_projected = re.sub(pattern, r"instanceof \1", previous_text)
+        projection_status = "PASS_NOT_JAVA_SEMANTIC_PROOF"
+        try:
+            javalang.parse.parse(projected)
+            javalang.parse.parse(previous_projected)
+        except javalang.parser.JavaSyntaxError as unsupported:
+            try:
+                javalang.parse.parse(previous_projected)
+            except javalang.parser.JavaSyntaxError as old_unsupported:
+                assert old_unsupported.description == unsupported.description
+                assert previous_projected.splitlines()[old_unsupported.at.position.line - 1] == projected.splitlines()[unsupported.at.position.line - 1]
+            else:
+                raise AssertionError("New projected grammar failure")
+            projection_status = "UNSUPPORTED_FURTHER_BASELINE_JAVA_SYNTAX_NO_WHOLE_FILE_GRAMMAR_CLAIM"
+        result = {"status": "PARTIAL_GRAMMAR_ONLY_WITH_EXPLICIT_BASELINE_PARSER_LIMIT",
+                  "raw_whole_file": "JAVA17_INSTANCEOF_BINDINGS_UNSUPPORTED_BY_JAVA8_PARSER",
+                  "exact_existing_bindings_preserved": old_patterns,
+                  "projection": "Only existing instanceof binding identifiers removed; NOT Java semantic proof",
+                  "projection_status": projection_status}
+        if name.endswith("CameraFragment.java"):
+            start = text.index("    public void triggerMediaScanner(")
+            end = text.index("    public void launchGallery(", start)
+            javalang.parse.parse("class ScannerSnippet {\n" + text[start:end] + "\n}")
+            result["raw_changed_scanner_method"] = "GRAMMAR_PASS"
+        return result
+
+
+def grammar(source, changed, original):
+    results = {}
+    for name in changed:
+        if not name.endswith(".java"):
+            continue
+        text = (source / name).read_text()
+        results[name] = {**parse_source(name, text, (original / name).read_text() if (original / name).exists() else ""),
+                         "sha256": sha(source / name)}
+    return {"scope": "PURE_PYTHON_SOURCE_GRAMMAR_NOT_JAVA_COMPILATION_LINKAGE_OR_RUNTIME",
+            "parser": "existing_C_javalang_0.13.0", "files": results}
+
+
+def source_map(source, changed):
+    return [{"path": name, "sha256": sha(source / name),
+             "bridge_call_lines": [
+                 {"line": n, "source": line.strip()}
+                 for n, line in enumerate((source / name).read_text().splitlines(), 1)
+                 if "CameraRetirementBridge." in line]}
+            for name in changed if name.endswith(".java")]
+
+
+def seal(root, source, prior, original, coverage, future, provenance, merged):
+    current = manifest(source)
+    changed = [name for name in current if current[name] != prior.get(name)]
+    assert all(current[name] == value for name, value in prior.items()
+               if "/src/test/" in name or "/src/androidTest/" in name)
+    bridge = (source / JAVA / "capture/CameraRetirementBridge.java").read_text()
+    for forbidden in (".initializedAfterOwnerAudit(", ".sealCoverage(", ".sealTerminalAfterAdmissionsClosed("):
+        assert forbidden not in bridge
+    assert not any("ScopedRetirementProvider.java" in n or "RetirementAckServer" in n for n in current)
+    shared_pins = json.loads((ROOT / "source06-import.json").read_text())["pins"]
+    verify(source / "app/src/main/java/qualified/retirement", shared_pins)
+    save(root, "coverage.json", coverage)
+    save(root, "future-tests.json", future)
+    owned_names = {row["path"] for row in coverage["instrumented"]}
+    owned_names |= {JAVA + "capture/CameraRetirementBridge.java"}
+    owned_names |= {"app/src/main/java/qualified/retirement/" + n for n in shared_pins}
+    save(root, "coverage-inputs.json", {
+        "status": "PARTIAL_UNSEALED_UNKNOWN_NO_OWNER_AUDIT",
+        "assessment_sha256": sha(root / "coverage.json"),
+        "files": {name: current[name] for name in sorted(owned_names)},
+    })
+    code_inputs = dict(current)
+    code_inputs[BINDING] = digest(normalize_binding((source / BINDING).read_text()).encode())
+    save(root, "code-inputs.json", {
+        "files": code_inputs, "only_normalized_literals": {
+            "path": BINDING, "fields": ["SOURCE_SHA256", "COVERAGE_SHA256"],
+            "all_other_generated_class_code_is_hashed": True},
+    })
+    if merged:
+        text = (source / BINDING).read_text()
+        assert '"UNBOUND"' in text
+        text = text.replace('SOURCE_SHA256 = "UNBOUND"',
+                            'SOURCE_SHA256 = "' + sha(root / "code-inputs.json") + '"')
+        text = text.replace('COVERAGE_SHA256 = "UNBOUND"',
+                            'COVERAGE_SHA256 = "' + sha(root / "coverage-inputs.json") + '"')
+        with (source / BINDING).open("w") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        assert digest(normalize_binding(text).encode()) == code_inputs[BINDING]
+        javalang.parse.parse(text)
+        current = manifest(source)
+        save(root, "binding.json", {
+            "source_sha256": sha(root / "code-inputs.json"),
+            "coverage_sha256": sha(root / "coverage-inputs.json"),
+            "generated_file_sha256": current[BINDING],
+            "source_acceptance_or_enable_authority": False,
+        })
+    save(root, "source-map.json", source_map(source, changed))
+    save(root, "grammar.json", grammar(source, changed, original))
+    save(root, "source-manifest.json", {"scope": "FULL_FINAL_PRIVATE_SOURCE_ONLY", "files": current})
+    patch = []
+    for name in changed:
+        before = (original / name).read_text() if name in prior else ""
+        patch.extend(difflib.unified_diff(before.splitlines(True), (source / name).read_text().splitlines(True),
+                                         fromfile="a/" + name if name in prior else "/dev/null",
+                                         tofile="b/" + name))
+    with (root / "source.patch").open("x") as stream:
+        stream.writelines(patch)
+        stream.flush()
+        os.fsync(stream.fileno())
+    pin_names = ["coverage.json", "coverage-inputs.json", "future-tests.json", "source-map.json",
+                 "grammar.json", "code-inputs.json", "source-manifest.json", "source.patch"]
+    if merged:
+        pin_names += ["binding.json", "merge.json"]
+    else:
+        pin_names += ["predecessor.json", "source06-import.json", "import_source06.py", "finalize_source.py"]
+        pin_names += ["merge-resolutions/" + path.name for path in sorted((ROOT / "merge-resolutions").glob("*.java"))]
+    save(root, "control.json", {
+        "scope": "PRIVATE_SOURCE13_MERGED_REVIEW_SURFACE" if merged else "PRIVATE_EXPLORATORY_BRIDGE2_SOURCE",
+        "status": "PARTIAL_UNSEALED_UNKNOWN_NOT_CANONICAL_RELEASE",
+        "bridge_java_compiler_linkage_behavioral_fault_tests": "UNRUN",
+        "observer_socket_forward_runtime": "NOT_IMPORTED_NOT_STARTED_UNQUALIFIED",
+        "shared_source06": json.loads((ROOT / "source06-import.json").read_text()),
+        "provenance": provenance,
+        "source13_host12_156_acceptance_does_not_qualify_bridge": True,
+        "default_enabled": False, "owners_audited": [], "coverage_sealed": False, "terminal_sealed": False,
+        "future_build_properties_not_execution_authority": {
+            "cameraCooperativeRetirement": "true_requires_separate_approval",
+            "cameraRetirementSourceSha256": sha(root / "code-inputs.json") if merged else "UNBOUND_NOT_ENABLEABLE",
+            "cameraRetirementCoverageSha256": sha(root / "coverage-inputs.json") if merged else "UNBOUND_NOT_ENABLEABLE"},
+        "no_jvm_native_unit_cache_clock_version_package_sign_phone_or_repo_changes": True,
+        "changed_files": [{"path": n, "before": prior.get(n), "after": current[n]} for n in changed],
+        "future_cases_required_not_run": future["count"],
+        "pins": {n: sha(root / n) for n in pin_names},
+    })
+    verify(source, current)
+    verify(root, json.loads((root / "control.json").read_text())["pins"])
+    return {"control_sha256": sha(root / "control.json"), "source_files": len(current),
+            "changed_files": len(changed), "future_cases_not_run": future["count"]}
+
+
+def preserved():
+    pins = {
+        F / "functional-subject-controls-27225/integrated-source.json": "b73c7f0a9d5b6641b18cfb195580fde2c7131c998088e51ce21310841a9ffd07",
+        INTERVAL / "source-state-13.json": "98c0617419029fef0d54b39cdb8e02390e972977b7b6cca1d35143d21e785e36",
+        INTERVAL / "source13-snapshot.json": "67e0e69df79eb391ec1f5e09c11008e538295183882ab22c28c3ddc6c849d832",
+        INTERVAL / "host12-retirement-and-results.json": "9e2ba880c693585fe2f96955718f38d752128aa0f1db7c999f14b2cb34da410e",
+        F / "cooperative-retirement-bridge-1/control.json": "d188d61764cf196d547417799725e8dd6c3a4d34a0f7de1b219643838ca82505",
+        C / "source-seal.json": "2591f6d4f0103b36e9d5be50628021f351501db06c895804624c1dfac8f5257a",
+        C / "publication-contract.json": "e7fe847e9957abca69cdb21071cabc0ea6c1a96a43ddd20050bb076671437ab3",
+    }
+    for path, value in pins.items():
+        assert sha(path) == value, path
+    verify(ACCEPTED, json.loads((F / "functional-subject-controls-27225/integrated-source.json").read_text())["files"])
+    verify(INTERVAL / "source13-snapshot", json.loads((INTERVAL / "source13-snapshot.json").read_text())["files"])
+    for row in json.loads((INTERVAL / "source-state-13.json").read_text())["changed_source_files"]:
+        assert sha(PRIMARY / row["path"]) == row["current_sha256"], row["path"]
+    verify(Path("/"), json.loads((INTERVAL / "host12-retirement-and-results.json").read_text())["pins"])
+    one = F / "cooperative-retirement-bridge-1"
+    verify(one, json.loads((one / "control.json").read_text())["pins"])
+    verify(one / "source", json.loads((one / "source-manifest.json").read_text())["files"])
+    return {str(path): value for path, value in pins.items()}
+
+
+def main():
+    before = preserved()
+    assert not (ROOT / "control.json").exists()
+    combined = F / "cooperative-retirement-bridge-3"
+    assert not combined.exists()
+    accepted_pins = json.loads((F / "functional-subject-controls-27225/integrated-source.json").read_text())["files"]
+    interval_pins = json.loads((INTERVAL / "source13-snapshot.json").read_text())["files"]
+    two = ROOT / "source"
+    two_pins = manifest(two)
+    merged_data = {}
+    merge_receipt = []
+    for name in sorted(set(two_pins) | set(interval_pins)):
+        bridge_changed = two_pins.get(name) != accepted_pins.get(name)
+        interval_changed = interval_pins.get(name) != accepted_pins.get(name)
+        if bridge_changed and interval_changed:
+            assert name in accepted_pins, ("new-file conflict", name)
+            result = subprocess.run(["git", "merge-file", "--stdout", str(two / name),
+                                     str(ACCEPTED / name), str(INTERVAL / "source13-snapshot" / name)],
+                                    capture_output=True, check=False)
+            resolution = ROOT / "merge-resolutions" / Path(name).name
+            if result.returncode and resolution.exists():
+                resolved = resolution.read_bytes()
+                assert b"<<<<<<< " not in resolved and b">>>>>>> " not in resolved
+                parse_source(name, resolved.decode(), (INTERVAL / "source13-snapshot" / name).read_text())
+                merged_data[name] = resolved
+                merge_receipt.append({"path": name, "accepted": accepted_pins[name],
+                                      "bridge2": two_pins[name], "source13": interval_pins[name],
+                                      "original_conflict_sha256": digest(result.stdout),
+                                      "merged": digest(resolved),
+                                      "merge_tool": "SOURCE_OWNER_MANUAL_CONFLICT_RESOLUTION",
+                                      "preserved": "SOURCE13 guards, pending Image ownership, RAW lease and true processing-finally barrier; bridge wraps added Handler/Image/outer RAW paths"})
+                continue
+            if result.returncode:
+                save(ROOT, "merge-blocker.json", {"path": name, "exit": result.returncode,
+                                                "stderr": result.stderr.decode(),
+                                                "status": "SOURCE_CONFLICT_NO_CANONICAL_CHANGE"})
+                with (ROOT / "merge-conflict.txt").open("xb") as stream:
+                    stream.write(result.stdout)
+                raise RuntimeError("Private three-way merge requires review: " + name)
+            merged_data[name] = result.stdout
+            merge_receipt.append({"path": name, "accepted": accepted_pins[name],
+                                  "bridge2": two_pins[name], "source13": interval_pins[name],
+                                  "merged": digest(result.stdout), "merge_tool": "git_merge_file_stdout_ONLY"})
+        elif bridge_changed:
+            merged_data[name] = (two / name).read_bytes()
+        else:
+            merged_data[name] = (INTERVAL / "source13-snapshot" / name).read_bytes()
+    coverage = {
+        "status": "PARTIAL_SOURCEONLY_UNSEALED_UNKNOWN_ALL17_OWNERS_UNAUDITED",
+        "shared_publisher": "PINNED_CORRECTED_SOURCE06_NOT_JAVA_OR_RUNTIME_ACCEPTANCE",
+        "transport": "Disk STATE_ONLY; pure existing-publisher memory ACK accessor only. No socket/provider/forward/host startup.",
+        "instrumented": [
+            {"path": JAVA + name, "boundary": boundary} for name, boundary in [
+                ("app/PhotonCamera.java", "Initialization before onCreate module work, not before constructors/static init."),
+                ("capture/CaptureController.java", "Process executor; all7 finite capture/captureBurst;3 camera opens/2 session APIs; every actual controller Handler post/delay/removal; exact background quit/join; Java reader/Image; recorder/surface stop/release."),
+                ("capture/RawCaptureOwner.java", "Lease admission and RAW start/drain; held-owner cleanup through actual outer drain/deferred-reader-close return."),
+                ("processing/ImageSaver.java", "Outer RAW saver return; Java Image acquisitions/closes including SOURCE13 pending interval pool in merged variant; JPEG/PNG/DNG file streams before open and selected EXIF writes before method entry."),
+                ("processing/RAW16Saver.java", "Actual Java Image.close calls, not native buffer or DNG close proof."),
+                ("processing/JPEGSaver.java", "Actual Java Image.close call."),
+                ("processing/SaverImplementation.java", "Reader drain Image acquisition and actual Image.close."),
+                ("processing/processor/UnlimitedProcessor.java", "Actual Java Image.close; native retained buffers remain unaudited."),
+                ("processing/processor/RawVideoProcessor.java", "RAW start/end, encoder/writer direct admissions,13 Image closes and held writer cleanup; no early processing-finished retirement."),
+                ("util/FlacAudioRecorder.java", "Audio reader thread body through actual return, not full standalone native audio/FD acknowledgement."),
+                ("util/SimpleStorageHelper.java", "Two Java output acquisition APIs before open through checked wrapper close; native detached-FD paths unwrapped."),
+                ("control/SpotWhiteBalanceHelper.java", "Direct executor/3 Handler posts and actual acquired Image closes; sequence invalidation is not cancellation retirement."),
+                ("control/Gyro.java", "GCSV thread admission/actual return; Files fallback stream before open; PrintWriter suppression cannot clear underlying close-failure ticket."),
+                ("processing/ml/FlowNetNcnnProcessor.java", "Init/warmup worker before Thread construction through runnable return; persistent model handle remains unaudited."),
+                ("processing/ml/KernelNetNcnnProcessor.java", "Init/warmup worker before Thread construction through runnable return; persistent model handle remains unaudited."),
+                ("processing/opengl/scripts/ESD4D.java", "KernelNet inference worker body; not GL texture/fence retirement."),
+                ("processing/opengl/postpipeline/KernelNetPrep.java", "Single-frame KernelNet worker body; not GL/native buffer retirement."),
+                ("processing/ultrahdr/UltraHdrEncoder.java", "Both parallel compression workers remain owned beyond interrupted caller join; temp-file and metadata fallbacks remain unwrapped."),
+                ("ui/camera/CameraFragment.java", "Media scan broadcast before send; NO completion receipt, intentionally permanent held external ticket. No broadcast API replacement."),
+            ]
+        ],
+        "uncovered": [
+            {"paths": [JAVA + "capture/CaptureController.java", JAVA + "capture/CameraRetirementBridge.java"],
+             "boundary": "Repeating/abort SDK scheduling and late callback/native producer proof; concurrent ImageReader acquisition/close and implicit reader-close Image retirement require actual SDK audit; public close return alone is not all-native evidence."},
+            {"paths": [JAVA + "processing/ImageFrame.java", JAVA + "processing/opengl", JAVA + "processing/ml"],
+             "boundary": "Persistent native/model handles, retained/pooled direct buffers, Upload cache, native duplicates, GL contexts/textures/surfaces/fences and release suppression."},
+            {"paths": [JAVA + "processing/encoder", JAVA + "processing/ultrahdr/UltraHdrEncoder.java",
+                       JAVA + "api/ParseExif.java", JAVA + "util/Utilities.java", JAVA + "util/AssetLoader.java"],
+             "boundary": "Remaining HEIC/UHDR/EXIF temporary/direct writers and close-suppressed native codec/muxer/DNG ownership; debug and metadata fallback IO."},
+            {"paths": [JAVA + "util/SimpleStorageHelper.java", JAVA + "util/FlacAudioRecorder.java",
+                       JAVA + "processing/processor/RawVideoProcessor.java", JAVA + "capture/CaptureController.java"],
+             "boundary": "Detached/duplicated raw FDs, fallback FileOutputStream/native container/archive/audio/MediaRecorder acknowledgements; Java wrapper return is not a durable/native drain receipt."},
+            {"paths": [JAVA + "ui/camera/CameraFragment.java"], "boundary": "Media scan external broadcast has no terminal callback. Held forever in this variant; ordered/global idle/ledger absence cannot retire it."},
+            {"paths": [JAVA + "app/PhotonCamera.java", JAVA + "settings", JAVA + "gallery",
+                       JAVA + "pro/SupportedDevice.java", JAVA + "debugclient"],
+             "boundary": "Constructors/static initialization, global/UI/settings/profile/gallery/background thread and IO ownership; sensor listener/GL preview lifecycle."},
+            {"paths": [JAVA + "capture/CameraRetirementBridge.java"],
+             "boundary": "Shared/raw executor escape or caller-retained task manual run, Thread construction/start failures, actual complete admission-gate closure and all foreign Handler behaviour remain qualification gates. Foreign Handler submissions now refuse before invoking it."},
+        ],
+        "no_owner_initialized_no_seal_no_terminal": True,
+    }
+    future = json.loads((F / "cooperative-retirement-bridge-1/future-tests.json").read_text())
+    for row in future["cases"]:
+        if row["id"] == "removed-task-replay-gap":
+            row["requirement"] = "Returned shutdownNow replay wrappers acquire fresh matching owner/kind before body; terminal/fault refuses replay. Raw/shared delegate and caller-retained body escapes remain uncovered."
+        if row["id"] == "post-rename-visible-journal-fault":
+            row["requirement"] = "SOURCE06 checked/unchecked post-rename, dir-sync/close/readback/cleanup failures clear live ACK and remain sticky; disk-positive bytes never proof; Java fault tests not replaced by grammar."
+    additions = [
+        ("failed-ticket-cleanup", "Already-failed ticket passes assertHeldForCleanup and drains actual resource; count/fault evidence stays held, no new begin."),
+        ("held-child-after-root-return", "Root return before retained cleanup child blocks retirement until actual child return; failed root never publishes successful retirement."),
+        ("publication-supplier-cold", "Memory ACK accessor with no existing publisher throws without constructor/IO/app/camera/handler/socket action."),
+        ("generated-binding-cycle", "Only two exact literal values normalize; altered generated class code changes code-input hash; full final manifest hashes actual literals."),
+        ("wrong-binding-before-constructor", "Mismatched build inputs/UNBOUND literals reject before tracker initialization or work."),
+        ("finite-request-forwarding", "All7 sites preserve request identity/list/callback/Handler and returned sequence; disabled null callback unchanged; enabled null callback subscription is a separately reviewed behaviour."),
+        ("capture-callback-concurrency", "Started/readout/progress/result/failure/buffer-lost delegates and terminal sequence return; retained concurrent callback children prevent early retirement; no newer generation retired."),
+        ("capture-readout-api26", "API34 readout forwarding preserves API26/27 linkage; no minSDK increase."),
+        ("sdk-delegate-failure", "Device/session/capture delegate errors retain root fault and still permit actual close cleanup."),
+        ("handler-inline-foreign", "Custom Handler rejected before native post to avoid inline callback/registry lock inversion; fault remains held."),
+        ("handler-cancel-running", "Cancel removes only never-entered exact wrapper; running callback stays owned through return."),
+        ("handler-false-cancel-race", "False return/cancel race, quitSafely delayed queue and quit/join limits never certify an unjoined or foreign thread."),
+        ("exact-handler-joined", "Successful exact quit+join removes queued wrappers; reference clear/isAlive false alone does not constitute test confirmation."),
+        ("recorder-stop-failure", "Stop failure remains sticky/held through later release success; Surface and recorder roots are distinct."),
+        ("reader-acquire-close-races", "Acquire/close overlap, late Image callbacks and reader native/public suppression; no unrelated/new reader retired."),
+        ("model-worker-start-failure", "Construct/start/interrupt/timeouts retain ownership; persistent native model handle is not retired with init thread."),
+        ("compress-interrupted-join", "Both UHDR workers remain owned after interrupted caller; individual actual body return only."),
+        ("writer-admission-before-open", "Journal fault before JPEG/PNG/DNG/GCSV/SAF factory does not create/truncate/open a file."),
+        ("writer-suppressed-close", "PrintWriter swallowing underlying write/flush/close failure cannot clear held writer/fault."),
+        ("writer-write-flush-failure", "Write/flush failure then successful close remains failed/held; new work refused."),
+        ("metadata-failure", "Covered EXIF call failure stays held even caller returns false; unwrapped temporary metadata paths remain UNKNOWN."),
+        ("broadcast-no-receipt", "sendBroadcast success has no retirement callback; external count remains held, no READY or API substitution."),
+        ("single-source13-integration", "All SOURCE13 retained19 suites/156 test-source bytes unchanged in private merge; P12 is not bridge acceptance."),
+    ]
+    future["cases"] += [{"id": n, "requirement": d} for n, d in additions]
+    future["count"] = len(future["cases"])
+    assert len({r["id"] for r in future["cases"]}) == future["count"]
+    future["status"] = "REQUIRED_NOT_RUN_NO_JAVA_TEST_EXECUTION"
+    first = seal(ROOT, two, accepted_pins, ACCEPTED, coverage, future, before, False)
+    combined.mkdir()
+    target = combined / "source"
+    for name, data in merged_data.items():
+        path = target / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(data)
+    assert all(sha(target / n) == v for n, v in interval_pins.items()
+               if "/src/test/" in n or "/src/androidTest/" in n)
+    save(combined, "merge.json", {"source13_sha256": sha(INTERVAL / "source13-snapshot.json"),
+                                 "bridge2_control_sha256": first["control_sha256"],
+                                 "overlapping_production_paths": merge_receipt,
+                                 "retained156_test_source_bytes_unchanged": True,
+                                 "canonical_checkout_unchanged": True})
+    second = seal(combined, target, interval_pins, INTERVAL / "source13-snapshot",
+                  coverage, future, {**before, "bridge2_control": first["control_sha256"]}, True)
+    assert preserved() == before
+    save(ROOT, "final-preservation.json", {"verified_before_and_after": before,
+                                         "source13_snapshot_hashes": len(interval_pins),
+                                         "raw_host12_pins": len(json.loads((INTERVAL / "host12-retirement-and-results.json").read_text())["pins"]),
+                                         "bridge2": first, "private_source13_merge": second})
+    print(json.dumps({"bridge2": first, "private_source13_merge": second,
+                      "coverage": "UNSEALED_UNKNOWN_NO_RELEASE", "preservation": "PASS"}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

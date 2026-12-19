@@ -1,0 +1,185 @@
+"""Seal the sole consumed07 attempt without reopening copied source/cache inputs."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+
+F = Path(__file__).parent
+BASE = F / "cooperative-retirement-discovery-control-07"
+WORK = BASE / "work/discovery07-observe-01"
+RELEASE = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-discovery07-parent-release-01.json")
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read(name):
+    return json.loads((WORK / name).read_text())
+
+
+assert sha(RELEASE) == "7837288c597ebb97169e8d3578a638e1b5f0e81cb6bd38dc4a052f5cf588b7dd"
+assert sha(BASE / "discovery-control.json") == "282c7d5991587db0eff871e81600c589b7dbe7b59b19f206e773ac869b64ffd0"
+control = json.loads((BASE / "discovery-control.json").read_text())
+for name, value in control["pins"].items():
+    assert sha(BASE / name) == value
+manifest = json.loads((BASE / "control-manifest.json").read_text())["files"]
+assert len(manifest) == 29
+for row in manifest:
+    assert sha(BASE / row["path"]) == row["sha256"]
+budget, owner = read("attempt-budget.json"), read("unit-binding.json")
+assert budget["deadline_monotonic"] == 860232.659026509 and budget["release_sha256"] == sha(RELEASE)
+assert owner["budget_sha256"] == sha(WORK / "attempt-budget.json")
+assert owner["boot_id"] == budget["boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+assert owner["actual_unit"]["ExecMainPID"] == "570300" and owner["exec_main_start_ticks"] == "85854895"
+assert owner["actual_unit"]["InvocationID"] == "2976936e3eaa4d60bd84884b73e672cd"
+assert (owner["kernel_cgroup_device"], owner["kernel_cgroup_inode"]) == (29, 90150)
+unit = budget["unit"]
+group = Path(owner["exact_cgroup_path"])
+assert unit == "photon-retirement-discovery01-discovery07-observe-01.service"
+assert str(group) == "/sys/fs/cgroup" + owner["actual_unit"]["ControlGroup"]
+keys = ("LoadState", "ActiveState", "SubState", "InvocationID", "ControlGroup", "ExecMainPID",
+        "ExecMainStartTimestampMonotonic", "Description")
+query = subprocess.run(["systemctl", "--user", "show", unit, "--no-pager",
+                        *[part for key in keys for part in ("-p", key)]],
+                       text=True, capture_output=True, timeout=5)
+live = dict(line.split("=", 1) for line in query.stdout.splitlines() if "=" in line)
+assert live["LoadState"] == "not-found" and live["ActiveState"] == "inactive" and live["SubState"] == "dead"
+assert not live["InvocationID"] and not live["ControlGroup"] and live["ExecMainPID"] == "0"
+assert not group.exists()
+samples = [json.loads(line) for line in (WORK / "resource-samples.jsonl").read_text().splitlines()]
+pids = {int(owner["actual_unit"]["ExecMainPID"])}
+for sample in samples:
+    pids.update(sample["descendant_cgroup_pids"])
+absent = {}
+for pid in sorted(pids):
+    proc = Path("/proc") / str(pid)
+    if not proc.exists():
+        absent[str(pid)] = {"state": "ABSENT"}
+    else:
+        start = (proc / "stat").read_text().rsplit(") ", 1)[1].split()[19]
+        if pid == 570300:
+            assert start != owner["exec_main_start_ticks"]
+            absent[str(pid)] = {"state": "ORIGINAL_START_ABSENT_PID_REUSED", "current_start": start}
+        else:
+            raise RuntimeError("SAMPLED_DESCENDANT_PID_STILL_EXISTS_REQUIRES_EXACT_START_REVIEW:" + str(pid))
+parent = group.parent
+assert (parent.stat().st_dev, parent.stat().st_ino) == (29, 3867)
+retired = time.monotonic()
+assert retired < budget["deadline_monotonic"]
+controller, supervisor = read("controller-final.json"), read("supervisor-final.json")
+finals = {label: read("actual-final-" + label + ".json") for label in ("before-rehash", "after-rehash")}
+checks = []
+for label, value in finals.items():
+    assert value["state"] == "CAPTURED_BOUND_COUNTERS"
+    assert value["binding_sha256"] == sha(WORK / "unit-binding.json")
+    assert (value["kernel_cgroup_device"], value["kernel_cgroup_inode"]) == (29, 90150)
+    actual = value["actual"]
+    assert actual["path"] == str(group)
+    events = dict(line.split() for line in actual["memory.events"].splitlines())
+    checks.append({
+        "label": label,
+        "strict_memory_peak_and_events_pass": int(actual["memory.peak"]) <= 4294967296 and
+            all(int(events.get(key, "-1")) == 0 for key in ("low", "high", "max", "oom", "oom_kill", "oom_group_kill")),
+        "bounds_pass": actual["memory.max"] == "4294967296" and
+            actual["memory.swap.current"] == actual["memory.swap.max"] == "0" and
+            actual["cpuset.cpus.effective"] == "0-1" and actual["affinity"] == [0, 1] and
+            actual["nice"] == 19 and actual["pids.max"] == "256",
+    })
+report_path = WORK / "reports/discovery-observation.json"
+report = read("reports/discovery-observation.json") if report_path.is_file() else None
+proof_path = WORK / "selected-artifact-hashes.json"
+proof = read("selected-artifact-hashes.json") if proof_path.is_file() else None
+observation = {"report": "ABSENT_UNKNOWN" if report is None else "PUBLISHED",
+               "selected_proof": "ABSENT_UNKNOWN" if proof is None else "PUBLISHED"}
+if report is not None:
+    assert report["token"] == owner["budget_sha256"]
+    assert report["stop"] == "INTENTIONAL_PRE_ACTION_STOP"
+    assert report["taskExecution"] == "UNCONDITIONALLY_REFUSED"
+    assert report["taskActionsExecuted"] == report["testsExecuted"] == 0
+    assert report["dynamicClosureComplete"] is False
+    observation.update({"tasks": len(report["tasks"]), "forbidden_tasks": report["forbiddenTasks"],
+                        "graph_state": report["graphState"], "configurations": report["configurations"],
+                        "top_level_unresolved": report["unresolved"],
+                        "required_project_outputs": report["requiredProjectOutputs"],
+                        "java": report["javaVersion"], "gradle": report["gradleVersion"]})
+if proof is not None:
+    assert report is not None and proof["proof_shape"] == "ALL_SELECTION_OCCURRENCES_V2"
+    assert proof["dynamic_closure_complete"] is False
+    rebuilt = [{**metadata, "externalArtifacts": []} for metadata in proof["configuration_metadata"]]
+    seen = {}
+    for ordinal, index in enumerate(proof["occurrence_order"], 1):
+        record = proof[index["outcome"]][index["index"]]
+        assert record["occurrence"] == ordinal
+        configuration = rebuilt[record["configuration_index"]]
+        assert len(configuration["externalArtifacts"]) == record["artifact_index"]
+        configuration["externalArtifacts"].append(record["artifact"])
+        key = (record["project"], record["configuration"], record["artifact"]["component"],
+               str(Path(record["artifact"]["originalFile"])))
+        previous = seen.get(key)
+        assert record["previous_occurrence"] == (previous["occurrence"] if previous else None)
+        if previous is not None:
+            assert record["artifact"] == previous["artifact"]
+            assert proof["configuration_metadata"][record["configuration_index"]] == proof["configuration_metadata"][previous["configuration_index"]]
+            assert record["state"] == previous["state"]
+            if index["outcome"] == "files":
+                assert all(record[name] == previous[name] for name in ("sha256", "bytes", "stat_before", "stat_after"))
+                assert record["repeat_consistency"] == "MATCHED_PREVIOUS_METADATA_HASH_STAT"
+        seen[key] = record
+    assert rebuilt == report["configurations"]
+    assert len(proof["occurrence_order"]) == proof["occurrence_count"]
+    assert len(seen) == proof["distinct_selection_keys"]
+    assert proof["repeated_occurrences"] == proof["occurrence_count"] - len(seen)
+    observation.update({"proof_occurrences": proof["occurrence_count"],
+                        "proof_distinct_keys": len(seen), "proof_repeated_occurrences": proof["repeated_occurrences"],
+                        "hashed_occurrences": len(proof["files"]), "unresolved_occurrences": len(proof["unresolved"]),
+                        "exact_original_selection_metadata_order_reconstruction": "PASS",
+                        "independent_artifact_rehash": "NOT_PERFORMED_OUTSIDE_ACCOUNTED_UNIT"})
+raw = {str(path): sha(path) for path in sorted(WORK.iterdir()) if path.is_file()}
+if (WORK / "reports").is_dir():
+    for path in sorted((WORK / "reports").iterdir()):
+        assert path.is_file() and not path.is_symlink()
+        raw[str(path)] = sha(path)
+sealed_at = time.monotonic()
+assert sealed_at < budget["deadline_monotonic"]
+receipt = {
+    "state": "ONE_ATTEMPT_EXACT_RETIRED_NO_RETRY",
+    "release": {"path": str(RELEASE), "sha256": sha(RELEASE)},
+    "source07_control": sha(BASE / "discovery-control.json"), "all29_control_records_unchanged": True,
+    "source_binding": "SOURCE7_ONLY_NOT_BRIDGE8_QUALIFICATION",
+    "original_clock": budget, "independent_retirement_monotonic": retired,
+    "aggregate_seal_monotonic_before_write": sealed_at, "same_deadline_retirement_and_seal": True,
+    "actual_unit": owner["actual_unit"], "kernel_bound_cgroup": {"path": str(group), "device": 29, "inode": 90150, "absent": True},
+    "live_exact_unit": live, "systemctl_exit": query.returncode,
+    "original_leader_and_sampled_descendants": absent,
+    "actual_parent": {"path": str(parent), "device": 29, "inode": 3867},
+    "controller": controller, "supervisor": supervisor, "raw_finals": finals, "strict_checks": checks,
+    "sample_count": len(samples), "minimum_sampled_MemAvailable": min(v["MemAvailable"] for v in samples),
+    "observation": observation,
+    "setup_limit": "Guarded private copy loops/preflight only as actually reached; no independent syscall/eviction guarantee.",
+    "raw_pins": raw, "raw_pin_count": len(raw), "sealer_sha256": sha(Path(__file__)),
+    "limits": {"Java71": "UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+               "dynamic_closure_complete": False, "original156": "UNCHANGED_PRIOR_ONLY",
+               "no_retry_repair_reset_new_authority": True},
+}
+target = BASE / "actual07-attempt-and-retirement.json"
+with target.open("x") as stream:
+    json.dump(receipt, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+directory = os.open(BASE, os.O_RDONLY | os.O_DIRECTORY)
+try:
+    os.fsync(directory)
+finally:
+    os.close(directory)
+assert all(sha(Path(path)) == value for path, value in raw.items())
+assert time.monotonic() < budget["deadline_monotonic"]
+print(json.dumps({"receipt": str(target), "sha256": sha(target), "raw_pins": len(raw),
+                  "retired": retired, "seal_verified": time.monotonic(), "deadline": budget["deadline_monotonic"],
+                  "controller_state": controller["state"], "supervisor_state": supervisor["state"],
+                  "strict_checks": checks, "observation": {k: v for k, v in observation.items()
+                      if k not in ("configurations", "required_project_outputs", "top_level_unresolved")}},
+                 sort_keys=True))

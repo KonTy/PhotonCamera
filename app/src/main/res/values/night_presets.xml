@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="night_preset_entries" translatable="false">
+        <item>Handheld: 1/25 s x 24 frames</item>
+        <item>Steady: 1/12 s x 16 frames</item>
+        <item>Bright: 1/8 s x 12 frames</item>
+        <item>Max: 1/25 s x 60 frames (experimental)</item>
+    </string-array>
+    <string-array name="night_preset_values" translatable="false">
+        <item>HANDHELD</item>
+        <item>STEADY</item>
+        <item>BRIGHT</item>
+        <item>MAX</item>
+    </string-array>
+    <string name="night_ai_denoise" translatable="false">AI denoise (experimental)</string>
+    <string name="night_ai_denoise_summary" translatable="false">Neural denoiser (NAFNet-SIDD) on Night photos. GPU only, adds several seconds; falls back to standard denoise.</string>
+    <string name="night_ai_denoise_strength" translatable="false">AI denoise strength (%)</string>
+    <string name="night_ai_denoise_passes" translatable="false">AI denoise passes</string>
+    <string-array name="night_ai_denoise_passes_entries" translatable="false">
+        <item>1 (fast)</item>
+        <item>2 (strong, 2x time)</item>
+    </string-array>
+    <string-array name="night_ai_denoise_passes_values" translatable="false">
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+</resources>

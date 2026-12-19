@@ -1,0 +1,180 @@
+"""Seal private relocation with exact SOURCE preimages; do not run the input checker or adopt."""
+import ast
+import difflib
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+OLD = F / "producer-fulljar-current-discovery-source09"
+OUT = F / "producer-fulljar-current-discovery-source10"
+STAGE = OUT / "stage"
+HISTORICAL = F / "cooperative-retirement-discovery-control-07"
+DESTINATION = F / "cooperative-retirement-discovery-current-10"
+
+
+def pinned_paths(value):
+    paths = set()
+    if isinstance(value, dict):
+        if isinstance(value.get("path"), str) and value["path"].startswith("/") and "sha256" in value:
+            paths.add(Path(value["path"]))
+        for child in value.values():
+            paths.update(pinned_paths(child))
+    elif isinstance(value, list):
+        for child in value:
+            paths.update(pinned_paths(child))
+    return paths
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(DESTINATION)
+    raw, preservation_pin = read(OUT / "preservation10.json")
+    assert preservation_pin["sha256"] == "8ca5f973f5c145bafbc847e5a4fbf44203ec8adf94404147dbef4d9716757643"
+    preservation = json.loads(raw)
+    assert len(preservation["records"]) == len(preservation["frozen_direct_pins"]) == 353
+    direct = [preservation_pin]
+    for row in preservation["records"]:
+        pin = {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+        assert read(pin["path"])[1] == pin
+        assert read(row["archive"]["path"])[1] == row["archive"]
+        direct.extend((pin, row["archive"]))
+    status = json.loads(read(OUT / "source-tests-attempt01.json")[0])
+    assert status["state"] == "PASS_SOURCE_ONLY" and status["tests"] == 39
+    assert status["errors"] == status["failures"] == status["skips"] == 0
+    manifest_raw, manifest_pin = read(STAGE / "control-manifest.json")
+    manifest = json.loads(manifest_raw)
+    assert len(manifest["files"]) == 42
+    assert len({row["path"] for row in manifest["files"]}) == 42
+    for row in manifest["files"]:
+        assert Path(row["path"]).name == row["path"]
+        pin = read(STAGE / row["path"])[1]
+        assert all(pin[key] == row[key] for key in ("sha256", "bytes", "mode"))
+        assert row["mode"] == "0400"
+    descriptor_raw, descriptor_pin = read(STAGE / "discovery-control.json")
+    descriptor = json.loads(descriptor_raw)
+    assert descriptor["control_manifest"] == manifest_pin
+    assert descriptor["intended_canonical_directory"] == str(DESTINATION)
+    assert descriptor["source_adoption"] == "ABSENT" and descriptor["current_input"] == "UNRUN"
+    assert descriptor["live_descriptor_authority"] is False
+    old_manifest = json.loads(read(OLD / "stage/control-manifest.json")[0])
+    changed = []
+    unchanged = []
+    patch = []
+    expected_changes = {
+        "control.py", "plan.json", "current-graph-source-contract.json",
+        "grammar.json", "scope.json", "proof-shape.json", "required-release-contract.json",
+        "pure-fixtures.json", "run_current_source_tests.py",
+    }
+    for row in old_manifest["files"]:
+        before, before_pin = read(OLD / "stage" / row["path"])
+        after, after_pin = read(STAGE / row["path"])
+        if before == after:
+            unchanged.append(row["path"])
+        else:
+            changed.append({"name": row["path"], "before": before_pin, "after": after_pin})
+            patch.extend(difflib.unified_diff(
+                before.decode().splitlines(True), after.decode().splitlines(True),
+                fromfile="frozen-SOURCE09/" + row["path"], tofile="private-SOURCE10/" + row["path"]))
+    assert {row["name"] for row in changed} == expected_changes
+    assert len(unchanged) == 31
+    old_control = read(OLD / "stage/control.py")[0]
+    new_control = read(STAGE / "control.py")[0]
+    assert new_control.replace(
+        f'INTENDED_BASE = Path("{DESTINATION}")'.encode(),
+        f'INTENDED_BASE = Path("{HISTORICAL}")'.encode(), 1) == old_control
+    old_plan = json.loads(read(OLD / "stage/plan.json")[0])
+    new_plan = json.loads(read(STAGE / "plan.json")[0])
+    assert new_plan["gradle_argv"][new_plan["gradle_argv"].index("-I") + 1] == str(DESTINATION / "discovery.init.gradle")
+    new_plan["gradle_argv"][new_plan["gradle_argv"].index("-I") + 1] = str(HISTORICAL / "discovery.init.gradle")
+    assert new_plan == old_plan
+    for name in ("test_graph_metadata_source.py", "test_current_graph_route_source.py",
+                 "test_recovered_antecedent_source.py"):
+        assert read(STAGE / name)[0] == read(OLD / "stage" / name)[0]
+    for path in STAGE.glob("*.py"):
+        source = read(path)[0]
+        ast.parse(source)
+        compile(source, str(path), "exec")
+    targets = {DESTINATION / row["path"] for row in manifest["files"]}
+    targets.update((DESTINATION / "control-manifest.json", DESTINATION / "discovery-control.json"))
+    references = {Path(pin["path"]) for pin in preservation["frozen_direct_pins"]}
+    metadata_audit = {}
+    for path in STAGE.glob("*.json"):
+        value = json.loads(read(path)[0])
+        paths = pinned_paths(value)
+        metadata_audit[path.name] = len(paths)
+        references.update(paths)
+        if path.name == "predecessor.json":
+            references.update(Path(name) for name in value["pins"])
+        if path.name == "source-manifest.json":
+            references.update(Path(row["origin"]) for row in value["files"])
+    assert targets.isdisjoint(references)
+    assert not any(DESTINATION in path.parents for path in references)
+    publish(OUT / "source09-to-source10.patch", "".join(patch).encode())
+    for path in sorted(STAGE.iterdir()):
+        assert path.is_file()
+        pin = read(path)[1]
+        assert pin["mode"] == "0400"
+        direct.append(pin)
+    direct.extend(read(path)[1] for path in (
+        OUT / "preservation.json", OUT / "source-tests-attempt01.json",
+        OUT / "source-tests-attempt01.log", OUT / "source09-to-source10.patch", Path(__file__).resolve(),
+    ))
+    unique = {}
+    for pin in direct:
+        if pin["path"] in unique:
+            assert unique[pin["path"]] == pin
+        unique[pin["path"]] = pin
+    for pin in unique.values():
+        assert read(pin["path"])[1] == pin
+    require_absent(DESTINATION)
+    packet = {
+        "state": "PRIVATE_SOURCE10_RELOCATION_SOURCE_ONLY_REQUIRES_FRESH_C_REVIEW",
+        "preservation": preservation_pin, "frozen_SOURCE09": preservation["frozen_SOURCE09_packet"],
+        "frozen_SOURCE09_C_review": preservation["frozen_SOURCE09_C_review"],
+        "manifest": manifest_pin, "manifest_files": 42, "private_descriptor": descriptor_pin,
+        "intended_canonical_destination": str(DESTINATION), "destination_lstat": "ABSENT",
+        "historical_D07": str(HISTORICAL),
+        "historical_D07_08_09_P330_source1227_metadata_59_original9": "UNCHANGED_PRESERVED_NO_ADOPTION",
+        "direct_pins": list(unique.values()), "unique_direct_pins": len(unique),
+        "changed_files": changed, "unchanged_old_manifest_files": unchanged,
+        "runtime_source_delta": "Only control.INTENDED_BASE constant and plan -I path; all function/class AST/source bytes, raw-retirement, profile, callback and typed validator unchanged.",
+        "metadata_audit_absolute_pinned_path_counts": metadata_audit,
+        "copy_target_pinned_reference_collision": "NONE",
+        "future_copy_specification": "42 exact manifest rows plus control-manifest0400 to exclusive new destination only after exact Root decision; private descriptor must not be copied as live authority.",
+        "live_descriptor": "ABSENT_REQUIRES_SEPARATE_ROOT_REGENERATION_AFTER_AUTHORIZED_COPY",
+        "current_input": "UNRUN", "source_input_helper": "UNCHANGED_SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION",
+        "SOURCE_validation": status, "original33_modules": "BYTE_EXACT_IDENTITIES_LOGIC_RETAINED",
+        "additional_models": 6, "unchanged_D07_helpers": "35_AST_AND_METHOD_BYTE_COMPARISONS_RETAINED",
+        "default_check": "MOCKED_SOURCE_VERIFICATION_HOLD_NOT_LIVE1227_QUALIFICATION",
+        "all_four_private_actor_entrypoints": "PRE_CLOCK_PRE_ACTOR_REFUSAL_RETAINED",
+        "actual_graph_count_order_deps_outputs": "UNKNOWN_UNRUN",
+        "original_control_filesystem_history": "UNKNOWN_CONTENT_ONLY_RECOVERY_UNCHANGED",
+        "remaining_gates": ["Fresh SOURCE10 C review", "Exact Root Source-copy adoption decision",
+                            "Separate genuine current input/provenance decision",
+                            "Unused parent one-use P1800/4GiB/fresh9/reserve5/owned-retirement grant"],
+        "source_adoption_input_JVM_SDK_cache_body_graph_clock_resource_actor_device_authority": False,
+    }
+    publish(OUT / "source-preparation10.json", json_bytes(packet))
+    for pin in unique.values():
+        assert read(pin["path"])[1] == pin
+    require_absent(DESTINATION)
+    publish(OUT / "final-readback10.json", json_bytes({
+        "state": "PRIVATE_SOURCE10_FSYNC_FD_PATH9_READBACK_NO_ADOPTION_CURRENT_INPUT_UNRUN",
+        "packet": read(OUT / "source-preparation10.json")[1],
+        "manifest": manifest_pin, "private_descriptor": descriptor_pin,
+        "verified_unique_direct_pins": len(unique), "destination_lstat": "ABSENT",
+        "SOURCE_validation": status, "runtime_authority": False,
+    }))
+    print(json.dumps({"packet": read(OUT / "source-preparation10.json")[1],
+                      "readback": read(OUT / "final-readback10.json")[1],
+                      "manifest": manifest_pin, "descriptor": descriptor_pin,
+                      "unique_pins": len(unique), "unchanged": len(unchanged),
+                      "changed": [row["name"] for row in changed], "manifest_files": 42}))
+
+
+if __name__ == "__main__":
+    main()

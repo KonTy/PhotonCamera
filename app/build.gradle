@@ -1,20 +1,84 @@
 apply plugin: 'com.android.application'
-
+apply plugin: 'kotlin-android'
+//apply plugin: "io.github.wurensen.android-aspectjx"
+Properties versionProps = new Properties()
+def unsignedVerificationValue = providers.gradleProperty('cameraUnsignedVerification').getOrElse('false')
+if (!(unsignedVerificationValue in ['true', 'false'])) {
+    throw new GradleException('cameraUnsignedVerification must be true or false')
+}
+def unsignedVerification = unsignedVerificationValue == 'true'
+if (unsignedVerification) {
+    def requestedTasks = gradle.startParameter.taskNames
+    boolean packageDebugOnly = requestedTasks.size() == 1
+            && (requestedTasks[0] == ':app:packageDebug'
+            || requestedTasks[0] == 'app:packageDebug'
+            || requestedTasks[0] == 'packageDebug')
+    if (!packageDebugOnly) {
+        throw new GradleException(
+                'cameraUnsignedVerification allows only :app:packageDebug; assembly/release tasks are rejected')
+    }
+    def signingPropertyNames = [
+            'android.injected.signing.store.file',
+            'android.injected.signing.store.password',
+            'android.injected.signing.store.type',
+            'android.injected.signing.key.alias',
+            'android.injected.signing.key.password',
+            'android.injected.signing.v1-enabled',
+            'android.injected.signing.v2-enabled'
+    ]
+    boolean injectedSigning = project.properties.keySet().any {
+        it.toString().startsWith('android.injected.signing.')
+    } || gradle.startParameter.projectProperties.keySet().any {
+        it.toString().startsWith('android.injected.signing.')
+    } || System.getProperties().keySet().any {
+        it.toString().startsWith('android.injected.signing.')
+                || it.toString().startsWith('org.gradle.project.android.injected.signing.')
+    } || System.getenv().keySet().any {
+        it.toString().startsWith('ORG_GRADLE_PROJECT_android.injected.signing.')
+    } || signingPropertyNames.any {
+        providers.gradleProperty(it).isPresent()
+    }
+    if (injectedSigning) {
+        throw new GradleException('cameraUnsignedVerification rejects injected signing configuration')
+    }
+}
+// Release signing: properties file from PHOTON_SIGNING_PROPERTIES, else the local key store.
+// Falls back to the in-repo key/PcamLeak.jks when the file is absent (upstream and CI builds).
+def signingPropsFile = new File(System.getenv('PHOTON_SIGNING_PROPERTIES') ?:
+        '/mnt/development/keys/photoncamera/signing.properties')
+Properties signingProps = new Properties()
+if (!unsignedVerification && signingPropsFile.isFile()) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+    logger.lifecycle("PhotonCamera signing: ${signingPropsFile}")
+}
 android {
+    ndkVersion '27.0.12077973'
+    signingConfigs {
+        if (!unsignedVerification) {
+            debug {
+                storeFile file('../key/PcamLeak.jks')
+                storePassword 'photoncamera'
+                keyPassword 'photoncamera'
+                keyAlias 'key0'
+            }
+            release {
+                storeFile signingProps['storeFile'] ? file(signingProps['storeFile']) : file('../key/PcamLeak.jks')
+                storePassword signingProps['storePassword'] ?: 'photoncamera'
+                keyPassword signingProps['keyPassword'] ?: 'photoncamera'
+                keyAlias signingProps['keyAlias'] ?: 'key0'
+            }
+        }
+    }
     def versionPropsFile = file('version.properties')
     def versionBuild
-    compileSdkVersion 30
-    buildToolsVersion '30.0.3'
-    lintOptions {
-        abortOnError false
-    }
 
     buildFeatures {
+        buildConfig true
         dataBinding true
+        mlModelBinding true
     }
 
     if (versionPropsFile.canRead()) {
-        Properties versionProps = new Properties()
         versionProps.load(new FileInputStream(versionPropsFile))
         versionBuild = versionProps['VERSION_BUILD'].toInteger()
     } else {
@@ -23,7 +87,6 @@ android {
 
     ext.autoIncrementBuildNumber = {
         if (versionPropsFile.canRead()) {
-            Properties versionProps = new Properties()
             versionProps.load(new FileInputStream(versionPropsFile))
             versionBuild = versionProps['VERSION_BUILD'].toInteger() + 1
             versionProps['VERSION_BUILD'] = versionBuild.toString()
@@ -34,18 +97,39 @@ android {
     }
 
     defaultConfig {
+        buildConfigField 'boolean', 'CAMERA_STARTUP_TIMING',
+                providers.gradleProperty('cameraStartupTiming').getOrElse('false')
+        buildConfigField 'boolean', 'CAMERA_SHUTTER_GEOMETRY_CACHE',
+                providers.gradleProperty('cameraShutterGeometryCache').getOrElse('false')
+        buildConfigField 'boolean', 'CAMERA_INITIAL_VIDEO_REQUEST_BATCH',
+                providers.gradleProperty('cameraInitialVideoRequestBatch').getOrElse('false')
+        buildConfigField 'boolean', 'CAMERA_PROVIDER_PROBE',
+                providers.gradleProperty('cameraProviderProbe').getOrElse('false')
+        compileSdk 36
         applicationId 'com.particlesdevs.photoncamera'
         minSdkVersion 26
-        targetSdkVersion 30
+        targetSdkVersion 35
         versionCode versionBuild
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters "arm64-v8a"
+            //noinspection ChromeOsAbiSupport
+            abiFilters "arm64-v8a", "armeabi-v7a"
         }
-        versionName '0.8'
+        versionName '0.97'
+        versionProps['VERSION_NAME'] = versionName
+        proguardFiles
     }
 
     gradle.taskGraph.whenReady { taskGraph ->
+        if (unsignedVerification) {
+            if (!taskGraph.hasTask(packageDebug)
+                    || taskGraph.hasTask(assembleDebug)
+                    || taskGraph.hasTask(assembleRelease)) {
+                throw new GradleException(
+                        'cameraUnsignedVerification task graph must contain only packageDebug, not assembly')
+            }
+            return
+        }
         if (taskGraph.hasTask(assembleDebug)) {
             autoIncrementBuildNumber()
         } else if (taskGraph.hasTask(assembleRelease)) {
@@ -55,61 +139,126 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
-            shrinkResources false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             jniDebuggable = false
             zipAlignEnabled = true
-            signingConfig signingConfigs.debug
+            if (!unsignedVerification) signingConfig signingConfigs.release
         }
         debug {
             minifyEnabled false
             shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             jniDebuggable = true
-            zipAlignEnabled = true
+            zipAlignEnabled = false
+            if (unsignedVerification) signingConfig null
+        }
+        manualPhoto {
+            initWith debug
+            matchingFallbacks = ['debug']
+            applicationIdSuffix '.videotest'
+            if (!unsignedVerification) signingConfig signingConfigs.debug
+            resValue 'string', 'app_name', 'Photon Camera'
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            version "3.22.1"
+            path "src/main/cpp/CMakeLists.txt"
         }
     }
 
     compileOptions {
-        sourceCompatibility = 1.8
-        targetCompatibility = 1.8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
+    lint {
+        abortOnError false
+    }
+    namespace 'com.particlesdevs.photoncamera'
     applicationVariants.all {
         variant -> variant.outputs.all {
-            outputFileName = "PhotonCamera-${versionName}${versionBuild}-${variant.name}.apk"
+            if (variant.buildType.name == 'manualPhoto') {
+                versionCodeOverride = Math.max(versionBuild, 27181)
+            }
+            // -PversionCodeOffset=N keeps a parallel topic build from colliding with dev builds.
+            def versionCodeOffset = providers.gradleProperty('versionCodeOffset').getOrElse('0').toInteger()
+            if (versionCodeOffset != 0) versionCodeOverride = versionBuild + versionCodeOffset
+            outputFileName = unsignedVerification && variant.buildType.name == 'debug'
+                    ? "PhotonCamera-${versionName}${versionBuild}-debug-unsigned-verification.apk"
+                    : "PhotonCamera-${versionName}${versionBuild}-${variant.name}.apk"
+        }
+    }
+    sourceSets {
+        main.assets.srcDir "$buildDir/generated/opencv-license-assets"
+        androidTest.java.srcDir rootProject.file('tools/diagnostics')
+    }
+    testOptions {
+        unitTests.returnDefaultValues = true
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            maxHeapSize = "1g"
         }
     }
 }
 
+tasks.register('prepareOpenCvLicense', Copy) {
+    from 'src/main/cpp/opencv/arm64-v8a/LICENSE'
+    into "$buildDir/generated/opencv-license-assets/native_notices"
+    rename { 'opencv-LICENSE.txt' }
+}
+
+preBuild.dependsOn tasks.named('prepareOpenCvLicense')
+
 dependencies {
+
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     implementation project(path: ':circularbarlib')
     implementation 'de.hdodenhof:circleimageview:3.1.0'
-    implementation 'androidx.appcompat:appcompat:1.2.0'
-    implementation 'androidx.constraintlayout:constraintlayout:2.0.4'
-    implementation 'androidx.preference:preference:1.1.1'
-    implementation 'org.jetbrains:annotations:16.0.1'
-    implementation 'androidx.exifinterface:exifinterface:1.3.2'
-    implementation 'androidx.recyclerview:recyclerview:1.2.0'
-    implementation 'com.github.mohammadatif:Animatoo:master'
-    implementation 'com.github.ChickenHook:RestrictionBypass:2.2'
-    implementation 'com.github.bumptech.glide:glide:4.11.0'
-    implementation 'com.mytechia:opencv:4.1.0-my'
-    annotationProcessor 'com.github.bumptech.glide:compiler:4.11.0'
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
+    implementation 'androidx.preference:preference-ktx:1.2.1'
+    implementation 'org.jetbrains:annotations:26.1.0'
+    implementation 'androidx.exifinterface:exifinterface:1.4.2'
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    implementation 'com.github.bumptech.glide:glide:5.0.5'
+    annotationProcessor 'com.github.bumptech.glide:compiler:5.0.5'
     implementation group: 'commons-io', name: 'commons-io', version: '20030203.000550'
-    implementation 'rapid.decoder:library:0.3.0'
-    implementation 'rapid.decoder:jpeg-decoder:0.3.0'
-    implementation 'rapid.decoder:png-decoder:0.3.0'
-    implementation 'com.google.code.gson:gson:2.8.6'
+    implementation 'com.google.code.gson:gson:2.13.2'
     // Navigation Component
-    implementation "androidx.navigation:navigation-fragment:2.3.5"
-    implementation "androidx.navigation:navigation-ui:2.3.5"
+    implementation "androidx.navigation:navigation-fragment-ktx:2.9.7"
+    implementation "androidx.navigation:navigation-ui-ktx:2.9.7"
     //Subsampling image view
     implementation 'com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0'
+    // Gallery modernization: ViewPager2 for bounded tiling/HDR (thumbnails via Glide - single loader to keep baseline low on 4GB)
+    implementation 'androidx.viewpager2:viewpager2:1.1.0'
     //Google Material
-    implementation 'com.google.android.material:material:1.3.0'
+    implementation 'com.google.android.material:material:1.14.0'
+    // M3E shape morphs and spring physics (declared explicitly; also provided by Material)
+    implementation 'androidx.graphics:graphics-shapes:1.0.1'
+    implementation 'androidx.dynamicanimation:dynamicanimation:1.1.0'
+    implementation "androidx.core:core-ktx:1.18.0"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
+    implementation "com.anggrayudi:storage:2.2.0"
+    implementation 'me.zhanghai.android.libarchive:library:1.1.6'
+    //implementation 'com.microsoft.onnxruntime:onnxruntime-android:latest.release'
+    implementation 'com.google.mediapipe:tasks-vision:0.10.26'
     //Leak Canary
     //Use this lib to detect memory leaks when debugging
     //debugImplementation 'com.squareup.leakcanary:leakcanary-android:2.6'
+    //For Testing
+    testImplementation 'org.mockito:mockito-core:5.23.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
+    implementation 'androidx.test.ext:junit:1.3.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+    androidTestImplementation 'org.testng:testng:7.12.0'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:core:1.7.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+}
+repositories {
+    mavenCentral()
 }

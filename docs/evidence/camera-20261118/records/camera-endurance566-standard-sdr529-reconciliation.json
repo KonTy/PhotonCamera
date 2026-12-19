@@ -1,0 +1,168 @@
+{
+  "scope": "BOUNDED_SUSTAINED_FN_VIDEO_NOT_PHYSICAL_QUALITY",
+  "cases": [
+    {
+      "lens": "1x",
+      "color": "sdr8",
+      "requestedFps": 60,
+      "requestedBitrateMbps": 15,
+      "frames": 3952,
+      "fps": 59.76374840166133,
+      "spanSeconds": 66.11031111111112,
+      "estimatedMissingIntervals": 1,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 66062656458,
+      "callbackGapEvents": 2,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": true,
+      "exactRecorderOnlyGraphVerified": false,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 15.014992,
+      "independentPacketVideoMbps": 15.014992900029288,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 584717,
+          "batteryTemperatureTenthsC": 271,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 447196487680
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 626784,
+          "batteryTemperatureTenthsC": 273,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 447158599680
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 625948,
+          "batteryTemperatureTenthsC": 273,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 447120871424
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 625888,
+          "batteryTemperatureTenthsC": 273,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 447082962944
+        }
+      ],
+      "mediaSha256": "e3168620bbed763faf4550f60665e1872393794d1699220846dcb12ff3799a9a",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-sdr528-preservation.json"
+    },
+    {
+      "lens": "0.6x",
+      "color": "sdr8",
+      "requestedFps": 60,
+      "requestedBitrateMbps": 15,
+      "frames": 3899,
+      "fps": 58.967310642185986,
+      "spanSeconds": 66.10442222222223,
+      "estimatedMissingIntervals": 0,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 66074536667,
+      "callbackGapEvents": 1,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": true,
+      "exactRecorderOnlyGraphVerified": false,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 15.01554,
+      "independentPacketVideoMbps": 15.015540591679544,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 644069,
+          "batteryTemperatureTenthsC": 243,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 447071621120
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 646844,
+          "batteryTemperatureTenthsC": 244,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 447033810944
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 639396,
+          "batteryTemperatureTenthsC": 244,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446996008960
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 635532,
+          "batteryTemperatureTenthsC": 246,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446958108672
+        }
+      ],
+      "mediaSha256": "92c152cdf3328c9d2d9c3171c17dc44c7516a0b3b97a04b65fc3a3ed6ecd294c",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-sdr528-preservation.json"
+    },
+    {
+      "lens": "9.8x",
+      "color": "sdr8",
+      "requestedFps": 60,
+      "requestedBitrateMbps": 15,
+      "frames": 3957,
+      "fps": 59.90468149600854,
+      "spanSeconds": 66.03824444444444,
+      "estimatedMissingIntervals": 0,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 65992040834,
+      "callbackGapEvents": 1,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": true,
+      "exactRecorderOnlyGraphVerified": false,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 14.997794,
+      "independentPacketVideoMbps": 14.997794562909256,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 636729,
+          "batteryTemperatureTenthsC": 233,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446946402304
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 647508,
+          "batteryTemperatureTenthsC": 236,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446908588032
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 639288,
+          "batteryTemperatureTenthsC": 236,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446870822912
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 640588,
+          "batteryTemperatureTenthsC": 236,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446832939008
+        }
+      ],
+      "mediaSha256": "b1b37cc56b3d14c1349aff4c6f6d85d4d78247fe8c6bfe31a075d5cb4a87ca40",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-sdr528-preservation.json"
+    }
+  ],
+  "uncapturedOrFailedCases": [],
+  "totalDecodedFrames": 11808,
+  "callbackGapsAreNotEncodedOrPhysicalLossCounts": true,
+  "physicalQualityQualified": false,
+  "widerBitratesQualified": false,
+  "dataRecords": 485,
+  "originalBatch": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27289-sdr8-8k60-15M-fn-sustained527/batch.json"
+}

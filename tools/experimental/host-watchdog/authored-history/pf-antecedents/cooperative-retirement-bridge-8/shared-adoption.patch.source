@@ -1,0 +1,674 @@
+--- PRESERVED_B8/README.md
++++ MAINTAINED_B8/README.md
+@@ -39,12 +39,18 @@
+ on the original exception and that original is rethrown. Fatal Error retains
+ its identity after best-effort close and is not wrapped for the RuntimeException
+ consumer. The new actual-caller regression sources are UNRUN.
+-SOURCE8 imports the exact accepted C SOURCE11 tracker and package-private
+-RetirementFileStorage adapter, replacing the shared SOURCE06 inline storage
+-that used public-SDK36-incompatible O_DIRECTORY and Os.unlink. The generic
+-publisher and process-identity helpers remain byte-exact. Public tracker
+-behavior and the SOURCE7 call-site handling are preserved; generated code and
+-coverage hashes bind the new adapter rather than reusing SOURCE7's pins.
++The maintained SOURCE8 overlay now adopts the exact E shared diagnostic
++tracker, storage, publisher and process-identity revision. The original accepted
++C SOURCE11 tracker/adapter and prior SOURCE8 metadata remain reconstructible
++in inert byte-pinned provenance; their acceptance does not qualify new bytes.
++Failure snapshots retain the first Throwable identity and fixed stage with an
++immutable, ordered, identity-deduplicated later-error list, not a deeply immutable
++Throwable graph. The enabled-only Java Bridge checks initialized publication
++after constructing the bound tracker and before registering any of its 17 owners.
++The check does not write, retry, reset, audit, seal or acknowledge. The
++package-private raw kernel-byte read seam preserves production identity parsing
++and hashing; HOST models are not real kernel or Application qualification.
++Generated code and coverage hashes bind this revision, never prior source pins.
+ This is a small private source overlay, not a prepared build/work/cache tree.
+ The public atomic close-on-exec policy still refuses publisher storage on API26;
+ minSdk26 and default OFF are unchanged. Checked native descriptor close is
+@@ -53,7 +59,7 @@
+ private-directory contract is not atomic ancestor anchoring or adversarial
+ swap-and-restore protection.
+ The original 71 host-case implementations and 50 future requirements remain
+-UNRUN. Historical C HOST05 compiled the imported units, but its whole late
++UNRUN. Historical C HOST05 compiled predecessor units, but its whole late
+ aggregate seal failed; that is not a bridge8 build, runtime or integration
+ qualification. Android API36's 269 rows remain UNRUN/UNKNOWN. Discovery06
+ observed SOURCE7 only and cannot qualify this successor.
+--- PRESERVED_B8/app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java
++++ MAINTAINED_B8/app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java
+@@ -67,6 +67,7 @@
+         tracker = new ScopedRetirementTracker(context,
+                 GeneratedRetirementBindings.SOURCE_SHA256,
+                 GeneratedRetirementBindings.COVERAGE_SHA256, REQUIRED);
++        tracker.requireInitializedPublication();
+         for (String name : REQUIRED) owners.put(name, tracker.registerOwner(name));
+         // No initializedAfterOwnerAudit/seal/terminal call is permitted in this incomplete variant.
+     }
+--- PRESERVED_B8/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
++++ MAINTAINED_B8/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
+@@ -1,8 +1,8 @@
+ package com.particlesdevs.photoncamera.capture;
+ 
+ final class GeneratedRetirementBindings {
+-    static final String SOURCE_SHA256 = "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6";
+-    static final String COVERAGE_SHA256 = "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239";
++    static final String SOURCE_SHA256 = "411f0e969102365fdbd8927918beb1d1e23047bb224937fb4c325081fa76c57a";
++    static final String COVERAGE_SHA256 = "2619f6a4304a7558f7bff569484f4e688ecdb00815b8070f7b758a012a2ce304";
+ 
+     private GeneratedRetirementBindings() {}
+ }
+--- PRESERVED_B8/app/src/main/java/qualified/retirement/RetirementFileStorage.java
++++ MAINTAINED_B8/app/src/main/java/qualified/retirement/RetirementFileStorage.java
+@@ -46,6 +46,20 @@
+     private android.system.StructStat fileIdentity;
+     private boolean created;
+     private boolean committed;
++    private Op stage;
++    private RetirementPublication.Failure failure;
++
++    @Override public synchronized RetirementPublication.Failure failure() {
++        return failure;
++    }
++
++    private synchronized void retain(String origin, Throwable error) {
++        failure = RetirementPublication.append(failure, origin, error);
++    }
++
++    private void retain(Throwable error) {
++        retain(stage == null ? "DESCRIPTOR_POLICY" : stage.name(), error);
++    }
+ 
+     private boolean sameIdentity(android.system.StructStat first, android.system.StructStat second) {
+         return first.st_dev == second.st_dev && first.st_ino == second.st_ino;
+@@ -80,6 +94,7 @@
+             if (!android.system.OsConstants.S_ISDIR(directoryIdentity.st_mode)) {
+                 throw new IOException("Retirement parent is not a directory");
+             }
++            stage = Op.DIRECTORY_OPEN;
+             observer.event(Op.DIRECTORY_OPEN, false, null);
+             directory = android.system.Os.open(journal.getParent(),
+                     android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_NOFOLLOW
+@@ -87,6 +102,7 @@
+             observer.event(Op.DIRECTORY_OPEN, true, directory);
+             requireDirectory();
+             sync(Op.INITIAL_DIRECTORY_SYNC, directory);
++            stage = Op.FILE_OPEN;
+             observer.event(Op.FILE_OPEN, false, null);
+             descriptor = android.system.Os.open(temporary,
+                     android.system.OsConstants.O_WRONLY | android.system.OsConstants.O_CREAT
+@@ -97,11 +113,13 @@
+             fileIdentity = descriptorStat(Op.INITIAL_FILE_STAT, descriptor);
+             requireRegular(fileIdentity);
+             requireDirectory();
++            stage = Op.FILE_MODE;
+             observer.event(Op.FILE_MODE, false, descriptor);
+             android.system.Os.fchmod(descriptor, 0600);
+             observer.event(Op.FILE_MODE, true, descriptor);
+             int offset = 0;
+             while (offset < bytes.length) {
++                stage = Op.FILE_WRITE;
+                 observer.event(Op.FILE_WRITE, false, descriptor);
+                 int written = android.system.Os.write(descriptor, bytes, offset,
+                         transferLimit(Op.FILE_WRITE, bytes.length - offset));
+@@ -116,7 +134,11 @@
+             throwFailure(closeDescriptor(Op.FILE_CLOSE, closing, null));
+             requireDirectory();
+         } catch (android.system.ErrnoException error) {
++            retain(error);
+             throw new IOException("Retirement witness write failed", error);
++        } catch (IOException | RuntimeException | Error error) {
++            retain(error);
++            throw error;
+         }
+     }
+ 
+@@ -124,6 +146,7 @@
+         try {
+             requireDirectory();
+             requireRegular(namedStat(Op.RENAME_SOURCE_STAT, temporary));
++            stage = Op.RENAME;
+             observer.event(Op.RENAME, false, null);
+             android.system.Os.rename(temporary, journal.getPath());
+             committed = true;
+@@ -131,7 +154,11 @@
+             requireRegular(namedStat(Op.RENAME_TARGET_STAT, journal.getPath()));
+             requireDirectory();
+         } catch (android.system.ErrnoException error) {
++            retain(error);
+             throw new IOException("Retirement witness rename failed", error);
++        } catch (IOException | RuntimeException | Error error) {
++            retain(error);
++            throw error;
+         }
+     }
+ 
+@@ -141,7 +168,11 @@
+             sync(Op.DIRECTORY_SYNC, directory);
+             requireDirectory();
+         } catch (android.system.ErrnoException error) {
++            retain(error);
+             throw new IOException("Retirement witness directory sync failed", error);
++        } catch (IOException | RuntimeException | Error error) {
++            retain(error);
++            throw error;
+         }
+     }
+ 
+@@ -154,7 +185,11 @@
+             throwFailure(closeDescriptor(Op.DIRECTORY_CLOSE, closing, null));
+             requireDirectory();
+         } catch (android.system.ErrnoException error) {
++            retain(error);
+             throw new IOException("Retirement witness directory close failed", error);
++        } catch (IOException | RuntimeException | Error error) {
++            retain(error);
++            throw error;
+         }
+     }
+ 
+@@ -163,6 +198,7 @@
+         Throwable primary = null;
+         try {
+             requireDirectory();
++            stage = Op.READBACK_OPEN;
+             observer.event(Op.READBACK_OPEN, false, null);
+             reading = android.system.Os.open(journal.getPath(),
+                     android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_NOFOLLOW
+@@ -174,6 +210,7 @@
+             byte[] bytes = new byte[expected.length];
+             int offset = 0;
+             while (offset < bytes.length) {
++                stage = Op.READBACK_READ;
+                 observer.event(Op.READBACK_READ, false, reading);
+                 int count = android.system.Os.read(reading, bytes, offset,
+                         transferLimit(Op.READBACK_READ, bytes.length - offset));
+@@ -181,6 +218,7 @@
+                 if (count <= 0) throw new IOException("Retirement readback incomplete");
+                 offset += count;
+             }
++            stage = Op.READBACK_EOF;
+             observer.event(Op.READBACK_EOF, false, reading);
+             int eof = android.system.Os.read(reading, new byte[1], 0, 1);
+             observer.event(Op.READBACK_EOF, true, reading);
+@@ -193,10 +231,12 @@
+             requireDirectory();
+             return bytes;
+         } catch (android.system.ErrnoException error) {
++            retain(error);
+             IOException failure = new IOException("Retirement checked readback failed", error);
+             primary = failure;
+             throw failure;
+         } catch (IOException | RuntimeException | Error error) {
++            retain(error);
+             primary = error;
+             throw error;
+         } finally {
+@@ -213,6 +253,7 @@
+             if (created && !committed) {
+                 requireDirectory();
+                 requireRegular(namedStat(Op.CLEANUP_TEMP_STAT, temporary));
++                stage = Op.CLEANUP_REMOVE;
+                 observer.event(Op.CLEANUP_REMOVE, false, null);
+                 android.system.Os.remove(temporary);
+                 observer.event(Op.CLEANUP_REMOVE, true, null);
+@@ -220,8 +261,10 @@
+             }
+             if (directoryIdentity != null) requireDirectory();
+         } catch (android.system.ErrnoException error) {
++            retain(error);
+             failure = appendFailure(failure, new IOException("Retirement temporary cleanup failed", error));
+         } catch (IOException | RuntimeException | Error error) {
++            retain(error);
+             failure = appendFailure(failure, error);
+         }
+         closing = directory;
+@@ -232,6 +275,7 @@
+ 
+     private android.system.StructStat namedStat(Op operation, String path)
+             throws IOException, android.system.ErrnoException {
++        stage = operation;
+         observer.event(operation, false, null);
+         android.system.StructStat value = android.system.Os.lstat(path);
+         observer.event(operation, true, null);
+@@ -240,6 +284,7 @@
+ 
+     private android.system.StructStat descriptorStat(Op operation, FileDescriptor descriptor)
+             throws IOException, android.system.ErrnoException {
++        stage = operation;
+         observer.event(operation, false, descriptor);
+         android.system.StructStat value = android.system.Os.fstat(descriptor);
+         observer.event(operation, true, descriptor);
+@@ -248,6 +293,7 @@
+ 
+     private void sync(Op operation, FileDescriptor descriptor)
+             throws IOException, android.system.ErrnoException {
++        stage = operation;
+         observer.event(operation, false, descriptor);
+         android.system.Os.fsync(descriptor);
+         observer.event(operation, true, descriptor);
+@@ -261,9 +307,11 @@
+         return value;
+     }
+ 
+-    private static int checkedCloseOnExecFlag() throws IOException {
++    private int checkedCloseOnExecFlag() throws IOException {
+         if (android.os.Build.VERSION.SDK_INT < 27) {
+-            throw new IOException("Public atomic journal descriptor policy unsupported on API26");
++            IOException error = new IOException("Public atomic journal descriptor policy unsupported on API26");
++            retain("DESCRIPTOR_POLICY", error);
++            throw error;
+         }
+         return Api27Flags.closeOnExec();
+     }
+@@ -287,22 +335,27 @@
+ 
+     private Throwable closeDescriptor(Op operation, FileDescriptor descriptor, Throwable primary) {
+         if (descriptor == null) return primary;
++        stage = operation;
+         try {
+             observer.event(operation, false, descriptor);
+         } catch (IOException | RuntimeException | Error error) {
++            retain(error);
+             primary = appendFailure(primary, error);
+         }
+         // Fault injection must not strand a real owned FD or cause a second close attempt.
+         try {
+             android.system.Os.close(descriptor);
+         } catch (android.system.ErrnoException error) {
++            retain(error);
+             primary = appendFailure(primary, new IOException("Retirement descriptor close failed", error));
+         } catch (RuntimeException | Error error) {
++            retain(error);
+             primary = appendFailure(primary, error);
+         }
+         try {
+             observer.event(operation, true, descriptor);
+         } catch (IOException | RuntimeException | Error error) {
++            retain(error);
+             primary = appendFailure(primary, error);
+         }
+         return primary;
+--- PRESERVED_B8/app/src/main/java/qualified/retirement/RetirementProcessIdentity.java
++++ MAINTAINED_B8/app/src/main/java/qualified/retirement/RetirementProcessIdentity.java
+@@ -10,7 +10,11 @@
+     private RetirementProcessIdentity() {}
+ 
+     public static String currentProcessName(String packageName) throws IOException {
+-        return processName(Files.readAllBytes(new File("/proc/self/cmdline").toPath()), packageName);
++        return processName(readKernelIdentityBytes("/proc/self/cmdline"), packageName);
++    }
++
++    static byte[] readKernelIdentityBytes(String path) throws IOException {
++        return Files.readAllBytes(new File(path).toPath());
+     }
+ 
+     static String processName(byte[] cmdline, String packageName) throws IOException {
+--- PRESERVED_B8/app/src/main/java/qualified/retirement/RetirementPublication.java
++++ MAINTAINED_B8/app/src/main/java/qualified/retirement/RetirementPublication.java
+@@ -4,6 +4,10 @@
+ import java.security.MessageDigest;
+ import java.security.NoSuchAlgorithmException;
+ import java.util.Arrays;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.IdentityHashMap;
++import java.util.List;
+ 
+ /** Disk state is diagnostic only. A live acknowledgement exists only after all publication steps return. */
+ public final class RetirementPublication {
+@@ -14,6 +18,46 @@
+         void closeDirectory() throws IOException;
+         byte[] readback() throws IOException;
+         void cleanup() throws IOException;
++
++        default Failure failure() {
++            return null;
++        }
++    }
++
++    public static final class Failure {
++        public final String stage;
++        public final Throwable cause;
++        public final List<Throwable> later;
++
++        Failure(String stage, Throwable cause, List<Throwable> later) {
++            if (stage == null || stage.isEmpty() || cause == null || later == null) {
++                throw new IllegalArgumentException("Failure provenance incomplete");
++            }
++            this.stage = stage;
++            this.cause = cause;
++            IdentityHashMap<Throwable, Boolean> seen = new IdentityHashMap<>();
++            seen.put(cause, Boolean.TRUE);
++            List<Throwable> copy = new ArrayList<>();
++            for (Throwable error : later) {
++                if (error == null) throw new IllegalArgumentException("Later failure missing");
++                if (seen.put(error, Boolean.TRUE) == null) copy.add(error);
++            }
++            this.later = Collections.unmodifiableList(copy);
++        }
++    }
++
++    static Failure append(Failure previous, String stage, Throwable error) {
++        if (previous == null) return new Failure(stage, error, Collections.emptyList());
++        List<Throwable> later = new ArrayList<>(previous.later);
++        later.add(error);
++        return new Failure(previous.stage, previous.cause, later);
++    }
++
++    static Failure merge(Failure previous, Failure additional) {
++        if (additional == null) return previous;
++        Failure result = append(previous, additional.stage, additional.cause);
++        for (Throwable error : additional.later) result = append(result, additional.stage, error);
++        return result;
+     }
+ 
+     public static final class Acknowledgement {
+@@ -34,6 +78,7 @@
+     private String committedDigest = "";
+     private long generation;
+     private long failures;
++    private Failure failure;
+ 
+     public synchronized boolean publish(byte[] bytes, long nextGeneration, Storage storage) {
+         generation = nextGeneration;
+@@ -41,20 +86,27 @@
+         committedDigest = "";
+         boolean succeeded = false;
+         Throwable uncheckedFailure = null;
++        String stage = "WRITE_AND_SYNC";
+         try {
+             storage.writeAndSync(bytes);
++            stage = "RENAME";
+             storage.rename();
++            stage = "SYNC_DIRECTORY";
+             storage.syncDirectory();
++            stage = "CLOSE_DIRECTORY";
+             storage.closeDirectory();
++            stage = "READBACK";
+             if (!Arrays.equals(bytes, storage.readback())) {
+                 throw new IOException("Retirement publication readback mismatch");
+             }
+             succeeded = true;
+         } catch (IOException error) {
+             failed();
++            retain(stage, error, storage);
+         } catch (RuntimeException | Error error) {
+             uncheckedFailure = error;
+             failed();
++            retain(stage, error, storage);
+             throw error;
+         } finally {
+             try {
+@@ -62,9 +114,11 @@
+             } catch (IOException error) {
+                 succeeded = false;
+                 failed();
++                retain("CLEANUP", error, storage);
+                 if (uncheckedFailure != null) uncheckedFailure.addSuppressed(error);
+             } catch (RuntimeException | Error error) {
+                 failed();
++                retain("CLEANUP", error, storage);
+                 if (uncheckedFailure != null) {
+                     if (uncheckedFailure != error) uncheckedFailure.addSuppressed(error);
+                 } else {
+@@ -82,8 +136,10 @@
+                 return true;
+             } catch (NoSuchAlgorithmException error) {
+                 failed();
++                failure = append(failure, "DIGEST", error);
+             } catch (RuntimeException | Error error) {
+                 failed();
++                failure = append(failure, "DIGEST", error);
+                 throw error;
+             }
+         }
+@@ -96,6 +152,21 @@
+         return new Acknowledgement(phase, generation, failures, committedDigest);
+     }
+ 
++    public synchronized Failure failure() {
++        return failure;
++    }
++
++    private void retain(String stage, Throwable error, Storage storage) {
++        try {
++            failure = merge(failure, storage.failure());
++        } catch (RuntimeException | Error diagnosticError) {
++            // The functional operation has already failed; a broken diagnostic getter cannot hide it.
++            failure = append(failure, stage, error);
++            failure = append(failure, stage, diagnosticError);
++        }
++        failure = append(failure, stage, error);
++    }
++
+     private void failed() {
+         failures++;
+         phase = "FAILED";
+--- PRESERVED_B8/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java
++++ MAINTAINED_B8/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java
+@@ -45,6 +45,40 @@
+     private long failures;
+     private boolean sealed;
+     private boolean terminal;
++    private boolean identityValid;
++    private boolean initialPublicationAttempted;
++    private boolean initialPublicationDurable;
++    private RetirementPublication.Failure failure;
++
++    public static final class InitializationException extends IllegalStateException {
++        public final String stage;
++        public final RetirementPublication.Failure failure;
++
++        private InitializationException(String stage, RetirementPublication.Failure failure) {
++            super("Retirement initialization refused at " + stage, failure == null ? null : failure.cause);
++            this.stage = stage;
++            this.failure = failure;
++        }
++    }
++
++    public RetirementPublication.Failure failure() {
++        synchronized (lock) {
++            return failure;
++        }
++    }
++
++    public void requireInitializedPublication() {
++        synchronized (lock) {
++            if (!initialPublicationAttempted || !initialPublicationDurable || !identityValid
++                    || faultCountLocked() != 0) {
++                throw new InitializationException(failure == null ? "INITIALIZATION_FAULT" : failure.stage, failure);
++            }
++        }
++    }
++
++    private void retain(String stage, Throwable error) {
++        failure = RetirementPublication.append(failure, stage, error);
++    }
+ 
+     public ScopedRetirementTracker(Context context, String sourceSha256,
+                                    String coverageSha256, String... requiredOwners) {
+@@ -63,16 +97,20 @@
+         long ticks = 0;
+         String boot = "";
+         String processHash = "";
++        String identityStage = "IDENTITY_PROCESS_NAME";
++        Throwable identityUnchecked = null;
+         try {
+             byte[] processDigest = MessageDigest.getInstance("SHA-256").digest(
+                     RetirementProcessIdentity.currentProcessName(packageName).getBytes(StandardCharsets.UTF_8));
+             StringBuilder processHex = new StringBuilder();
+             for (byte value : processDigest) processHex.append(String.format("%02x", value & 0xff));
+             processHash = processHex.toString();
+-            String stat = new String(Files.readAllBytes(new File("/proc/self/stat").toPath()),
++            identityStage = "IDENTITY_PROCESS_STAT";
++            String stat = new String(RetirementProcessIdentity.readKernelIdentityBytes("/proc/self/stat"),
+                     StandardCharsets.US_ASCII);
+             ticks = Long.parseLong(stat.substring(stat.lastIndexOf(')') + 1).trim().split("\\s+")[19]);
+-            byte[] bootBytes = Files.readAllBytes(new File("/proc/sys/kernel/random/boot_id").toPath());
++            identityStage = "IDENTITY_BOOT";
++            byte[] bootBytes = RetirementProcessIdentity.readKernelIdentityBytes("/proc/sys/kernel/random/boot_id");
+             byte[] digest = MessageDigest.getInstance("SHA-256").digest(bootBytes);
+             StringBuilder hex = new StringBuilder();
+             for (byte value : digest) hex.append(String.format("%02x", value & 0xff));
+@@ -80,15 +118,31 @@
+         } catch (IOException | java.security.NoSuchAlgorithmException | NumberFormatException
+                  | IndexOutOfBoundsException error) {
+             failures++;
++            retain(identityStage, error);
+             Log.e("ScopedRetirement", "Identity unavailable: " + error.getClass().getSimpleName());
++        } catch (RuntimeException | Error error) {
++            failures++;
++            retain(identityStage, error);
++            identityUnchecked = error;
+         }
+         startTicks = ticks;
+         bootSha256 = boot;
++        identityValid = ticks > 0 && !boot.isEmpty() && !processHash.isEmpty() && failures == 0;
+         journal = new File(context.getCacheDir(), "scoped-retirement-v1-" + processHash + ".json");
+         synchronized (lock) {
+             // Invalidate any previous incarnation's terminal witness before application work is admitted.
+-            persistLocked();
+-        }
++            initialPublicationAttempted = true;
++            try {
++                initialPublicationDurable = publishLocked();
++            } catch (RuntimeException | Error error) {
++                if (identityUnchecked != null && identityUnchecked != error) {
++                    error.addSuppressed(identityUnchecked);
++                }
++                throw error;
++            }
++        }
++        if (identityUnchecked instanceof RuntimeException) throw (RuntimeException) identityUnchecked;
++        if (identityUnchecked instanceof Error) throw (Error) identityUnchecked;
+     }
+ 
+     public Owner registerOwner(String name) {
+@@ -96,6 +150,7 @@
+             if (sealed || !requiredOwners.contains(name) || owners.containsKey(name)) {
+                 throw new IllegalStateException("Retirement owner registration mismatch");
+             }
++            requireInitializedPublication();
+             Owner owner = new Owner(name);
+             owners.put(name, owner);
+             generation++;
+@@ -106,6 +161,7 @@
+ 
+     public void sealCoverage() {
+         synchronized (lock) {
++            requireInitializedPublication();
+             if (!owners.keySet().equals(requiredOwners)
+                     || owners.values().stream().anyMatch(owner -> !owner.initialized)) {
+                 throw new IllegalStateException("Retirement owner initialization incomplete");
+@@ -121,7 +177,8 @@
+ 
+     public boolean sealTerminalAfterAdmissionsClosed() {
+         synchronized (lock) {
+-            if (!sealed || faultCountLocked() != 0 || Arrays.stream(counts).anyMatch(value -> value != 0)) {
++            if (!initialPublicationAttempted || !initialPublicationDurable || !identityValid
++                    || !sealed || faultCountLocked() != 0 || Arrays.stream(counts).anyMatch(value -> value != 0)) {
+                 return false;
+             }
+             terminal = true;
+@@ -136,6 +193,7 @@
+ 
+     public void resumeAdmissions() {
+         synchronized (lock) {
++            requireInitializedPublication();
+             if (faultCountLocked() != 0) {
+                 throw new IllegalStateException("Cannot resume after publication fault");
+             }
+@@ -169,6 +227,8 @@
+                 value.put("publication_sha256", acknowledgement.sha256);
+                 value.put("publication_failures", acknowledgement.failures);
+             } catch (org.json.JSONException error) {
++                failures++;
++                retain("SNAPSHOT", error);
+                 throw new IllegalStateException("Publication acknowledgement encoding failed", error);
+             }
+             return value;
+@@ -186,6 +246,7 @@
+         /** Call only after auditing the actual preexisting owner and wrapping every admission path. */
+         public void initializedAfterOwnerAudit() {
+             synchronized (lock) {
++                requireInitializedPublication();
+                 if (initialized || sealed) {
+                     throw new IllegalStateException("Retirement owner audit repeated");
+                 }
+@@ -198,6 +259,7 @@
+         /** Acquire before enqueue/open/write, including submissions that may reject. */
+         public Ticket begin(Kind kind) {
+             synchronized (lock) {
++                requireInitializedPublication();
+                 if (terminal || faultCountLocked() != 0) {
+                     throw new IllegalStateException("Admission without qualified retirement journal");
+                 }
+@@ -256,8 +318,8 @@
+     }
+ 
+     private JSONObject snapshotLocked(String challenge) {
+-        JSONObject value = new JSONObject();
+         try {
++            JSONObject value = new JSONObject();
+             value.put("contract", "C_SCOPED_RETIREMENT_HOOK_V1");
+             value.put("evidence_kind", "STATE_ONLY_NOT_PUBLICATION_PROOF");
+             value.put("package", packageName);
+@@ -285,22 +347,47 @@
+             value.put("failed_retirements", faultCountLocked());
+             value.put("device_elapsed_ns", SystemClock.elapsedRealtimeNanos());
+             value.put("challenge", challenge);
++            return value;
+         } catch (org.json.JSONException error) {
++            failures++;
++            retain("SNAPSHOT", error);
+             throw new IllegalStateException("Retirement scalar encoding failed", error);
+-        }
+-        return value;
++        } catch (RuntimeException | Error error) {
++            failures++;
++            retain("SNAPSHOT", error);
++            throw error;
++        }
+     }
+ 
+     private boolean persistLocked() {
+-        final String temporary = journal.getPath() + "." + Process.myPid() + "." + generation
+-                + "." + SystemClock.elapsedRealtimeNanos() + ".pending";
+-        byte[] expected = (PREFIX + snapshotLocked("").toString() + "\n").getBytes(StandardCharsets.UTF_8);
+-        boolean succeeded = publication.publish(expected, generation,
+-                new RetirementFileStorage(journal, temporary, expected));
+-        if (!succeeded) {
+-            Log.e("ScopedRetirement", "Witness publication failed");
+-        }
+-        return succeeded && failures == 0;
++        return publishLocked() && failures == 0;
++    }
++
++    private boolean publishLocked() {
++        String stage = "SNAPSHOT";
++        boolean enteredPublication = false;
++        try {
++            JSONObject snapshot = snapshotLocked("");
++            stage = "ENCODING";
++            final String temporary = journal.getPath() + "." + Process.myPid() + "." + generation
++                    + "." + SystemClock.elapsedRealtimeNanos() + ".pending";
++            String encoded = snapshot.toString();
++            if (encoded == null) throw new IllegalStateException("Retirement snapshot encoding unavailable");
++            byte[] expected = (PREFIX + encoded + "\n").getBytes(StandardCharsets.UTF_8);
++            stage = "WRITE_AND_SYNC";
++            RetirementFileStorage storage = new RetirementFileStorage(journal, temporary, expected);
++            enteredPublication = true;
++            boolean succeeded = publication.publish(expected, generation, storage);
++            if (!succeeded) Log.e("ScopedRetirement", "Witness publication failed");
++            return succeeded;
++        } catch (RuntimeException | Error error) {
++            failure = RetirementPublication.merge(failure, publication.failure());
++            retain(stage, error);
++            if (!enteredPublication && !"SNAPSHOT".equals(stage)) failures++;
++            throw error;
++        } finally {
++            failure = RetirementPublication.merge(failure, publication.failure());
++        }
+     }
+ 
+     private long faultCountLocked() {

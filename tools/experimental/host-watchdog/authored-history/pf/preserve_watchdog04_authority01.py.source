@@ -1,0 +1,88 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+R = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/"
+H = F + "camera-watchdog04-authority-preservation01/"
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert 0 <= before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "FD9": key(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+        if "Root_FD9" in expected:
+            assert pin["FD9"] == expected["Root_FD9"], path
+    return raw, pin
+
+
+def emit(path, value):
+    raw = value if type(value) is bytes else (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = os.write(fd, raw[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+roots = [
+    ("cooperative-watchdog03-definitive-P-repair-scope31.json",
+     "1e6929868f9d3781db5f9f8672999575ff7926f58e68176222a190024974063a", 15890),
+    ("camera-watchdog03-definitive-parent-verification31.json",
+     "28a5b8192a098fdd468ab024dfacf1206bd73450f2c4c9b817d8ee3c54505a2a", 22129),
+    ("camera-watchdog03-definitive-parent-readback31.json",
+     "19795ee7c23d2fca15b20f6376674e20c8d380f438c1ba7d2254964b04331044", 1060),
+]
+root_rows = [read(R + name, {"sha256": sha, "bytes": size, "mode": "0400"})
+             for name, sha, size in roots]
+grant = json.loads(root_rows[0][0])
+assert grant["actual_after"] is None and grant["distinct_future_C_review_required"]
+c_rows = [read(pin["path"], pin) for pin in grant["reads"]]
+os.mkdir(H, 0o700)
+pairs = []
+for index, (raw, pin) in enumerate(root_rows + c_rows):
+    archive = emit(H + "%02d-%s.retained" % (index, pin["path"].rsplit("/", 1)[1]), raw)
+    assert read(pin["path"], pin)[0] == read(archive["path"], archive)[0]
+    pairs.append({"original": pin, "archive": archive})
+os.chmod(__file__, 0o400)
+receipt = emit(H + "preservation01.json", {
+    "state": "EXACT_ROOT_GRANT_AND_LISTED_C_READ_ENDPOINTS_PRESERVED_BEFORE_SOURCE04_OPERATORS",
+    "pairs": pairs, "C_read_endpoints": len(c_rows), "Root_records": len(root_rows),
+    "tool": read(__file__)[1],
+    "mode_transport": "CURRENT_DECLARED_AFTER0400_OR_FAILED_ORIGINAL0644; BEFORE_TUPLES_ONLY_HISTORY",
+    "C_before_after_history": "RETAINED_WHOLEBYTE_IN_FINAL_AND_ROOT_PROOF_NOT_CURRENT_BEFORE_ACQUISITION",
+    "C_operator_failures": "ORIGINAL_FAILED0644_SOURCES_AND_ACTUAL_RETURNED_TRACE_RECORDS_NO_INVENTED_REDIRECTS",
+    "not_in_reads": "PROOF_HEADER_POSTREADBACK_NOT_IN_GRANTED_READS_NOT_SEPARATELY_INGESTED",
+    "actual_after": None, "Sourcecopy": "HELD", "count_transfer": 0})
+print(json.dumps(receipt))

@@ -1,0 +1,83 @@
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import time
+
+
+out = Path(__file__).parent
+baseline = json.loads((out / "camera-basics-27266-color-bitrate-preservation181.json").read_text())
+assert baseline["version"] == 27266 and baseline["dataRecords"] == 818
+assert baseline["independentReadback"] and baseline["homeCameraAudioIdle"]
+manifest = baseline["manifest"]
+adb = ["@HOME@/Android/Sdk/platform-tools/adb", "-s", "3B164H00N0900000"]
+package = "com.particlesdevs.photoncamera"
+env = dict(os.environ, PATH="@HOME@/Android/Sdk/platform-tools:" + os.environ["PATH"])
+receipt = out / "camera-basics-27266-apv-telemetry-workflow185.json"
+assert not receipt.exists()
+report = {"version": 27266, "baselineRecords": 818, "baselineManifest": manifest,
+          "result": "INCOMPLETE"}
+
+
+def device(*argv):
+    return subprocess.check_output(adb + ["shell", shlex.join(argv)], text=True, timeout=40)
+
+
+def home():
+    device("input", "keyevent", "KEYCODE_HOME")
+    for _ in range(60):
+        if ("Active Camera Clients:\n[]" in device("dumpsys", "media.camera")
+                and re.search(r"^\s*Inputs \(0\):\s*$",
+                              device("dumpsys", "media.audio_policy"), re.M)):
+            return
+        time.sleep(.5)
+    raise RuntimeError("Owned camera/audio Home retirement failed")
+
+
+def run(tool, label, options, check=True):
+    with (out / (label + ".log")).open("xb") as log:
+        completed = subprocess.run(
+            ["python3", "-B", str(out / tool)] + options, env=env,
+            stdout=log, stderr=subprocess.STDOUT, check=check)
+    return completed.returncode
+
+
+configuration_attempted = False
+try:
+    print(device("am", "start", "-W", "-n", package + "/.ui.SplashActivity"), flush=True)
+    run("run-camera-basics-sdr-matrix.py", "camera-basics-apv-telemetry-prepare185", [
+        "--version", "27266", "--raw-prepare-only", "--output",
+        str(out / "camera-basics-27266-apv-telemetry-prepare185")])
+    home()
+    configuration_attempted = True
+    run("configure-internal-apv.py", "camera-basics-apv-telemetry-configure185", [
+        "--version", "27266", "--mode", "p210", "--manifest", manifest,
+        "--output", "@HOME@/PhotonCamera-user-data/internal-apv-p210-27266-telemetry185"])
+    report["captureExit"] = run(
+        "run-internal-apv-control.py", "camera-basics-apv-telemetry-capture185", [
+            "--version", "27266", "--input", "p210", "--seconds", "60", "--output",
+            str(out / "camera-basics-27266-apv-p210-telemetry185")], check=False)
+finally:
+    try:
+        home()
+        if configuration_attempted:
+            run("configure-internal-apv.py", "camera-basics-apv-telemetry-keys-restore185", [
+                "--version", "27266", "--mode", "restore", "--manifest", manifest,
+                "--output",
+                "@HOME@/PhotonCamera-user-data/internal-apv-restore-27266-telemetry185"])
+            report["internalApvKeysRestored"] = True
+        print(device("am", "start", "-W", "-n", package + "/.ui.SplashActivity"), flush=True)
+        run("run-camera-basics-sdr-matrix.py", "camera-basics-apv-telemetry-normal-restore185", [
+            "--version", "27266", "--restore-only", "--output",
+            str(out / "camera-basics-27266-apv-telemetry-restore185")])
+        report["normalSettingsRestored"] = True
+    finally:
+        home()
+        report["homeCameraAudioIdle"] = True
+        receipt.write_text(json.dumps(report, indent=2) + "\n")
+assert report["captureExit"] == 0, "Original canonical capture failure retained"
+report["result"] = "ACTUAL_CAPTURE_RETIRED_REQUIRES_INDEPENDENT_DECODE_AND_FULL_PRESERVATION"
+receipt.write_text(json.dumps(report, indent=2) + "\n")
+print(json.dumps(report, indent=2), flush=True)

@@ -1,0 +1,137 @@
+"""Source11 builtin-only one-use consumption before Root prefix creation; no unqualified imports."""
+import sys
+
+for _name in ("posix", "_stat", "_sha256"):
+    if _name not in sys.builtin_module_names:
+        raise RuntimeError("UNISSUED_ROOT_BUILTIN_HASH_AND_STARTUP_CLOSURE_PREREQUISITE:" + _name)
+posix = __import__("posix")
+stat = __import__("_stat")
+sha256 = __import__("_sha256").sha256
+ROOT = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files"
+BASE = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-11"
+
+
+def require(value, reason):
+    if not value:
+        raise RuntimeError(reason)
+
+
+def exact_sha(value):
+    return type(value) is str and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
+
+
+def pin(value):
+    return (value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+            value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+
+
+def captured(path, expected):
+    require(type(path) is str and exact_sha(expected), "ROOT_PRELUDE_EXACT_SOURCE_PIN_REQUIRED")
+    cursor = ""
+    for component in path.split("/")[1:-1]:
+        require(component not in ("", ".", ".."), "ROOT_PRELUDE_PATH_CHANGED")
+        cursor += "/" + component
+        require(stat.S_ISDIR(posix.lstat(cursor).st_mode), "ROOT_PRELUDE_SYMLINK_ANCESTRY")
+    before = posix.lstat(path)
+    require(stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode) == 0o400 and
+            before.st_uid == posix.getuid() and before.st_nlink == 1 and before.st_size <= 262144,
+            "ROOT_PRELUDE_SOURCE_DESCRIPTOR_CHANGED")
+    fd = posix.open(path, posix.O_RDONLY | posix.O_NOFOLLOW | posix.O_CLOEXEC)
+    try:
+        require(pin(posix.fstat(fd)) == pin(before), "ROOT_PRELUDE_OPEN_CHANGED")
+        chunks = []
+        length = 0
+        while length <= before.st_size:
+            chunk = posix.read(fd, min(65536, before.st_size + 1 - length))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            length += len(chunk)
+        raw = b"".join(chunks)
+        require(length == before.st_size and sha256(raw).hexdigest() == expected and
+                pin(posix.fstat(fd)) == pin(before) == pin(posix.lstat(path)), "ROOT_PRELUDE_SOURCE_HASH_OR_FD_CHANGED")
+    except BaseException as primary:
+        try:
+            posix.close(fd)
+        except BaseException as secondary:
+            raise RuntimeError(("ROOT_PRELUDE_PRIMARY_AND_CLOSE", repr(primary), repr(secondary))) from primary
+        raise
+    posix.close(fd)
+    return raw, pin(before)
+
+
+def main(argv):
+    if not argv:
+        return "HOLD_NO_STARTUP_OR_GRAPH_AUTHORITY"
+    require(__file__ == BASE + "/root_startup_prelude.py", "PRIVATE_SOURCE11_PRELUDE_NOT_ADOPTED")
+    require(len(argv) >= 5 and argv[4] == "--", "ROOT_PRELUDE_EXACT_GRANT_BOOTSTRAP_MANIFEST_WRAPPER_PINS_REQUIRED")
+    grant_sha, bootstrap_sha, manifest_sha, wrapper_sha = argv[:4]
+    require(all(exact_sha(value) for value in argv[:4]), "ROOT_PRELUDE_UNISSUED_FOUR_PINS")
+    grant_path = ROOT + "/camera-source11-startup-permission-01.txt"
+    raw, grant_stat = captured(grant_path, grant_sha)
+    fields = raw.decode("utf-8").splitlines()
+    require(len(fields) == 10 and fields[0] == "ROOT_SOURCE11_STARTUP_ONEUSE_V1" and
+            fields[1] == ROOT.rsplit("/", 2)[1] and fields[2] == BASE and
+            fields[3:6] == [bootstrap_sha, manifest_sha, wrapper_sha] and
+            fields[6] == ROOT + "/camera-source11-root-startup-01" and
+            fields[7] == str(posix.getuid()) and fields[8] == "NO_GRAPH_RELEASE" and
+            fields[9] == "SEPARATE_ORIGINAL_DEADLINE_AND_ROOT512_CAP_REQUIRED",
+            "ROOT_PRELUDE_STARTUP_GRANT_SCHEMA_CHANGED")
+    parent = fields[6]
+    require(sys.flags.isolated == 1 and sys.flags.no_site == 1 and sys.dont_write_bytecode is True and
+            type(sys.pycache_prefix) is str and sys.pycache_prefix == parent + "/root" and
+            posix.environ.get(b"PYTHONPYCACHEPREFIX") == sys.pycache_prefix.encode() and
+            posix.environ.get(b"PYTHONDONTWRITEBYTECODE") == b"1", "ROOT_PRELUDE_ISOLATED_PREFIX_FLAGS_MISSING")
+    bootstrap, bootstrap_stat = captured(BASE + "/startup_bootstrap.py", bootstrap_sha)
+    captured(BASE + "/startup-source-manifest.json", manifest_sha)
+    captured(ROOT + "/run-camera-source11-graph-once-01.py", wrapper_sha)
+    consumption_path = ROOT + "/camera-source11-startup-consumption-01.txt"
+    consumed = ("ROOT_STARTUP_ONEUSE_CONSUMED_BEFORE_PREFIX_CREATION\n" + grant_sha + "\n" +
+                manifest_sha + "\n" + wrapper_sha + "\n").encode()
+    fd = posix.open(consumption_path, posix.O_WRONLY | posix.O_CREAT | posix.O_EXCL |
+                    posix.O_NOFOLLOW | posix.O_CLOEXEC, 0o600)
+    try:
+        offset = 0
+        while offset < len(consumed):
+            count = posix.write(fd, consumed[offset:])
+            require(count > 0, "ROOT_PRELUDE_CONSUMPTION_SHORT_WRITE")
+            offset += count
+        posix.fchmod(fd, 0o400)
+        posix.fsync(fd)
+    except BaseException as primary:
+        try:
+            posix.close(fd)
+        except BaseException as secondary:
+            raise RuntimeError(("ROOT_PRELUDE_PUBLICATION_AND_CLOSE", repr(primary), repr(secondary))) from primary
+        raise
+    posix.close(fd)
+    consumption_sha = sha256(consumed).hexdigest()
+    captured(consumption_path, consumption_sha)
+    directory = posix.open(ROOT, posix.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW | posix.O_CLOEXEC)
+    try:
+        posix.fsync(directory)
+    finally:
+        posix.close(directory)
+    # These creations occur only after exclusive startup-token consumption. No overwrite/retry.
+    posix.mkdir(parent, 0o700)
+    module = type(sys)("startup_bootstrap")
+    module.__file__ = BASE + "/startup_bootstrap.py"
+    module.__package__ = ""
+    sys.modules["startup_bootstrap"] = module
+    exec(compile(bootstrap, module.__file__, "exec", dont_inherit=True), module.__dict__)
+    require(pin(posix.lstat(module.__file__)) == bootstrap_stat and
+            pin(posix.lstat(grant_path)) == grant_stat, "ROOT_PRELUDE_POSTPIN_CHANGED")
+    context = module.initialize_entry("root", parent, posix.getuid())
+    context.update(startup_consumption_state="ROOT_STARTUP_ONEUSE_CONSUMED_BEFORE_PREFIX_CREATION",
+                   startup_consumption_sha256=consumption_sha, startup_consumption_path=consumption_path)
+    module.execute_entry("root", context, argv[5:])
+
+
+if __name__ == "__main__":
+    try:
+        result = main(sys.argv[1:])
+        if result is not None:
+            sys.stdout.write(result + "\n")
+    except BaseException as error:
+        sys.stderr.write("SOURCE11_ROOT_STARTUP_REFUSED:" + repr(error) + "\n")
+        raise

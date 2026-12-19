@@ -1,9 +1,11 @@
 package com.particlesdevs.photoncamera.util.log;
 
-import android.util.Log;
+import com.particlesdevs.photoncamera.util.Log;
 
 import androidx.annotation.NonNull;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.Map;
 
 /**
@@ -66,6 +68,13 @@ public class Logger {
         StringBuilder sb = new StringBuilder();
         stringMap.forEach((key, value) -> sb.append(key).append(" : ").append(value).append("\n"));
         return sb.toString();
+    }
+
+    public static String getStackTrace(final Throwable throwable) {
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw, true);
+        throwable.printStackTrace(pw);
+        return sw.getBuffer().toString();
     }
 
 }

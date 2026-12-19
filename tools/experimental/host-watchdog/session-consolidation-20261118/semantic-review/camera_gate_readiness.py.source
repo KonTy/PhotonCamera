@@ -1,0 +1,58 @@
+import ast
+
+
+def correct_normal_service_format(source):
+    marker = '        return (units == ["Running as unit: " + unit]\n'
+    if source.count(marker) != 1:
+        raise ValueError("unexpected-normal-service-format-boundary")
+    return source.replace(marker, '''        return (len(units) == 1
+                and re.fullmatch(re.escape("Running as unit: " + unit)
+                                 + r"(?:; invocation ID: [0-9a-f]{32})?", units[0]) is not None
+''', 1)
+
+
+def correct_gate_readiness(source):
+    marker = '       try:d=observe_owned(pid, "stopped-gate");d[\'identity_state\']=\'readable\'\n'
+    if source.count(marker) != 1:
+        raise ValueError("unexpected-stopped-gate-assembly")
+    source = source.replace(marker, '''       assert pid==bound and members==[str(pid)] and ctl==expected and not poller.poll(0),"gate-readiness-ownership-or-controls"
+       readiness_path=pathlib.Path("/proc")/str(pid)/"status"
+       readiness_status={line.split(":",1)[0]:line.split(":",1)[1].strip() for line in readiness_path.read_text().splitlines() if ":" in line}
+       readiness_state=readiness_status["State"].split()[0]
+       assert not poller.poll(0) and state()==st,"gate-readiness-instance-or-unit-raced"
+       if readiness_state not in ["T","t"]:
+        assert readiness_state in ["R","S","D","I"],"gate-terminal-or-unknown-readiness-state"
+        assert all(sha(root/p)==h for p,h in plan['dirtySourceBookends'].items()) and resources()['memAvailableBytes']>=6*1024**3
+        ob.update(readinessState=readiness_state,identityValidated=False,environmentReadAttempted=False,decision="wait:not-self-stopped-before-identity")
+        r['observations'].append(ob)
+        remaining_ready=2-(time.monotonic()-ready)
+        assert remaining_ready>0,"gate-readiness-deadline"
+        time.sleep(min(.01,remaining_ready,remaining_timeout(.01)))
+        continue
+       try:d=observe_owned(pid, "stopped-gate");d['identity_state']='readable'
+''', 1)
+    start = source.index('       except (FileNotFoundError,ProcessLookupError) as e:', source.index(marker))
+    end = source.index('       if bs is None', start)
+    source = source[:start] + '''       except (OSError,ValueError,UnicodeError,KeyError,IndexError) as e:
+        r['identityErrors'].append({'pid':pid,'stage':'stopped-gate','errorType':type(e).__name__,'errno':getattr(e,'errno',None),'filename':getattr(e,'filename',None),'retryAllowed':False})
+        raise
+''' + source[end:]
+    decision_marker = "       if decision.startswith('abort:'):raise RuntimeError(decision)"
+    if source.count(decision_marker) != 1:
+        raise ValueError("unexpected-stopped-gate-decision-boundary")
+    source = source.replace(
+        decision_marker,
+        "       if not decision.startswith('release-once:'):raise RuntimeError('gate-identity-rejected:'+decision)", 1)
+    reread = 'again=observe_owned(pid, "stopped-gate-reread");assert observation_key(again)==observation_key(d) and state()==st and not poller.poll(0);'
+    if source.count(reread) != 1:
+        raise ValueError("unexpected-stopped-gate-reread-assembly")
+    source = source.replace(reread, reread + 'assert again["state"].split()[0] in ["T","t"] and (cg/"cgroup.procs").read_text().split()==[str(pid)];', 1)
+    environment_marker = '        bookends();aliases_unchanged();assert limits(cg)==expected'
+    if source.count(environment_marker) != 1:
+        raise ValueError("unexpected-stopped-gate-environment-boundary")
+    source = source.replace(
+        environment_marker,
+        '        check_wrapper_environment(d,config);check_wrapper_environment(again,config)\n'
+        + environment_marker, 1)
+    ast.parse(source)
+    return source

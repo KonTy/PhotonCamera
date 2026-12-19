@@ -1,0 +1,263 @@
+import csv
+import hashlib
+import io
+import json
+import math
+import pathlib
+import struct
+import time
+from fractions import Fraction
+
+OUT = pathlib.Path(__file__).parent
+START = time.monotonic()
+MANIFEST = pathlib.Path(
+    "@PRESERVED_ROOT@/PhotonCamera/device-data-27235-postpreview05/manifest.json")
+TARGETS = {"VID_20261110_062032": ("home02", 7), "VID_20261110_062043": ("normal03", 52)}
+REPORT = OUT / "camera-apv-retained-clock-reconciliation.json"
+assert not REPORT.exists()
+
+
+def bounded():
+    assert time.monotonic() - START < 45, "Retained-table audit deadline exceeded"
+
+
+def read_at(stream, offset, size):
+    bounded()
+    assert 0 <= size <= 65536
+    stream.seek(offset)
+    data = stream.read(size)
+    assert len(data) == size
+    return data
+
+
+def inspect_mp4(path, receipt, expected_count):
+    with path.open("rb") as stream:
+        box_count = 0
+
+        def boxes(start, end, depth=0):
+            nonlocal box_count
+            assert depth <= 8
+            result = []
+            while start < end:
+                box_count += 1
+                assert box_count <= 256 and end - start >= 8
+                size, kind = struct.unpack(">I4s", read_at(stream, start, 8))
+                header = 8
+                if size == 1:
+                    size = struct.unpack(">Q", read_at(stream, start + 8, 8))[0]
+                    header = 16
+                if size == 0:
+                    size = end - start
+                assert header <= size <= end - start
+                node = {"kind": kind, "payload": start + header, "end": start + size}
+                if kind in {b"moov", b"trak", b"mdia", b"minf", b"stbl"}:
+                    node["children"] = boxes(node["payload"], node["end"], depth + 1)
+                result.append(node)
+                start += size
+            assert start == end
+            return result
+
+        def one(nodes, kind):
+            matches = [node for node in nodes if node["kind"] == kind]
+            assert len(matches) == 1, (kind, len(matches))
+            return matches[0]
+
+        def payload(node):
+            return read_at(stream, node["payload"], node["end"] - node["payload"])
+
+        def rows(node, width):
+            data = payload(node)
+            assert data[:4] == bytes(4)
+            count = struct.unpack_from(">I", data, 4)[0]
+            assert count <= 256 and len(data) == 8 + count * width * 4
+            return [struct.unpack_from(">" + "I" * width, data, 8 + index * width * 4)
+                    for index in range(count)]
+
+        top = boxes(0, path.stat().st_size)
+        mdat = one(top, b"mdat")
+        trak = one(one(top, b"moov")["children"], b"trak")
+        mdia = one(trak["children"], b"mdia")["children"]
+        assert payload(one(mdia, b"hdlr"))[8:12] == b"vide"
+        mdhd = payload(one(mdia, b"mdhd"))
+        assert len(mdhd) == 24 and mdhd[:4] == bytes(4)
+        scale, duration = struct.unpack_from(">II", mdhd, 12)
+        assert scale == 90000
+        stbl = one(one(mdia, b"minf")["children"], b"stbl")["children"]
+        assert not any(node["kind"] in {b"ctts", b"stco"} for node in stbl)
+        stsd = one(stbl, b"stsd")
+        assert read_at(stream, stsd["payload"], 8) == bytes(7) + b"\x01"
+        sample_entry = one(boxes(stsd["payload"] + 8, stsd["end"]), b"apv1")
+        visual = read_at(stream, sample_entry["payload"], 78)
+        width, height = struct.unpack_from(">HH", visual, 24)
+        assert (width, height) == (1280, 720)
+        config = boxes(sample_entry["payload"] + 78, sample_entry["end"])
+        apvc = payload(one(config, b"apvC"))
+        color = payload(one(config, b"colr"))
+        assert color == b"nclx" + struct.pack(">HHHB", 1, 1, 1, 0)
+        timing = rows(one(stbl, b"stts"), 2)
+        deltas = []
+        for count, delta in timing:
+            assert count > 0 and delta > 0 and len(deltas) + count <= 256
+            deltas.extend([delta] * count)
+        sizes_data = payload(one(stbl, b"stsz"))
+        assert sizes_data[:4] == bytes(4)
+        uniform, count = struct.unpack_from(">II", sizes_data, 4)
+        assert uniform == 0 and count == expected_count and len(sizes_data) == 12 + count * 4
+        sizes = list(struct.unpack_from(">" + "I" * count, sizes_data, 12))
+        assert all(0 < size <= 16 * 1024 * 1024 for size in sizes)
+        assert len(deltas) == count, (path, len(deltas), count)
+        assert rows(one(stbl, b"stss"), 1) == [(index,) for index in range(1, count + 1)]
+        assert rows(one(stbl, b"stsc"), 3) == [(1, count, 1)]
+        offsets = payload(one(stbl, b"co64"))
+        assert len(offsets) == 16 and offsets[:8] == bytes(7) + b"\x01"
+        assert struct.unpack_from(">Q", offsets, 8)[0] == mdat["payload"]
+        assert sum(sizes) == mdat["end"] - mdat["payload"]
+        frames = receipt["encodedFrames"]
+        assert len(frames) == count and [int(row[1]) for row in frames] == list(range(1, count + 1))
+        assert sum(sizes) == int(frames[-1][2])
+        sources = [int(row[0]) for row in frames]
+        assert all(left < right for left, right in zip(sources, sources[1:]))
+        pts, position = [], 0
+        for delta in deltas:
+            pts.append(position)
+            position += delta
+        expected_us = [(timestamp - sources[0]) // 1000 for timestamp in sources]
+        nearest = [(value * scale + 500000) // 1000000 for value in expected_us]
+        errors_ns = [Fraction(ticks * 1000000000, scale) - value * 1000
+                     for ticks, value in zip(pts, expected_us)]
+        return {
+            "sampleEntry": "apv1", "width": width, "height": height,
+            "declaredColor": "BT.709 primaries/transfer/matrix, limited range",
+            "apvConfigurationHex": apvc.hex(),
+            "apvProfileBitDepthAndPixelsIndependentlyDecoded": False,
+            "sampleCount": count, "allSamplesSync": True,
+            "sampleBytes": sum(sizes), "sampleBytesMatchActualWriterCounter": True,
+            "singleChunkExactlyCoversMdat": True,
+            "timescale": scale, "durationTicks": duration, "sampleDurationSumTicks": sum(deltas),
+            "durationMatchesSampleDurationSum": duration == sum(deltas),
+            "durationMinusSampleDurationSumTicks": duration - sum(deltas), "ptsTicks": pts,
+            "loggedSourceRelativeNs": [value - sources[0] for value in sources],
+            "codecInputRelativeUs": expected_us,
+            "allPtsMatchNearestTickOfLoggedCodecInput": pts == nearest,
+            "maximumAbsolutePtsVsCodecInputErrorNs": float(max(map(abs, errors_ns))),
+            "sourceTimelineFps": float(Fraction((count - 1) * 1000000000, sources[-1] - sources[0])),
+            "containerTimelineFps": float(Fraction((count - 1) * scale, pts[-1])),
+            "firstSourceTimestampNs": sources[0],
+            "lastSourceRelativeNs": sources[-1] - sources[0],
+        }
+
+
+def inspect_flac(path):
+    with path.open("rb") as stream:
+        prefix = read_at(stream, 0, 42)
+    assert prefix[:4] == b"fLaC" and prefix[4] == 0x80 and int.from_bytes(prefix[5:8], "big") == 34
+    info = prefix[8:]
+    value = int.from_bytes(info[10:18], "big")
+    rate, channels, bits, total = value >> 44, ((value >> 41) & 7) + 1, ((value >> 36) & 31) + 1, value & ((1 << 36) - 1)
+    assert (rate, channels, bits) == (48000, 2, 16)
+    return {"sampleRate": rate, "channels": channels, "bitsPerSample": bits,
+            "streamInfoTotalSamples": total, "streamInfoMd5Present": info[18:] != bytes(16),
+            "unknownSampleCountIsNotEvidenceOfEmptyAudio": total == 0,
+            "audioFramesSamplesCrcAndPcmNotDecoded": True}
+
+
+def inspect_gyro(path, folder, video):
+    assert path.stat().st_size <= 1024 * 1024
+    records = list(csv.reader(io.StringIO(path.read_text())))
+    assert records[0] == ["GYROFLOW IMU LOG"]
+    header = ["t", "gx", "gy", "gz", "ax", "ay", "az", "mx", "my", "mz"]
+    index = records.index(header)
+    metadata = dict(records[1:index])
+    assert metadata["videofilename"] == folder and metadata["orientation"] == "XYZ"
+    assert metadata["tscale"] == "1.0e-9" and metadata["gscale"] == "1.0"
+    samples = records[index + 1:]
+    assert samples and len(samples) <= 10000 and all(len(row) == 10 for row in samples)
+    timestamps = [int(row[0]) for row in samples]
+    assert all(left < right for left, right in zip(timestamps, timestamps[1:]))
+    assert all(math.isfinite(float(value)) for row in samples for value in row[1:])
+    return {"samples": len(samples), "strictlyIncreasingFiniteRecords": True,
+            "firstRelativeNs": timestamps[0], "lastRelativeNs": timestamps[-1],
+            "spansFirstVideoTimestamp": timestamps[0] <= 0 <= timestamps[-1],
+            "spansLastVideoTimestamp": timestamps[0] <= video["lastSourceRelativeNs"] <= timestamps[-1],
+            "orientationAndTimescaleChecked": True, "physicalMotionAccuracyQualified": False}
+
+
+def compare_android16_clock(video):
+    scale = video["timescale"]
+    previous_us = previous_ticks = last_duration_us = maximum_us = 0
+    predicted_pts, durations, adjustments = [0], [], []
+    for index, original_us in enumerate(video["codecInputRelativeUs"]):
+        timestamp_us = original_us
+        maximum_us = max(maximum_us, timestamp_us)
+        ticks = ((timestamp_us * scale + 500000) // 1000000
+                 - (previous_us * scale + 500000) // 1000000)
+        if previous_ticks and ticks != previous_ticks:
+            numerator = (previous_ticks - ticks) * 1000000 + scale // 2
+            adjustment = (1 if numerator >= 0 else -1) * (abs(numerator) // scale)
+            if -100 < adjustment < 100:
+                ticks = previous_ticks
+                timestamp_us += adjustment
+                adjustments.append({"sampleIndexZeroBased": index, "adjustmentUs": adjustment})
+        last_duration_us = timestamp_us - previous_us
+        previous_us, previous_ticks = timestamp_us, ticks
+        if index:
+            durations.append(ticks)
+            predicted_pts.append(predicted_pts[-1] + ticks)
+    predicted_duration = ((maximum_us + last_duration_us) * scale + 500000) // 1000000
+    matches = {
+        "allSamplePtsMatchExactly": predicted_pts == video["ptsTicks"],
+        "sampleDurationSumMatchesExactly": sum(durations) + previous_ticks == video["sampleDurationSumTicks"],
+        "mdhdDurationMatchesExactly": predicted_duration == video["durationTicks"],
+    }
+    assert all(matches.values()), matches
+    return {**matches, "durationCoalescingAdjustments": adjustments,
+            "vendorImplementationIdentityProven": False}
+
+
+manifest = json.loads(MANIFEST.read_bytes())
+rows = [row for row in manifest["records"]
+        if pathlib.PurePosixPath(row["path"]).parent.name in TARGETS]
+assert len(rows) == 6
+for row in rows:
+    bounded()
+    path = pathlib.Path(row["preserved_object"])
+    assert path.is_file() and not path.is_symlink() and path.stat().st_size == row["bytes"]
+    with path.open("rb") as stream:
+        assert hashlib.file_digest(stream, "sha256").hexdigest() == row["sha256"]
+results = {}
+for folder, (trial, count) in TARGETS.items():
+    selected = {pathlib.PurePosixPath(row["path"]).name: pathlib.Path(row["preserved_object"])
+                for row in rows if pathlib.PurePosixPath(row["path"]).parent.name == folder}
+    assert set(selected) == {"RAW_APV.mp4", "RAW_MIC.flac", "GYROFLOW.gcsv.csv"}
+    receipt = json.loads((OUT / ("camera-27235-apv-" + trial + ".json")).read_bytes())
+    assert receipt["applicationFlowPassed"] and receipt["revision"] == "lifecycle01"
+    video = inspect_mp4(selected["RAW_APV.mp4"], receipt, count)
+    video["android16ReferenceClockComparison"] = compare_android16_clock(video)
+    results[trial] = {"video": video, "flacHeader": inspect_flac(selected["RAW_MIC.flac"]),
+                      "gyro": inspect_gyro(selected["GYROFLOW.gcsv.csv"], folder, video)}
+bounded()
+report = {
+    "scope": "Read-only bounded retained-container tables, FLAC header and gyro CSV audit; not codec decoding or replacement of held controller185",
+    "sourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "manifest": str(MANIFEST), "sixInputHashesMatched": True,
+    "manifestSha256": hashlib.sha256(MANIFEST.read_bytes()).hexdigest(),
+    "inputClosure": [{key: row[key] for key in ("path", "bytes", "sha256", "preserved_object")}
+                     for row in rows],
+    "compiledCodecOrDeviceProcessActions": 0, "opticalColorOrMemoryQualification": False,
+    "android16MuxerReference": {
+        "url": "https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-16.0.0_r1/media/libstagefright/MPEG4Writer.cpp",
+        "lines": [[4146, 4182], [4205, 4207], [4300, 4330]],
+        "scope": "Reference-clock calculation, not proof of vendor binary identity or independent codec decoding",
+    },
+    "interpretation": {
+        "timestampDiscrepancy": "All 59 sample PTS and both duration representations exactly match the Android16 reference muxer's 90kHz rounding and sub100us duration coalescing. The normal03 one-tick mdhd/stts difference is explained by those separate calculations, not proof of a dropped/corrupt sample.",
+        "flac": "The maintained technicallyflac STREAMINFO writer deliberately stores zero total-samples and MD5, and nativeClose does not patch them. Unknown totals are not evidence of empty audio; full frame/PCM decoding is still required.",
+        "gyro": "Gyro.syncFirstFrame/writeGcsv retain sensor timestamps relative to the first camera frame, not relative to the first gyro sample. Observed first samples are late by20.75/27.52ms; finite monotonic data and last-frame coverage do not establish first-frame gyro coverage or physical accuracy.",
+        "throughput": "Real source timelines remain19.9233fps Home02 and22.0889fps normal03, not30fps acceptance.",
+        "failedAuditAttempts": "Shell647/648 exited1 because the initial metadata-only auditor incorrectly required mdhd duration to equal summed stts durations. Those failures are retained; no runtime controller or receipt was run, changed or promoted.",
+    },
+    "results": results, "elapsedSeconds": time.monotonic() - START,
+}
+with REPORT.open("x") as stream:
+    json.dump(report, stream, indent=2)
+print(json.dumps(report, indent=2))

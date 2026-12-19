@@ -1,0 +1,334 @@
+"""Pure/mock/source-contract checks only. No JVM, Gradle, real Popen, copy or unit."""
+import ast
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import control
+import job
+
+BASE = Path(__file__).resolve().parent
+
+
+def groovy_brace_depth(text, end):
+    """Source-nesting check, not a Groovy parser or lifecycle execution."""
+    depth, index, state = 0, 0, None
+    while index < end:
+        char = text[index]
+        pair = text[index:index + 2]
+        if state == "line":
+            if char == "\n":
+                state = None
+        elif state == "block":
+            if pair == "*/":
+                state = None
+                index += 1
+        elif state in ("'", '"'):
+            if char == "\\":
+                index += 1
+            elif char == state:
+                state = None
+        elif pair == "//":
+            state = "line"
+            index += 1
+        elif pair == "/*":
+            state = "block"
+            index += 1
+        elif char in ("'", '"'):
+            state = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            assert depth >= 0
+        index += 1
+    return depth
+
+
+def assert_test_bounds_at_init_scope(text):
+    callback = text.index("gradle.beforeProject")
+    report = text.index("def writeReport")
+    before_task = text.index("gradle.taskGraph.beforeTask")
+    graph = text.index("gradle.taskGraph.whenReady")
+    assert text.count("gradle.beforeProject") == 1
+    assert callback < report < before_task < graph
+    assert all(groovy_brace_depth(text, position) == 0
+               for position in (callback, report, before_task, graph))
+    for bound in ("maxParallelForks = 1", "maxHeapSize = '512m'"):
+        position = text.index(bound)
+        assert callback < position < report
+        assert groovy_brace_depth(text, position) == 2
+
+
+class ReleaseFixtures(unittest.TestCase):
+    def test_no_release_refuses_before_unit_preflight_or_popen(self):
+        with patch.object(control, "delegation_preflight") as preflight, \
+                patch("subprocess.Popen") as popen:
+            with self.assertRaises(control.Hold):
+                control.launch("discover", None, None)
+            preflight.assert_not_called()
+            popen.assert_not_called()
+        self.assertFalse((BASE / "work").exists())
+
+    def test_wrong_release_hash_refuses_without_subprocess(self):
+        with tempfile.TemporaryDirectory() as directory:
+            release = Path(directory) / "release.json"
+            release.write_text("{}")
+            with patch("subprocess.Popen") as popen, patch("subprocess.run") as run:
+                with self.assertRaises(control.Hold):
+                    control.launch("discover", str(release), "not-its-hash")
+                popen.assert_not_called()
+                run.assert_not_called()
+
+    def test_prior_java_release_not_discovery_authority(self):
+        with patch("subprocess.Popen") as popen:
+            with self.assertRaises(control.Hold):
+                control.validate_release({"state": "RELEASED_HOST_ONLY",
+                                          "issuer_session": control.PARENT}, "discover", 0)
+            popen.assert_not_called()
+
+    def test_each_scope_permission_required_and_no_compile_test_or_closure_authority(self):
+        accepted = {
+            "state": "RELEASED_DISCOVERY_ONLY", "issuer_session": control.PARENT,
+            "discovery_authority": True, "private_cache_setup_authority": True,
+            "java_compile_authority": False, "kotlin_compile_authority": False,
+            "test_authority": False, "complete_dynamic_closure_claim": False,
+        }
+        for key in ("discovery_authority", "private_cache_setup_authority",
+                    "java_compile_authority", "kotlin_compile_authority",
+                    "test_authority", "complete_dynamic_closure_claim"):
+            bad = {**accepted, key: not accepted[key]}
+            with self.subTest(key=key), patch("subprocess.Popen") as popen, \
+                    patch.object(control, "digest") as digest:
+                with self.assertRaises(control.Hold):
+                    control.validate_release(bad, "discover", 0)
+                digest.assert_not_called()
+                popen.assert_not_called()
+
+    def test_inner_refusal_precedes_setup_copy_and_popen(self):
+        with patch.object(job, "authorize_inner", side_effect=control.Hold("no release")), \
+                patch.object(job, "copy_input") as copies, patch("subprocess.Popen") as popen:
+            with self.assertRaises(control.Hold):
+                job.run(Path("no-real-work"))
+            copies.assert_not_called()
+            popen.assert_not_called()
+
+    def test_missing_inner_bound_context_cannot_launch_jvm(self):
+        with tempfile.TemporaryDirectory() as directory, patch("subprocess.Popen") as popen:
+            with self.assertRaises(FileNotFoundError):
+                job.run(Path(directory))
+            popen.assert_not_called()
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+
+class CommandFixtures(unittest.TestCase):
+    def plan(self):
+        return json.loads((BASE / "plan.json").read_text())
+
+    def test_exact_configuration_command_readonly_source_no_task_exclusions(self):
+        command = job.gradle_command(Path("/synthetic/work"), self.plan())
+        self.assertIn("--dry-run", command)
+        self.assertIn("--offline", command)
+        self.assertIn("--no-configuration-cache", command)
+        self.assertIn("--no-build-cache", command)
+        self.assertEqual(command[2:11], ["--ro-bind", "/", "/", "--bind", "/synthetic/work",
+                                        "/synthetic/work", "--ro-bind",
+                                        "/synthetic/work/source", "/synthetic/work/source"])
+        self.assertNotIn("-x", command)
+
+    def test_required_offline_dryrun_heap_and_single_worker_cannot_be_removed(self):
+        for argument in ("--offline", "--dry-run", "--no-daemon", "--no-parallel", "--max-workers=1",
+                         "--no-configuration-cache", "--no-build-cache", "-Dorg.gradle.jvmargs=-Xmx1024m",
+                         "-Pandroid.builder.sdkDownload=false",
+                         "-Porg.gradle.java.installations.auto-download=false"):
+            plan = self.plan()
+            plan["gradle_argv"].remove(argument)
+            with self.subTest(argument=argument), self.assertRaises(control.Hold):
+                job.gradle_command(Path("/synthetic/work"), plan)
+
+    def test_extra_native_package_compile_test_task_arguments_refused(self):
+        for task in (":app:assembleDebug", ":app:externalNativeBuildDebug",
+                     ":app:compileDebugJavaWithJavac", ":app:compileDebugKotlin", ":app:testReleaseUnitTest",
+                     "assembleDebug", "compileDebugJavaWithJavac"):
+            plan = self.plan()
+            plan["gradle_argv"].append(task)
+            with self.subTest(task=task), self.assertRaises(control.Hold):
+                job.gradle_command(Path("/synthetic/work"), plan)
+
+    def test_exclusion_and_extra_init_script_refused(self):
+        for argument in ("-x", "--exclude-task=compileDebugJavaWithJavac", "--init-script=/tmp/fake"):
+            plan = self.plan()
+            plan["gradle_argv"].append(argument)
+            with self.subTest(argument=argument), self.assertRaises(control.Hold):
+                job.gradle_command(Path("/synthetic/work"), plan)
+
+    def test_forbidden_graph_classification_uses_sealed_shared_policy(self):
+        policy = json.loads((BASE / "task-policy.json").read_text())
+        paths = [":app:configureCMakeDebug", ":app:externalNativeBuildDebug",
+                 ":app:generateJsonModelDebug", ":app:packageDebug", ":app:signDebugBundle",
+                 ":app:installDebug", ":app:assembleDebug", ":app:compileDebugJavaWithJavac",
+                 ":app:testDebugUnitTest"]
+        self.assertEqual(job.forbidden_tasks(paths, policy), paths[:7])
+        self.assertEqual(policy["all_task_execution"], "UNCONDITIONALLY_REFUSED")
+
+    def test_groovy_source_has_unconditional_pre_action_stop_and_backup_refusal(self):
+        text = (BASE / "discovery.init.gradle").read_text()
+        self.assertLess(text.index("gradle.taskGraph.beforeTask"), text.index("gradle.taskGraph.whenReady"))
+        self.assertIn("throw new GradleException('DISCOVERY_TASK_EXECUTION_FORBIDDEN')", text)
+        self.assertTrue(text.rstrip().endswith(
+            'throw new GradleException("PHOTON_DISCOVERY_STOP_${token}")\n}'))
+        self.assertNotIn("doLast", text)
+        self.assertNotIn("onlyIf", text)
+        self.assertNotIn("setEnabled", text)
+        self.assertNotIn("artifactView", text)
+        self.assertNotIn("task.execute", text)
+        self.assertIn("id instanceof ModuleComponentIdentifier", text)
+        self.assertIn("REQUIRED_BUT_UNBUILT_UNRESOLVED", text)
+
+    def test_test_bounds_listener_is_init_scope_before_configuration_not_in_report_writer(self):
+        actual = (BASE / "discovery.init.gradle").read_text()
+        assert_test_bounds_at_init_scope(actual)
+        original = (BASE.parent / "cooperative-retirement-discovery-control-01/discovery.init.gradle").read_text()
+        with self.assertRaises(AssertionError):
+            assert_test_bounds_at_init_scope(original)
+        nested = actual.replace("gradle.beforeProject { project ->",
+                                "def accidentalWriter = {\ngradle.beforeProject { project ->", 1)
+        nested = nested.replace("def writeReport =", "}\ndef writeReport =", 1)
+        with self.assertRaises(AssertionError):
+            assert_test_bounds_at_init_scope(nested)
+
+
+class ObservationFixtures(unittest.TestCase):
+    def observation(self):
+        return {
+            "token": "synthetic-token", "mode": "discover", "stop": "INTENTIONAL_PRE_ACTION_STOP",
+            "taskExecution": "UNCONDITIONALLY_REFUSED", "taskActionsExecuted": 0, "testsExecuted": 0,
+            "dynamicClosureComplete": False, "tasks": [{"path": ":app:testDebugUnitTest"}],
+            "forbiddenTasks": [], "graphState": "OBSERVED_ONLY", "configurations": [],
+        }
+
+    def validate(self, report, code=1, log=True, refusal=False):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "reports").mkdir()
+            report = {**report, "mountInfo": report.get("mountInfo",
+                      "1 0 0:1 / / ro - tmpfs tmpfs ro\n"
+                      f"2 1 0:2 / {work} rw - tmpfs tmpfs rw\n"
+                      f"3 2 0:3 / {work}/source ro - tmpfs tmpfs ro\n")}
+            (work / "reports/discovery-observation.json").write_text(json.dumps(report))
+            (work / "gradle.log").write_text(
+                "FAILURE: Build failed with an exception.\n* What went wrong:\n"
+                "PHOTON_DISCOVERY_STOP_synthetic-token\nBUILD FAILED in 1s\n" if log else "failure")
+            if refusal:
+                (work / "reports/task-execution-refused.json").write_text("{}")
+            return job.validate_observation(work, code, "synthetic-token")
+
+    def test_synthetic_intentional_nonzero_stop_is_observation_only(self):
+        report = self.validate(self.observation())
+        self.assertFalse(report["dynamicClosureComplete"])
+        self.assertEqual(report["testsExecuted"], 0)
+
+    def test_zero_exit_cannot_hide_missing_stop(self):
+        for code in (0, 2, -9, 137):
+            with self.subTest(code=code), self.assertRaises(control.Hold):
+                self.validate(self.observation(), code=code)
+
+    def test_missing_marker_or_task_attempt_refused(self):
+        for kwargs in ({"log": False}, {"refusal": True}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(control.Hold):
+                self.validate(self.observation(), **kwargs)
+
+    def test_fabricated_test_counts_or_complete_closure_refused(self):
+        for key, value in (("testsExecuted", 71), ("testsExecuted", 156),
+                           ("taskActionsExecuted", 1), ("dynamicClosureComplete", True),
+                           ("token", "different"), ("stop", "success")):
+            report = {**self.observation(), key: value}
+            with self.subTest(key=key, value=value), self.assertRaises(control.Hold):
+                self.validate(report)
+
+    def test_native_graph_refusal_not_relabelled_ready(self):
+        report = self.observation()
+        report["tasks"].insert(0, {"path": ":app:configureCMakeDebug"})
+        report["forbiddenTasks"] = [":app:configureCMakeDebug"]
+        report["graphState"] = "REFUSED_FORBIDDEN_GRAPH"
+        self.assertEqual(self.validate(report)["graphState"], "REFUSED_FORBIDDEN_GRAPH")
+        report["graphState"] = "OBSERVED_ONLY"
+        with self.assertRaises(control.Hold):
+            self.validate(report)
+
+    def test_mount_plan_not_enough_actual_readonly_source_required(self):
+        work = Path("/synthetic/work")
+        good = ("1 0 0:1 / / ro - tmpfs tmpfs ro\n"
+                "2 1 0:2 / /synthetic/work rw - tmpfs tmpfs rw\n"
+                "3 2 0:3 / /synthetic/work/source ro - tmpfs tmpfs ro\n")
+        job.validate_mounts(work, good)
+        for bad in (good.replace("source ro", "source rw"), "", "not mountinfo"):
+            with self.subTest(bad=bad), self.assertRaises(control.Hold):
+                job.validate_mounts(work, bad)
+
+
+class ClockAndRawFixtures(unittest.TestCase):
+    def test_expired_original_clock_precedes_memory_and_process(self):
+        with patch.object(control, "remaining", side_effect=control.Hold("expired")), \
+                patch.object(control, "available_bytes") as memory, patch("subprocess.Popen") as popen:
+            with self.assertRaises(control.Hold):
+                control.pre_popen(Path("synthetic"), 100)
+            memory.assert_not_called()
+            popen.assert_not_called()
+
+    def test_fresh9gib_threshold_after_original_clock(self):
+        order = []
+        with patch.object(control, "remaining", side_effect=lambda *args: order.append("clock") or 10), \
+                patch.object(control, "available_bytes", side_effect=lambda: order.append("memory") or 9 * 1024**3):
+            control.pre_popen(Path("synthetic"), 100)
+        self.assertEqual(order, ["clock", "memory"])
+        with patch.object(control, "remaining", return_value=10), \
+                patch.object(control, "available_bytes", return_value=9 * 1024**3 - 1):
+            with self.assertRaises(control.Hold):
+                control.pre_popen(Path("synthetic"), 100)
+
+    def test_all_three_actual_popen_statements_immediately_prechecked(self):
+        for name in ("control.py", "supervise.py", "job.py"):
+            tree = ast.parse((BASE / name).read_text())
+            found = []
+            for node in ast.walk(tree):
+                body = getattr(node, "body", None)
+                if not isinstance(body, list):
+                    continue
+                for index, statement in enumerate(body):
+                    if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Call):
+                        continue
+                    target = statement.value.func
+                    if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and \
+                            target.value.id == "subprocess" and target.attr == "Popen":
+                        previous = body[index - 1]
+                        self.assertIsInstance(previous, ast.Expr)
+                        func = previous.value.func
+                        self.assertEqual(func.id if isinstance(func, ast.Name) else func.attr, "pre_popen")
+                        found.append(statement)
+            self.assertEqual(len(found), 1, name)
+
+    def test_raw_final_capture_precedes_strict_assertions_and_rehash(self):
+        text = (BASE / "supervise.py").read_text()
+        start = text.index('for label in ("before-rehash", "after-rehash"):')
+        self.assertLess(text.index("value = capture_final(", start), text.index("assert_final(", start))
+        self.assertLess(text.index("value = capture_final(", start), text.index("control.verify_source_inputs()", start))
+        self.assertIn('if not state["errors"]:', text)
+        self.assertIn('MISSING_FINAL_EVIDENCE_UNKNOWN_FAIL_NOT_RECONSTRUCTED', text)
+
+    def test_retained_p12_profile_and_no_actual_work_or_clock_created(self):
+        profile = json.loads((BASE / "profile.json").read_text())
+        self.assertEqual((profile["memory_max_bytes"], profile["swap_max_bytes"], profile["cpus"],
+                          profile["affinity"], profile["nice"], profile["pids_max"],
+                          profile["whole_clock_seconds"], profile["gradle_heap_mib"], profile["workers"]),
+                         (4294967296, 0, [0, 1], [0, 1], 19, 256, 1800, 1024, 1))
+        self.assertFalse((BASE / "work").exists())
+        self.assertEqual(list(BASE.rglob("attempt-budget.json")), [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

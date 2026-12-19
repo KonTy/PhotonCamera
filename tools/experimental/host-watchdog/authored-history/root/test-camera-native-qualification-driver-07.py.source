@@ -1,0 +1,116 @@
+import importlib.util
+import dis
+import json
+from pathlib import Path
+import stat
+import types
+import unittest
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location(
+    "driver07", Path(__file__).with_name("camera-native-fixture-qualification-driver-07.py"))
+driver = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(driver)
+PLAN = {"descriptor_sha256": "a" * 64, "private_count": 57, "private_bytes": 900000}
+
+
+class DriverTests(unittest.TestCase):
+    def test_exact_new_private_bounds_and_work_without_sdk_changes(self):
+        module = driver.load(PLAN)
+        constants = [instruction.argval for instruction in dis.get_instructions(module.qualify)]
+        self.assertIn(57, constants)
+        self.assertIn(900000, constants)
+        self.assertIn(224210310, constants)
+        self.assertIn(24, constants)
+        self.assertIn(223310310, constants)
+        self.assertIn("camera-native-platform-fixture-work-03", constants)
+        self.assertNotIn("camera-native-platform-fixture-work-02", constants)
+        self.assertEqual(module.DESCRIPTOR_SHA, "a" * 64)
+        self.assertEqual(module.DESCRIPTORS.name, "camera-native-platform-fixture-admission-inputs-05.json")
+
+    def test_plan_validation(self):
+        for field, value in (("private_count", True), ("private_count", 40),
+                             ("private_count", 129), ("private_bytes", 787284),
+                             ("private_bytes", 4194305), ("descriptor_sha256", "not-a-digest")):
+            plan = dict(PLAN, **{field: value})
+            with self.subTest(field=field, value=value), mock.patch.object(driver, "read", return_value=json.dumps(plan).encode()):
+                with self.assertRaises(RuntimeError):
+                    driver.configuration("b" * 64)
+        with mock.patch.object(driver, "read", return_value=json.dumps(PLAN).encode()):
+            self.assertEqual(driver.configuration("b" * 64), PLAN)
+
+    def test_unknown_plan_field_refused(self):
+        with mock.patch.object(driver, "read", return_value=json.dumps(dict(PLAN, alternate_sdk=True)).encode()):
+            with self.assertRaisesRegex(RuntimeError, "EXACT_PLAN_FIELDS"):
+                driver.configuration("b" * 64)
+
+    def test_both_actor_stage_bindings(self):
+        for actor in ("parent", "lead"):
+            for stage in ("before", "after"):
+                with self.subTest(actor=actor, stage=stage):
+                    module = types.SimpleNamespace()
+                    lease = mock.Mock()
+                    grant = driver.WINDOW / "camera-native-platform-fixture-window-grant-04.json"
+                    close = driver.WINDOW / "camera-native-platform-fixture-window-close-04.json"
+
+                    def constructor(path, digest):
+                        self.assertEqual(module.BASE, driver.WINDOW)
+                        self.assertEqual(module.CLOSE, close)
+                        self.assertEqual(path, grant)
+                        self.assertEqual(digest, "c" * 64)
+                        return lease
+
+                    def qualify(which, path, digest):
+                        self.assertEqual(which, stage)
+                        output = driver.WINDOW if actor == "parent" else driver.LEAD / "camera-native-window-07"
+                        self.assertEqual(module.BASE, output)
+                        self.assertEqual(module.CLOSE, close)
+                        self.assertIs(module.Lease(path, digest), lease)
+                        with self.assertRaises(RuntimeError):
+                            module.Lease(path, "wrong")
+
+                    module.Lease = constructor
+                    module.qualify = qualify
+                    info = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=1000)
+                    with mock.patch.object(driver, "configuration", return_value=PLAN), \
+                            mock.patch.object(driver, "load", return_value=module), \
+                            mock.patch.object(driver, "check_consumed_directory"), \
+                            mock.patch.object(Path, "lstat", return_value=info):
+                        driver.run(actor, stage, "b" * 64, "c" * 64)
+                    lease.step.assert_called_once()
+
+    def test_bad_actor_refuses_before_configuration_read(self):
+        with mock.patch.object(driver, "configuration") as configured:
+            with self.assertRaises(RuntimeError):
+                driver.run("foreign", "before", "b" * 64, "c" * 64)
+        configured.assert_not_called()
+
+    def test_consumed_directory_exact_identity_and_mode(self):
+        info = types.SimpleNamespace(st_dev=1, st_ino=2, st_mode=stat.S_IFDIR | 0o700,
+                                     st_uid=1000, st_gid=1000, st_size=4096,
+                                     st_mtime_ns=10, st_ctime_ns=11)
+        identity = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                              s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        path = driver.LEAD / "camera-native-platform-fixture-work-02"
+        witness = {"path": str(path), "resolved": str(path),
+                   "state": "CONSUMED_OWNED_NOT_ABSENCE_OR_REUSE_AUTHORITY",
+                   "uid": 1000, "mode": "0700", "identity": identity(info)}
+        module = types.SimpleNamespace(DESCRIPTORS=driver.LEAD / "inputs.json",
+                                       DESCRIPTOR_SHA="a" * 64, identity=identity)
+        raw = json.dumps({"consumed_work02": witness}).encode()
+        module.private_bytes = mock.Mock(return_value=(raw, None))
+        lease = mock.Mock()
+        with mock.patch.object(Path, "lstat", return_value=info):
+            driver.check_consumed_directory(module, lease)
+        lease.step.assert_called_once()
+        for field, value in (("st_mode", stat.S_IFDIR | 0o755), ("st_ino", 99),
+                             ("st_uid", 999), ("st_ctime_ns", 12)):
+            changed = types.SimpleNamespace(**vars(info))
+            setattr(changed, field, value)
+            with self.subTest(field=field), mock.patch.object(Path, "lstat", return_value=changed):
+                with self.assertRaisesRegex(RuntimeError, "CONSUMED_DIRECTORY_CHANGED"):
+                    driver.check_consumed_directory(module, lease)
+
+
+if __name__ == "__main__":
+    unittest.main()

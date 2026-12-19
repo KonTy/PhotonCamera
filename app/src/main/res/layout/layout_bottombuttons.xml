@@ -38,7 +38,8 @@
             <ImageButton
                     android:layout_gravity="center"
                     android:id="@+id/flip_camera_button"
-                    android:background="#00000000"
+                    android:background="@android:color/transparent"
+                    android:foreground="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
                     android:onClick="@{bottom_bar_click_listener}"
                     android:contentDescription="Lens Switch Button"
@@ -63,38 +64,45 @@
                 app:layout_constraintBottom_toBottomOf="parent"
                 >
 
+            <!-- Background is the morphing MorphShapeDrawable in photo modes
+                 (RecordButtonDrawable in video/unlimited/raw-video modes),
+                 set in CameraUIViewImpl. -->
             <ImageButton
                     android:id="@+id/shutter_button"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="@drawable/roundbutton"
                     android:clickable="true"
                     android:contentDescription="Shutter Button"
                     android:onClick="@{bottom_bar_click_listener}"
-                    android:scaleX="0.75"
-                    android:scaleY="0.75"
                     android:textAppearance="@style/TextAppearance.AppCompat"
                     android:visibility="visible"
                     tools:ignore="HardcodedText"
                     tools:text="Shot"/>
 
-            <ProgressBar
+            <!-- Burst/processing ring: plain (non-expressive) M3 indicator —
+                 a simple smooth arc instead of the Wavy morph animation. The
+                 track is transparent: the bar only ever spins indeterminately
+                 while processing, and at rest (determinate 0) nothing is
+                 drawn — no idle ring over the shutter disc. -->
+            <com.google.android.material.progressindicator.CircularProgressIndicator
                     android:id="@+id/processing_progress_bar"
-                    style="@style/Widget.AppCompat.ProgressBar.Horizontal"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    style="@style/Widget.Material3.CircularProgressIndicator"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
                     android:indeterminate="false"
                     android:max="100"
                     tools:progress="50"
-                    android:progressDrawable="@drawable/circular_progress_bar2"
-                    android:indeterminateBehavior="cycle"
-                    android:indeterminateDuration="2000"
-                    android:indeterminateDrawable="@drawable/circular_progress_bar2"
-                    android:interpolator="@android:anim/accelerate_decelerate_interpolator"
-                    android:scaleX="1.35"
-                    android:scaleY="1.35"
-                    />
+                    app:indicatorSize="72dp"
+                    app:trackThickness="5dp"
+                    app:indicatorTrackGapSize="0dp"
+                    app:indicatorColor="?attr/colorOnPrimaryContainer"
+                    app:trackColor="@android:color/transparent" />
 
+            <!-- The counter only shows mid-capture, when the shutter is
+                 deactivated to the fixed dark-grey fill in every theme, so it
+                 stays white instead of following the theme's
+                 on-primary-container (black in the white theme). -->
             <TextView
                     android:id="@+id/frameCount"
                     android:layout_width="wrap_content"
@@ -124,15 +132,23 @@
             <de.hdodenhof.circleimageview.CircleImageView
                     android:id="@+id/gallery_image_button"
                     android:layout_gravity="center"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
                     android:background="@drawable/round"
-                    app:civ_border_color="@color/Light"
-                    app:civ_border_overlay="true"
-                    app:civ_border_width="3dp"
                     android:onClick="@{bottom_bar_click_listener}"
                     imageFromBitmap="@{uimodel.bitmap}"
                     bindRotate="@{uimodel}"
+                    />
+
+            <ImageView
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_gallery_ring"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no"
                     />
         </FrameLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>

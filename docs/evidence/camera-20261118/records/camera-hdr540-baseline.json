@@ -1,0 +1,17 @@
+{
+  "version": 27290,
+  "installedSha256": "f5e02ab58e4b65da45ea45c5d2805c48d934b1e8d2daf2d6f68f1fbdbd01a3c0",
+  "originalSignerVerified": true,
+  "actualHdr15MAnd200MFnPolicyVerified": true,
+  "retainedControlsVerified": true,
+  "homeCameraAudioIdle": true,
+  "dataRecords": 493,
+  "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr539-preservation-reconciliation.json",
+  "canonicalProcessNaturallyRetired": true,
+  "consumedApkRemoved": true,
+  "sourceSha256": {
+    "app/src/main/java/com/particlesdevs/photoncamera/processing/encoder/VerifiedVideoModes.java": "a832eb7a9eff741634acf3664d2bcb1dab704183cc16bfe417991a7a84acdf4c",
+    "app/src/main/java/com/particlesdevs/photoncamera/ui/camera/CameraQuickSettings.java": "b1cce06191c4732a3754e2798d41585954a470148583c615d4bbdbb196b4b1db",
+    "app/src/test/java/com/particlesdevs/photoncamera/ui/camera/CameraQuickControlsTest.java": "8d3ba382e276ef32131ffe6eabb4687d5e0ca9cdc499c29bc8214cb24408ad99"
+  }
+}

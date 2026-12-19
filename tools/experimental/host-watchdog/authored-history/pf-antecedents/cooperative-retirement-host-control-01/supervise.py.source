@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Released leader: catchable-path counters only; SIGKILL/OOM evidence may be UNKNOWN."""
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+import control
+from control import BASE, SDK, RETAINED_SDK, digest, require, remaining, unit_properties, owner_matches, kernel_owner_matches
+from v3_helpers import available_bytes, namespace_members, snapshot, write
+
+
+def group_for(work):
+    budget = json.loads((work / "attempt-budget.json").read_text())
+    relative = next(line.split("::", 1)[1] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                    if line.startswith("0::"))
+    require(relative.endswith("/" + budget["unit"]), "ACTUAL_CGROUP_NOT_EXACT_UNIT")
+    expected_parent = f"/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/app.slice/"
+    require(relative == expected_parent + budget["unit"], "ACTUAL_CGROUP_NOT_EXACT_APP_SLICE_PARENT")
+    return Path("/sys/fs/cgroup") / relative.lstrip("/")
+
+
+def assert_bounds(value, affinity, nice):
+    require(value["memory.max"] == "4294967296" and value["memory.swap.max"] == "0" and
+            value["pids.max"] == "256" and affinity == {0, 1} and nice == 19,
+            "ACTUAL_UNIT_RESOURCE_BOUNDS_MISMATCH")
+
+
+def assert_runtime(value):
+    events = dict(line.split() for line in value["memory.events"].splitlines())
+    require(value["MemAvailable"] >= 5 * 1024 ** 3 and value["memory.swap.current"] == "0" and
+            all(key in events and int(events[key]) == 0
+                for key in ("low", "high", "max", "oom", "oom_kill", "oom_group_kill")),
+            "ACTUAL_5GIB_RESERVE_SWAP_OR_OOM_FAILURE")
+
+
+def assert_final(value, members, baseline):
+    assert_runtime(value)
+    cpu = dict(line.split() for line in value["cpu.stat"].splitlines())
+    pids_events = dict(line.split() for line in value["pids.events"].splitlines())
+    require({"usage_usec", "user_usec", "system_usec"} <= set(cpu) and
+            all(int(counter) >= 0 for counter in cpu.values()) and
+            "max" in pids_events and all(int(counter) == 0 for counter in pids_events.values()),
+            "FINAL_CPU_OR_PIDS_COUNTERS_UNKNOWN_OR_FAILED")
+    require(value["memory.max"] == "4294967296" and
+            0 <= int(value["memory.current"]) <= 4294967296 and
+            0 <= int(value["memory.peak"]) <= 4294967296 and
+            value["cpuset.cpus.effective"] == "0-1" and value["pids.max"] == "256" and
+            0 <= int(value["pids.current"]) <= 256 and value["affinity"] == [0, 1] and value["nice"] == 19 and
+            value["affinity"] == [0, 1],
+            "FINAL_MEMORY_COUNTERS_OUT_OF_BOUNDS")
+    require(members == baseline and
+            set(value["descendant_cgroup_pids"]) == set(baseline) and
+            {int(pid) for pid in value["cgroup.procs"].split()} == set(baseline),
+            "FINAL_OWNED_PID_CENSUS_NOT_RETIRED")
+
+
+def bind_owner(work, group):
+    budget = json.loads((work / "attempt-budget.json").read_text())
+    actual = unit_properties(budget["unit"], min(5, remaining(work, 90)))
+    require(actual["Description"] == "Photon retirement immutable budget SHA256 " + digest(work / "attempt-budget.json") and
+            actual["InvocationID"] == os.environ.get("INVOCATION_ID") and
+            int(actual["ExecMainPID"]) == os.getpid() and
+            int(actual["ExecMainStartTimestampMonotonic"]) > 0 and
+            str(group) == "/sys/fs/cgroup" + actual["ControlGroup"], "ACTUAL_UNIT_LEADER_BINDING_MISMATCH")
+    start = Path("/proc/self/stat").read_text().rsplit(") ", 1)[1].split()[19]
+    owner = {"actual_unit": actual, "exact_cgroup_path": str(group),
+             "kernel_cgroup_device": group.stat().st_dev, "kernel_cgroup_inode": group.stat().st_ino,
+             "exec_main_start_ticks": start, "boot_id": budget["boot_id"],
+             "budget_sha256": digest(work / "attempt-budget.json")}
+    write(work / "unit-binding.json", owner)
+    return owner
+
+
+def verify_owner(work, group, owner):
+    live = unit_properties(json.loads((work / "attempt-budget.json").read_text())["unit"],
+                           min(5, remaining(work, 5)))
+    require(owner_matches(owner, live) and kernel_owner_matches(owner) and
+            str(group) == owner["exact_cgroup_path"],
+            "LIVE_OWNERSHIP_CHANGED_NO_SIGNAL_AUTHORITY")
+
+def capture_final(work, group, owner, baseline, label):
+    require(owner is not None and baseline is not None and group is not None,
+            "FINAL_OWNER_OR_BASELINE_UNKNOWN")
+    verify_owner(work, group, owner)
+    actual = snapshot(group)
+    members = namespace_members(group)
+    value = {"state": "CAPTURED_BOUND_COUNTERS", "actual": actual, "members": members,
+             "kernel_cgroup_device": owner["kernel_cgroup_device"],
+             "kernel_cgroup_inode": owner["kernel_cgroup_inode"],
+             "binding_sha256": digest(work / "unit-binding.json")}
+    write(work / ("actual-final-" + label + ".json"), value)
+    return value
+
+
+def retire_descendants(work, group, baseline, owner, child):
+    actions = []
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        end = min(time.monotonic() + 5, time.monotonic() + remaining(work, 20))
+        while True:
+            if child is not None:
+                child.poll()
+            current = namespace_members(group)
+            extra = {pid: identity for pid, identity in current.items() if baseline.get(pid) != identity}
+            if not extra:
+                return {"state": "CONFIRMED_NO_NEW_OWNED_DESCENDANTS", "members": current, "actions": actions}
+            verify_owner(work, group, owner)
+            for pid, identity in extra.items():
+                require(pid > 1 and pid != os.getpid(), "REFUSING_CONTROLLER_OR_NAMESPACE_SIGNAL")
+                try:
+                    descriptor = os.pidfd_open(pid)
+                except ProcessLookupError:
+                    continue
+                try:
+                    if namespace_members(group).get(pid) != identity:
+                        continue
+                    signal.pidfd_send_signal(descriptor, sig)
+                    actions.append({"pid": pid, "start_ticks": identity["start_ticks"], "signal": int(sig)})
+                except ProcessLookupError:
+                    continue
+                finally:
+                    os.close(descriptor)
+            if time.monotonic() >= end:
+                break
+            time.sleep(0.1)
+    raise RuntimeError("EXACT_OWNED_DESCENDANTS_NOT_RETIRED")
+
+
+def main(work, budget_sha):
+    work = Path(work).resolve(strict=True)
+    control.ACTIVE_WORK = work
+    control.ACTIVE_BUDGET_SHA = budget_sha
+    state = {"state": "FAIL", "errors": [], "phase": "unit_entry"}
+    group = None
+    owner = None
+    baseline = None
+    child = None
+    try:
+        group = group_for(work)
+        write(work / "actual-entry-counters.json", snapshot(group))
+        owner = bind_owner(work, group)
+        members = namespace_members(group)
+        require(os.getpid() in members, "ACTUAL_LEADER_BASELINE_UNKNOWN")
+        baseline = {os.getpid(): members[os.getpid()]}
+        before = snapshot(group)
+        write(work / "unit-startup.json", {"actual": before, "owner": owner, "baseline": baseline,
+                                         "actual_entry_members": members,
+                                         "original_deadline_monotonic":
+                                         json.loads((work / "attempt-budget.json").read_text())["deadline_monotonic"]})
+        require(set(members) == {os.getpid()}, "UNEXPECTED_INITIAL_UNIT_DESCENDANTS")
+        assert_bounds(before, os.sched_getaffinity(0), os.getpriority(os.PRIO_PROCESS, 0))
+        require((group / "cpuset.cpus.effective").read_text().strip() == "0-1", "ACTUAL_CPUSET_NOT_0_1")
+        assert_runtime(before)
+        state["phase"] = "released_inner_cage"
+        release = json.loads((work / "release.json").read_text())
+        command = ["/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-uts",
+                   "--die-with-parent", "--ro-bind", "/", "/", "--bind", str(work), str(work)]
+        for name in ("attempt-budget.json", "release.json", "unit-binding.json", "unit-startup.json"):
+            command.extend(["--ro-bind", str(work / name), str(work / name)])
+        command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--clearenv",
+                   "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
+                   "--setenv", "PYTHONDONTWRITEBYTECODE", "1", "--chdir", str(work),
+                   "/usr/bin/python3", "-B", str(BASE / "job.py"), release["mode"], str(work)])
+        write(work / "inner-cage-command.json", {"argv": command, "filesystem_root_bound_readonly": True})
+        remaining(work, 120)
+        require(available_bytes() >= 9 * 1024 ** 3, "IMMEDIATE_CAGE_FRESH_MEMORY_BELOW_9GIB")
+        with (work / "cage.log").open("xb") as log, (work / "resource-samples.jsonl").open("x") as samples:
+            child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            require(Path(f"/proc/{child.pid}/cgroup").read_bytes() == Path("/proc/self/cgroup").read_bytes(),
+                    "CAGE_CHILD_CGROUP_MISMATCH")
+            while child.poll() is None:
+                value = snapshot(group)
+                samples.write(json.dumps(value) + "\n")
+                samples.flush()
+                os.fsync(samples.fileno())
+                assert_runtime(value)
+                remaining(work, 100)
+                time.sleep(0.5)
+            state["child_exit"] = child.wait()
+            log.flush()
+            os.fsync(log.fileno())
+        require(state["child_exit"] == 0, "INNER_JOB_FAILED")
+        final = json.loads((work / "final.json").read_text())
+        require(final["child_exit"] == 0 and final["post_validation_complete"] is True, "INNER_VALIDATION_NOT_COMPLETE")
+    except BaseException as error:
+        state["errors"].append({"phase": state["phase"], "type": type(error).__name__, "message": str(error)})
+    finally:
+        if group is not None and owner is not None and baseline is not None:
+            try:
+                state["descendants"] = retire_descendants(work, group, baseline, owner, child)
+            except BaseException as error:
+                state["errors"].append({"phase": "descendant_retirement", "state": "UNKNOWN",
+                                        "type": type(error).__name__, "message": str(error)})
+        else:
+            state["errors"].append({"phase": "descendant_retirement", "state": "UNKNOWN",
+                                    "message": "Actual owner/baseline was not established"})
+        for label in ("before-rehash", "after-rehash"):
+            try:
+                value = capture_final(work, group, owner, baseline, label)
+                state["actual_final_" + label] = "CAPTURED"
+            except BaseException as error:
+                state["errors"].append({"phase": label, "state": "UNKNOWN",
+                                        "type": type(error).__name__, "message": str(error)})
+            else:
+                try:
+                    assert_final(value["actual"], value["members"], baseline)
+                except BaseException as error:
+                    state["errors"].append({"phase": label + "_assertions",
+                                            "state": "FAIL_OBSERVED_COUNTERS_RETAINED",
+                                            "type": type(error).__name__, "message": str(error)})
+            if label == "before-rehash":
+                try:
+                    control.verify_manifest(BASE / "source-manifest.json", control.SOURCE)
+                    control.verify_manifest(BASE / "control-manifest.json", BASE)
+                    control.verify_manifest(BASE / "offline-inputs.json")
+                    state["source_control_offline_rehash"] = "PASS"
+                except BaseException as error:
+                    state["errors"].append({"phase": "bounded_rehash", "state": "FAIL",
+                                            "type": type(error).__name__, "message": str(error)})
+        if not state["errors"]:
+            state["state"] = "PASS"
+        state["finished_monotonic"] = time.monotonic()
+        state["uncatchable_termination_policy"] = "MISSING_FINAL_EVIDENCE_UNKNOWN_FAIL_NOT_RECONSTRUCTED"
+        write(work / "supervisor-final.json", state)
+    return 0 if state["state"] == "PASS" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1], sys.argv[2]))

@@ -1,0 +1,253 @@
+"""Execute one exact Root Source-text-copy decision, without invoking copied controls."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, identity, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+ROOT_F = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+DECISION = ROOT_F / "camera-source10-canonical-source-copy-decision01.json"
+STAGE = F / "producer-fulljar-current-discovery-source10/stage"
+DESTINATION = F / "cooperative-retirement-discovery-current-10"
+CONSUMED = F / "camera-source10-canonical-source-copy-consumed01.json"
+OUT = F / "source10-canonical-source-copy01"
+COPIED = []
+CONSUMPTION_PIN = None
+
+
+def declarations(value):
+    result = []
+    if isinstance(value, dict):
+        if isinstance(value.get("path"), str) and value["path"].startswith("/") and \
+                {"sha256", "bytes"} <= value.keys():
+            result.append({key: value[key] for key in ("path", "sha256", "bytes", "mode", "stat") if key in value})
+        for child in value.values():
+            result.extend(declarations(child))
+    elif isinstance(value, list):
+        for child in value:
+            result.extend(declarations(child))
+    return result
+
+
+def verify_declared(pin):
+    raw, actual = read(pin["path"])
+    assert all(actual[key] == value for key, value in pin.items()), "DECLARED_SOURCE_PIN_CHANGED:" + pin["path"]
+    return raw, actual
+
+
+def directory_matches(fd):
+    actual = identity(os.fstat(fd))
+    assert actual == identity(DESTINATION.lstat())
+    assert stat.S_ISDIR(actual[2]) and actual[3] == os.getuid()
+    assert actual[2] & 0o7777 == 0o700
+    assert DESTINATION.resolve(strict=True) == DESTINATION
+    return actual
+
+
+def copy_file(directory_fd, name, raw):
+    assert Path(name).name == name and name not in (".", "..")
+    directory_matches(directory_fd)
+    fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                 0o600, dir_fd=directory_fd)
+    path = DESTINATION / name
+    try:
+        with os.fdopen(fd, "r+b", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fchmod(fd, 0o400)
+            os.fsync(fd)
+            before = identity(os.fstat(fd))
+            assert before == identity(path.lstat())
+            assert before[3] == os.getuid() and before[8] == 1
+            stream.seek(0)
+            assert stream.read() == raw
+            assert identity(os.fstat(fd)) == identity(path.lstat()) == before
+        os.fsync(directory_fd)
+        directory_matches(directory_fd)
+    finally:
+        os.close(fd)
+    copied_raw, pin = read(path)
+    assert copied_raw == raw and pin["mode"] == "0400"
+    COPIED.append(pin)
+    return pin
+
+
+def main():
+    global CONSUMPTION_PIN
+    raw, decision_pin = read(DECISION)
+    assert decision_pin["sha256"] == "214548763e135610ea181d12f5a441f1bfa8b3d74906fffb055da46b2130a7c6"
+    assert decision_pin["bytes"] == 4194 and decision_pin["mode"] == "0400"
+    decision = json.loads(raw)
+    assert decision["state"] == "ROOT_ONE_USE_SOURCE_TEXT_COPY_ONLY_DECISION"
+    assert decision["decision_id"] == "camera-source10-canonical-source-copy-01"
+    assert decision["operator_session"] == F.parent.name
+    assert decision["issuer_session"] == ROOT_F.parent.name
+    assert decision["source_text_copy_authority"] is True
+    assert decision["source_directory"] == str(STAGE) and decision["destination"] == str(DESTINATION)
+    assert decision["destination_directory_mode"] == "0700"
+    assert decision["destination_must_be_absent_at_consumption_and_creation"] is True
+    for key in ("input_check_authority", "compile_authority", "clock_authority", "runtime_authority",
+                "graph_authority", "SDK_payload_authority", "cache_payload_authority",
+                "resource_authority", "device_authority", "E_lane_authority"):
+        assert decision[key] is False
+    assert decision["copy_contract"]["exact_manifest_rows_only"] == 42
+    assert decision["copy_contract"]["copied_files_total"] == 43
+    assert decision["copy_contract"]["do_not_copy_private_descriptor"] is True
+    require_absent(DESTINATION)
+    require_absent(CONSUMED)
+    require_absent(OUT)
+    packet_raw, packet_pin = verify_declared({key: decision["source_packet"][key]
+                                            for key in ("path", "sha256", "bytes", "mode")})
+    packet = json.loads(packet_raw)
+    assert packet["unique_direct_pins"] == len(packet["direct_pins"]) == 756
+    review_raw, review_pin = verify_declared({key: decision["C_review"][key]
+                                            for key in ("path", "sha256", "bytes", "mode")})
+    review = json.loads(review_raw)
+    assert review["state"] == decision["C_review"]["state"]
+    assert review["result"] == decision["C_review"]["result"]
+    assert review["bindings"]["declared_unique_direct_pins"] == 756
+    assert review["findings"] == []
+    snapshots = {}
+    for pin in packet["direct_pins"] + declarations(review) + [decision_pin, packet_pin]:
+        _, actual = verify_declared(pin)
+        if actual["path"] in snapshots:
+            assert snapshots[actual["path"]] == actual
+        snapshots[actual["path"]] = actual
+    for key in ("source_readback", "source_manifest"):
+        pin = {name: decision[key][name] for name in ("path", "sha256", "bytes", "mode")}
+        _, actual = verify_declared(pin)
+        snapshots[actual["path"]] = actual
+    snapshots[review_pin["path"]] = review_pin
+    manifest_raw, manifest_pin = read(STAGE / "control-manifest.json")
+    manifest = json.loads(manifest_raw)
+    assert len(manifest["files"]) == len({row["path"] for row in manifest["files"]}) == 42
+    assert manifest_pin["sha256"] == decision["source_manifest"]["sha256"]
+    for row in manifest["files"]:
+        assert Path(row["path"]).name == row["path"] and row["mode"] == "0400"
+        verify_declared({**row, "path": str(STAGE / row["path"])})
+    require_absent(DESTINATION)
+    OUT.mkdir(mode=0o700)
+    publish(OUT / "precopy-pins01.json", json_bytes({
+        "state": "EXACT_SOURCE_AND_C_REVIEW_PINS_BEFORE_ONE_USE_SOURCE_TEXT_COPY",
+        "decision": decision_pin, "pins": list(snapshots.values()),
+        "destination_lstat": "ABSENT", "input_or_runtime_authority": False,
+    }))
+    require_absent(DESTINATION)
+    publish(CONSUMED, json_bytes({
+        "state": "CONSUMED_ONE_USE_SOURCE_TEXT_COPY_ONLY_OUTCOME_RECORDED_SEPARATELY",
+        "decision_id": decision["decision_id"], "decision": decision_pin,
+        "source_packet": packet_pin, "C_review": review_pin, "destination": str(DESTINATION),
+        "destination_lstat_before_consumption": "ABSENT", "exclusive_before_destination_creation": True,
+        "copied_files_authorized": 43, "private_descriptor_copy_authority": False,
+        "outcome_receipt_directory": str(OUT), "input_or_runtime_authority": False,
+    }))
+    CONSUMPTION_PIN = read(CONSUMED)[1]
+    require_absent(DESTINATION)
+    parent_fd = os.open(F, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    directory_fd = None
+    try:
+        assert identity(os.fstat(parent_fd)) == identity(F.lstat())
+        assert F.resolve(strict=True) == F
+        os.mkdir(DESTINATION.name, 0o700, dir_fd=parent_fd)
+        os.fsync(parent_fd)
+        directory_fd = os.open(DESTINATION.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                               dir_fd=parent_fd)
+        directory_matches(directory_fd)
+        source_pairs = []
+        for row in manifest["files"]:
+            raw, source_pin = verify_declared({**row, "path": str(STAGE / row["path"])})
+            target_pin = copy_file(directory_fd, row["path"], raw)
+            source_pairs.append({"source": source_pin, "canonical": target_pin})
+        canonical_manifest = copy_file(directory_fd, "control-manifest.json", manifest_raw)
+        source_pairs.append({"source": manifest_pin, "canonical": canonical_manifest})
+        assert len(source_pairs) == 43
+        descriptor = json.loads(read(STAGE / "discovery-control.json")[0])
+        descriptor.update({
+            "state": "CANONICAL_SOURCE_TEXT_ONLY_INSTALLED_CURRENT_INPUT_UNRUN_NO_RELEASE",
+            "control_manifest": canonical_manifest,
+            "source_adoption": "SOURCE_TEXT_ONLY_INSTALLED_NO_INPUT_OR_EXECUTION_ACCEPTANCE",
+            "current_input": "UNRUN", "runtime_release": "ABSENT",
+            "source_text_only_installation": True, "live_descriptor_authority": False,
+            "root_source_text_copy_decision": decision_pin,
+            "source_copy_consumption": CONSUMPTION_PIN, "SOURCE_C_review": review_pin,
+            "later_copy": "Installation complete; separate Root current-input/provenance and unused one-use execution decisions required.",
+        })
+        for key in ("input_check_authority", "compile_authority", "clock_authority", "runtime_authority",
+                    "graph_authority", "SDK_payload_authority", "cache_payload_authority",
+                    "resource_authority", "device_authority", "E_lane_authority",
+                    "discovery_authority", "private_cache_setup_authority", "test_authority",
+                    "native_authority", "package_authority"):
+            descriptor[key] = False
+        descriptor_pin = copy_file(directory_fd, "discovery-control.json", json_bytes(descriptor))
+        final_directory_stat = directory_matches(directory_fd)
+        os.fsync(directory_fd)
+        os.fsync(parent_fd)
+    finally:
+        if directory_fd is not None:
+            os.close(directory_fd)
+        os.close(parent_fd)
+    assert len(COPIED) == 44
+    assert set(path.name for path in DESTINATION.iterdir()) == {
+        *(row["path"] for row in manifest["files"]), "control-manifest.json", "discovery-control.json"}
+    for pin in snapshots.values():
+        assert read(pin["path"])[1] == pin
+    assert read(CONSUMED)[1] == CONSUMPTION_PIN
+    for pin in COPIED:
+        assert read(pin["path"])[1] == pin
+    receipt = {
+        "state": "EXACT_SOURCE_TEXT_COPY_CANDIDATE_REQUIRES_SEALED_FINAL_READBACK_NO_RELEASE",
+        "decision": decision_pin, "consumption": CONSUMPTION_PIN, "C_review": review_pin,
+        "source_packet": packet_pin, "source_manifest": manifest_pin,
+        "canonical_manifest": canonical_manifest, "canonical_descriptor": descriptor_pin,
+        "destination": str(DESTINATION), "directory_mode": "0700", "directory_stat": final_directory_stat,
+        "copied_files": 43, "source_canonical_pairs": source_pairs,
+        "regenerated_descriptor_additional_file": 1, "canonical_files_total": 44,
+        "verified_original_source_and_review_pins": len(snapshots), "canonical_pins": COPIED,
+        "before_source_review_snapshot": read(OUT / "precopy-pins01.json")[1],
+        "all_source_review_and_canonical_FD_path9_pins_stable_after_fsync_readback": True,
+        "historical_D07_08_09_P330_source1227_metadata_59_original9": "UNCHANGED",
+        "current_input": "UNRUN", "source_input_helper": "SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION",
+        "copied_controls_test_checker_or_sealer_invoked": False,
+        "source_assets_cache_SDK_JVM_graph_clock_resource_actor_device_E_actions": False,
+        "runtime_or_live_descriptor_authority": False,
+    }
+    publish(OUT / "installation-receipt01.json", json_bytes(receipt))
+    for pin in snapshots.values():
+        assert read(pin["path"])[1] == pin
+    for pin in COPIED:
+        assert read(pin["path"])[1] == pin
+    publish(OUT / "final-readback01.json", json_bytes({
+        "state": "PASS_SOURCE_TEXT_ONLY_INSTALLATION_EXACT_READBACK_CURRENT_INPUT_UNRUN",
+        "receipt": read(OUT / "installation-receipt01.json")[1], "consumption": CONSUMPTION_PIN,
+        "canonical_manifest": canonical_manifest, "canonical_descriptor": descriptor_pin,
+        "verified_copied_files": 43, "verified_canonical_total": 44,
+        "current_input_runtime_graph_authority": False,
+    }))
+    print(json.dumps({"consumption": CONSUMPTION_PIN, "receipt": read(OUT / "installation-receipt01.json")[1],
+                      "readback": read(OUT / "final-readback01.json")[1],
+                      "canonical_manifest": canonical_manifest, "canonical_descriptor": descriptor_pin,
+                      "original_review_pins": len(snapshots), "copied": 43, "canonical_total": 44}))
+
+
+if __name__ == "__main__":
+    sys.addaudithook(audit)
+    try:
+        main()
+    except Exception as error:
+        failure = {"state": "FAILED_SOURCE_TEXT_COPY_NO_RETRY_PARTIAL_PRESERVED",
+                   "error_type": type(error).__name__, "error": str(error),
+                   "consumption": CONSUMPTION_PIN, "completed_canonical_pins": COPIED,
+                   "destination": str(DESTINATION), "input_or_runtime_authority": False}
+        try:
+            if not OUT.exists():
+                OUT.mkdir(mode=0o700)
+            publish(OUT / "failure01.json", json_bytes(failure))
+        except Exception as publication_error:
+            failure["failure_publication_error"] = {
+                "type": type(publication_error).__name__, "error": str(publication_error)}
+        print(json.dumps(failure))
+        raise SystemExit(1)

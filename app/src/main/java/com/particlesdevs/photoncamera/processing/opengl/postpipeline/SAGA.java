@@ -15,7 +15,7 @@ import java.util.ArrayList;
 public class SAGA extends Node {
     private ArrayList<ImageFrame> images;
     public SAGA() {
-        super(0, "SAGA");
+        super("", "SAGA");
     }
 
     @Override
@@ -24,12 +24,14 @@ public class SAGA extends Node {
     @Override
     public void Run() {
         images = ((PostPipeline)basePipeline).SAGAIN;
-        glProg.useProgram(R.raw.sagamerge);
-        GLTexture output =  new GLTexture(basePipeline.mParameters.rawSize,new GLFormat(GLFormat.DataType.UNSIGNED_16),images.get(0).buffer);
+        glProg.useAssetProgram("SAGA/sagamerge");
+        GLTexture output =  new GLTexture(basePipeline.mParameters.rawSize,new GLFormat(GLFormat.DataType.FLOAT_16),null);
+        output.loadRawHalf(images.get(0).buffer);
         GLTexture align = null;
 
         for(int i = 1; i<images.size();i++){
-            GLTexture input =  new GLTexture(basePipeline.mParameters.rawSize,new GLFormat(GLFormat.DataType.UNSIGNED_16),images.get(i).buffer);
+            GLTexture input =  new GLTexture(basePipeline.mParameters.rawSize,new GLFormat(GLFormat.DataType.FLOAT_16),null);
+            input.loadRawHalf(images.get(i).buffer);
             glProg.setTexture("OutputBuffer",output);
             glProg.setTexture("InputBuffer",output);
             glProg.setTexture("AlignBuffer",align);

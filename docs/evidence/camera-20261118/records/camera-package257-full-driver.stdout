@@ -1,0 +1,58 @@
+{
+  "qualified": true,
+  "completePackageQualified": true,
+  "actualCallerExit": 0,
+  "strictVerifierExit": 0,
+  "strictQualifiedBoolean": true,
+  "fullOwnedRetirementConfirmed": true,
+  "sourceInputsMatch": true,
+  "nativeMatches": true,
+  "nativeFiles": 150,
+  "nativeBytes": 119844012,
+  "actualPackageOutputCheck": {
+    "actualApk": {
+      "path": "/mnt/code/sources/PhotonCamera/app/build/outputs/apk/debug/PhotonCamera-0.9727235-debug.apk",
+      "bytes": 71395393,
+      "sha256": "03d962d58297ba870c7e6ea72530082dc14ea1627438fa7ee712a9ff0d23b654"
+    },
+    "actualMetadata": {
+      "version": 3,
+      "artifactType": {
+        "type": "APK",
+        "kind": "Directory"
+      },
+      "applicationId": "com.particlesdevs.photoncamera",
+      "variantName": "debug",
+      "elements": [
+        {
+          "type": "SINGLE",
+          "filters": [],
+          "attributes": [],
+          "versionCode": 27235,
+          "versionName": "0.97",
+          "outputFile": "PhotonCamera-0.9727235-debug.apk"
+        }
+      ],
+      "elementType": "File",
+      "minSdkVersionForDexing": 26
+    },
+    "compiledClassHashesUnchanged": true,
+    "actualPreviousApkAdmission": {
+      "path": "/mnt/code/sources/PhotonCamera/app/build/outputs/apk/debug/PhotonCamera-0.9727235-debug.apk",
+      "bytes": 71177147,
+      "sha256": "4ac23c8d90dcaa5b9b2d148e3a0f2c3faed536ed4d616e3249d1208a7617da4c"
+    },
+    "inspectionQualified": false,
+    "candidateOnly": true,
+    "functionalAcceptanceQualified": false
+  },
+  "evidenceSha256": {
+    "native-build-77.json": "e6dd93fd33ce537bd3eb44db296ced0dfaaa4e78654da667db93026eda6f8698",
+    "native-build-77.completion.json": "d6732666e9cf3f2b113b19ce8b78d73d53c4ee0644bec5ec1fef099e25d3e44e",
+    "native-build-77-handback.json": "cb9346bc01450e48998327036cd0f618a70a26dd0d11abd985915f541175dcc7",
+    "native-build-77.actual.stdout": "c708ebb5a18c2607a92060ac905052e296b7a6370a768c3529f5920ea69fd7df",
+    "native-build-77.actual.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "independentHandbackSha256": "cd572fc88fdb9b3861d44854b3290606c458eeca031ff56d8ce446063624e17a",
+  "fullElapsedSeconds": 60.331006727181375
+}

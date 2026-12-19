@@ -1,0 +1,58 @@
+"""Exact generic helpers from parent-pinned O V4; no masked/Go command."""
+import json, os, tempfile, time
+from pathlib import Path
+
+def write(path, value, exclusive=True):
+    temporary = None
+    if exclusive:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    else:
+        fd, name = tempfile.mkstemp(prefix=path.name + ".", suffix=".pending", dir=path.parent)
+        temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(value, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        if temporary is not None:
+            os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+def available_bytes():
+    return next(int(line.split()[1]) * 1024 for line in Path("/proc/meminfo").read_text().splitlines()
+                if line.startswith("MemAvailable:"))
+
+def snapshot(group):
+    names = ("memory.max", "memory.current", "memory.peak", "memory.events",
+             "memory.swap.max", "memory.swap.current", "cpu.stat", "pids.current",
+             "pids.max", "pids.events", "cpuset.cpus.effective", "cgroup.procs")
+    return {"path": str(group), "monotonic": time.monotonic(), "MemAvailable": available_bytes(),
+            **{name: (group / name).read_text().strip() for name in names},
+            "affinity": sorted(os.sched_getaffinity(0)), "nice": os.getpriority(os.PRIO_PROCESS, 0),
+            "descendant_cgroup_pids": sorted({int(pid) for path in
+                [group / "cgroup.procs", *group.glob("**/cgroup.procs")] for pid in path.read_text().split()})}
+
+def namespace_members(group):
+    relative = "/" + str(group.relative_to("/sys/fs/cgroup"))
+    members = {}
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdecimal():
+            continue
+        try:
+            membership = (proc / "cgroup").read_text()
+            if not any(line == "0::" + relative or line.startswith("0::" + relative + "/")
+                       for line in membership.splitlines()):
+                continue
+            start = (proc / "stat").read_text().rsplit(") ", 1)[1].split()[19]
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        members[int(proc.name)] = {"start_ticks": start, "cgroup": membership}
+    return members

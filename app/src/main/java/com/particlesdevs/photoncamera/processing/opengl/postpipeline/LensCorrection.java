@@ -1,7 +1,7 @@
 package com.particlesdevs.photoncamera.processing.opengl.postpipeline;
 
 import android.graphics.Point;
-import android.util.Log;
+import com.particlesdevs.photoncamera.util.Log;
 
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.processing.opengl.GLFormat;
@@ -13,7 +13,7 @@ import java.nio.FloatBuffer;
 public class LensCorrection extends Node {
 
     public LensCorrection() {
-        super(R.raw.lenscorrection, "LensCorrection");
+        super("LensCorrection/lenscorrection", "LensCorrection");
     }
 
     @Override

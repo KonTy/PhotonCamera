@@ -1,0 +1,141 @@
+"""Seal observed read-only inputs and corrected SOURCE controller, never runtime readiness."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+OLD = BASE.parent / "cooperative-retirement-host-control-01"
+
+
+def sha(path):
+    value = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def save(name, value):
+    with (BASE / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert sha(OLD / "host-control.json") == "64bfb824f6b403dbf38dfd084e537d44765a6eda936638af5535af5554669823"
+for row in read(OLD / "control-manifest.json")["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+for row in read(OLD / "source-manifest.json")["files"]:
+    assert sha(OLD / "source" / row["path"]) == row["sha256"]
+inventory = read(BASE / "retained-input-inventory.json")
+assert sha(BASE / "retained-input-records.jsonl") == inventory["records_sha256"]
+assert inventory["state"] == "RETAINED_INPUT_OBSERVATIONS_NOT_COMPLETE_DYNAMIC_INPUT_CLOSURE"
+files = {}
+conflicts = []
+with (BASE / "retained-input-records.jsonl").open() as stream:
+    for line in stream:
+        row = json.loads(line)
+        if row["state"] == "UNKNOWN" or "sha256" not in row:
+            continue
+        target = row["resolved_target"]
+        after = row["target_stat_after"]
+        entry = {"path": target, "sha256": row["sha256"], "bytes": after["size"],
+                 "mode": f"{after['mode'] & 0o7777:04o}",
+                 "target_dev": after["dev"], "target_inode": after["ino"],
+                 "mtime_ns": after["mtime_ns"], "ctime_ns": after["ctime_ns"]}
+        if target in files and files[target] != entry:
+            conflicts.append(target)
+        else:
+            files[target] = entry
+for path in set(conflicts):
+    files.pop(path, None)
+save("offline-inputs.json", {
+    "state": "INCOMPLETE_DYNAMIC_CLOSURE_OBSERVED_RETAINED_INPUTS_ONLY",
+    "files": sorted(files.values(), key=lambda row: row["path"]),
+    "inventory_sha256": sha(BASE / "retained-input-inventory.json"),
+    "record_stream_sha256": inventory["records_sha256"],
+    "symlink_and_stat_semantics": inventory["semantics"],
+    "root_post_census_states": [{"label": row["label"], "state": row["state"]}
+                               for row in inventory["roots"]],
+    "conflicting_target_versions_excluded": sorted(set(conflicts)),
+    "unresolved_setup": inventory["remaining_unknown"] + [
+        "Controller binaries, OS/shared libraries and Python standard library/runtime inputs are not a complete sealed dependency closure.",
+        "Future env/locale__PRIVATE_HOME__, cache locking/copy fidelity, mount view and selected graph/dependency resolution remain unexecuted.",
+        "This metadata is an observation, not an atomic snapshot or accepted input-use check; immediate source/control/file/link/stat revalidation is required before a separately released attempt.",
+    ],
+    "complete_closure": False, "runtime_setup_authority": False,
+})
+grammar = {}
+for path in sorted(BASE.glob("*.py")):
+    ast.parse(path.read_text())
+    grammar[path.name] = sha(path)
+log = (BASE / "pure-fixtures.log").read_text()
+assert "Ran 10 tests" in log and log.rstrip().endswith("OK")
+save("pure-fixtures.json", {
+    "scope": "PURE_SYNTHETIC_XML_CLOCK_ONLY_NOT_JAVA_OR_CONTROLLER_RUNTIME",
+    "cases": 10, "result": "PASS",
+    "source_sha256": sha(BASE / "test_pure_controls.py"),
+    "raw_log_sha256": sha(BASE / "pure-fixtures.log"),
+    "refusal": ["namespaced failure/error/skipped descendants", "namespaced hidden testcase",
+                "plain hidden testcase", "invalid counters/identity",
+                "expired or changed original budget before memory/Popen", "fresh memory below9GiB"],
+    "source_popen_sites": "All3 immediate predecessor statements call the same pre_popen helper; source AST only.",
+    "all51_java_cases": "UNRUN", "real_popen": 0, "actual_unit_start_or_repair": 0,
+})
+save("grammar.json", {"status": "SOURCE_AST_ONLY", "files": grammar})
+patch = []
+for name in ("control.py", "supervise.py", "job.py", "plan.json"):
+    patch.extend(difflib.unified_diff((OLD / name).read_text().splitlines(True),
+                                    (BASE / name).read_text().splitlines(True),
+                                    fromfile="HOST_CONTROL01/" + name, tofile="HOST_CONTROL02/" + name))
+with (BASE / "01-to-02.patch").open("x") as stream:
+    stream.writelines(patch)
+manifest = []
+for path in sorted(BASE.iterdir()):
+    if not path.is_file() or path.name in ("control-manifest.json", "host-control.json"):
+        continue
+    value = path.stat()
+    manifest.append({"path": path.name, "sha256": sha(path), "bytes": value.st_size,
+                     "mode": f"{value.st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"files": manifest})
+previous = read(OLD / "host-control.json")
+save("host-control.json", {
+    "status": "CORRECTED_SOURCE_CONTROL_OBSERVED_INPUTS_ONLY_NOT_COMPLETE_SETUP_OR_RELEASE",
+    "predecessor01_sha256": sha(OLD / "host-control.json"),
+    "source6_control_sha256": previous["source6_control_sha256"],
+    "test_sources02_control_sha256": previous["test_sources02_control_sha256"],
+    "control_manifest_sha256": sha(BASE / "control-manifest.json"),
+    "source_manifest_sha256": sha(BASE / "source-manifest.json"),
+    "readonly_retained_source_root": str(OLD / "source"),
+    "profile_sha256": sha(BASE / "profile.json"),
+    "plan_sha256": sha(BASE / "plan.json"),
+    "parent_policy_sha256": sha(BASE / "parent-policy.json"),
+    "offline_inputs_sha256": sha(BASE / "offline-inputs.json"),
+    "inventory_sha256": sha(BASE / "retained-input-inventory.json"),
+    "pure_fixture_receipt_sha256": sha(BASE / "pure-fixtures.json"),
+    "changes": ["Exact pinned E09 suite_contract namespace/descendant/identity rules",
+                "Original-budget pre_popen then immediate fresh9GiB before all3 actual Popen sites",
+                "Read-only observed Gradle/JDK/SDK/P12 dependencies/transforms/Robolectric inventory with link/stat semantics"],
+    "profile": "Retained P12 4GiB/swap0/CPU+affinity0,1/nice19/pids256/1800 original clock/Gradle1024MiB/test512MiB/offline/oneworker+fork; no native/package/device.",
+    "complete_closure": False, "verified_host_repair": None, "fresh_parent_release": None,
+    "actual_setup": "No cache copy/install/JVM/unit/native/device/repair; read-only inventory and pure XML/mock-clock fixtures only.",
+    "source6_51_tests": "UNRUN", "original156_defaultOFF": "UNCHANGED",
+    "owners_audited": [], "coverage": "ALL17_PARTIAL_UNSEALED_UNKNOWN",
+    "blockers": ["Incomplete dynamic/selected input closure and unresolved inventory observations",
+                 "Unverified host repair/foreground Polkit", "No fresh exact parent HOST-only release"],
+})
+for row in read(OLD / "control-manifest.json")["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+print(json.dumps({"host_control02_sha256": sha(BASE / "host-control.json"),
+                  "manifest_sha256": sha(BASE / "control-manifest.json"),
+                  "inventory_sha256": sha(BASE / "retained-input-inventory.json"),
+                  "observed_resolved_regular_paths": len(files),
+                  "complete_closure": False}, sort_keys=True))

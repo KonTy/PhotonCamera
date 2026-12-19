@@ -1,0 +1,155 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import re
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "native-source06-header73-01/"
+D = F + "camera-observer-deadline-watchdog-source06/"
+
+
+def vector(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        assert stat.S_ISREG(before.st_mode) and before.st_size <= 2097152
+        raw = b""
+        while True:
+            data = os.read(fd, 65536)
+            if not data:
+                break
+            raw += data
+            assert len(raw) <= 2097152
+        assert len(raw) == before.st_size
+        assert vector(before) == vector(os.fstat(fd)) == vector(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "Root_FD9": vector(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+    return raw, pin
+
+
+def write(path, raw, mode=0o400):
+    assert len(raw) <= 16777216
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        offset = 0
+        while offset < len(raw):
+            n = os.write(fd, raw[offset:])
+            assert n > 0
+            offset += n
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+first_raw, first_pin = read(F + "native-source06-FIRST73-01/FIRST73.json", {
+    "sha256": "2b596f014c993956b21d0f6b8de53fdf14aba26b672d9147baf4ed23fe55af4d",
+    "bytes": 26254, "mode": "0400"})
+first = json.loads(first_raw)
+assert len(first["pairs"]) == 17
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+header_raw, header_pin = read(H + "header-preflight73.json")
+headers = json.loads(header_raw)
+assert headers["FIRST"] == first_pin
+texts = {}
+for record in headers["headers"]:
+    if not record["body_read"]:
+        continue
+    original = record["installed_original"]
+    assert original["Root_FD9"] == record["route_observation"]["Root_FD9_before_body"]
+    assert original["Root_FD9"][3] == 0 and original["mode"] == "0644"
+    raw, pin = read(original["path"], original)
+    assert raw == read(record["independent_private"]["path"], record["independent_private"])[0]
+    texts[original["path"]] = raw.decode("utf-8", "strict")
+sys_text = texts["/usr/include/sys/pidfd.h"]
+kernel_text = texts["/usr/include/linux/pidfd.h"]
+libc_fcntl = texts["/usr/include/bits/fcntl-linux.h"]
+kernel_fcntl = texts["/usr/include/asm-generic/fcntl.h"]
+sys_lines = sys_text.splitlines()
+# Static directive structure, not compiler/preprocessor execution.
+stack = []
+macro_conditions = []
+macro_rows = []
+for n, line in enumerate(sys_lines, 1):
+    directive = re.match(r"^\s*#\s*(\w+)\b(.*)$", line)
+    if not directive:
+        continue
+    command, rest = directive.groups()
+    rest = rest.strip()
+    if command in ("if", "ifdef", "ifndef"):
+        stack.append(command + " " + rest)
+    elif command == "endif":
+        assert stack
+        stack.pop()
+    elif command in ("else", "elif"):
+        assert stack
+        stack[-1] = command + " " + rest
+    elif command == "define" and re.match(r"PIDFD_THREAD\b", rest):
+        assert rest == "PIDFD_THREAD O_EXCL"
+        macro_conditions.append(list(stack))
+        macro_rows.append({"line": n, "directive": line, "conditions": list(stack)})
+assert not stack and macro_conditions == [["ifndef _PIDFD_H"]]
+assert len(re.findall(r"^\s*#\s*define\s+PIDFD_THREAD\s+O_EXCL\s*$", kernel_text, re.M)) == 1
+assert re.search(r"#ifndef O_EXCL\s*\n# define O_EXCL\s+0200", libc_fcntl)
+assert re.search(r"#ifndef O_EXCL\s*\n#define O_EXCL\s+\(1 << 7\)", kernel_fcntl)
+native_entry = next(pair for pair in first["pairs"] if pair["original"]["path"].endswith("/watchdog_native.c"))
+native_raw = read(native_entry["original"]["path"], native_entry["original"])[0]
+assert native_raw.startswith(b"#define _GNU_SOURCE\n")
+assert b"_PIDFD_H" not in native_raw and b"#undef PIDFD_THREAD" not in native_raw
+assert native_raw.count(b"#include <linux/pidfd.h>\n") == 1
+assert native_raw.count(b"PIDFD_THREAD") == 2
+trace = {
+    "state": "STATIC_AUTHORITATIVE_PIDFD_THREAD_DECLARATION_PRESERVED_NOT_COMPILED",
+    "native_context": "#define _GNU_SOURCE before Python.h/fcntl/sys-pidfd includes",
+    "libc_macro": macro_rows, "libc_macro_feature_gate": "header guard only; no __USE_GNU/version condition on macro",
+    "kernel_macro": {"line": 12, "directive": "#define PIDFD_THREAD O_EXCL"},
+    "authoritative_value_relation": {
+        "libc_bits_fcntl_linux": {"line": 50, "expression": "0200", "condition": "ifndef O_EXCL"},
+        "kernel_asm_generic_fcntl": {"line": 30, "expression": "(1 << 7)", "condition": "ifndef O_EXCL"},
+        "declared_defaults_equal": int("0200", 8) == 1 << 7,
+        "source_numeric_or_O_EXCL_substitution": False},
+    "header_route_pins": headers["headers"], "recursive_includes_expanded": False,
+    "prior_macro_guard_or_arch_override_transitive_context": "NOT_PREPROCESSED_NOT_ABI_QUALIFIED",
+    "future_separate_compiler_gate": "MUST_REQUIRE_PIDFD_THREAD_DEFINED; ENOSYS fallback cannot count as feature-preserving PASS",
+    "PIDFD_THREAD_uses_guard_and_syscall_argument": "UNCHANGED",
+    "SYS_pidfd_open_SYS_pidfd_send_signal_clone_args_CLONE_PIDFD": "UNCHANGED_SEPARATE_DEPENDENCIES",
+    "native_execution_or_model_counts": 0, "Sourcecopy": "HELD", "actual_after": None}
+os.mkdir(D, 0o700)
+os.mkdir(D + "source", 0o700)
+copies = []
+for current in [pair for pair in first["pairs"] if pair["original"]["path"].rsplit("/", 1)[-1] in
+                ("deadline_watchdog.py", "linux_watchdog_platform.py", "watchdog_entry_protocol.py", "watchdog_native.c")]:
+    original = current["original"]
+    raw = read(original["path"], original)[0]
+    name = original["path"].rsplit("/", 1)[-1]
+    mode = 0o644 if name == "watchdog_native.c" else 0o400
+    private = write(D + "source/" + name, raw, mode)
+    assert original["sha256"] == private["sha256"]
+    copies.append({"original05": original, "new06_preedit": private})
+assert len(copies) == 4
+os.chmod(__file__, 0o400)
+trace_pin = write(D + "header-feature-provenance06.json", (json.dumps(trace, indent=2) + "\n").encode())
+preparation = {
+    "state": "EXCLUSIVE06_BYTEEXACT_COPIES_READY_FOR_ONLY_TWO_LOCATION_PATCH",
+    "FIRST": first_pin, "header_acquisition": header_pin, "header_feature_trace": trace_pin,
+    "copies": copies, "operator": read(__file__)[1],
+    "old_members_body_reads": 0, "Source_models_compiler_preprocessor_native_calls": 0,
+    "Sourcecopy": "HELD", "actual_after": None}
+pin = write(D + "source-preparation06.json", (json.dumps(preparation, indent=2) + "\n").encode())
+print(json.dumps({"preparation": pin, "header_feature_trace": trace_pin, "copies": copies}, indent=2))

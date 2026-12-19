@@ -1,0 +1,105 @@
+"""Seal authorized manager-reference facts and a single directly referenced CreationAction request."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-static-manager-methods05"
+helper_raw = (F / "prepare_producer02_collector_correction03.py").read_bytes()
+pres_raw = (F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+helper_pin = next(row for row in json.loads(pres_raw)["records"]
+                  if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+assert hashlib.sha256(helper_raw).hexdigest() == helper_pin["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+raw, receipt_pin = read(OUT / "manager-methods-receipt05.json")
+assert receipt_pin["sha256"] == "ad94c4cfe8835f42fa80a5929c7f8318853d8502e6983dfd2026d8717f483635"
+receipt = json.loads(raw)
+assert receipt["state"] == "PASS_EXACT_TWO_STATIC_MANAGER_METHODS_NOT_GENUINE_GRAPH_QUALIFICATION"
+methods = [row for row in receipt["member"]["static_metadata"]["methods"] if "selected_static_code" in row]
+assert len(methods) == 2
+assert {row["name"] for row in methods} == {"doCreateTasksForVariant", "postJavacCreation"}
+variant = next(row for row in methods if row["name"] == "doCreateTasksForVariant")
+refs = variant["selected_static_code"]["constant_and_member_references_in_instruction_order"]
+owner = "com/android/build/gradle/tasks/ZipMergingTask$CreationAction"
+creator_refs = [row for row in refs if row["reference"].get("value") == owner or
+                row["reference"].get("owner", {}).get("value") == owner]
+assert [row["offset"] for row in creator_refs] == [637, 645]
+assert creator_refs[0]["opcode"] == "new"
+assert creator_refs[1]["reference"]["descriptor"] == (
+    "(Lcom/android/build/gradle/internal/component/ComponentCreationConfig;)V")
+registration = next(row for row in refs if row["offset"] == 651)
+assert registration["reference"]["owner"]["value"] == "com/android/build/gradle/internal/tasks/factory/TaskFactory"
+assert registration["reference"]["name"] == "register"
+request = {
+    "state": "REQUEST_ONLY_EXACT_DIRECTLY_REFERENCED_ZIP_MERGING_CREATIONACTION_NOT_AUTHORIZED",
+    "prior_receipt": receipt_pin, "prior_consumed": receipt["consumed"],
+    "archive_sha256": receipt["archive_before_sha256"],
+    "archive_bytes": receipt["archive_before_bytes_read"],
+    "archive_full9FD_pathstats": receipt["full_before_after_FD_path9stats"],
+    "exact_members": [owner + ".class"],
+    "per_member_uncompressed_limit_bytes": 262144, "aggregate_uncompressed_limit_bytes": 262144,
+    "exact_static_reference_provenance": {"method": variant["name"], "descriptor": variant["descriptor"],
+                                        "creator": creator_refs, "registration": registration},
+    "scope": "Only exact CreationAction class static descriptors/annotations and constructor/name/getType/"
+             "configure/handleProvider creation/property wiring metadata; no method invocation/task/work action, "
+             "other class/body/member read. No guessed task class or output-property signature.",
+    "reason": "The actually inspected variant-registration method directly constructs this exact CreationAction "
+              "with ComponentCreationConfig then passes it to TaskFactory.register. It was outside earlier "
+              "internal/tasks+feature names scope. Inspect this one actual reference for task name/type/artifact "
+              "publication before selecting a task class or provider lambda; do not relabel it FullJar yet.",
+    "unknown": "Member-entry existence/size/hash, task name/type/FULL_JAR output/provider/dependencies UNKNOWN "
+               "until separately authorized bounded read; genuine configured graph remains UNKNOWN even afterward.",
+    "requirements": "New separate Root one-use authority consumed before archive access; original a0fe22 full "
+                    "stream hash and full9 FD/path before-after; exact unique member/size/bounds/hash. "
+                    "Transient buffer only, no class/archive backups; refuse failures without retry/broadening. "
+                    "Referenced task/lambda bodies require separate exact request.",
+    "spent_operations01_02_03_04_05": "CONSUMED_NONREPLAYABLE",
+    "source_adoption_input_JVM_SDK_task_graph_runtime_capacity_clock_resource_device_authority": False,
+}
+publish(OUT / "zip-creationaction-request06.json", (json.dumps(request, indent=2) + "\n").encode())
+report = {
+    "state": "PASS_EXACT_MANAGER_REFERENCE_IDENTIFIED_CREATIONACTION_NOT_TASK_GRAPH_QUALIFICATION",
+    "receipt": receipt_pin, "authorization": receipt["authorization"], "consumed": receipt["consumed"],
+    "member": {key: receipt["member"][key] for key in ("name", "sha256", "bytes_read",
+                   "declared_uncompressed_size", "compressed_size", "CRC32")},
+    "archive": {"before_sha": receipt["archive_before_sha256"], "after_sha": receipt["archive_after_sha256"],
+                "before_bytes": receipt["archive_before_bytes_read"], "after_bytes": receipt["archive_after_bytes_read"],
+                "full9FD_pathstats": receipt["full_before_after_FD_path9stats"]},
+    "selected_methods": [{"name": method["name"], "descriptor": method["descriptor"],
+                         "static_code_sha256": method["selected_static_code"]["sha256"]} for method in methods],
+    "identified_reference": {"creator": creator_refs, "registration": registration},
+    "facts": [
+        "doCreateTasksForVariant(ComponentInfo)V instruction offsets637/645 directly construct "
+        "com.android.build.gradle.tasks.ZipMergingTask$CreationAction(ComponentCreationConfig); "
+        "offset651 calls TaskFactory.register(TaskCreationAction) returning TaskProvider.",
+        "This is a real static registration reference from the exact pinned manager, not inferred from missing "
+        "output filename or known MergeClassesTask. Actual CreationAction name/type/output/dependencies UNREAD.",
+        "Exactly authorized doCreateTasksForVariant and postJavacCreation bodies inspected as reference "
+        "metadata only. createBundleTask and all referenced creator/task/lambda bodies remain uninspected in05.",
+    ],
+    "followup": read(OUT / "zip-creationaction-request06.json")[1],
+    "no_promotion": "Missing genuine FullJar producer/type/property/declared outputs/dependency graph still UNKNOWN. "
+                    "No automatic expanded59 contract, output substitution, actual configuration or graph acceptance.",
+    "boundaries": "No class binary backups, method execution/class loading/JVM/javap/SDK/task/graph/source "
+                  "adoption/input/runtime/capacity/resource/clock/device authority; original source/control frozen.",
+}
+publish(OUT / "manager-reference-facts05.json", (json.dumps(report, indent=2) + "\n").encode())
+pins = [read(OUT / name)[1] for name in (
+    "authorization05-retained.json", "request05-retained.json", "consumed05.json",
+    "manager-methods-receipt05.json", "zip-creationaction-request06.json", "manager-reference-facts05.json")]
+pins += [read(F / "inspect_fulljar_manager_methods05.py")[1], read(Path(__file__).resolve())[1]]
+for pin in pins:
+    assert read(Path(pin["path"]))[1] == pin
+publish(OUT / "final-readback05.json", (json.dumps({
+    "state": "PASS_STATIC_MANAGER_REFERENCE_FACTS_DIRECT_READBACK_NO_MEMBER_REOPEN",
+    "pins": pins, "genuine_graph_and_task_outputs": "UNKNOWN", "runtime_authority": False,
+}, indent=2) + "\n").encode())
+print(json.dumps({"facts": read(OUT / "manager-reference-facts05.json")[1],
+                  "request": read(OUT / "zip-creationaction-request06.json")[1],
+                  "readback": read(OUT / "final-readback05.json")[1]}))

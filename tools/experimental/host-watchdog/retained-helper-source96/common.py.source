@@ -1,0 +1,262 @@
+import os
+import stat
+import json
+import hashlib
+import time
+import select
+from pathlib import Path
+
+BASE = Path(__file__).parent
+MANAGER = "/org/freedesktop/systemd1"
+INTERFACE = "org.freedesktop.systemd1.Manager"
+LIMIT = 16777216
+
+
+class Refusal(Exception):
+    pass
+
+
+def require(ok, reason):
+    if not ok:
+        raise Refusal(reason)
+
+
+def fd9(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read_pin(expected, limit=LIMIT):
+    require(type(expected) is dict and set(expected) == {"path", "sha256", "bytes", "mode", "Root_FD9"},
+            "complete fixed file descriptor required")
+    require(type(expected["path"]) is str and os.path.isabs(expected["path"]), "exact absolute file path")
+    require(type(expected["Root_FD9"]) is list and len(expected["Root_FD9"]) == 9 and
+            all(type(n) is int and n >= 0 for n in expected["Root_FD9"]), "exact nine-field file identity")
+    fd = os.open(expected["path"], os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        require(stat.S_ISREG(s.st_mode) and 0 <= s.st_size <= limit, "bounded regular file")
+        require(fd9(s) == expected["Root_FD9"] == fd9(os.lstat(expected["path"])), "current file identity")
+        chunks = []
+        total = 0
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            total += len(b)
+            require(total <= limit, "file grew beyond bound")
+            chunks.append(b)
+        raw = b"".join(chunks)
+        require(fd9(s) == fd9(os.fstat(fd)) == fd9(os.lstat(expected["path"])), "file bookend changed")
+    finally:
+        os.close(fd)
+    require(type(expected["bytes"]) is int and len(raw) == expected["bytes"] and
+            format(stat.S_IMODE(s.st_mode), "04o") == expected["mode"] and
+            hashlib.sha256(raw).hexdigest() == expected["sha256"], "exact file bytes/mode/hash")
+    return raw
+
+
+def strict_json(raw):
+    def pairs(rows):
+        result = {}
+        for k, v in rows:
+            require(k not in result, "duplicate JSON key")
+            result[k] = v
+        return result
+
+    def constant(value):
+        raise Refusal("nonstandard JSON constant: " + value)
+
+    return json.loads(raw.decode("utf-8", "strict"), object_pairs_hook=pairs, parse_constant=constant)
+
+
+def exact_text(path, limit=65536):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        raw = os.read(fd, limit + 1)
+        require(len(raw) <= limit, "bounded proc/cgroup text")
+    finally:
+        os.close(fd)
+    return raw.decode("ascii", "strict")
+
+
+def identity(pid):
+    require(type(pid) is int and 0 < pid <= 2147483647, "exact live PID")
+    raw = exact_text(f"/proc/{pid}/stat")
+    tail = raw[raw.rfind(")") + 2:].split()
+    require(int(raw.split(" ", 1)[0]) == pid and len(tail) >= 20, "complete PID stat")
+    return {"pid": pid, "start_ticks": int(tail[19]),
+            "boot": exact_text("/proc/sys/kernel/random/boot_id").strip()}
+
+
+class Deadline:
+    def __init__(self, end_ns):
+        require(type(end_ns) is int and end_ns > 0, "fixed original deadline")
+        self.end_ns = end_ns
+
+    def seconds(self, cap=5):
+        left = self.end_ns - time.monotonic_ns()
+        require(left > 0, "original helper deadline expired")
+        return min(left / 1000000000, cap)
+
+    def usec(self):
+        left = self.end_ns - time.monotonic_ns()
+        require(left >= 1000, "original deadline has no complete microsecond remaining")
+        return min(left // 1000, 5000000)
+
+    def wait(self, readers=(), writers=(), cap=5):
+        for attempt in range(4):
+            try:
+                return select.select(readers, writers, (), self.seconds(cap))
+            except InterruptedError:
+                if attempt == 3:
+                    raise
+        raise Refusal("unreachable wait")
+
+
+def send_frame(sock, value, budget):
+    raw = (json.dumps(value, separators=(",", ":")) + "\n").encode()
+    require(len(raw) <= 16384, "bounded gate frame")
+    offset = 0
+    while offset < len(raw):
+        budget.wait(writers=(sock,))
+        try:
+            n = sock.send(raw[offset:])
+        except BlockingIOError:
+            continue
+        require(n > 0, "gate write EOF")
+        offset += n
+
+
+def receive_frame(sock, budget):
+    raw = bytearray()
+    while not raw.endswith(b"\n"):
+        budget.wait(readers=(sock,))
+        try:
+            b = sock.recv(1)
+        except BlockingIOError:
+            continue
+        require(bool(b), "gate read EOF")
+        raw.extend(b)
+        require(len(raw) <= 16384, "bounded gate frame")
+    return strict_json(bytes(raw))
+
+
+class Sink:
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        s = os.lstat(directory)
+        require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.getuid() and stat.S_IMODE(s.st_mode) == 0o700,
+                "exclusive owned controlled-output directory")
+        self.dirfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+    def write(self, name, value):
+        require(type(name) is str and "/" not in name and name not in ("", ".", ".."), "single output component")
+        raw = value if type(value) is bytes else (json.dumps(value, indent=2) + "\n").encode()
+        require(len(raw) <= LIMIT, "bounded durable output")
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400, dir_fd=self.dirfd)
+        try:
+            offset = 0
+            while offset < len(raw):
+                n = os.write(fd, raw[offset:])
+                require(n > 0, "durable short write")
+                offset += n
+            os.fsync(fd)
+            s = os.fstat(fd)
+        finally:
+            os.close(fd)
+        os.fsync(self.dirfd)
+        p = {"path": str(self.directory / name), "sha256": hashlib.sha256(raw).hexdigest(),
+             "bytes": len(raw), "mode": "0400", "Root_FD9": fd9(s)}
+        require(read_pin(p) == raw, "durable record readback")
+        return p
+
+    def close(self):
+        os.close(self.dirfd)
+
+
+def seal_capture(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and
+                stat.S_IMODE(before.st_mode) == 0o600 and before.st_size <= LIMIT and
+                fd9(before) == fd9(os.lstat(path)), "exact owned capture after all writers retired")
+        h = hashlib.sha256()
+        total = 0
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            total += len(b)
+            require(total <= LIMIT, "bounded actual capture")
+            h.update(b)
+        require(fd9(before) == fd9(os.fstat(fd)) == fd9(os.lstat(path)), "capture writer stability")
+        os.fsync(fd)
+        os.fchmod(fd, 0o400)
+        after = os.fstat(fd)
+        require(fd9(after) == fd9(os.lstat(path)), "owned capture seal")
+    finally:
+        os.close(fd)
+    p = {"path": path, "sha256": h.hexdigest(), "bytes": total, "mode": "0400", "Root_FD9": fd9(after)}
+    read_pin(p)
+    return {"before0600": {"mode": "0600", "Root_FD9": fd9(before)},
+            "current_after0400": p}
+
+
+def admission(role):
+    from authority import EXECUTION_GRANT, QUALIFICATION, SOURCES, LIBRARY
+    require(EXECUTION_GRANT is not None and QUALIFICATION is not None,
+            "separately issued fixed execution/transport qualification records UNISSUED")
+    grant = strict_json(read_pin(EXECUTION_GRANT))
+    qualification = strict_json(read_pin(QUALIFICATION))
+    require(grant["state"] == "ISSUED_ONE_CONCRETE_RETAINED_HELPER_EXECUTION" and
+            grant["qualification"] == QUALIFICATION and qualification["state"] == "QUALIFIED_EXACT_SD_BUS_HOST",
+            "actual issued record state and independent qualification binding")
+    require(grant["source_records"] == SOURCES and qualification["library"] == LIBRARY,
+            "fixed Source/library record binding")
+    for source in SOURCES:
+        read_pin(source)
+    for item in LIBRARY["chain"]:
+        require(fd9(os.lstat(item["path"])) == item["Root_FD9"], "library chain changed")
+        if item["symlink_target_text"] is not None:
+            require(os.readlink(item["path"]) == item["symlink_target_text"], "library link changed")
+    read_pin({k: LIBRARY[k] for k in ("path", "sha256", "bytes", "mode", "Root_FD9")}, 8388608)
+    require(qualification["scope"] == "OWN_SINGLE_USER_BUS_EXACT_ABI_AUTH_REF_PERSISTENCE" and
+            qualification["source_records"] == SOURCES, "qualification coverage and Source binding")
+    require(grant["payload_kind"] == "READONLY_SINGLE_FINITE_HOST" and
+            grant["environment"] == {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"},
+            "fixed finite readonly payload and scrubbed environment")
+    require(type(grant["payload_argv"]) is list and 0 < len(grant["payload_argv"]) <= 64 and
+            all(type(x) is str and "\0" not in x and 0 < len(x.encode()) <= 4096 for x in grant["payload_argv"]),
+            "exact bounded fixed payload argv")
+    require(grant["payload_argv"][0] == grant["payload_executable"]["path"], "fixed executable route")
+    for p in (grant["payload_executable"], grant["python_executable"], grant["systemd_run_executable"],
+              grant["env_executable"],
+              *grant["payload_inputs"]):
+        read_pin(p)
+    require(grant["python_route"] == "/usr/bin/python3" and
+            grant["systemd_run_executable"]["path"] == "/usr/bin/systemd-run" and
+            grant["env_executable"]["path"] == "/usr/bin/env", "fixed launcher routes")
+    for item in grant["python_route_chain"]:
+        require(fd9(os.lstat(item["path"])) == item["Root_FD9"], "qualified Python route metadata")
+        if item["symlink_target_text"] is not None:
+            require(os.readlink(item["path"]) == item["symlink_target_text"], "qualified Python route link")
+    require(grant["python_route_chain"][0]["path"] == grant["python_route"] and
+            grant["python_route_chain"][-1]["path"] == grant["python_executable"]["path"],
+            "actual canonical Python executable chain")
+    require(grant["output_parent"] == str(BASE / "runs") and
+            type(grant["new_unit"]) is str and
+            grant["new_unit"].startswith("photon-owned-") and grant["new_unit"].endswith(".service") and
+            0 < len(grant["new_unit"][13:-8]) <= 100 and
+            all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in grant["new_unit"][13:-8]),
+            "fixed neutral owned unit and controlled output")
+    require(grant["run_component"] == grant["new_unit"][:-8], "exact single run component")
+    require(qualification["uid"] == os.getuid() and
+            qualification["boot"] == exact_text("/proc/sys/kernel/random/boot_id").strip(),
+            "qualified current user/boot")
+    require(role in ("outer", "worker") and type(grant["original_deadline_ns"]) is int and
+            grant["original_deadline_ns"] > 0, "fixed issued original deadline, no reset")
+    if role == "outer":
+        require(identity(os.getpid()) == grant["outer_identity"], "actual fixed outer admission")
+    return grant, qualification, LIBRARY

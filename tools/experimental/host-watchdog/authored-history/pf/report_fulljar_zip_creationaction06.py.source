@@ -1,0 +1,94 @@
+"""Seal exact static FullJar name/type/artifact evidence, without promoting actual graph or outputs."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-static-zip-creationaction06"
+helper_raw = (F / "prepare_producer02_collector_correction03.py").read_bytes()
+pres_raw = (F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+hp = next(row for row in json.loads(pres_raw)["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+raw, rp = read(OUT / "zip-creationaction-receipt06.json")
+assert rp["sha256"] == "bfae892e179de440451c235cf293440685bc6a850db4e61afa3c3747eb21627b"
+r = json.loads(raw)
+methods = r["member"]["static_metadata"]["methods"]
+def refs(name, descriptor):
+    found = [m for m in methods if m["name"] == name and m["descriptor"] == descriptor]
+    assert len(found) == 1
+    return found[0]["selected_static_code"]["constant_and_member_references_in_instruction_order"]
+name_refs = refs("getName", "()Ljava/lang/String;")
+type_refs = refs("getType", "()Ljava/lang/Class;")
+handle = refs("handleProvider", "(Lorg/gradle/api/tasks/TaskProvider;)V")
+configure = refs("configure", "(Lcom/android/build/gradle/tasks/ZipMergingTask;)V")
+assert name_refs[0]["reference"]["value"] == "createFullJar"
+assert type_refs[0]["reference"]["value"] == "com/android/build/gradle/tasks/ZipMergingTask"
+assert any(i["reference"].get("value") == "full.jar" for i in handle)
+assert any(i["reference"].get("owner", {}).get("value") ==
+           "com/android/build/gradle/internal/scope/InternalArtifactType$FULL_JAR" for i in handle)
+member_names = [
+    "com/android/build/gradle/tasks/ZipMergingTask.class",
+    "com/android/build/gradle/tasks/ZipMergingTask$CreationAction$handleProvider$1.class",
+]
+assert any(i["reference"].get("owner", {}).get("value") == member_names[1][:-6] for i in handle)
+request = {
+    "state": "REQUEST_ONLY_EXACT_REFERENCED_TASK_PROPERTY_AND_PROVIDER_LAMBDA_STATIC_METADATA",
+    "basis": rp, "exact_members": member_names,
+    "per_member_uncompressed_limit_bytes": 262144, "aggregate_uncompressed_limit_bytes": 524288,
+    "archive_sha256": r["archive_before_sha256"], "archive_bytes": r["archive_before_bytes_read"],
+    "archive_full9stats": r["full_before_after_FD_path9stats"],
+    "scope": "ZipMergingTask only class/property descriptors/annotations (no task/work-action code). "
+             "Exact handleProvider$1 only static constructor/get property-reference metadata; "
+             "no lambda execution/other class/body/CreationAction replay.",
+    "basis_detail": "Actual getType class constant is ZipMergingTask; actual handleProvider getstatic uses "
+                    "the exact handleProvider$1 singleton for setInitialProvider. Identify output property "
+                    "type/annotations and provider getter without guessing its name/signature.",
+    "requirements": "Separate Root one-use authority consumed before original a0fe22 archive access; "
+                    "unique exact bounded members/current full9 FD-path+full compressed hash before-after; "
+                    "actual sizes/hashes, transient buffers only/no backups. Refuse failures without retries "
+                    "or broader member reads.",
+    "runtime_graph_input_source_adoption_clock_resource_capacity_authority": False,
+}
+publish(OUT / "task-provider-request07.json", (json.dumps(request, indent=2) + "\n").encode())
+facts = {
+    "state": "PASS_STATIC_FULLJAR_CREATION_NAME_TYPE_INPUT_ARTIFACT_NOT_CONFIGURED_GRAPH",
+    "receipt": rp, "authorization": r["authorization"], "consumed": r["consumed"],
+    "member": {k: r["member"][k] for k in ("name", "sha256", "bytes_read", "declared_uncompressed_size")},
+    "facts": [
+        "getName returns computeTaskName(\"createFullJar\"); getType returns ZipMergingTask.class.",
+        "handleProvider uses exact handleProvider$1 with setInitialProvider, withName("
+        "creationConfig.getArtifactName(\"full.jar\")), and on(InternalArtifactType.FULL_JAR).",
+        "configure wires RUNTIME_LIBRARY_CLASSES_JAR through getLibraryInputFile() RegularFileProperty "
+        "and JAVA_RES through getJavaResDirectory() DirectoryProperty using setTaskInputToFinalProduct.",
+        "Together with actual manager registration reference637/645/651, this supplies the genuine "
+        "static missing-producer task kind/name/artifact/input-provider relationships. "
+        "Actual debug path/transitive task order/graph/full.jar existence remain UNKNOWN until discovery/production.",
+    ],
+    "exact_instruction_evidence": {"name": name_refs, "type": type_refs, "handleProvider": handle, "configure": configure},
+    "remaining_property_descriptor_request": read(OUT / "task-provider-request07.json")[1],
+    "limits": "Only authorized exact CreationAction inspected. Referenced task/lambda bodies unread; no Java "
+              "execution, SDK/Gradle/actualgraph/input or source adoption. Existing59+9 not expanded; no graph60 "
+              "assumption, no produced-output/runtime/capacity readiness.",
+}
+publish(OUT / "fulljar-static-facts06.json", (json.dumps(facts, indent=2) + "\n").encode())
+pins = [read(OUT / n)[1] for n in (
+    "authorization06-retained.json", "request06-retained.json", "consumed06.json",
+    "zip-creationaction-receipt06.json", "task-provider-request07.json", "fulljar-static-facts06.json")]
+pins += [read(F / "inspect_fulljar_zip_creationaction06.py")[1], read(Path(__file__).resolve())[1]]
+for p in pins:
+    assert read(Path(p["path"]))[1] == p
+publish(OUT / "final-readback06.json", (json.dumps({
+    "state": "STATIC_FULLJAR_FACTS_CURRENT_READBACK_NO_MEMBER_REOPEN", "pins": pins,
+    "graph_and_outputs": "UNKNOWN_UNRUN", "runtime_authority": False,
+}, indent=2) + "\n").encode())
+print(json.dumps({"facts": read(OUT / "fulljar-static-facts06.json")[1],
+                  "request": read(OUT / "task-provider-request07.json")[1],
+                  "readback": read(OUT / "final-readback06.json")[1]}))

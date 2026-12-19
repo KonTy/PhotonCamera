@@ -1,0 +1,221 @@
+{
+  "actualOriginalOperatorCompletionElapsedSeconds": 40.14409535890445,
+  "actualOriginalOuterExit": 0,
+  "actualOriginalTerminalResult": true,
+  "actualOriginalToolShell": "camera-inspection262-identity-actual-complete-owner",
+  "actualOwnerReturnMonotonic": 1276275.170193771,
+  "actualPhases": [
+    {
+      "actualExit": 0,
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/run-camera-inspection-complete.py",
+        "--artifact",
+        "apv-helper-controller-262.json",
+        "--artifact-sha256",
+        "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c",
+        "--entry-sha256",
+        "327fc3fee597024c3edb871d4c98cf2587f2d57199ee0e452a5a6c6de6a2e2da",
+        "--driver-sha256",
+        "5bb31948acdc6398628ecb0fd1794bbb3022dba34e04fa30e54d094c74a1e50e",
+        "--proof",
+        "camera-inspector262-source-proof.json",
+        "--proof-sha256",
+        "8a9e692cb7496c25cb28cf3fc950203eea8d506dd55cb39d1d5925ef8aedcc46"
+      ],
+      "failures": [],
+      "launchedMonotonic": 1276243.21986064,
+      "observations": [
+        {
+          "acquiredBytes": 290,
+          "argv": [
+            "/usr/bin/python3",
+            "-B",
+            "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/run-camera-inspection-complete.py",
+            "--artifact",
+            "apv-helper-controller-262.json",
+            "--artifact-sha256",
+            "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c",
+            "--entry-sha256",
+            "327fc3fee597024c3edb871d4c98cf2587f2d57199ee0e452a5a6c6de6a2e2da",
+            "--driver-sha256",
+            "5bb31948acdc6398628ecb0fd1794bbb3022dba34e04fa30e54d094c74a1e50e",
+            "--proof",
+            "camera-inspector262-source-proof.json",
+            "--proof-sha256",
+            "8a9e692cb7496c25cb28cf3fc950203eea8d506dd55cb39d1d5925ef8aedcc46"
+          ],
+          "elapsedSeconds": 31.95032508787699,
+          "killSent": false,
+          "maximumCombinedOutputBytes": 8388608,
+          "pid": 2300825,
+          "pipesClosed": true,
+          "reaped": true,
+          "retainedBytes": 290,
+          "returncode": 0,
+          "terminateSent": false
+        }
+      ],
+      "returnedMonotonic": 1276275.170193771,
+      "role": "normal",
+      "streams": {
+        "stderr": {
+          "bytes": 0,
+          "path": "camera-inspector262-operator-normal.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 290,
+          "path": "camera-inspector262-operator-normal.stdout",
+          "sha256": "e8b86b86377a8eaa66a26b54ac4f8b9a69efa25b44b83a08c273fd3e672dd6ff"
+        }
+      }
+    },
+    {
+      "actualExit": 0,
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/run-camera-inspection-complete.py",
+        "--artifact",
+        "apv-helper-controller-262.json",
+        "--artifact-sha256",
+        "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c",
+        "--entry-sha256",
+        "327fc3fee597024c3edb871d4c98cf2587f2d57199ee0e452a5a6c6de6a2e2da",
+        "--driver-sha256",
+        "5bb31948acdc6398628ecb0fd1794bbb3022dba34e04fa30e54d094c74a1e50e",
+        "--proof",
+        "camera-inspector262-source-proof.json",
+        "--proof-sha256",
+        "8a9e692cb7496c25cb28cf3fc950203eea8d506dd55cb39d1d5925ef8aedcc46",
+        "--post-owner-exit",
+        "0",
+        "--owner-handback-sha256",
+        "b6772c48d9577200bcfe60484ec0feb4fc79e4893e624150a7388ac1c9c2669e"
+      ],
+      "failures": [],
+      "launchedMonotonic": 1276275.195047898,
+      "observations": [
+        {
+          "acquiredBytes": 289,
+          "argv": [
+            "/usr/bin/python3",
+            "-B",
+            "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/run-camera-inspection-complete.py",
+            "--artifact",
+            "apv-helper-controller-262.json",
+            "--artifact-sha256",
+            "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c",
+            "--entry-sha256",
+            "327fc3fee597024c3edb871d4c98cf2587f2d57199ee0e452a5a6c6de6a2e2da",
+            "--driver-sha256",
+            "5bb31948acdc6398628ecb0fd1794bbb3022dba34e04fa30e54d094c74a1e50e",
+            "--proof",
+            "camera-inspector262-source-proof.json",
+            "--proof-sha256",
+            "8a9e692cb7496c25cb28cf3fc950203eea8d506dd55cb39d1d5925ef8aedcc46",
+            "--post-owner-exit",
+            "0",
+            "--owner-handback-sha256",
+            "b6772c48d9577200bcfe60484ec0feb4fc79e4893e624150a7388ac1c9c2669e"
+          ],
+          "elapsedSeconds": 4.543197417864576,
+          "killSent": false,
+          "maximumCombinedOutputBytes": 8388608,
+          "pid": 2301426,
+          "pipesClosed": true,
+          "reaped": true,
+          "retainedBytes": 289,
+          "returncode": 0,
+          "terminateSent": false
+        }
+      ],
+      "returnedMonotonic": 1276279.738253112,
+      "role": "post",
+      "streams": {
+        "stderr": {
+          "bytes": 0,
+          "path": "camera-inspector262-operator-post.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 289,
+          "path": "camera-inspector262-operator-post.stdout",
+          "sha256": "bb4500be4107326d7c29b1732e5fcd72fee3535cc0359096aff9157d2134afd2"
+        }
+      }
+    }
+  ],
+  "actualPostAuditReturnMonotonic": 1276279.738253112,
+  "candidate261KeyAbsent": true,
+  "derivativeBeforeOriginalDeadline": true,
+  "derivativeCollectionStartedElapsedSeconds": 235.5675952648744,
+  "durableActual262OriginalUnchanged": false,
+  "durableCandidate262Original": true,
+  "durablePendingDispositionOriginalUnchanged": true,
+  "elapsedBeforePersistence": 235.5692038468551,
+  "files": {
+    "apv-helper-compile-82-handback.json": {
+      "bytes": 200467,
+      "sha256": "ee34954f263c034b628b6a909e704486fea15e95c40a15d617c331dcc5680f1f"
+    },
+    "apv-helper-compile-82.completion.json": {
+      "bytes": 437,
+      "sha256": "4a3ef45d314fe827836fba78662806b78b162081a553c1793185e33e0d756ee2"
+    },
+    "apv-helper-compile-82.json": {
+      "bytes": 176397,
+      "sha256": "f3716c33eaa2bf5ade0995630b909677d5b3358daa75dbd91093f2952914e5c6"
+    },
+    "camera-inspector262-independent-handback.json": {
+      "bytes": 177683,
+      "sha256": "9e19bbae0b587dfcacd14aca7572be32bbff32a133516be9ae3b43f3dc826ac0"
+    },
+    "camera-inspector262-inspection.json": {
+      "bytes": 6676,
+      "sha256": "e7585d0ebfcfb2cbf53d0f9c2069fdc6ad7daca6252d476bb876ca26e0f20cf9"
+    },
+    "camera-inspector262-operator-candidate.json": {
+      "bytes": 63611,
+      "sha256": "12466b1c6c05103890cbc0cf3dcb4db833419b28482cdae853bd8704ce8ca668"
+    },
+    "camera-inspector262-operator-normal.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "camera-inspector262-operator-normal.stdout": {
+      "bytes": 290,
+      "sha256": "e8b86b86377a8eaa66a26b54ac4f8b9a69efa25b44b83a08c273fd3e672dd6ff"
+    },
+    "camera-inspector262-operator-post.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "camera-inspector262-operator-post.stdout": {
+      "bytes": 289,
+      "sha256": "bb4500be4107326d7c29b1732e5fcd72fee3535cc0359096aff9157d2134afd2"
+    },
+    "camera-inspector262-original-anchor.json": {
+      "bytes": 392,
+      "sha256": "62ea2c5e21bd1db94147f12803ae2b0a295f6619ab2dfbc5cd488f4fa9904a6a"
+    },
+    "camera-inspector262-owner-handback.json": {
+      "bytes": 65472,
+      "sha256": "b6772c48d9577200bcfe60484ec0feb4fc79e4893e624150a7388ac1c9c2669e"
+    },
+    "camera-inspector262-post-return.json": {
+      "bytes": 50752,
+      "sha256": "9048af148ae725cfabab35e40cef604b242f90b59cfe191a0fabff2a4d17b9dd"
+    }
+  },
+  "noReplayReanchorPromotionRetryDeviceCleanup": true,
+  "originalDeadlineMonotonic": 1276483.382854836,
+  "originalOperatorFailures": [],
+  "originalWindowStartMonotonic": 1276243.382854836,
+  "pendingIndependentCompleteDisposition": true,
+  "priorDerivativeCollectorFailure": "TypeError len(int) while constructing summary; all preceding metadata/source/native/class/APK/Git assertions reached without exception; no durable summary created then; original runtime files unchanged",
+  "reservationAndExactHoldsRemainActive": true,
+  "scope": "Derivative of saved successful actual262 records and actual original completed tool exit; not runtime disposition or a replay"
+}

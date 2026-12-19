@@ -1,0 +1,74 @@
+"""Preserve consumed03 metadata and current composition before a private artifact proposal."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+P = F / "cooperative-retirement-producer-control-02"
+OUT = F / "producer03-artifact-selection-source-proposal04"
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+helper = F / "prepare_producer02_collector_correction03.py"
+tree = ast.parse(helper.read_text())
+nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), str(helper), "exec"), globals())
+paths = {helper, Path(__file__).resolve()}
+for root, manifest, count in (
+        (P, "control-manifest.json", 330),
+        (F / "cooperative-retirement-host-control-02", "java71-control-manifest.json", 41),
+        (F / "cooperative-retirement-bridge-8", "control-manifest.json", 45)):
+    paths.add(root / manifest)
+    rows = json.loads(read(root / manifest)[0])["files"]
+    assert len(rows) == count
+    for row in rows:
+        path = root / row["path"]
+        _, pin = read(path)
+        assert all(pin[key] == row[key] for key in ("sha256", "bytes", "mode"))
+        paths.add(path)
+paths.update({P / "source-seal.json", P / "source-manifest.json"})
+source = json.loads(read(P / "source-manifest.json")[0])
+assert len(source["files"]) == 1227
+for row in source["files"]:
+    path = Path(row["origin"])
+    _, pin = read(path)
+    assert all(pin[key] == row[key] for key in ("sha256", "bytes", "mode"))
+    paths.add(path)
+work = P / "work/producer02-intermediates-03"
+# Metadata only; do not traverse or read build outputs, seed/JVM/SDK payloads.
+actual = sorted(path for directory in (work, work / "reports") for path in directory.iterdir()
+                if path.is_file() and path.suffix in (".json", ".jsonl", ".log"))
+assert work / "final.json" in actual and work / "producer-partial-output-evidence.json" in actual
+assert not (work / "producer-output-bindings.json").exists()
+paths.update(actual)
+parent = sorted(path for path in PF.iterdir() if path.is_file() and
+                (path.name.startswith("camera-producer03-") or
+                 ("producer" in path.name and ("03" in path.name or "intermediates-03" in path.name))) and
+                path.suffix in (".json", ".log", ".py"))
+paths.update(parent)
+paths.update(PF / name for name in ("issue-and-run-reviewed-camera-producer02-once.py",
+                                  "camera_producer02_parent_closure.py",
+                                  "camera-producer02-current-source-bindings.json"))
+OUT.mkdir(mode=0o700)
+archives = OUT / "preimages"
+archives.mkdir(mode=0o700)
+rows = []
+for path in sorted(paths):
+    raw, pin = read(path)
+    archive = archives / f"{len(rows):04d}-{path.name}.retained"
+    publish(archive, raw)
+    rows.append({**pin, "archive": read(archive)[1]})
+for row in rows:
+    assert read(Path(row["path"]))[1] == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+publish(OUT / "preservation.json", (json.dumps({
+    "state": "CONSUMED03_FAIL_CURRENT330_SOURCE_PREIMAGES_BEFORE_PRIVATE_PROPOSAL04",
+    "records": rows, "actual_metadata": [str(path) for path in actual],
+    "parent_evidence": [str(path) for path in parent],
+    "missing_producer_output_bindings": True,
+    "payload_or_runtime_actions": 0, "authority": "SOURCE_ONLY_NO_CURRENT_MUTATION_OR_REPLAY",
+}, indent=2) + "\n").encode())
+publish(OUT / "producer.init.gradle", read(P / "producer.init.gradle")[0], 0o644)
+print(json.dumps({"preservation": read(OUT / "preservation.json")[1],
+                  "records": len(rows), "actual_metadata": len(actual), "parent": len(parent)}))

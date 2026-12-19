@@ -1,0 +1,40 @@
+{
+  "scope": "Host grouped Night-sky source, translation registration and JPEG materialization. No Camera2, real sensor, encoded movie, media scan or device acceptance.",
+  "fixture": "/mnt/development/sources/oppo-lineage/research/camera-night-sky-movie-reference-20261120",
+  "input_index_sha256": "ef094734bdb2e62f6cf4a27bf5f6045b75311abf1c2e6c5680a8fa5f3aba3af1",
+  "input_decoded_planes_sha256": "de9e2817e6a57f2e9d00590fc4076620e7bc2d6d0960e04de82a4d7f52c0ccaf",
+  "result_sha256": "03439b45e387ba5b9429ea37b91a90238dd3886703330f8cb1110930cc830f46",
+  "materialized_jpeg_hash_list_sha256": "35b9994ab3b33120d36c4af05310add3e21102910034135e7e1ea578e05d1881",
+  "source": {
+    "groups": 16,
+    "exposures_per_group": 5,
+    "size_wh_px": [256, 160],
+    "movie_frame_duration_us": 125000,
+    "movie_pts_first_last_us": [0, 1875000],
+    "reference_capture_mid_first_last_us": [500000, 5400500000]
+  },
+  "inferred_alignment": {
+    "exact_groups": 16,
+    "per_group_shift_xy_px": [[0, 0], [2, 1], [4, 2], [-2, -1], [-4, -2]],
+    "exact_capture_mid_groups": 16,
+    "exact_movie_pts_groups": 16
+  },
+  "decoded_stack_control": {
+    "materialized_files": 16,
+    "materialized_bytes": 164179,
+    "advancing_tracker_core_hits_gt87_dn": 16,
+    "repeated_group_zero_hits_gt87_dn": 1,
+    "advancing_min_core_above_sky_dn": 119.222,
+    "repeated_group_zero_max_core_above_sky_dn": 126.222,
+    "blank_patch_rms_min_dn": 3.662,
+    "blank_patch_rms_max_dn": 4.398
+  },
+  "host_pipeline": {
+    "source_class": "NightSkyTimelapseSource",
+    "stacker_class": "NightSkyTimelapseStacker",
+    "encoder_owner": "NightSkyTimelapsePipeline/TimelapseMovieEncoder",
+    "manifest_before_publication": "NightSkyTimelapseManifest",
+    "media_codec_runtime_qualified": false
+  },
+  "limit": "This proves grouped PNG source validation, exact translation inference, JPEG materialization and host provenance ownership. It is not proof of RAW/HDRX sensor alignment, real camera sky quality, star trails, codec decode, thermal behavior or movie playback."
+}

@@ -1,0 +1,10 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source02/stage/startup_bootstrap.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/stage/startup_bootstrap.py
+@@ -185,6 +185,7 @@
+     raw = (json.dumps({
+         "state": "STARTUP_PREFIX_AND_SOURCE_CENSUS_ONLY_NOT_IMPORT_USE_OR_GRAPH_ACCEPTANCE",
+         "role": context["role"], "visible_pid": posix.getpid(), "visible_uid": posix.getuid(),
++        "visible_gid": posix.getgid(),
+         "visible_parent_pid": posix.getppid(),
+         "prefix": context["prefix"], "prefix_stat": context["prefix_stat"],
+         "manifest_sha256": context["manifest_sha256"], "manifest_stat": manifest_stat,

@@ -1,0 +1,145 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import ast
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper-source82/"
+P = F + "retained-helper82-public-provenance01/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        raw = b""
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            raw += b
+            assert len(raw) <= 2097152
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for key in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if key in expected:
+                assert pin[key] == expected[key], (path, key)
+    return raw, pin
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(D + name)[1]
+
+
+raw, first_pin = read(F + "retained-helper82-FIRST01/FIRST82.json", {
+    "sha256": "440c247abff5c902491a086c170d572139ff156d3c8f0c63ca5ce7e473fdbc07",
+    "bytes": 13919, "mode": "0400"})
+first = json.loads(raw)
+assert len(first["pairs"]) == 9
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+assert [pair["declared"] for pair in first["pairs"][1:]] == scope["FIRST_metadata_reads"]
+sources, ast_records = [], []
+for name in ("persistent_reference.py", "retained_helper.py"):
+    path = D + "source/" + name
+    raw, pre = read(path)
+    tree = ast.parse(raw.decode("utf-8", "strict"), filename=path)
+    imports = [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    assert not any(module and module.startswith(("ctypes", "subprocess", "socket")) for module in imports)
+    assert not any(isinstance(node, ast.Name) and node.id in ("eval", "exec", "compile", "__import__")
+                   for node in ast.walk(tree))
+    os.chmod(path, 0o400)
+    pin = read(path)[1]
+    sources.append(pin)
+    ast_records.append({"source": pin, "parse": "STATIC_AST_ONLY_NOT_EXECUTED",
+                        "functions": [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)],
+                        "classes": [node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]})
+os.chmod(D + "future-execution-boundary.json", 0o400)
+boundary_raw, boundary_pin = read(D + "future-execution-boundary.json")
+boundary = json.loads(boundary_raw)
+assert boundary["transport_permit"] is None and boundary["future_execution_grant_sha256"] is None
+assert boundary["payload_argv"] is None and boundary["live_helper_build_load_model_compiler_bus_service_calls"] == 0
+public_raw, public_pin = read(P + "public-fetch82.json")
+public = json.loads(public_raw)
+public_pins = []
+contents = {}
+for record in public["records"]:
+    data, pin = read(record["path"], record)
+    assert record["actual_http_status"] == 200 and record["moving_upstream_not_installed_host_identity"]
+    public_pins.append({"current": pin, "public_url": record["public_official_url"]})
+    contents[record["path"].rsplit("/", 1)[-1]] = data.decode("utf-8", "strict")
+manager = contents["dbus-manager.c.data"].splitlines()
+unit = contents["dbus-unit.c.data"].splitlines()
+assert 'SD_BUS_METHOD_WITH_ARGS("RefUnit",' in manager[3304]
+assert 'SD_BUS_METHOD_WITH_ARGS("UnrefUnit",' in manager[3309]
+assert 'SD_BUS_ARGS("s", name)' in manager[3305] and "SD_BUS_NO_RESULT" in manager[3306]
+assert 'SD_BUS_ARGS("s", name)' in manager[3310] and "SD_BUS_NO_RESULT" in manager[3311]
+assert "bus_unit_track_add_sender(u, message)" in unit[740]
+assert "bus_unit_track_remove_sender(u, message)" in unit[753]
+assert "unit_add_to_gc_queue(u)" in unit[2732]
+provenance = emit("reference-api-lifetime-provenance82.json", {
+    "state": "PUBLIC_OFFICIAL_DECLARATIONS_AND_UPSTREAM_SOURCE_ONLY",
+    "public_sources": public_pins,
+    "Manager_RefUnit": {"input": "s name", "output": "", "upstream_lines": [1047, 1049, 3305, 3309]},
+    "Manager_UnrefUnit": {"input": "s name", "output": "", "upstream_lines": [1052, 1055, 3310, 3314]},
+    "sender_ownership": {"dbus_unit_ref_lines": [720, 741, 745],
+                         "dbus_unit_unref_lines": [748, 754, 760],
+                         "bus_track_sender_lines": [2771, 2780],
+                         "sender_disconnect_GC_handler_lines": [2725, 2736]},
+    "official_track_lifetime_url": "https://www.freedesktop.org/software/systemd/man/latest/sd_bus_track_add_name.html",
+    "official_track_lifetime": "Disconnect implicitly removes all sender unique-name references; recursive counts do not outlive disconnect. Source uses one persistent outer-owned connection, not one-shot commands.",
+    "authorization": "Upstream ref uses access checks and manage-units authorization; host support/authentication not granted or assumed. Binding forbids interactive authorization.",
+    "installed_library_transport_ABI_Ref_support_actual_InvocationID_persistence": "UNQUALIFIED",
+    "raw_bus_backend": "Future qualified provider implementing PersistentUserBus; Source binding facade only, no installed binding import/load/discovery",
+    "official_declaration_is_not_current_host_lifetime_evidence": True})
+static_pin = emit("static-source-review82.json", {
+    "state": "AST_SYNTAX_AND_SOURCE_CONTROL_FLOW_ONLY_NOT_MODEL_EXECUTION",
+    "records": ast_records,
+    "ordering": ["verify_future_execution_grant", "open_exclusive_user_bus", "require_exact_new_unit_absent",
+                 "start_new_held_worker", "check_prework", "acquire", "post_reference_prework_bookend",
+                 "require_held", "release_payload", "await_actual_outcomes", "await_terminal_snapshot",
+                 "record_retirement_before_reference_release", "release_owned", "close_owned"],
+    "reference_cleanup": "RefUnit success arms acquired; malformed/lost reply pending; only acquired reference unref once; connection closed once; all secondary failures retained",
+    "gate_cleanup": "Only owned unreleased gate abort, owned gate close once; no signal/stop/reset/recreate",
+    "retirement_gate": "Exact original InvocationID+path, inactive/dead and exact MainPID0; active-exited/collected/emptyID refused",
+    "runtime_prerequisites": boundary_pin, "AST_execution_or_model_calls": 0,
+    "old_controller_not_changed_or_executed": True, "Sourcecopy": "HELD", "actual_after": None})
+os.chmod(__file__, 0o400)
+manifest = emit("source-manifest82.json", {
+    "state": "SEALED_NEW_PRIVATE_OUTER_HELPER_AND_TYPED_REFERENCE_BINDING_SOURCE_ONLY",
+    "FIRST": first_pin, "FIRST_pairs": first["pairs"], "sources": sources,
+    "members": [*sources, first_pin, boundary_pin, provenance, static_pin, public_pin,
+                *[record["current"] for record in public_pins],
+                *[pair["archive"] for pair in first["pairs"]], read(__file__)[1]],
+    "concrete_transport_backend_and_owned_gate_provider": "UNISSUED_REQUIRES_SEPARATE_IMPLEMENTATION_QUALIFICATION",
+    "own_failures": [], "model_compile_live_bus_service_calls": 0,
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+print(json.dumps({"manifest": manifest, "sources": sources, "provenance": provenance,
+                  "static_review": static_pin, "FIRST_pairs": 9, "executed_helper_models": 0}, indent=2))

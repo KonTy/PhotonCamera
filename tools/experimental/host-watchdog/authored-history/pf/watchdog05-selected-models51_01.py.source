@@ -1,0 +1,350 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import sys
+import ast
+import json
+import hashlib
+from types import SimpleNamespace
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source05/"
+BASE = F + "watchdog04-selected-models.py"
+fd = os.open(BASE, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    base = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        base += block
+        assert len(base) <= 262144
+finally:
+    os.close(fd)
+tree = ast.parse(base)
+kept = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "denials" for t in node.targets):
+        break
+    if not isinstance(node, (ast.Import, ast.ImportFrom)):
+        kept.append(node)
+module = ast.Module(body=kept, type_ignores=[])
+for node in ast.walk(module):
+    if isinstance(node, ast.Constant) and node.value == "camera-observer-deadline-watchdog-source04/":
+        node.value = "camera-observer-deadline-watchdog-source05/"
+    elif isinstance(node, ast.Constant) and node.value == "models03.json":
+        node.value = "models01.json"
+ast.fix_missing_locations(module)
+env = {"__builtins__": __builtins__, "resource": resource, "os": os, "sys": sys, "ast": ast,
+       "json": json, "hashlib": hashlib, "SimpleNamespace": SimpleNamespace}
+exec(compile(module, BASE + ":FRESH_FAKE_FIXTURE_DERIVATION", "exec"), env)
+n, definitions, core, test = env["n"], env["definitions"], env["core"], env["test"]
+assert all(pin["path"].startswith(H + "source/") for pin in n["pins"])
+I = type("CloneExactIntSubclass", (int,), {})
+S = type("CloneExactStringSubclass", (str,), {})
+
+
+def setup():
+    p, req = core("Root")
+    p.bind_original_request(req)
+    ledger = definitions["OwnedDescriptors"](p, {8, 9, 10, 12, 13})
+    p.os.fds[20] = ("socket",)
+    ledger.acquire(20, "clone_channel")
+    p.native.req = req
+    return p, ledger, req
+
+
+def mutate(p, ledger, label):
+    spec = p.bindings["launch_specs"]["deadline_monitor"]
+    if label == "remove_borrowed_exec":
+        ledger.borrowed.remove(12)
+    elif label == "replace_exec_unborrowed":
+        spec["exec_fd"] = 30
+    elif label == "inherited_low":
+        spec["inherited_fds"].append(1)
+    elif label == "remove_owned_channel":
+        ledger.owned.pop(20)
+    elif label == "remove_owned_thread":
+        ledger.owned.pop(17)
+    elif label == "borrowed_float":
+        ledger.borrowed = {8.0, 9, 10, 12, 13}
+    elif label == "borrowed_subclass":
+        ledger.borrowed = {I(8), 9, 10, 12, 13}
+    elif label == "borrowed_over64":
+        ledger.borrowed = set(range(100, 165))
+    elif label == "owned_float":
+        ledger.owned = {17.0: "acquired_creator_thread_pidfd", 20: "clone_channel"}
+    elif label == "owned_thread_borrowed":
+        ledger.borrowed.add(17)
+    elif label == "exec_float":
+        spec["exec_fd"] = 12.0
+    elif label == "exec_subclass":
+        spec["exec_fd"] = I(12)
+    elif label == "exec_bool":
+        spec["exec_fd"] = True
+    elif label == "exec_high":
+        spec["exec_fd"] = 2147483648
+    elif label == "inherited_float":
+        spec["inherited_fds"][0] = 8.0
+    elif label == "inherited_subclass":
+        spec["inherited_fds"][0] = I(8)
+    elif label == "inherited_bool":
+        spec["inherited_fds"][0] = True
+    elif label == "inherited_unborrowed":
+        spec["inherited_fds"].append(30)
+    elif label == "inherited_owned_thread":
+        spec["inherited_fds"].append(17)
+    elif label == "inherited_tuple":
+        spec["inherited_fds"] = tuple(spec["inherited_fds"])
+    elif label == "inherited_over64":
+        spec["inherited_fds"] = [8] * 65
+    elif label == "argv_empty":
+        spec["argv"] = []
+    elif label == "argv_tuple":
+        spec["argv"] = tuple(spec["argv"])
+    elif label == "argv_over64":
+        spec["argv"] = ["s"] * 65
+    elif label == "argv_NUL":
+        spec["argv"] = ["s\x00x"]
+    elif label == "argv_utf8_over4096":
+        spec["argv"] = ["\u00e9" * 2049]
+    elif label == "argv_surrogate":
+        spec["argv"] = ["\ud800"]
+    elif label == "argv_subclass":
+        spec["argv"] = [S("s")]
+    elif label == "environment_tuple":
+        spec["environment"] = ()
+    elif label == "environment_over64":
+        spec["environment"] = ["X=1"] * 65
+    elif label == "environment_NUL":
+        spec["environment"] = ["X=\x00"]
+    elif label == "environment_utf8_over4096":
+        spec["environment"] = ["\u00e9" * 2049]
+    elif label == "environment_nonstring":
+        spec["environment"] = [True]
+    elif label == "spec_missing_argv":
+        spec.pop("argv")
+    elif label == "spec_list":
+        p.bindings["launch_specs"]["deadline_monitor"] = []
+    elif label == "launch_specs_list":
+        p.bindings["launch_specs"] = []
+    elif label == "request_deadline_mutated":
+        req = p.request
+        req["original_budget"]["deadline_monotonic"] = 120.0
+    elif label == "deadline_expired":
+        p.native.now = 60000000000
+    elif label == "valid_UTF8_boundaries":
+        spec["argv"] = ["\u00e9" * 2048]
+        spec["environment"] = []
+    elif label == "valid_vector_boundaries":
+        spec["argv"] = ["s"] * 64
+        spec["environment"] = ["X=1"] * 64
+        spec["inherited_fds"] = [8, 9, 10, 12, 13] + [8] * 59
+    elif label == "valid_current_spec_replacement":
+        p.bindings["launch_specs"]["deadline_monitor"] = {
+            "exec_fd": 12, "argv": ["synthetic", "fresh-role"], "environment": [],
+            "inherited_fds": [8, 9, 10, 12, 13]}
+    else:
+        raise AssertionError("UNDECLARED_MUTATION:" + label)
+
+
+def clone_case(stage, label, expect_success=False):
+    p, ledger, req = setup()
+    calls = []
+    original_clone = p.native.clone_exec_pdeath
+    def clone(*args):
+        calls.append({"exec": args[0], "argv": list(args[1]), "environment": list(args[2]),
+                      "keep": list(args[3]), "channel": args[4], "thread": args[5]})
+        if stage == "second_EINTR" and len(calls) == 1:
+            mutate(p, ledger, label)
+            raise OSError(4, "FAKE_FIRST_CLONE_EINTR_BEFORE_ACQUISITION")
+        return original_clone(*args)
+    p.native.clone_exec_pdeath = clone
+    if stage == "creator_callback":
+        original_lifetime = p.qualifications.require_actual_creator_thread_pidfd_lifetime
+        def lifetime(*args):
+            original_lifetime(*args)
+            mutate(p, ledger, label)
+        p.qualifications.require_actual_creator_thread_pidfd_lifetime = lifetime
+    error = None
+    result = None
+    try:
+        result = p.spawn_exact_monitor(req, 20)
+    except BaseException as caught:
+        error = caught
+    if expect_success:
+        assert error is None and len(calls) == (2 if stage == "second_EINTR" else 1)
+        assert result["pid"] == 102 and result["pidfd"] == 18
+        assert all(type(fd) is int and 2 < fd <= 2147483647 for fd in calls[-1]["keep"])
+        if label == "valid_current_spec_replacement":
+            assert calls[-1]["argv"] == ["synthetic", "fresh-role"]
+    else:
+        assert error is not None and len(calls) == (1 if stage == "second_EINTR" else 0)
+    try:
+        p.drain_native_pending_acquisitions()
+    except BaseException as caught:
+        ledger.secondary.append(definitions["failure"]("fake_case_native_drain", caught))
+    ledger.cleanup()
+    assert len(p.os.closed) == len(set(p.os.closed))
+    assert not any(type(op) is tuple and op[0] == "FAKE_PIDFD_SIGKILL" for op in p.native.operations)
+    return {"stage": stage, "label": label, "clone_calls": calls,
+            "error": type(error).__name__ if error else None, "closed_once": p.os.closed,
+            "secondary": ledger.secondary, "pending": ledger.pending}
+
+
+labels = (
+    "remove_borrowed_exec", "replace_exec_unborrowed", "inherited_low", "remove_owned_channel",
+    "remove_owned_thread", "borrowed_float", "borrowed_subclass", "borrowed_over64",
+    "owned_float", "owned_thread_borrowed", "exec_float", "exec_subclass", "exec_bool",
+    "exec_high", "inherited_float", "inherited_subclass", "inherited_bool", "inherited_unborrowed",
+    "inherited_owned_thread", "inherited_tuple", "inherited_over64", "argv_empty", "argv_tuple",
+    "argv_over64", "argv_NUL", "argv_utf8_over4096", "argv_surrogate", "argv_subclass",
+    "environment_tuple", "environment_over64", "environment_NUL", "environment_utf8_over4096",
+    "environment_nonstring", "spec_missing_argv", "spec_list", "launch_specs_list",
+    "request_deadline_mutated", "deadline_expired")
+for stage in ("creator_callback", "second_EINTR"):
+    for label in labels:
+        test("fresh_clone_" + stage + "_" + label,
+             lambda stage=stage, label=label: clone_case(stage, label))
+    for label in ("valid_UTF8_boundaries", "valid_vector_boundaries", "valid_current_spec_replacement"):
+        test("fresh_clone_" + stage + "_" + label,
+             lambda stage=stage, label=label: clone_case(stage, label, True))
+
+
+def qualifier_mutation(label):
+    p, ledger, req = setup()
+    qualified = []
+    clones = []
+    original = p.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials
+    def qualification(*args):
+        qualified.append(True)
+        original(*args)
+        if len(qualified) == 2:
+            if label == "replace_equal_spec":
+                spec = p.bindings["launch_specs"]["deadline_monitor"]
+                p.bindings["launch_specs"]["deadline_monitor"] = definitions["snapshot"](spec)
+            elif label == "replace_equal_map":
+                p.bindings["launch_specs"] = dict(p.bindings["launch_specs"])
+            elif label == "snapshot_extra_bad_key":
+                p.bindings["launch_specs"]["deadline_monitor"][True] = 1
+            else:
+                mutate(p, ledger, label)
+    p.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials = qualification
+    p.native.clone_exec_pdeath = lambda *args: clones.append(args)
+    try:
+        p.spawn_exact_monitor(req, 20)
+    except BaseException as error:
+        assert not clones and len(qualified) == 2
+        return {"error": type(error).__name__, "no_clone": True}
+    raise AssertionError("QUALIFIER_MUTATION_PASSED_CLONE")
+
+
+for label in ("remove_borrowed_exec", "remove_owned_thread", "remove_owned_channel",
+              "inherited_low", "argv_empty", "replace_equal_spec", "replace_equal_map",
+              "snapshot_extra_bad_key", "request_deadline_mutated", "deadline_expired"):
+    test("fresh_per_attempt_qualification_callback_" + label, lambda label=label: qualifier_mutation(label))
+
+
+def fourth_attempt():
+    p, ledger, req = setup()
+    calls, qualifications = [], []
+    original = p.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials
+    def qualification(*args):
+        qualifications.append(True)
+        original(*args)
+    p.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials = qualification
+    def interrupted(*args):
+        calls.append(args[0])
+        raise OSError(4, "FAKE_FOUR_CLONE_EINTR")
+    p.native.clone_exec_pdeath = interrupted
+    try:
+        p.spawn_exact_monitor(req, 20)
+    except OSError as error:
+        assert error.errno == 4 and calls == [12] * 4 and len(qualifications) == 5
+        return {"clone_attempts": 4, "fresh_attempt_qualifications": 4}
+    raise AssertionError("EINTR_BOUND_CHANGED")
+
+
+test("fresh_clone_all_four_attempts_requalify_original_bound", fourth_attempt)
+
+
+def exact_role(value):
+    p, ledger, req = setup()
+    p.bindings["launch_specs"][value] = p.bindings["launch_specs"]["deadline_monitor"]
+    clones = []
+    p.native.clone_exec_pdeath = lambda *args: clones.append(args)
+    try:
+        p.spawn(req, 20, value)
+    except BaseException:
+        assert not clones
+        return {"no_nonexact_role_clone": True}
+    raise AssertionError("NONEXACT_ROLE_ACCEPTED")
+
+
+for value in (S("deadline_monitor"), True, 1, "Root_launcher", "unknown"):
+    test("fresh_clone_role_exact_" + type(value).__name__ + "_" + str(value),
+         lambda value=value: exact_role(value))
+
+
+def expiry_after_atomic_clone(close_error=None):
+    p, ledger, req = setup()
+    original = p.native.clone_exec_pdeath
+    def atomic(*args):
+        result = original(*args)
+        p.native.now = 60000000000
+        p.os.close_error = close_error
+        return result
+    p.native.clone_exec_pdeath = atomic
+    try:
+        p.spawn_exact_monitor(req, 20)
+    except definitions["OriginalDeadlineExpired"] as error:
+        p.drain_native_pending_acquisitions()
+        ledger.cleanup()
+        assert p.os.closed.count(18) == 1
+        assert any(row.get("host_pid") == 102 for row in ledger.pending)
+        if close_error:
+            assert ledger.secondary
+        assert not any(type(op) is tuple and op[0] == "FAKE_PIDFD_SIGKILL" for op in p.native.operations)
+        return {"error": type(error).__name__, "pending": ledger.pending,
+                "secondary": ledger.secondary, "no_unqualified_signal": True}
+    raise AssertionError("EXPIRED_ATOMIC_CREATION_NOT_PRESERVED")
+
+
+test("fresh_guarded_atomic_success_expiry_bookend_pending", expiry_after_atomic_clone)
+test("fresh_guarded_atomic_success_expiry_close_compound", lambda: expiry_after_atomic_clone(4))
+denials = []
+for label, probe in (("outside_open", lambda: open("/watchdog05-denied", "rb")),
+                     ("integer_fd", lambda: open(0, "rb")),
+                     ("new_import", lambda: __import__("__watchdog05_denied__"))):
+    try:
+        probe()
+    except PermissionError as error:
+        denials.append({"name": label, "pass": True, "error": str(error)})
+    else:
+        denials.append({"name": label, "pass": False})
+report = {"state": "SOURCE05_SCOPE51_FRESH_DENIED_SELECTED_AST_FAKE_CLONE_AND_COMPONENT_MODELS",
+          "cases": len(n["results"]), "passed": sum(row["pass"] for row in n["results"]),
+          "results": n["results"], "source_pins": n["pins"], "audit_denials": denials,
+          "fixture_derivation": {"base": BASE, "sha256": hashlib.sha256(base).hexdigest(), "bytes": len(base),
+                                 "ast_sha256": hashlib.sha256(ast.dump(module, include_attributes=False).encode()).hexdigest(),
+                                 "delta": "Exact04 fixture definitions/rebind05/output01/truncate publication, freshly reexecute; no prior result transfer. Append current clone callback/EINTR/qualifier/UTF8/role/pending cases."},
+          "P447_C176_P202_D104_patch49_count_transfer": 0,
+          "historical_P396_398_and_P429_qualification": "UNQUALIFIED_UNKNOWN_NOT_TRANSFERRED",
+          "native_kernel_clock_proc_pidfd_signal_observer_device": "NOT_EXECUTED_FAKE_ONLY",
+          "actual_after": None, "Sourcecopy": "HELD", "qualification_or_acceptance": False}
+encoded = (json.dumps(report, indent=2) + "\n").encode()
+assert len(encoded) <= 16777216
+fd = os.open(H + "models01.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    offset = 0
+    while offset < len(encoded):
+        count = os.write(fd, encoded[offset:])
+        assert count > 0
+        offset += count
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps({"cases": report["cases"], "passed": report["passed"],
+                  "failed": [row for row in report["results"] if not row["pass"]]}))
+assert report["cases"] == report["passed"] and all(row["pass"] for row in denials)

@@ -1,0 +1,89 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+
+
+OUT = pathlib.Path(__file__).parent
+ROOT = pathlib.Path("@PHOTON_CAMERA_ROOT@")
+artifact_path = OUT / "native-build-controller-248.json"
+artifact = json.loads(artifact_path.read_bytes())
+tree = ast.parse(artifact["entrypointSource"])
+blocks = []
+for parent in ast.walk(tree):
+    for _, value in ast.iter_fields(parent):
+        if not isinstance(value, list):
+            continue
+        for index, node in enumerate(value):
+            if (isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == "output_before"
+                            for target in node.targets)
+                    and isinstance(node.value, ast.Call)
+                    and isinstance(node.value.func, ast.Name) and node.value.func.id == "generated"):
+                blocks.append(value[index:index + 3])
+block, = blocks
+assert [type(node).__name__ for node in block] == ["Assign", "Assert", "For"]
+assert block[-1].lineno == block[0].lineno + 1
+code = compile(ast.Module(body=block, type_ignores=[]), "<actual-maintained-native-admission>", "exec")
+failure_audit = OUT / "camera-compile248-failed-full-handback.json"
+audit_raw = failure_audit.read_bytes()
+assert hashlib.sha256(audit_raw).hexdigest() == (
+    "7423dddad4035cb97bdf470035bceb05fb86b0ace696d1f79fc60e54b5c532c3")
+current = json.loads(audit_raw)["nativeBaseline"]
+assert current == artifact["partialBaseline"]
+old = artifact["frozenInputs"]["native"]["partialBaselineRechecked"]
+delta = {name: {"inherited241": old[name], "accepted246AndCurrent": record}
+         for name, record in current.items() if old[name] != record}
+assert len(delta) == 4 and len(old) == len(current) == 150
+fingerprint = "app/.cxx/Debug/1f6z5v94/arm64-v8a/configure_fingerprint.bin"
+assert fingerprint in delta
+wrong_sha, wrong_size = copy.deepcopy(current), copy.deepcopy(current)
+wrong_sha[fingerprint]["sha256"] = "0" * 64
+wrong_size[fingerprint]["bytes"] += 1
+missing, extra = copy.deepcopy(current), copy.deepcopy(current)
+del missing[fingerprint]
+extra["app/.cxx/source-fixture-only-not-a-real-file"] = {"bytes": 0, "sha256": "0" * 64}
+checks = []
+for name, candidate, accepted in (
+        ("untouched248-inherited-map-reproduces-rejection", old, False),
+        ("full-accepted150-record-map-pass", current, True),
+        ("same-map-independent-copy-pass", copy.deepcopy(current), True),
+        ("one-wrong-fingerprint-sha-reject", wrong_sha, False),
+        ("one-wrong-fingerprint-size-reject", wrong_size, False),
+        ("one-missing-path-reject", missing, False),
+        ("one-extra-path-reject", extra, False)):
+    namespace = {
+        "root": ROOT, "native": {"partialBaselineRechecked": candidate},
+        "generated": lambda: {path: (record["bytes"], "synthetic-stat-only")
+                             for path, record in current.items()},
+        "sha": lambda path: current[str(path.relative_to(ROOT))]["sha256"],
+    }
+    failure = None
+    try:
+        exec(code, namespace)
+    except AssertionError as error:
+        failure = str(error)
+    assert (failure is None) is accepted, (name, failure)
+    checks.append({"case": name, "passed": True, "expectedAdmission": accepted,
+                   "failure": failure, "noRealAdmissionOrPreflight": True})
+report = {
+    "sourceOnly": True, "artifact248UnchangedSha256": hashlib.sha256(artifact_path.read_bytes()).hexdigest(),
+    "entrypointSha256": artifact["entrypointSha256"],
+    "failureAuditSha256": hashlib.sha256(audit_raw).hexdigest(),
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "actualMaintainedAdmissionSource": "".join(ast.get_source_segment(
+        artifact["entrypointSource"], node) + "\n" for node in block),
+    "fourHistoricalMetadataDifferences": delta, "checks": checks,
+    "noFrozenArtifactOrSourceOrOutputModified": True,
+    "processSdkPhoneSocketUnitBuildNativeDecoderInvocations": 0,
+    "limit": "Actual extracted admission statements with saved hash/size maps and fake generated/sha; "
+             "not fresh host admission, a corrected candidate freeze, or compilation/runtime acceptance.",
+}
+target = OUT / "camera-compile-native-admission-source-fixtures01.json"
+encoded = (json.dumps(report, indent=2) + "\n").encode()
+with target.open("xb") as stream:
+    assert stream.write(encoded) == len(encoded)
+assert target.read_bytes() == encoded
+print(json.dumps({"checksPassed": len(checks), "historicalMetadataDeltas": len(delta),
+                  "sourceOnly": True, "reportSha256": hashlib.sha256(encoded).hexdigest()}))

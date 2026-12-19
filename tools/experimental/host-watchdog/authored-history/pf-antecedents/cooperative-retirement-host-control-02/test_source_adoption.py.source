@@ -1,0 +1,255 @@
+"""Source and tiny synthetic I/O/XML regressions, never input admission or Java execution."""
+import ast
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
+
+import control
+import job
+
+BASE = Path(__file__).parent
+F = BASE.parent
+INDEX = F / "host02-before-java71-source-adoption/reconstruction-index.json"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def methods(text):
+    return {node.name: ast.get_source_segment(text, node) for node in ast.parse(text).body
+            if isinstance(node, ast.FunctionDef)}
+
+
+class SourceAdoptionFixtures(unittest.TestCase):
+    def plan(self):
+        return json.loads((BASE / "plan.json").read_text())
+
+    def test_exact_current_1227_origins_and_seven_original_test_files(self):
+        manifest = control.verify_source_inputs()
+        self.assertEqual(len(manifest["files"]), 1227)
+        self.assertEqual(sha(BASE / "source-manifest.json"),
+                         "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8")
+        tests = json.loads((F / "cooperative-retirement-host-tests-03/test-sources.json").read_text())["files"]
+        self.assertEqual(len(tests), 7)
+        rows = {row["path"]: row for row in manifest["files"]}
+        for name, expected in tests.items():
+            row = rows["app/src/test/java/" + name]
+            self.assertEqual(row["sha256"], expected)
+            self.assertEqual(sha(Path(row["origin"])), expected)
+
+    def test_exact_six_suites71_roster_and_current_binding_selection(self):
+        plan = self.plan()
+        self.assertEqual(control.verify_java_plan(plan), plan)
+        self.assertEqual(plan["expected_tests"], 71)
+        self.assertEqual(plan["expected_suites"], 6)
+        cases = json.loads((F / "cooperative-retirement-host-tests-03/case-inventory.json").read_text())["cases"]
+        self.assertEqual(plan["expected_test_identities"], [[row["class"], row["method"]] for row in cases])
+
+    def test_stale51_wrong_binding_extra_duplicate_or_missing_selection_refused(self):
+        variants = []
+        plan = self.plan()
+        wrong = copy.deepcopy(plan)
+        wrong["expected_test_identities"] = wrong["expected_test_identities"][:51]
+        variants.append(wrong)
+        wrong = copy.deepcopy(plan)
+        wrong["expected_test_identities"][-1] = wrong["expected_test_identities"][0]
+        variants.append(wrong)
+        wrong = copy.deepcopy(plan)
+        wrong["gradle_argv"] += ["--tests", "extra.Tests"]
+        variants.append(wrong)
+        wrong = copy.deepcopy(plan)
+        wrong["gradle_argv"] = [value.replace("fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
+                                            "199d27b28e1e7f7aa2688800f7213382b7a1feb89f903b65f8d14f772f7bc97a")
+                                for value in wrong["gradle_argv"]]
+        variants.append(wrong)
+        for value in variants:
+            with self.assertRaises(control.Hold):
+                control.verify_java_plan(value)
+
+    def test_actual_exact_junit_accepts71_synthetic_identities_not_java_coverage(self):
+        expected = self.plan()["expected_test_identities"]
+        with tempfile.TemporaryDirectory(dir=F) as directory:
+            folder = Path(directory)
+            for name in sorted({row[0] for row in expected}):
+                cases = [row[1] for row in expected if row[0] == name]
+                root = ET.Element("testsuite", tests=str(len(cases)), failures="0", errors="0", skipped="0")
+                for method in cases:
+                    ET.SubElement(root, "testcase", classname=name, name=method)
+                ET.ElementTree(root).write(folder / ("TEST-" + name + ".xml"))
+            self.assertEqual(job.exact_junit(folder, expected),
+                             {"suites": 6, "tests": 71, "failures": 0, "errors": 0, "skipped": 0})
+            (folder / "TEST-com.particlesdevs.photoncamera.capture.CameraRetirementImageSaverHostTest.xml").unlink()
+            with self.assertRaises(control.Hold):
+                job.exact_junit(folder, expected)
+
+    def test_historical_preimages_frozen_P_B8_and_all_old_runtime_guards_preserved(self):
+        index = json.loads(INDEX.read_text())
+        self.assertEqual(sha(INDEX), "4755421786b9264ebb68532db76c7bd922dba75bba82d6559482c4c9cad63632")
+        history = {row["path"]: row for row in index["records"] if row["scope"] == "HOST02_PREIMAGE"}
+        for row in index["records"]:
+            self.assertEqual(sha(Path(row["origin"])), row["sha256"])
+            self.assertEqual(Path(row["origin"]).stat().st_mode & 0o7777, 0o400)
+            if row["scope"] == "CURRENT_FROZEN_CONTEXT":
+                self.assertEqual(sha(Path(row["original_path"])), row["sha256"])
+        for name in history.keys() - {"control.py", "job.py", "plan.json", "source-manifest.json"}:
+            self.assertEqual(sha(BASE / name), history[name]["sha256"], name)
+        for name, allowed in (("control.py", {"check", "validate_release"}),
+                              ("job.py", {"run"})):
+            before = methods(Path(history[name]["origin"]).read_text())
+            current = methods((BASE / name).read_text())
+            self.assertLessEqual(before.keys(), current.keys())
+            for function in before.keys() - allowed:
+                self.assertEqual(before[function], current[function], function)
+        before_release = methods(Path(history["control.py"]["origin"]).read_text())["validate_release"]
+        current_release = methods((BASE / "control.py").read_text())["validate_release"]
+        self.assertEqual(before_release.replace('digest(BASE / "control-manifest.json")', "digest(CONTROL_MANIFEST)"),
+                         current_release)
+        historical = json.loads(Path(history["plan.json"]["origin"]).read_text())
+        current = self.plan()
+        for key in ("robolectric_inputs", "warm_copy_only", "warm_reuse", "original156", "mode"):
+            self.assertEqual(historical[key], current[key])
+
+    def test_current_route_keeps_complete_closure_and_graph_blocked_without_admission(self):
+        original_read = Path.read_text
+        def synthetic_read(path, *args, **kwargs):
+            if path == BASE / "offline-inputs.json":
+                return json.dumps({"state": "INCOMPLETE_DYNAMIC_CLOSURE_OBSERVED_RETAINED_INPUTS_ONLY",
+                                   "complete_closure": False})
+            return original_read(path, *args, **kwargs)
+        with patch.object(control, "verify_manifest"), patch.object(control, "verify_source_inputs"), \
+                patch.object(control, "verify_java_plan"), patch.object(Path, "read_text", synthetic_read), \
+                patch("subprocess.Popen") as popen, patch.object(control, "available_bytes") as memory:
+            with self.assertRaisesRegex(control.Hold, "OFFLINE_INPUT_CLOSURE_UNPREPARED_SOURCE_CONTROL_ONLY"):
+                control.check()
+            popen.assert_not_called()
+            memory.assert_not_called()
+        def complete_model_read(path, *args, **kwargs):
+            if path == BASE / "offline-inputs.json":
+                return json.dumps({"state": "COMPLETE_PARENT_REVIEWED_INPUT_CLOSURE", "files": ["synthetic"]})
+            return original_read(path, *args, **kwargs)
+        with patch.object(control, "verify_manifest"), patch.object(control, "verify_source_inputs"), \
+                patch.object(control, "verify_java_plan"), patch.object(Path, "read_text", complete_model_read):
+            with self.assertRaisesRegex(control.Hold, "CURRENT_TEST_GRAPH_UNREVIEWED_SOURCE_STAGE_ONLY"):
+                control.check()
+
+    def test_frozen_P_Host02_boundary_and_old_manifest_remain_historical(self):
+        predecessor = json.loads((F / "cooperative-retirement-producer-control-02/predecessor.json").read_text())
+        refs = {name: value for name, value in predecessor["pins"].items()
+                if Path(name).is_relative_to(BASE)}
+        self.assertEqual(refs, {str(BASE / "host-control.json"):
+                               "43db302d40910202de61b35d9a8db46c38f11c9e3bcd20fc891f15e5ee1bcbe2"})
+        self.assertEqual(sha(BASE / "host-control.json"), refs[str(BASE / "host-control.json")])
+        self.assertEqual(sha(BASE / "control-manifest.json"),
+                         "4f9ecb686345f6e196e4121b3a90ae05c22fafb2f4105f58319aa7b38389d7f8")
+        self.assertEqual(control.CONTROL_MANIFEST, BASE / "java71-control-manifest.json")
+
+
+class ComposedCopyFixtures(unittest.TestCase):
+    def item(self, path, relative):
+        return {"path": relative, "origin": str(path), "sha256": sha(path),
+                "bytes": path.stat().st_size, "mode": f"{path.stat().st_mode & 0o7777:04o}"}
+
+    def test_actual_copy_consumes_per_origin_into_exclusive_private_inode(self):
+        with tempfile.TemporaryDirectory(dir=F) as directory:
+            folder = Path(directory)
+            origin = folder / "origin.java"
+            origin.write_bytes(b"synthetic source only")
+            work = folder / "work"
+            work.mkdir()
+            before = origin.stat()
+            item = self.item(origin, "app/src/main/java/Example.java")
+            with patch.object(control, "remaining", return_value=100), \
+                    patch("subprocess.Popen") as popen, patch.object(control, "available_bytes") as memory:
+                result = Path(job.copy_source_input(work, item))
+                self.assertEqual(result.read_bytes(), origin.read_bytes())
+                self.assertNotEqual(result.stat().st_ino, origin.stat().st_ino)
+                self.assertEqual(result.stat().st_mode & 0o7777, origin.stat().st_mode & 0o7777)
+                popen.assert_not_called()
+                memory.assert_not_called()
+            self.assertEqual((before.st_ino, before.st_mtime_ns, before.st_ctime_ns),
+                             (origin.stat().st_ino, origin.stat().st_mtime_ns, origin.stat().st_ctime_ns))
+
+    def test_matching_hash_target_symlink_and_parent_redirect_refuse_without_origin_mutation(self):
+        with tempfile.TemporaryDirectory(dir=F) as directory:
+            folder = Path(directory)
+            origin = folder / "origin.java"
+            origin.write_bytes(b"synthetic exact preimage")
+            before = origin.stat()
+            work = folder / "work"
+            work.mkdir()
+            (work / "source").mkdir()
+            (work / "source/target.java").symlink_to(origin)
+            with patch.object(control, "remaining", return_value=100), \
+                    patch.object(job.shutil, "copyfileobj", side_effect=AssertionError("NO_COPY")) as copying:
+                with self.assertRaises(FileExistsError):
+                    job.copy_source_input(work, self.item(origin, "target.java"))
+                (work / "source/redirect").symlink_to(folder, target_is_directory=True)
+                with self.assertRaisesRegex(control.Hold, "COMPOSED_COPY_PARENT_REDIRECT"):
+                    job.copy_source_input(work, self.item(origin, "redirect/target.java"))
+                copying.assert_not_called()
+            self.assertEqual(origin.read_bytes(), b"synthetic exact preimage")
+            self.assertEqual((before.st_ino, before.st_mtime_ns, before.st_ctime_ns),
+                             (origin.stat().st_ino, origin.stat().st_mtime_ns, origin.stat().st_ctime_ns))
+            self.assertTrue((work / "source/target.java").is_symlink())
+
+    def test_wrong_source_hash_or_unsafe_destination_refuses_before_copy(self):
+        with tempfile.TemporaryDirectory(dir=F) as directory:
+            folder = Path(directory)
+            origin = folder / "source.java"
+            origin.write_bytes(b"synthetic source")
+            work = folder / "work"
+            work.mkdir()
+            bad = self.item(origin, "good.java")
+            bad["sha256"] = "0" * 64
+            with patch.object(control, "remaining", return_value=100), \
+                    patch.object(job.shutil, "copyfileobj", side_effect=AssertionError("NO_COPY")) as copying:
+                for item in (bad, self.item(origin, "../escape.java"), self.item(origin, "/escape.java")):
+                    with self.assertRaises(control.Hold):
+                        job.copy_source_input(work, item)
+                copying.assert_not_called()
+            self.assertFalse((work / "source").exists())
+
+    def test_redirected_ancestor_refused_before_creating_any_outside_subdirectory(self):
+        with tempfile.TemporaryDirectory(dir=F) as directory:
+            folder = Path(directory)
+            origin = folder / "source.java"
+            origin.write_bytes(b"synthetic source")
+            work = folder / "work"
+            work.mkdir()
+            (work / "source").mkdir()
+            outside = folder / "outside"
+            outside.mkdir()
+            before = outside.stat()
+            (work / "source/redirect").symlink_to(outside, target_is_directory=True)
+            with patch.object(control, "remaining", return_value=100), \
+                    patch.object(job.shutil, "copyfileobj", side_effect=AssertionError("NO_COPY")) as copying:
+                with self.assertRaisesRegex(control.Hold, "COMPOSED_COPY_PARENT_REDIRECT"):
+                    job.copy_source_input(work, self.item(origin, "redirect/missing/subdir/source.java"))
+                copying.assert_not_called()
+            self.assertEqual(list(outside.iterdir()), [])
+            self.assertEqual((before.st_ino, before.st_mtime_ns, before.st_ctime_ns),
+                             (outside.stat().st_ino, outside.stat().st_mtime_ns, outside.stat().st_ctime_ns))
+
+    def test_fdopen_allocation_failure_closes_descriptor_and_preserves_original_identity(self):
+        primary = MemoryError("synthetic fdopen allocation")
+        with patch.object(job.os, "fdopen", side_effect=primary), patch.object(job.os, "close") as close:
+            with self.assertRaises(MemoryError) as raised:
+                job.source_copy_stream(123, "rb")
+            self.assertIs(raised.exception, primary)
+            close.assert_called_once_with(123)
+        cleanup = OSError("synthetic close fault")
+        with patch.object(job.os, "fdopen", side_effect=primary), patch.object(job.os, "close", side_effect=cleanup):
+            with self.assertRaises(MemoryError) as raised:
+                job.source_copy_stream(123, "rb")
+            self.assertIs(raised.exception, primary)
+            self.assertIs(raised.exception.__cause__, cleanup)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,145 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import difflib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "camera-observer-deadline-watchdog-source06/"
+H = F + "native-source06-header73-01/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        b = b""
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            b += chunk
+            assert len(b) <= 2097152
+        assert len(b) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for k in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if k in expected:
+                assert pin[k] == expected[k], (path, k)
+    return b, pin
+
+
+def emit(name, value):
+    raw = value if type(value) is bytes else (json.dumps(value, indent=2) + "\n").encode()
+    path = D + name
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            n = os.write(fd, raw[offset:])
+            assert n > 0
+            offset += n
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+first_raw, first_pin = read(F + "native-source06-FIRST73-01/FIRST73.json", {
+    "sha256": "2b596f014c993956b21d0f6b8de53fdf14aba26b672d9147baf4ed23fe55af4d",
+    "bytes": 26254, "mode": "0400"})
+first = json.loads(first_raw)
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+prep_raw, prep_pin = read(D + "source-preparation06.json")
+prep = json.loads(prep_raw)
+assert prep["FIRST"] == first_pin
+headers = json.loads(read(prep["header_acquisition"]["path"], prep["header_acquisition"])[0])
+for h in headers["headers"]:
+    if h["body_read"]:
+        assert read(h["installed_original"]["path"], h["installed_original"])[0] == read(h["independent_private"]["path"], h["independent_private"])[0]
+sources = []
+for row in prep["copies"]:
+    old, oldpin = read(row["original05"]["path"], row["original05"])
+    path = row["new06_preedit"]["path"]
+    new, pin = read(path)
+    if path.endswith("/watchdog_native.c"):
+        original_native = old
+        new_native = new
+        old_guard = (b'    if (!PyArg_ParseTuple(args, "OOO", &channel_o, &timeout_o, &box_o) || !exact_fd(channel_o, &channel) ||\n'
+                     b'        !PyLong_CheckExact(timeout_o)) return NULL;\n')
+        new_guard = (b'    if (!PyArg_ParseTuple(args, "OOO", &channel_o, &timeout_o, &box_o) || !exact_fd(channel_o, &channel)) return NULL;\n'
+                     b'    if (!PyLong_CheckExact(timeout_o)) { PyErr_SetString(PyExc_TypeError, "exact receive timeout"); return NULL; }\n')
+        assert old.count(old_guard) == 1
+        assert old.count(b"#include <linux/pidfd.h>\n") == 1
+        expected = old.replace(b"#include <linux/pidfd.h>\n", b"#include <sys/pidfd.h>\n").replace(old_guard, new_guard)
+        assert new == expected
+        os.chmod(path, 0o400)
+        pin = read(path)[1]
+        change = "ONLY_LIBC_PIDFD_INCLUDE_AND_EXPLICIT_NONEXACT_TIMEOUT_TYPEERROR"
+    else:
+        assert new == old and pin["mode"] == "0400"
+        change = "WHOLEBYTE_EXACT05"
+    sources.append({"predecessor05": oldpin, "successor06": pin, "change": change})
+delta = "".join(difflib.unified_diff(original_native.decode().splitlines(keepends=True),
+                                    new_native.decode().splitlines(keepends=True),
+                                    fromfile="Source05/source/watchdog_native.c",
+                                    tofile="Source06/source/watchdog_native.c", n=3))
+assert sum(line.startswith("@@ ") for line in delta.splitlines()) == 2
+patch_pin = emit("native05-to06.patch", delta.encode())
+trace_raw, trace_pin = read(prep["header_feature_trace"]["path"], prep["header_feature_trace"])
+trace = json.loads(trace_raw)
+assert trace["libc_macro"][0]["conditions"] == ["ifndef _PIDFD_H"]
+assert trace["authoritative_value_relation"]["declared_defaults_equal"]
+boundary_pin = emit("native-source06-boundary.json", {
+    "state": "PRIVATE_SOURCE06_STATIC_ONLY_TWO_LOCATION_NATIVE_REPAIR",
+    "source_descriptors": sources, "delta": patch_pin,
+    "native_include_old_line": 7, "native_receive_nonexact_old_line": 245,
+    "receive_semantics": {
+        "parse_failure": "UNCHANGED_EXISTING_PyArg_ParseTuple_ERROR",
+        "nonexact_or_invalid_channel": "UNCHANGED_exact_fd_ERROR_BEFORE_TIMEOUT",
+        "nonexact_timeout_after_parse_channel": "PyExc_TypeError exact receive timeout BEFORE pending_box",
+        "exact_timeout": "UNCHANGED_PENDING_BOX_THEN_PyLong_AsLong_AND_RANGE_BRANCHES",
+        "no_error_clearing": True},
+    "header_feature_provenance": trace_pin,
+    "fresh_execution_models_compiler_preprocessor_native_calls": 0,
+    "borrowed_unicode_PyBytes_mutable96B_storage": "UNCHANGED_REAL_GIL_ABI_PROVIDER_UNQUALIFIED",
+    "count_transfer_C143_P547_C272": 0, "historical69_exit1": "UNCHANGED_NOT_RETRIED",
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False,
+    "native_ABI_provider_sharedinput_runtime_current_canonical_device": "UNISSUED"})
+os.chmod(__file__, 0o400)
+members = [prep_pin, trace_pin, patch_pin, boundary_pin, first_pin]
+members.extend(row["successor06"] for row in sources)
+members.extend(pair["archive"] for pair in first["pairs"])
+members.append(prep["header_acquisition"])
+members.append(headers["route_metadata_before_any_header_body"])
+members.extend(h["independent_private"] for h in headers["headers"] if h["body_read"])
+for name in ("native_source06_header73_01.py", "prepare_native_source06_73_01.py", "seal_native_source06_73_01.py"):
+    members.append(read(F + name)[1])
+for name in ("native-source06-header73-01.stdout.log", "native-source06-header73_01.stderr.log",
+             "native-source06-preparation73-01.stdout.log", "native-source06-preparation73-01.stderr.log"):
+    os.chmod(F + name, 0o400)
+    members.append(read(F + name)[1])
+assert all(pin["mode"] == "0400" for pin in members)
+manifest = emit("source-manifest06.json", {
+    "state": "SEALED_PRIVATE06_STATIC_INPUT_SOURCE_HEADER_DELTA_PRESERVATION",
+    "FIRST": first_pin, "FIRST_pairs": first["pairs"], "members": members,
+    "installed_headers": [h for h in headers["headers"] if h["body_read"]],
+    "current_source_pairs": sources, "boundary": boundary_pin,
+    "model_compile_native_counts": 0, "own_failures": [], "Sourcecopy": "HELD",
+    "actual_after": None, "accepting_record": False})
+read(manifest["path"], manifest)
+print(json.dumps({"manifest": manifest, "boundary": boundary_pin, "delta": patch_pin,
+                  "sources": sources, "FIRST_pairs": 17}, indent=2))

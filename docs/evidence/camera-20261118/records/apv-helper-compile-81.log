@@ -1,0 +1,7 @@
+Running as unit: photon-apv-compile-ca36eff3-81.service
+Picked up JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=2
+          Finished with result: signal
+Main processes terminated with: code=killed, status=9/KILL
+               Service runtime: 12.879s
+             CPU time consumed: 444ms
+                   Memory peak: 75.8M (swap: 0B)

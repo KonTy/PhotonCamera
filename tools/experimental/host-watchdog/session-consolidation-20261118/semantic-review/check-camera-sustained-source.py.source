@@ -1,0 +1,200 @@
+import ast
+import hashlib
+import json
+import math
+import os
+import pathlib
+import re
+import selectors
+import shlex
+import subprocess
+import sys
+import time
+
+
+ROOT = pathlib.Path(__file__).parent
+SOURCE = ROOT / "exercise-camera-apv.py"
+raw = SOURCE.read_bytes()
+source = raw.decode("utf-8")
+tree = ast.parse(source, filename=str(SOURCE))
+selected = {
+    "capped_output", "logs", "expected_optional_tuning_warning",
+    "expected_invalid_start_exception", "apv_error", "unexpected_invalid_start_errors",
+    "apv_diagnostics", "sustained_diagnostics", "writer_retirement_proven",
+}
+definitions = [
+    node for node in ast.walk(tree)
+    if isinstance(node, ast.FunctionDef) and node.name in selected
+]
+assert len(definitions) == len(selected)
+namespace = {
+    "math": math, "os": os, "selectors": selectors, "subprocess": subprocess,
+    "time": time, "re": re, "shlex": shlex,
+}
+exec(compile(ast.Module(body=definitions, type_ignores=[]), str(SOURCE), "exec"), namespace)
+assert {node.name for node in definitions} == selected
+cap = 8 * 1024**2
+checks = []
+clients = []
+
+
+def fixture(name, code, error=None, expected=b"", limit=cap, timeout=4):
+    observations = []
+    argv = [sys.executable, "-B", "-c", code]
+    started = time.monotonic()
+    caught = None
+    try:
+        result = namespace["capped_output"](argv, timeout, limit, observations)
+    except (OverflowError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as failure:
+        caught = failure
+    assert (caught is None if error is None else isinstance(caught, error)), (name, caught)
+    if caught is None:
+        assert result == expected, name
+    assert len(observations) == 1
+    observation = observations[0]
+    assert observation["reaped"] and observation["pipesClosed"], (name, observation)
+    assert observation["retainedBytes"] <= limit
+    assert observation["acquiredBytes"] <= limit + 1
+    assert not pathlib.Path("/proc", str(observation["pid"])).exists()
+    try:
+        os.waitpid(observation["pid"], os.WNOHANG)
+    except ChildProcessError:
+        pass
+    else:
+        raise AssertionError((name, "Owned client not already reaped"))
+    assert observation["elapsedSeconds"] < timeout + .5, (name, observation)
+    checks.append({"name": name, "passed": True, "error": type(caught).__name__ if caught else None,
+                   "elapsedSeconds": time.monotonic() - started, "client": observation})
+    clients.append(observation)
+    return caught, observation
+
+
+fixture("empty-success", "")
+fixture("exact-8388608-byte-cap", "import os; os.write(1, b'x' * 8388608)", expected=b"x" * cap)
+failure, overflow = fixture(
+    "one-byte-over-cap", "import os; os.write(1, b'x' * 8388609); import time; time.sleep(3)",
+    OverflowError)
+assert overflow["acquiredBytes"] == cap + 1
+assert overflow["retainedBytes"] == cap
+fixture(
+    "combined-stdout-stderr-exact-cap",
+    "import os; os.write(1, b'x' * 4194304); os.write(2, b'e' * 4194304)",
+    expected=b"x" * (cap // 2))
+fixture(
+    "combined-stdout-stderr-one-byte-over",
+    "import os; os.write(1, b'x' * 4194304); os.write(2, b'e' * 4194305)",
+    OverflowError)
+failure, _ = fixture(
+    "nonzero-retains-bounded-error",
+    "import os; os.write(1,b'partial'); os.write(2,b'failure'); raise SystemExit(7)",
+    subprocess.CalledProcessError)
+assert failure.returncode == 7 and failure.output == b"partial" and failure.stderr == b"failure"
+_, timeout_observation = fixture(
+    "timeout-terminates-reaps-client", "import os,time; os.write(1,b'ready'); time.sleep(3)",
+    subprocess.TimeoutExpired, timeout=.8)
+assert timeout_observation["terminateSent"]
+_, kill_observation = fixture(
+    "timeout-kill-only-owned-ignoring-client",
+    "import os,signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN);"
+    "os.write(1,b'ready'); time.sleep(3)", subprocess.TimeoutExpired, timeout=.8)
+assert kill_observation["terminateSent"] and kill_observation["killSent"]
+fixture(
+    "timeout-after-client-closes-both-pipes",
+    "import os,time; os.close(1); os.close(2); time.sleep(3)",
+    subprocess.TimeoutExpired, timeout=.8)
+
+route_code = "import os; os.write(1, b'log\\xff')"
+namespace.update(
+    SUSTAINED=True, ADB=[sys.executable, "-B", "-c", route_code],
+    record={}, began="11-11 00:00:00.000", pid="1234", remaining=lambda limit: min(limit, 4))
+
+
+def forbidden_legacy(*args):
+    raise AssertionError("Sustained logs used the unbounded legacy text path")
+
+
+namespace["text"] = forbidden_legacy
+assert namespace["logs"]() == "log\ufffd"
+route_observation = namespace["record"]["sustainedLogClients"][0]
+assert route_observation["reaped"] and route_observation["pipesClosed"]
+assert route_observation["argv"][-2:] == [
+    "shell", "logcat -d -v threadtime -T '11-11 00:00:00.000' --pid=1234"]
+clients.append(route_observation)
+checks.append({"name": "actual-sustained-logs-route-decodes-only-capped-output", "passed": True})
+namespace["SUSTAINED"] = False
+legacy_calls = []
+
+
+def legacy_text(*args):
+    legacy_calls.append(args)
+    return "legacy"
+
+
+namespace["text"] = legacy_text
+assert namespace["logs"]() == "legacy"
+assert legacy_calls == [tuple(route_observation["argv"][-2:])]
+assert len(namespace["record"]["sustainedLogClients"]) == 1
+checks.append({"name": "legacy-logs-route-unchanged", "passed": True})
+
+for trial, mode, input_mode in (
+    ("overlapnormal03", "normal", "p210"),
+    ("overlaphome03", "home", "p210"),
+    ("rgbcontrol03", "normal", "rgb10"),
+):
+    namespace["INPUT"] = input_mode
+    stem = ROOT / ("camera-27235-apv-" + trial)
+    log = stem.with_suffix(".log").read_text()
+    accepted = json.loads(stem.with_suffix(".json").read_bytes())
+    parsed = namespace["apv_diagnostics"](log)
+    assert json.loads(json.dumps(parsed)) == {key: accepted[key] for key in parsed}
+    assert namespace["writer_retirement_proven"](log, mode)
+    assert not namespace["unexpected_invalid_start_errors"](log)
+    checks.append({"name": trial + "-accepted-parser-fields-identical", "passed": True,
+                   "logSha256": hashlib.sha256(stem.with_suffix(".log").read_bytes()).hexdigest()})
+
+
+def span_diagnostics(sources, drops=0, complete=True, retirements=1):
+    return namespace["sustained_diagnostics"]({
+        "encodedFrames": [(str(value), str(index + 1), str(index + 1))
+                          for index, value in enumerate(sources)],
+        "apvRetirementCounters": [
+            {"queueFullDrops": drops, "failedDrops": 0} for _ in range(retirements)],
+        "performanceDiagnosticsComplete": complete,
+    })
+
+
+for name, sources, expected in (
+    ("empty", [], False), ("single", [1], False), ("duplicate", [1, 1], False),
+    ("reversed", [2, 1], False), ("below", [1, 60_000_000_000], False),
+    ("exact", [1, 60_000_000_001], True), ("above", [1, 60_000_000_002], True),
+):
+    diagnostic = span_diagnostics(sources)
+    assert diagnostic["minimum60SecondEncodedSpanObserved"] is expected
+    assert not any(diagnostic[key] for key in (
+        "gpuExecutionTimesQualified", "fixed30ThroughputQualified",
+        "causalSpeedupQualified", "additional128MiBAllocationQualified"))
+    checks.append({"name": "span-" + name, "passed": True})
+assert span_diagnostics([1, 33_333_334])["gapsExceedingNominal30FpsPeriod"] == 0
+assert span_diagnostics([1, 33_333_335])["gapsExceedingNominal30FpsPeriod"] == 1
+for options in ({"drops": 1}, {"complete": False}, {"retirements": 0}, {"retirements": 2}):
+    assert not span_diagnostics([1, 60_000_000_001], **options)["queueAndFailedDropsAbsent"]
+checks.append({"name": "rational-period-and-drop-guards", "passed": True})
+
+result = {
+    "sourceOnlyBoundedHostFixtures": True,
+    "observerSha256": hashlib.sha256(raw).hexdigest(),
+    "fixtureSourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "astExtractedFunctionNames": sorted(selected),
+    "checks": checks,
+    "allOwnedFixtureClientsReapedAndPipesClosed": all(
+        row["reaped"] and row["pipesClosed"] for row in clients),
+    "noObserverMainSdkPhonePreflightBuildOrDecoder": True,
+    "noCameraProcessOrForeignAdbServerSignalled": True,
+    "realDeviceAcquisitionNotQualifiedByFixtures": True,
+}
+target = ROOT / "camera-p21003-sustained-capped-fixtures01.json"
+with target.open("x") as stream:
+    json.dump(result, stream, indent=2)
+    stream.write("\n")
+print(json.dumps({"checksPassed": len(checks), "report": str(target),
+                  "sha256": hashlib.sha256(target.read_bytes()).hexdigest()}))

@@ -1,0 +1,196 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import time
+
+ROOT = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files"
+DIRECTORY = ROOT + "/retained-abi-layout103"
+UNIT = "photon-owned-abi103-a8f018da-01.scope"
+
+
+def fd9(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def pin(path, owner, mode, seal=False):
+    s = os.lstat(path)
+    require(stat.S_ISREG(s.st_mode) and s.st_uid == owner and s.st_size <= 67108864
+            and stat.S_IMODE(s.st_mode) == mode and (s.st_nlink >= 1 if owner == 0 else s.st_nlink == 1),
+            "fixed route metadata before body")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        require(fd9(os.fstat(fd)) == fd9(s), "owned input acquisition")
+        h = hashlib.sha256()
+        size = 0
+        while block := os.read(fd, 65536):
+            size += len(block)
+            h.update(block)
+        require(size == s.st_size and fd9(os.fstat(fd)) == fd9(s) == fd9(os.lstat(path)), "whole input bookends")
+    finally:
+        os.close(fd)
+    if seal:
+        os.chmod(path, 0o400)
+        s = os.lstat(path)
+    return {"path": path, "sha256": h.hexdigest(), "bytes": size, "Root_FD9": fd9(s),
+            "mode": format(stat.S_IMODE(s.st_mode), "04o")}
+
+
+def publish(path, value):
+    raw = (json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        view = memoryview(raw)
+        while view:
+            n = os.write(fd, view)
+            require(n > 0, "complete exclusive record")
+            view = view[n:]
+        os.fsync(fd)
+        os.fchmod(fd, 0o400)
+    finally:
+        os.close(fd)
+
+
+def route(path):
+    require(path.startswith(("/usr/bin/", "/usr/include/")), "fixed installed diagnostic route")
+    real = os.path.realpath(path)
+    require(real.startswith(("/usr/bin/", "/usr/include/")), "fixed installed resolved route")
+    parents = []
+    current = real
+    while current != "/":
+        current = os.path.dirname(current)
+        s = os.lstat(current)
+        require(stat.S_ISDIR(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o022,
+                "root-owned non-writable installed parent")
+        parents.append({"path": current, "Root_FD9": fd9(s)})
+    s = os.lstat(path)
+    require(s.st_uid == 0, "root-owned route metadata")
+    return {"requested": path, "resolved": real, "route_FD9": fd9(s), "parents": parents}
+
+
+def main():
+    require(os.sys.argv[1:] == [], "zero-argument fixed host ABI controller")
+    os.umask(0o077)
+    with open(ROOT + "/source96-abi-root98-FIRST.json", "r", encoding="ascii") as handle:
+        first = json.load(handle)
+    for pair in first["pairs"]:
+        for record in (pair["original"], pair["archive"]):
+            current = pin(record["path"], os.getuid(), 0o400)
+            require(all(current[key] == record[key] for key in ("Root_FD9", "sha256", "bytes")), "FIRST current unchanged")
+    worker_path = ROOT + "/abi-layout-worker103.py"
+    with open(worker_path, "r", encoding="ascii") as handle:
+        ast.parse(handle.read(), filename=worker_path)
+    worker = pin(worker_path, os.getuid(), 0o644, seal=True)
+    controller = pin(__file__, os.getuid(), 0o644, seal=True)
+    requested = ("/usr/bin/gcc", "/usr/bin/python3", "/usr/bin/systemd-run", "/usr/bin/systemctl",
+                 "/usr/include/systemd/sd-bus.h")
+    routes = [route(path) for path in requested]
+    installed = [pin(row["resolved"], 0, 0o644 if row["requested"].endswith(".h") else 0o755)
+                 for row in routes]
+    probe = pin(ROOT + "/retained-helper-abi-probe97.c", os.getuid(), 0o400)
+    require(probe["sha256"] == "d5ce30ffbac1c312e43094812bcfe91b9833541c1aec5e70c199578e43ec8c08"
+            and probe["bytes"] == 1569, "frozen original C layout probe")
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+           "XDG_RUNTIME_DIR": "/run/user/" + str(os.getuid()),
+           "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/" + str(os.getuid()) + "/bus"}
+    absent = subprocess.run([routes[3]["resolved"], "--user", "--no-pager", "show", UNIT,
+                             "--property=LoadState"], env=env, stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=10)
+    publish(ROOT + "/abi-layout-new-scope103.json", {
+        "argv": absent.args, "actual_exit": absent.returncode,
+        "actual_stdout": absent.stdout.decode("utf-8", "strict"),
+        "actual_stderr": absent.stderr.decode("utf-8", "strict"),
+    })
+    require(absent.stdout == b"LoadState=not-found\n", "new exact unused scope only")
+    os.mkdir(DIRECTORY, 0o700)
+    out = open(DIRECTORY + "/scope.stdout", "xb")
+    err = open(DIRECTORY + "/scope.stderr", "xb")
+    end_ns = time.monotonic_ns() + 60000000000
+    grant = {
+        "state": "ISSUED_ONE_HOST_LAYOUT_COMPILE_AND_ONE_PROBE_NO_SD_BUS_CALLS", "unit": UNIT,
+        "directory": DIRECTORY, "directory_Root_FD9": fd9(os.lstat(DIRECTORY)),
+        "original_deadline_ns": end_ns, "gcc": routes[0]["resolved"],
+        "pins": [worker, probe] + installed, "installed_routes": routes,
+        "limits": {"memory": 536870912, "swap": 0, "tasks": 32, "cpus": [0, 1],
+                   "nice": 19, "runtime_seconds": 60, "self_AS": 536870912, "file_bytes": 16777216},
+        "forbidden": ["sd_bus_library_link_load_calls", "native_product", "device", "primary_repository",
+                      "package_install", "unit_stop_reset_failed", "manual_PID_signal", "retry"],
+        "controller": controller, "FIRST": first,
+    }
+    publish(ROOT + "/abi-layout-execution-grant103.json", grant)
+    argv = [routes[2]["resolved"], "--user", "--scope", "--unit=" + UNIT,
+            "--property=Delegate=yes", "--property=MemoryMax=536870912", "--property=MemorySwapMax=0",
+            "--property=TasksMax=32", "--property=AllowedCPUs=0,1", "--property=RuntimeMaxSec=60",
+            routes[1]["resolved"], "-I", "-S", "-B", worker_path]
+    publish(ROOT + "/abi-layout-scope-command103.json", {"argv": argv, "environment": env})
+    launcher = None
+    try:
+        launcher = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, close_fds=True)
+        code = launcher.wait(timeout=(end_ns - time.monotonic_ns()) / 1000000000)
+    except Exception as error:
+        publish(ROOT + "/abi-layout-controller-failure103.json", {
+            "kind": type(error).__name__, "message": str(error),
+            "launcher_pid": launcher.pid if launcher is not None else None,
+            "launcher_reaped": launcher is not None and launcher.returncode is not None,
+            "capture_sealing": "HELD", "accepting_record": False,
+        })
+        raise
+    finally:
+        out.close()
+        err.close()
+    publish(ROOT + "/abi-layout-scope-exit103.json", {
+        "owned_Popen_pid": launcher.pid, "actual_wait_exit": code, "reaped": launcher.returncode == code,
+    })
+    require(code == 0, "actual bounded ABI scope worker failed; retained actual captures")
+    with open(DIRECTORY + "/layout-observation.json", "r", encoding="ascii") as handle:
+        observation = json.load(handle)
+    context = observation["context"]
+    base = "/sys/fs/cgroup" + context["control_group"]
+    try:
+        s = os.lstat(base)
+    except FileNotFoundError:
+        retirement = {"state": "EXACT_OWN_SCOPE_CGROUP_ABSENT", "path": base}
+    else:
+        require(fd9(s)[:2] == context["cgroup_FD9"][:2], "same original own scope cgroup")
+        with open(base + "/cgroup.procs", "r", encoding="ascii") as handle:
+            procs = handle.read(65537).strip()
+        with open(base + "/cgroup.events", "r", encoding="ascii") as handle:
+            events = handle.read(65537).strip()
+        require(procs == "" and "populated 0" in events.splitlines(), "whole own scope writers retired")
+        retirement = {"state": "SAME_OWN_SCOPE_EMPTY_UNPOPULATED", "path": base, "events": events}
+    require(not os.path.exists("/proc/" + str(context["identity"]["pid"])), "exact worker PID path absent")
+    captures = [pin(DIRECTORY + "/" + name, os.getuid(), 0o600, seal=True) for name in
+                ("scope.stdout", "scope.stderr", "compile.stdout", "compile.stderr", "probe.stdout", "probe.stderr")]
+    for original in grant["pins"]:
+        current = pin(original["path"], os.getuid() if original["path"].startswith(ROOT + "/") else 0,
+                      int(original["mode"], 8))
+        require(current == original, "post-compile source/installed input unchanged")
+    require([route(path) for path in requested] == routes, "installed route bookends unchanged")
+    binary = observation["binary"]
+    require(fd9(os.lstat(binary["path"])) == binary["Root_FD9"], "same own disposable diagnostic")
+    os.unlink(binary["path"])
+    require(not os.path.lexists(binary["path"]), "disposable compiled diagnostic removed")
+    publish(ROOT + "/abi-layout-parent-result103.json", {
+        "state": "ACTUAL_NINETEEN_FIELD_C_LAYOUT_OBSERVATION_BOUND",
+        "observation": observation, "scope_retirement": retirement, "captures": captures,
+        "disposable_binary_removed": True, "compile_attempts": 1, "probe_attempts": 1,
+        "sd_bus_calls": 0, "transport_auth_reference_qualification": "UNISSUED",
+        "service_MainPID_InvocationID_retirement_credit": "NONE_SCOPE_NOT_SERVICE",
+        "old_P78_state": "HELD_UNCHANGED", "accepting_record": False,
+    })
+    print(json.dumps({"state": "ABI_LAYOUT_OBSERVED", "fields": observation["values"],
+                      "compile_exit": 0, "probe_exit": 0, "binary_removed": True}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,47 @@
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import urllib.request
+import zipfile
+
+B = Path(__file__).parent / "cooperative-retirement-producer-control-01"
+sources = []
+for relative in (
+    "subprojects/core/src/main/java/org/gradle/api/DefaultTask.java",
+    "platforms/jvm/language-java/src/main/java/org/gradle/api/tasks/compile/JavaCompile.java",
+):
+    url = "https://raw.githubusercontent.com/gradle/gradle/v8.11.1/" + relative
+    raw = urllib.request.urlopen(url, timeout=30).read()
+    path = B / "tool-source" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(raw)
+    sources.append({"url": url, "path": str(path.relative_to(B)),
+                    "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)})
+url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-gradle-plugin/2.2.0/kotlin-gradle-plugin-2.2.0-sources.jar"
+raw = urllib.request.urlopen(url, timeout=60).read()
+archive_sha = hashlib.sha256(raw).hexdigest()
+with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+    for name in archive.namelist():
+        if not name.endswith(".kt"):
+            continue
+        data = archive.read(name)
+        if b"class KotlinCompile " in data or b"class CheckKotlinGradlePluginConfigurationErrors" in data:
+            path = B / "tool-source/kotlin" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            sources.append({"url": url, "archive_sha256": archive_sha, "member": name,
+                            "path": str(path.relative_to(B)), "sha256": hashlib.sha256(data).hexdigest(),
+                            "bytes": len(data)})
+(B / "tool-source-evidence.json").write_text(json.dumps(sources, sort_keys=True, indent=2) + "\n")
+policy = json.loads((B / "producer-policy.json").read_text())
+for row in policy["tasks"]:
+    simple = row["implementation_class"].rsplit(".", 1)[-1]
+    supplemental = [item["path"] for item in sources if
+                    re.search(r"\bclass\s+" + simple + r"\b", (B / item["path"]).read_text())]
+    if supplemental:
+        row["supplemental_source_evidence"] = supplemental
+    assert row["source_evidence"] or supplemental
+(B / "producer-policy.json").write_text(json.dumps(policy, indent=2, sort_keys=True) + "\n")
+print(json.dumps(sources, sort_keys=True))

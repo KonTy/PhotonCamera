@@ -1,0 +1,49 @@
+"""Read-only kernel delegation inspection; never enables controllers or starts units."""
+import os
+import re
+from pathlib import Path
+
+
+def supports_required_cpus(value):
+    if re.fullmatch(r"[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*", value) is None:
+        return False
+    ranges = [part.split("-") for part in value.split(",")]
+    return all(any(int(part[0]) <= cpu <= int(part[-1]) for part in ranges) for cpu in (0, 1))
+
+
+def delegation_report(paths=None):
+    if paths is None:
+        root = Path("/sys/fs/cgroup")
+        user = root / "user.slice" / f"user-{os.getuid()}.slice"
+        manager = user / f"user@{os.getuid()}.service"
+        paths = [root, root / "user.slice", user, manager, manager / "app.slice"]
+    rows = []
+    unknown = False
+    available = True
+    for index, path in enumerate(paths):
+        row = {"path": str(path), "fields": {}}
+        for name in ("cgroup.controllers", "cgroup.subtree_control", "cpuset.cpus.effective"):
+            try:
+                row["fields"][name] = {"state": "READ", "value": (path / name).read_text().strip()}
+            except FileNotFoundError:
+                row["fields"][name] = {"state": "MISSING"}
+                available = False
+            except OSError as error:
+                row["fields"][name] = {"state": "UNREADABLE", "error": str(error)}
+                unknown = True
+        fields = row["fields"]
+        controllers = fields["cgroup.controllers"].get("value", "").split()
+        subtree = fields["cgroup.subtree_control"].get("value", "").split()
+        if "cpuset" not in controllers or not supports_required_cpus(
+                fields["cpuset.cpus.effective"].get("value", "")):
+            available = False
+        if index < len(paths) - 1 and "cpuset" not in subtree:
+            available = False
+        row["future_unit_parent"] = index == len(paths) - 1
+        rows.append(row)
+    return {
+        "state": "UNKNOWN" if unknown else "AVAILABLE" if available and rows else "UNAVAILABLE",
+        "hierarchy": rows,
+        "policy": "cpuset propagated/available through exact user manager and app.slice; future unit must prove effective0-1",
+        "future_unit_parent_subtree_enable": "May be performed by systemd for requested AllowedCPUs only after delegation; not a preflight side effect",
+        "controllers_changed": False, "unit_started": False}

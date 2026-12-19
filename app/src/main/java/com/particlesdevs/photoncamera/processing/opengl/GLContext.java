@@ -19,15 +19,28 @@ import static android.opengl.EGL14.eglGetDisplay;
 import static android.opengl.EGL14.eglInitialize;
 import static android.opengl.EGL14.eglMakeCurrent;
 import static android.opengl.EGL14.eglTerminate;
+import static android.opengl.GLES20.GL_COLOR_ATTACHMENT0;
+import static android.opengl.GLES20.GL_RENDERBUFFER;
+import static android.opengl.GLES20.glBindFramebuffer;
+import static android.opengl.GLES20.glBindRenderbuffer;
+import static android.opengl.GLES20.glFramebufferRenderbuffer;
+import static android.opengl.GLES20.glGenFramebuffers;
+import static android.opengl.GLES20.glGenRenderbuffers;
+import static android.opengl.GLES20.glRenderbufferStorage;
+import static android.opengl.GLES30.GL_DRAW_FRAMEBUFFER;
+import static android.opengl.GLES30.GL_RGBA8;
 
 public class GLContext implements AutoCloseable {
     private EGLDisplay mDisplay;
     private EGLContext mContext;
     private EGLSurface mSurface;
     public GLProg mProgram;
+    public final int[] bindFB = new int[1];
+    public final int[] bindRB = new int[1];
 
     public GLContext(int surfaceWidth, int surfaceHeight) {
         createContext(surfaceWidth,surfaceHeight);
+
     }
     public void createContext(int surfaceWidth, int surfaceHeight){
         int[] major = new int[2];
@@ -50,9 +63,10 @@ public class GLContext implements AutoCloseable {
             throw new RuntimeException("OpenGL config is null");
         }
         mContext = eglCreateContext(mDisplay, configs[0], EGL_NO_CONTEXT, GLDrawParams.contextAttributeList, 0);
+        // Use 1x1 pbuffer; FBO holds full frame, avoids EGL max pbuffer limit
         mSurface = eglCreatePbufferSurface(mDisplay, configs[0], new int[]{
-                EGL_WIDTH, surfaceWidth,
-                EGL_HEIGHT, surfaceHeight,
+                EGL_WIDTH, 1,
+                EGL_HEIGHT, 1,
                 EGL_NONE
         }, 0);
         eglMakeCurrent(mDisplay, mSurface, mSurface, mContext);
@@ -61,10 +75,24 @@ public class GLContext implements AutoCloseable {
 
     @Override
     public void close() {
-        mProgram.close();
-        eglMakeCurrent(mDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        eglDestroyContext(mDisplay, mContext);
-        eglDestroySurface(mDisplay, mSurface);
-        eglTerminate(mDisplay);
+        if (mDisplay == null) return;
+        try {
+            if (mProgram != null) mProgram.close();
+        } catch (Exception ignored) {}
+        try {
+            eglMakeCurrent(mDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        } catch (Exception ignored) {}
+        try {
+            if (mContext != null) eglDestroyContext(mDisplay, mContext);
+        } catch (Exception ignored) {}
+        try {
+            if (mSurface != null) eglDestroySurface(mDisplay, mSurface);
+        } catch (Exception ignored) {}
+        try {
+            eglTerminate(mDisplay);
+        } catch (Exception ignored) {}
+        mDisplay = null;
+        mContext = null;
+        mSurface = null;
     }
 }

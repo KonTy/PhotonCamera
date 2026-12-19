@@ -2,12 +2,7 @@ package com.particlesdevs.photoncamera.ui.camera;
 
 import android.view.View;
 
-import androidx.core.util.Pair;
-
 import com.particlesdevs.photoncamera.api.CameraMode;
-
-import java.util.Map;
-import java.util.Set;
 
 /**
  * Interface defining the functionality required to be implemented by the Camera User Interface
@@ -23,6 +18,14 @@ public interface CameraUIView {
     void activateShutterButton(boolean status);
 
     /**
+     * Shows or clears the recording state on the record shutter button
+     * (dot morph + pulse + content description). No-op for photo faces.
+     *
+     * @param recording true while video/unlimited capture is running
+     */
+    void setShutterRecording(boolean recording);
+
+    /**
      * Refresh all contained views here
      *
      * @param processing status of any ongoing process that might be relevant to view state
@@ -34,6 +37,8 @@ public interface CameraUIView {
      * Control the Progress bar that displays image processing sequence
      */
     void setProcessingProgressBarIndeterminate(boolean indeterminate);
+
+    default void setProcessingProgress(int progress) {}
 
     /**
      * Capture ProgressBar methods
@@ -56,16 +61,30 @@ public interface CameraUIView {
 
     void showFlashButton(boolean flashAvailable);
 
+    /**
+     * Lock UI elements during burst capture (except shutter button)
+     *
+     * @param locked true = lock UI, false = unlock UI
+     */
+    void lockUIForBurst(boolean locked);
+
+    void updateVideoRecordingInfo(long elapsedMs, long estimatedBytes, long availableBytes);
+
+    void setVideoRecordingInfoVisible(boolean visible);
+
     void destroy();
 
-    /**
-     * Interface which listens to input events from User
-     */
-    interface CameraUIEventsListener {
-        void onClick(View v);
+    default void closeQuickControls() {}
 
-        void onCameraModeChanged(CameraMode cameraMode);
+    /** Fragment paused: a pending hold-to-record start must not survive a pause/resume. */
+    default void cancelHoldVideo() {}
 
-        void onPause();
-    }
+    default boolean areQuickControlsVisible() { return false; }
+
+    /** True while an R4 control adjuster (dial) replaces the R4 strip. */
+    default boolean isControlAdjusterOpen() { return false; }
+
+    default void closeControlAdjuster() { }
+
+    default void updateConfigurationHud(android.hardware.camera2.CaptureResult result) {}
 }

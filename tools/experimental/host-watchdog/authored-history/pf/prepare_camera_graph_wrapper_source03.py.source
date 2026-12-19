@@ -1,0 +1,75 @@
+"""Preserve rejected Source02 before a private typed review-gate successor."""
+import json
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+OLD = F / "camera-source10-graph-wrapper-source02"
+OUT = F / "camera-source10-graph-wrapper-source03"
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(OUT)
+    require_absent(ROOT / "run-camera-source10-graph-once-01.py")
+    raw, packet_pin = read(OLD / "source-preparation02.json")
+    assert packet_pin["sha256"] == "56b65549d4566b38eff48cb7d24488a061a5c865ed52a24087c44949b0f3ece5"
+    pins = {row["path"]: row for row in json.loads(raw)["direct_pins"]}
+    assert len(pins) == 1022
+    extras = {
+        OLD / "source-preparation02.json": (packet_pin["sha256"], 522604),
+        OLD / "final-readback02.json": ("e36607a678eca6f4338351238fc4645abfbf5070cff4ea0de6962630783842e8", 1753),
+        C / "camera-graph-wrapper-source02-review.json": ("acbe62395551de03eba910608279c534078a900d84aed0b5fe30a885886aacae", 26500),
+        C / "camera-graph-wrapper-source02-review-readback.json": ("e5005e18964e81f8db90287e82a582430ff25a4b06b6d76931839cb45d8e845d", 478),
+        ROOT / "camera-source10-graph-wrapper-source02-parent-pin-verification.json": ("dad9dd9834dc33da17ab4ff3eea5c57c17bfcb81a8ee4de73be33ac3ff3f2ffb", 516950),
+    }
+    for path, (sha, size) in extras.items():
+        _, pin = read(path)
+        assert (pin["sha256"], pin["bytes"], pin["mode"]) == (sha, size, "0400")
+        pins[str(path)] = pin
+    pins[str(Path(__file__).resolve())] = read(Path(__file__).resolve())[1]
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    OUT.mkdir(mode=0o700)
+    (OUT / "preimages03").mkdir(mode=0o700)
+    records = []
+    paths = {path for path in OLD.rglob("*") if path.is_file()} | set(extras) | {Path(__file__).resolve()}
+    for path in sorted(paths):
+        raw, pin = read(path)
+        archive = OUT / "preimages03" / f"{len(records):03d}-{path.name}.retained"
+        publish(archive, raw)
+        records.append({**pin, "archive": read(archive)[1]})
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    publish(OUT / "preservation03.json", json_bytes({
+        "state": "REJECTED_SOURCE02_C_ACBE_COUNTERMODELS_ROOT_DAD9_AND_PRIOR_HISTORY_PRESERVED_BEFORE_SOURCE03",
+        "direct_pins": list(pins.values()), "records": records,
+        "canonical_destination_lstat": "ABSENT_UNADOPTED",
+        "scope": "PRIVATE_REVIEW_GATE_TYPED_FOUR_CORE_FIELDS_ONLY",
+        "current_input_cache_SDK_kernel_clock_actor_authority": False,
+    }))
+    for name in ("preservation01.json", "run-camera-source10-graph-once-01.py",
+                 "test_graph_wrapper_source.py", "test_source02_corrections.py",
+                 "run_source_models.py", "contract01.json"):
+        publish(OUT / name, read(OLD / name)[0])
+    for dirname in ("prior-art",):
+        (OUT / dirname).mkdir(mode=0o700)
+        for path in sorted((OLD / dirname).iterdir()):
+            publish(OUT / dirname / path.name, read(path)[0])
+    (OUT / "preimages").mkdir(mode=0o700)
+    publish(OUT / "preimages/test_graph_metadata_source.py.fixture-source",
+            read(OLD / "preimages/test_graph_metadata_source.py.fixture-source")[0])
+    for name in ("run-camera-source10-graph-once-01.py", "run_source_models.py", "contract01.json"):
+        (OUT / name).chmod(0o600)
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    print(json.dumps({"preservation": read(OUT / "preservation03.json")[1],
+                      "baseline_pins": len(pins), "archive_pairs": len(records)}))
+
+
+if __name__ == "__main__":
+    main()

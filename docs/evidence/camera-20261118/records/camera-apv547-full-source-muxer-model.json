@@ -1,0 +1,48 @@
+{
+  "result": "REFERENCE_TIMESTAMP_COALESCING_MODEL_COMPARED_WITH_ACTUAL_FILES",
+  "controls": [
+    {
+      "capture": "camera-basics-27266-apv-rgb10-control152",
+      "frames": 70,
+      "referenceModel": "LineageOS android_frameworks_av lineage-23.0 MPEG4Writer.cpp:4150-4207",
+      "referenceUrl": "https://github.com/LineageOS/android_frameworks_av/blob/lineage-23.0/media/libstagefright/MPEG4Writer.cpp#L4150-L4207",
+      "predictedCoalescedFrames": 12,
+      "referenceModelMatchesEveryContainerPts": true,
+      "referenceModelMismatchedFrames": 0,
+      "plainQuantizationMatchesEveryContainerPts": false,
+      "maximumSourceErrorSeconds": 3.1e-05,
+      "maximumReferenceModelErrorTicks": 0,
+      "installedOemMuxerSourceAuthenticated": false,
+      "precisionGateRequalified": false
+    },
+    {
+      "capture": "camera-basics-27266-apv-p210-control153",
+      "frames": 102,
+      "referenceModel": "LineageOS android_frameworks_av lineage-23.0 MPEG4Writer.cpp:4150-4207",
+      "referenceUrl": "https://github.com/LineageOS/android_frameworks_av/blob/lineage-23.0/media/libstagefright/MPEG4Writer.cpp#L4150-L4207",
+      "predictedCoalescedFrames": 91,
+      "referenceModelMatchesEveryContainerPts": true,
+      "referenceModelMismatchedFrames": 0,
+      "plainQuantizationMatchesEveryContainerPts": false,
+      "maximumSourceErrorSeconds": 0.00011322222222222223,
+      "maximumReferenceModelErrorTicks": 0,
+      "installedOemMuxerSourceAuthenticated": false,
+      "precisionGateRequalified": false
+    },
+    {
+      "capture": "camera-basics-27266-apv-p210-telemetry185",
+      "frames": 1805,
+      "referenceModel": "LineageOS android_frameworks_av lineage-23.0 MPEG4Writer.cpp:4150-4207",
+      "referenceUrl": "https://github.com/LineageOS/android_frameworks_av/blob/lineage-23.0/media/libstagefright/MPEG4Writer.cpp#L4150-L4207",
+      "predictedCoalescedFrames": 1665,
+      "referenceModelMatchesEveryContainerPts": true,
+      "referenceModelMismatchedFrames": 0,
+      "plainQuantizationMatchesEveryContainerPts": false,
+      "maximumSourceErrorSeconds": 0.0003335555555555556,
+      "maximumReferenceModelErrorTicks": 0,
+      "installedOemMuxerSourceAuthenticated": false,
+      "precisionGateRequalified": false
+    }
+  ],
+  "limitation": "Reference behavior is not authenticated source for the installed OEM writer; neither source precision nor physical synchronization is requalified."
+}

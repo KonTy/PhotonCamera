@@ -1,0 +1,255 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+import re
+import types
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source = (OUT / "run-camera-phone-census-current.py").read_bytes()
+wrapper = ast.parse(source)
+namespace = {"__file__": str(OUT / "run-camera-phone-census-current.py"),
+             "__name__": "__census_caller_source_definitions_only__"}
+exec(compile(ast.Module(body=wrapper.body[:-1], type_ignores=[]),
+             "<current-census-builder-only-no-main>", "exec"), namespace)
+tree = namespace["build_caller_tree"]()
+compile(tree, "<complete-current-census-caller-source-only-not-invoked>", "exec")
+original = ast.parse((OUT / "run-camera-phone-census.py").read_bytes())
+normalized = copy.deepcopy(tree)
+assert isinstance(normalized.body.pop(0), ast.Assign)
+for node in normalized.body:
+    if isinstance(node, ast.Assign):
+        for target in node.targets:
+            if isinstance(target, ast.Name) and target.id in ("UNIT", "STEM"):
+                assert node.value.value == (
+                    "photon-camera-hlg-census05.service" if target.id == "UNIT" else "camera-hlg-census05")
+                node.value.value = (
+                    "photon-camera-hlg-census01.service" if target.id == "UNIT" else "camera-hlg-census01")
+normal_functions = {node.name: node for node in normalized.body if isinstance(node, ast.FunctionDef)}
+normal_identity = normal_functions["server_identity"]
+guard, = [index for index, node in enumerate(normal_identity.body)
+          if isinstance(node, ast.Assert) and any(isinstance(item, ast.Name) and item.id == "exe"
+                                                 for item in ast.walk(node.test))]
+del normal_identity.body[guard + 1:guard + 4]
+terminal, = [node for node in normal_identity.body if isinstance(node, ast.Return)]
+assert ast.literal_eval(terminal.value.keys.pop()) == "executableSha256"
+assert terminal.value.values.pop().id == "actual_sdk_sha256"
+normal_main = normal_functions["main"]
+assert isinstance(normal_main.body.pop(0), ast.Global)
+block, = [
+    node for node in ast.walk(normal_main) if isinstance(node, ast.Try)
+    and any(isinstance(item, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "EXPECTED_SDK_SHA256"
+                    for target in item.targets) for item in node.body)
+]
+position, = [index for index, node in enumerate(block.body) if isinstance(node, ast.Assign)
+             and any(isinstance(target, ast.Name) and target.id == "EXPECTED_SDK_SHA256"
+                     for target in node.targets)]
+del block.body[position:position + 3]
+
+
+class HistoricalTotal(ast.NodeTransformer):
+    def visit_Subscript(self, node):
+        if (isinstance(node.value, ast.Name) and node.value.id == "proof"
+                and isinstance(node.slice, ast.Constant) and node.slice.value == "nativeBaselineBytes"):
+            return ast.Constant(119843798)
+        return self.generic_visit(node)
+
+
+HistoricalTotal().visit(normal_functions["verify_inputs"])
+assert ast.dump(normalized, include_attributes=False) == ast.dump(original, include_attributes=False)
+functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+main = functions["main"]
+binding, = [node for node in ast.walk(main) if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "EXPECTED_SDK_SHA256"
+                    for target in node.targets)]
+cases = ("matching", "server-mismatch", "client-mismatch", "both-mismatch", "unbound-proof",
+         "malformed-proof", "server-changes-after-packet", "client-changes-after-packet")
+results = []
+for case in cases:
+    sdk = "@HOME@/Android/Sdk/platform-tools/adb"
+    calls = []
+    packet_sent = []
+    opened = []
+    expected = None if case == "unbound-proof" else ("wrong" if case == "malformed-proof" else "a" * 64)
+
+    class FakePath:
+        def __init__(self, *values):
+            self.value = "/".join(str(value).rstrip("/") for value in values)
+
+        def __str__(self):
+            return self.value
+
+        def __truediv__(self, name):
+            return FakePath(self.value, name)
+
+        def stat(self):
+            return types.SimpleNamespace(st_uid=1000)
+
+        def read_text(self):
+            if self.value.endswith("/stat"):
+                return "1654954 (adb) " + " ".join(["0"] * 19 + ["26816064"])
+            if self.value == "/proc/net/tcp":
+                return "header\n0: 0100007F:13AD 00000000:0000 0A 0 0 0 0 0 35118016\n"
+            assert self.value == "/proc/net/tcp6"
+            return "header\n"
+
+        def iterdir(self):
+            assert self.value == "/proc/1654954/fd"
+            return [FakePath(self.value, "5")]
+
+    def fake_sha(path):
+        name = str(path)
+        calls.append(name)
+        server = name == "/proc/1654954/exe"
+        assert server or name == sdk
+        mismatch = ((server and case in ("server-mismatch", "both-mismatch"))
+                    or (not server and case in ("client-mismatch", "both-mismatch"))
+                    or (packet_sent and server and case == "server-changes-after-packet")
+                    or (packet_sent and not server and case == "client-changes-after-packet"))
+        return "b" * 64 if mismatch else "a" * 64
+
+    def link(path):
+        if str(path) == "/proc/1654954/exe":
+            return sdk
+        assert str(path) == "/proc/1654954/fd/5"
+        return "socket:[35118016]"
+
+    class FakeStream:
+        def __init__(self):
+            self.reply = b"OKAY00040029"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *unused):
+            return False
+
+        def settimeout(self, value):
+            assert 0 < value <= 3
+
+        def sendall(self, value):
+            assert value == b"000chost:version"
+            packet_sent.append(True)
+
+        def recv(self, count):
+            value, self.reply = self.reply[:count], self.reply[count:]
+            return value
+
+    def connect(address, timeout):
+        assert address == ("127.0.0.1", 5037) and timeout == 3
+        opened.append(True)
+        return FakeStream()
+
+    run = {"pathlib": types.SimpleNamespace(Path=FakePath),
+           "os": types.SimpleNamespace(getuid=lambda: 1000, readlink=link),
+           "SDK": sdk, "SERVER_PID": 1654954, "sha": fake_sha, "re": re,
+           "proof": {"sourceBindings": {sdk: expected}},
+           "time": types.SimpleNamespace(monotonic=lambda: 100),
+           "socket": types.SimpleNamespace(create_connection=connect)}
+    exec(compile(ast.Module(body=[copy.deepcopy(binding), functions["server_identity"],
+                                  functions["exact"], functions["raw_protocol"]], type_ignores=[]),
+                 "<actual-proof-binding-server-identity-and-protocol-synthetic-io-only>", "exec"), run)
+    denied = False
+    try:
+        answer = run["raw_protocol"]()
+        assert answer["executableSha256"] == "a" * 64 and answer["protocol"] == 41
+    except AssertionError:
+        denied = True
+    assert denied == (case != "matching"), case
+    if case not in ("matching", "server-changes-after-packet", "client-changes-after-packet"):
+        assert opened == [] and packet_sent == [], case
+    else:
+        assert opened == [True] and packet_sent == [True], case
+    results.append(case)
+native_results = []
+for case in ("nonhistorical-total", "wrong-total", "bool-total", "missing", "extra", "drift", "class-drift"):
+    native = {"app/.cxx/f" + str(index): {"bytes": 1, "sha256": "a" * 64} for index in range(150)}
+    current = copy.deepcopy(native)
+    classes = {"/synthetic/class" + str(index): {"bytes": 1, "sha256": "a" * 64} for index in range(36)}
+    current_classes = copy.deepcopy(classes)
+    if case == "missing":
+        del current["app/.cxx/f0"]
+    elif case == "extra":
+        current["app/.cxx/extra"] = {"bytes": 1, "sha256": "a" * 64}
+    elif case == "drift":
+        current["app/.cxx/f0"]["sha256"] = "b" * 64
+    elif case == "class-drift":
+        current_classes["/synthetic/class0"]["bytes"] = 2
+
+    class NativePath:
+        def __init__(self, value):
+            self.value = str(value)
+
+        def __str__(self):
+            return self.value
+
+        def __truediv__(self, name):
+            return NativePath(self.value + "/" + name)
+
+        def rglob(self, pattern):
+            assert pattern == "*"
+            prefix = self.value.removeprefix("/synthetic/") + "/"
+            return [NativePath("/synthetic/" + name) for name in current if name.startswith(prefix)]
+
+        def is_file(self):
+            return True
+
+        def relative_to(self, root):
+            assert str(root) == "/synthetic"
+            return self.value.removeprefix("/synthetic/")
+
+        def stat(self):
+            record = (current_classes[self.value] if self.value in current_classes
+                      else current[self.value.removeprefix("/synthetic/")])
+            return types.SimpleNamespace(st_size=record["bytes"])
+
+    sdk = "@HOME@/Android/Sdk/platform-tools/adb"
+    proof = {"sourceBindings": {sdk: "a" * 64}, "classOutputs": classes, "nativeBaseline": native,
+             "nativeBaselineBytes": True if case == "bool-total" else (151 if case == "wrong-total" else 150),
+             "head": "b" * 40, "dirtyGitClosure": {}}
+
+    def native_sha(path):
+        name = str(path)
+        if name == sdk:
+            return "a" * 64
+        if name in current_classes:
+            return current_classes[name]["sha256"]
+        return current[name.removeprefix("/synthetic/")]["sha256"]
+
+    def git(argv, **kwargs):
+        assert argv[0] == "git" and kwargs["timeout"] == 10
+        if argv[1:] == ["rev-parse", "HEAD"]:
+            return "b" * 40 + "\n" if kwargs.get("text") else ("b" * 40 + "\n").encode()
+        assert argv[1:] in (["diff", "--cached", "--name-only"],
+                           ["ls-files", "-m", "-o", "--exclude-standard", "-z"])
+        return b""
+
+    block, = [node for node in ast.walk(main) if isinstance(node, ast.Try) and binding in node.body]
+    guard_index = block.body.index(binding)
+    guards = block.body[guard_index:guard_index + 3]
+    assert len(guards) == 3 and all(isinstance(node, ast.Assert) for node in guards[1:])
+    run = {"proof": proof, "SDK": sdk, "ROOT": NativePath("/synthetic"), "sha": native_sha,
+           "pathlib": types.SimpleNamespace(Path=NativePath),
+           "subprocess": types.SimpleNamespace(check_output=git)}
+    denied = False
+    try:
+        exec(compile(ast.Module(body=[*guards, functions["verify_inputs"]], type_ignores=[]),
+                     "<actual-main-proof-guards-and-native-input-check-synthetic-only>", "exec"), run)
+        answer = run["verify_inputs"](proof, lambda value: value)
+        assert answer["sourceClassesNativeHeadDirtyIndexMatch"] is True
+    except AssertionError:
+        denied = True
+    assert denied == (case != "nonhistorical-total"), case
+    native_results.append(case)
+print(json.dumps({
+    "sourceOnly": True, "actualBindingIdentityAndProtocolCases": len(results), "allPassed": True,
+    "actualProofGuardAndNativeBaselineCases": len(native_results),
+    "initialBinaryMismatchRejectsBeforeAnyTransport": True,
+    "wholeCallerAstUnchangedOutsideDeclaredSdkBindingAndNativeTotalGuards": True,
+    "allProcFilesystemSocketAndSdkDependenciesSynthetic": True,
+    "actualAdmissionMainSubprocessSdkPhoneSocketInvocations": 0,
+    "sourceSha256": hashlib.sha256(source).hexdigest(),
+}))

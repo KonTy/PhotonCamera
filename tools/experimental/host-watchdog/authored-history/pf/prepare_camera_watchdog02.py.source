@@ -1,0 +1,95 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import json
+import stat
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+OLD = F + "camera-source11-composition-source06/"
+H = F + "camera-observer-deadline-watchdog-source01/"
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and s.st_nlink == 1 and s.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        key = lambda t: [t.st_dev, t.st_ino, t.st_mode, t.st_uid, t.st_gid,
+                         t.st_size, t.st_mtime_ns, t.st_ctime_ns, t.st_nlink]
+        assert len(raw) == s.st_size and key(s) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "stat": key(s)}
+    if expected:
+        for name in pin:
+            if name in expected:
+                assert pin[name] == expected[name]
+    return raw, pin
+
+
+def emit(path, value, is_raw=False):
+    raw = value if is_raw else (json.dumps(value, indent=2) + "\n").encode()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            offset += os.write(fd, raw[offset:])
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+packet_raw, packet_pin = read(OLD + "source-preparation06.json", {
+    "sha256": "f72e62d22980a8f683085bed0328b86956e052e0c4dcdf616f3fa72f4f0e69a0", "bytes": 7308, "mode": "0400"})
+p = json.loads(packet_raw)
+manifest_raw, manifest_pin = read(p["manifest"]["path"], p["manifest"])
+m = json.loads(manifest_raw)
+_, readback_pin = read(OLD + "final-readback06.json", {
+    "sha256": "2809276fc4068dd5cb3182bc326b4556b1b96928e4eec27d86d534d35cc5aa9f", "bytes": 1611, "mode": "0400"})
+extras = [read(F + name)[1] for name in (
+    "camera-guard06-postreadback-proof.json", "verify_camera_guard06.py",
+    "guard06-verifier-refusal01.json", "verify_camera_guard06_correction01.py")]
+pins = {}
+for pin in m["direct_predecessor_pins"] + m["files"] + [packet_pin, manifest_pin, readback_pin] + extras:
+    assert pin["path"] not in pins or pins[pin["path"]] == pin
+    pins[pin["path"]] = pin
+for pin in pins.values():
+    read(pin["path"], pin)
+for key in ("predecessor_archive_pairs", "inherited_pairs05", "inherited_pairs04", "inherited_pairs03", "inherited_pairs02"):
+    for pair in m[key]:
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+held = m["held_Sourcecopy"]
+assert read(held["original"]["path"], held["original"])[0] == read(held["archive"]["path"], held["archive"])[0]
+try:
+    os.lstat(F + "cooperative-retirement-discovery-current-11")
+except FileNotFoundError:
+    pass
+else:
+    raise AssertionError("canonical11 exists")
+os.mkdir(H, 0o700)
+os.mkdir(H + "preimages", 0o700)
+os.mkdir(H + "source", 0o700)
+pairs = []
+for index, pin in enumerate(m["files"] + [packet_pin, manifest_pin, readback_pin] + extras):
+    archive = emit(H + "preimages/%04d-%s.retained" % (index, pin["path"].rsplit("/", 1)[1]),
+                   read(pin["path"], pin)[0], True)
+    pairs.append({"original": pin, "archive": archive})
+preservation = emit(H + "preservation01.json", {
+    "state": "SOURCE06_SOURCE05_ALL_GENUINE_FAILURES_PRESERVED_BEFORE_SEPARATE_WATCHDOG_SOURCE",
+    "direct_pins": list(pins.values()), "pairs": pairs,
+    **{key: m[key] for key in ("inherited_pairs05", "inherited_pairs04", "inherited_pairs03", "inherited_pairs02")},
+    "inherited_pairs06": m["predecessor_archive_pairs"], "held_Sourcecopy": held,
+    "unexecuted_watchdog_partial": "prepare_camera_watchdog01.py preserved in06 pins, never executed",
+    "Source06_C_review": "UNISSUED_NO_ACCEPTING_RECORD",
+    "actual_after": None, "actual_watchdog_capture_or_permission": False})
+os.chmod(__file__, 0o400)
+emit(H + "preservation-preparer01.json", {"tool": read(__file__)[1], "preservation": preservation})
+print(json.dumps({"direct": len(pins), "archives": len(pairs), "Source06": "PRESERVED_NOT_ACCEPTED"}))

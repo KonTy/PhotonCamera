@@ -1,0 +1,131 @@
+import os
+import socket
+import subprocess
+from common import require, identity, send_frame, receive_frame, fd9, exact_text
+from lifecycle import CaptureWriter, failure
+from bootstrap_bus import peer
+
+
+class OwnedChild:
+    def __init__(self, argv, env, directory, prefix, budget):
+        self.parent = identity(os.getpid())
+        self.child = None
+        self.pid = None
+        self.wait_exit = None
+        self.wait_attempted = False
+        self.writers = []
+        try:
+            for suffix in ("stdout", "stderr"):
+                name = prefix + "." + suffix
+                fd = os.open(directory + "/" + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                self.writers.append(CaptureWriter(name, fd))
+            budget.seconds()
+            self.child = subprocess.Popen(argv, env=env, cwd=directory, stdin=subprocess.DEVNULL,
+                                          stdout=self.writers[0].fd, stderr=self.writers[1].fd, close_fds=True)
+            self.pid = self.child.pid
+        except Exception as primary:
+            errors = [primary]
+            try:
+                self.close_writers()
+            except Exception as error:
+                errors.append(error)
+            raise ExceptionGroup("actual own child acquisition/capture cleanup", errors)
+
+    def reap(self, budget):
+        require(not self.wait_attempted and self.child is not None, "one actual owned wait attempt")
+        self.wait_attempted = True
+        self.wait_exit = self.child.wait(timeout=budget.seconds(60))
+        return self.wait_exit
+
+    def retirement(self):
+        require(type(self.wait_exit) is int and self.child.pid == self.pid and
+                self.child.returncode == self.wait_exit and identity(os.getpid()) == self.parent,
+                "actual same owned launcher creation/wait/reap; not inferred PID absence")
+        return {"state": "ACTUAL_OWN_CHILD_WAIT_RETURNED_REAPED", "pid": self.pid, "parent": self.parent,
+                "wait_exit": self.wait_exit, "child_start_ticks": "NOT_OBSERVED_NOT_INFERRED"}
+
+    def close_writers(self):
+        errors = []
+        for token in self.writers:
+            if token.state == "OPEN":
+                try:
+                    token.close_once()
+                except Exception as error:
+                    errors.append(error)
+        if any(token.state != "CLOSED" or token.fd is not None for token in self.writers):
+            errors.append(RuntimeError("unresolved owned writer token states"))
+        if errors:
+            raise ExceptionGroup("outer writable capability retirement HELD", errors)
+
+    def retire(self):
+        record = self.retirement()
+        self.close_writers()
+        return {"launcher": record, "writers": [token.record() for token in self.writers]}
+
+    def record(self):
+        return {"pid": self.pid, "wait_attempted": self.wait_attempted, "wait_exit": self.wait_exit,
+                "writers": [token.record() for token in self.writers]}
+
+
+def control_env(grant):
+    return {**grant["environment"], "XDG_RUNTIME_DIR": "/run/user/" + str(grant["uid"]),
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/" + str(grant["uid"]) + "/bus"}
+
+
+def listener(directory, name):
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+    try:
+        sock.setblocking(False)
+        sock.bind(directory + "/" + name)
+        sock.listen(1)
+        return sock
+    except Exception:
+        sock.close()
+        raise
+
+
+def accept(sock, grant, budget):
+    budget.wait(readers=(sock,))
+    channel, address = sock.accept()
+    try:
+        channel.setblocking(False)
+        witness = peer(channel, grant)
+        return channel, witness
+    except Exception:
+        channel.close()
+        raise
+
+
+def connect(directory, name, expected_parent, grant, budget):
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+    try:
+        sock.settimeout(budget.seconds())
+        sock.connect(directory + "/" + name)
+        sock.setblocking(False)
+        witness = peer(sock, grant)
+        require(witness["identity"] == expected_parent and identity(witness["pid"]) == expected_parent,
+                "actual exact original gate owner identity")
+        return sock, witness
+    except Exception:
+        sock.close()
+        raise
+
+
+def query(grant, unit, properties, directory, prefix, budget, queries):
+    argv = [grant["systemctl"]["file"]["path"], "--user", "--no-pager", "show", unit,
+            "--property=" + ",".join(properties)]
+    child = OwnedChild(argv, control_env(grant), directory, prefix, budget)
+    queries.append(child)
+    code = child.reap(budget)
+    retired = child.retire()
+    require(code == 0, "actual own bounded systemctl query exit " + str(code))
+    raw = exact_text(directory + "/" + prefix + ".stdout", 65536)
+    values = {}
+    for line in raw.splitlines():
+        require("=" in line, "actual unit property row")
+        key, value = line.split("=", 1)
+        require(key in properties and key not in values, "exact requested nonduplicate property")
+        values[key] = value
+    require(set(values) == set(properties), "all requested actual property rows")
+    return {"argv": argv, "environment": control_env(grant), "actual_exit": code, "raw": raw,
+            "values": values, "owned_query_retirement": retired}

@@ -1,0 +1,95 @@
+#ifndef NATIVE91_RUNTIME_H
+#define NATIVE91_RUNTIME_H
+#define _GNU_SOURCE
+#include <Python.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#if PY_MAJOR_VERSION != 3 || PY_MINOR_VERSION != 14
+#error "This owned launcher requires separately qualified Python 3.14"
+#endif
+#if defined(Py_GIL_DISABLED) || defined(Py_LIMITED_API)
+#error "Free-threaded and limited-API configurations are not admitted"
+#endif
+
+#define N91_LIMIT ((size_t)1048576)
+#define N91_BASELINE_LIMIT ((size_t)67108864)
+#define N91_MAX_DEPTH 8
+#define N91_ROWS 37
+#define N91_NODE_LIMIT 154
+
+enum N91Domain { N91_RAW, N91_MEM, N91_OBJ, N91_C, N91_DOMAINS };
+enum N91Phase { N91_BOOTSTRAP, N91_STARTUP, N91_ACTIVE, N91_HELD,
+                N91_FINALIZING, N91_RETIRED };
+enum N91Fault { N91_OK, N91_OVERFLOW, N91_BUDGET, N91_CAPACITY,
+                N91_UNKNOWN_POINTER, N91_DOMAIN_ERROR, N91_HOOK_CHANGED,
+                N91_STATE_ERROR, N91_FOREIGN_REALLOC };
+enum N91Outcome { N91_UNRUN, N91_EXPECTED_EXACT, N91_PREPARATION_FAILURE,
+                  N91_UNEXPECTED_RETURN, N91_UNEXPECTED_EXCEPTION,
+                  N91_ALLOCATION_FAILURE, N91_FINALIZATION_UNKNOWN };
+enum N91Kind { N91_NONE, N91_BOOL, N91_INT, N91_FLOAT, N91_UNICODE,
+               N91_BYTES, N91_BYTEARRAY, N91_LIST, N91_TUPLE };
+
+struct N91Snapshot {
+    enum N91Phase phase;
+    enum N91Fault fault;
+    unsigned measurements_valid;
+    unsigned epoch_started;
+    size_t cumulative, live_blocks, live_bytes;
+    size_t domain_bytes[N91_DOMAINS], domain_blocks[N91_DOMAINS];
+    size_t startup_bytes, startup_blocks;
+};
+struct N91Node {
+    enum N91Kind kind;
+    long value;
+    size_t length;
+    unsigned children[3];
+};
+struct N91Row {
+    const char *id, *input_sha256;
+    unsigned export_index, arity;
+    int dispatch, expected_value_error;
+    unsigned arguments[8];
+};
+struct N91Report {
+    uint32_t version, row_count;
+    uint32_t rows[N91_ROWS];
+    uint32_t result, errno_value, output_unknown, lifetime_unknown, retirement_reason;
+    struct N91Snapshot allocator;
+};
+struct N91Pin {
+    uint64_t dev, ino, mode, uid, gid, nlink, bytes, mtime_ns, ctime_ns;
+    unsigned char sha256[32];
+};
+struct N91Admission {
+    struct N91Pin native, authority;
+    struct N91Pin report_pipe, retirement_pipe;
+    unsigned char retirement_token[32];
+    uint64_t invocation;
+    uint64_t absolute_root_deadline_ns;
+};
+
+extern const struct N91Admission n91_admission;
+extern const struct N91Node n91_nodes[];
+extern const size_t n91_node_count;
+extern const struct N91Row n91_rows[N91_ROWS];
+extern const char *const n91_exports[11];
+extern const int n91_dispatch[11];
+extern struct N91Report n91_report;
+
+int n91_admission_present(void);
+int n91_validate_authority(void);
+int n91_validate_transport(void);
+int n91_install_preinitialized(void);
+int n91_begin(void);
+void n91_hold(void);
+int n91_begin_finalization(void);
+int n91_retire_after_finalize(int status);
+struct N91Snapshot n91_snapshot(void);
+int n91_hooks_intact(void);
+PyObject *n91_load_fixed_native(void);
+void n91_sha256(const unsigned char *data, size_t length, unsigned char out[32]);
+int n91_write_report(void);
+_Noreturn void n91_wait_for_retirement(void);
+
+#endif

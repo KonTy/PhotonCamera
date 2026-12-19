@@ -1,0 +1,208 @@
+import difflib
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import stat
+import subprocess
+
+ROOT = pathlib.Path("__CANONICAL_CAMERA_SOURCE__")
+FILES = pathlib.Path(__file__).parent
+OUT = pathlib.Path(__file__).with_suffix("")
+FROZEN = FILES / "fn-hit-target-review-41"
+DIAGNOSTIC = FILES / "fn-hit-target-diagnostic-46"
+TEST = "app/src/test/java/com/particlesdevs/photoncamera/ui/camera/LandscapeCameraLayoutTest.java"
+NAME = "openFnAndLensHaveSeparateActualHitTargetsAndClosingRestoresChromeLayer"
+BASE = "c8ce961b8581fa0aed22d744f6875c18c93e437e"
+BUILDER = pathlib.Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+
+
+def pin(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def diff(before, after):
+    return "".join(difflib.unified_diff(
+        before.splitlines(True), after.splitlines(True), fromfile="a/" + TEST, tofile="b/" + TEST,
+    ))
+
+
+assert {path.name for path in OUT.iterdir()} == {"handoff.md"}
+assert pin(FROZEN / "source-review-receipt.json") == "1cb9e78882e9fdeb025a477388f244c368d2750a5784d4f0e4511370ffe4d167"
+assert pin(FROZEN / "full-source-bindings.json") == "b56a1d2c21ecc61e377bbc29b99f84e5166c139f020c7b1dd224dfd69442fb29"
+assert pin(DIAGNOSTIC / "diagnostic-receipt.json") == "8900584154f798bef1b4e17f4c364d57c26980a37233f56081e657388acf978e"
+assert pin(DIAGNOSTIC / "diagnostic-full-source-bindings.json") == "526ee5b0555eacbc8317a6ee9ce28b92dca1dc9f9f01dba5e3fdfa4fee419ebd"
+reference = json.loads((FROZEN / "source-review-receipt.json").read_text())
+preimage = json.loads((FROZEN / "full-source-bindings.json").read_text())
+builder_preimage = json.loads((DIAGNOSTIC / "diagnostic-full-source-bindings.json").read_text())
+assert len(preimage) == len(builder_preimage) == 1150
+assert [path for path in preimage if preimage[path] != builder_preimage[path]] == [TEST]
+assert builder_preimage[TEST] == "ceb96cd89a3f4ea82b07c308068443e10394c1df9ff8b4dcba2820bc845be247"
+bindings = {path: pin(ROOT / path) for path in preimage}
+assert [path for path in preimage if bindings[path] != preimage[path]] == [TEST]
+assert git("rev-parse", "HEAD").decode().strip() == BASE
+assert git("branch", "--show-current").decode().strip() == "dev"
+index = ROOT / git("rev-parse", "--git-path", "index").decode().strip()
+assert pin(index) == "0040020ee569ea48b70ad98ca5a6a6b5aabf8ebeb9dc8dfd08a15fda295bf1b9"
+assert not git("diff", "--cached", "--name-only")
+before = (FROZEN / "source" / TEST).read_text()
+after = (ROOT / TEST).read_text()
+start = before.index("    @Test public void " + NAME + "()")
+end = before.index("\n    private void settle(", start)
+new_start = after.index("    @Test public void " + NAME + "()")
+new_end = after.index("\n    private void settle(", new_start)
+assert before[:start] == after[:new_start] and before[end:] == after[new_end:]
+assert len(re.findall(r"@Test\b", before)) == len(re.findall(r"@Test\b", after)) == 12
+normalized = after[new_start:new_end]
+insert_start = normalized.index("            View manualToggle =")
+insert_end = normalized.index("            CameraUIView ui =", insert_start)
+normalized = normalized[:insert_start] + normalized[insert_end:]
+normalized = normalized.replace("            settleChrome.run();", "            settle(640, 360);")
+for added in [
+    "            Rect arrow = localBounds(manualToggle);\n",
+    '            assertFalse("production correction must separate manual and lens", Rect.intersects(arrow, lens));\n',
+    '            assertFalse("Fn must respect the corrected manual target", Rect.intersects(viewport, arrow));\n',
+    '            manualToggle.setOnTouchListener((v, event) -> { touches.add("manual:" + event.getAction()); return false; });\n',
+    "            Rect currentArrow = localBounds(manualToggle);\n",
+    "            Rect currentViewport = localBounds((View) binding.layoutViewfinder.captureQuickControls.getParent());\n",
+    "            assertFalse(Rect.intersects(currentViewport, currentLens));\n",
+    '            assertFalse("production correction must remain stable", Rect.intersects(currentArrow, currentLens));\n',
+    "            assertFalse(Rect.intersects(currentViewport, currentArrow));\n",
+]:
+    assert normalized.count(added) == 1
+    normalized = normalized.replace(added, "")
+normalized = normalized.replace(
+    '            assertEquals("dispatch=" + touches + " lens=" + currentLens + " manual=" + currentArrow\n'
+    '                    + " fn=" + currentViewport, 1, lensClicks.get());',
+    "            assertEquals(1, lensClicks.get());",
+)
+assert normalized == before[start:end], "Original dispatch/counters/time/layer statements must remain exact"
+immutable = {
+    str(path): pin(path)
+    for folder in (FROZEN, DIAGNOSTIC)
+    for path in folder.rglob("*") if path.is_file()
+}
+for relative, digest in {
+    "fn-hit-target-host-go45/source-test-receipt.json": "5178ef48fc9d059a9237b9672daad99c1a97a90bf018705af4b49ab99dfc27b6",
+    "fn-hit-target-host-go45/verified-stopped-outcome.json": "d3fead879294a5a87332af1c2f1d7c467b1a0c345020b7893dd32f72c5ffc6e2",
+    "fn-hit-target-host-go45/group-1/junit/TEST-com.particlesdevs.photoncamera.ui.camera.LandscapeCameraLayoutTest.xml": "78d804f54c9c93cabfa7310276751921189fbba2e0e3b265033edc2fc354498b",
+    "fn-hit-target-diagnostic-go47/diagnostic-receipt.json": "2f8f77779f1c9e50d13733e51f400b954b01b0bae921e74224019525e80a6ccc",
+    "fn-hit-target-diagnostic-go47/verified-receiver-trace.json": "b85652e1e3c5ffe0d0a96780da93bfd1f8c5b0fcf6c31bc9fbfdc1805af8fca4",
+    "fn-hit-target-diagnostic-go47/group-1/junit/TEST-com.particlesdevs.photoncamera.ui.camera.LandscapeCameraLayoutTest.xml": "5d31c6e8d866602ffb697931f945dddb993c30f19731d8b1b63b55e64b5a134a",
+}.items():
+    path = BUILDER / relative
+    assert pin(path) == digest
+    immutable[str(path)] = digest
+for inherited in ("historical-evidence-bindings.json",):
+    for path, digest in json.loads((FROZEN / inherited).read_text()).items():
+        assert pin(pathlib.Path(path)) == digest
+        immutable[path] = digest
+subprocess.run(["git", "diff", "--check"], cwd=ROOT, check=True)
+(OUT / "delta-from41.patch").write_text(diff(before, after))
+diagnostic_before = (DIAGNOSTIC / "source" / TEST).read_text()
+assert pin(DIAGNOSTIC / "source" / TEST) == builder_preimage[TEST]
+(OUT / "delta-from-diagnostic46.patch").write_text(diff(diagnostic_before, after))
+for name in ("delta-from41.patch", "delta-from-diagnostic46.patch"):
+    subprocess.run(["git", "apply", "--reverse", "--check", str(OUT / name)], cwd=ROOT, check=True)
+paths = reference["complete_source_paths_relative_to_head"]
+assert len(paths) == 19
+patch = git("diff", "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", BASE)
+for path in (
+    "app/src/test/java/com/particlesdevs/photoncamera/api/CameraImagingEligibilityTest.java",
+    "app/src/main/java/com/particlesdevs/photoncamera/ui/camera/QuickControlsViewport.java",
+):
+    addition = subprocess.run(
+        ["git", "diff", "--no-index", "--binary", "--full-index",
+         "--src-prefix=a/", "--dst-prefix=b/", "/dev/null", path],
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    assert addition.returncode == 1, addition.stderr.decode()
+    patch += addition.stdout
+(OUT / "source.patch").write_bytes(patch)
+subprocess.run(["git", "apply", "--reverse", "--check", str(OUT / "source.patch")], cwd=ROOT, check=True)
+pins = {}
+for path in paths:
+    source = ROOT / path
+    assert stat.S_IMODE(source.stat().st_mode) == 0o644
+    destination = OUT / "source" / path
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    assert pin(destination) == bindings[path]
+    pins[path] = {"sha256": bindings[path], "mode": "100644", "bytes": source.stat().st_size}
+selectors = reference["proposed_selectors_not_run"]
+names = {}
+for group in selectors.values():
+    for selector, count in group.items():
+        path = ROOT / ("app/src/test/java/" + selector.replace(".", "/") + ".java")
+        methods = re.findall(r"@Test\s+public void (\w+)\(", path.read_text())
+        assert len(methods) == count and len(set(methods)) == count
+        names[selector] = methods
+assert sum(sum(group.values()) for group in selectors.values()) == 98
+for name, data in {
+    "full-source-bindings.json": bindings,
+    "canonical41-preimage-bindings.json": preimage,
+    "builder-diagnostic46-preimage-bindings.json": builder_preimage,
+    "immutable-evidence-bindings.json": immutable,
+    "selector-test-names.json": names,
+}.items():
+    (OUT / name).write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+assert all(pin(ROOT / path) == digest for path, digest in bindings.items())
+assert all(pin(pathlib.Path(path)) == digest for path, digest in immutable.items())
+assert git("rev-parse", "HEAD").decode().strip() == BASE
+assert pin(index) == "0040020ee569ea48b70ad98ca5a6a6b5aabf8ebeb9dc8dfd08a15fda295bf1b9"
+receipt = {
+    "status": "CANONICAL_TEST_FIXTURE_ONLY_CORRECTION_FROZEN_FOR_REVIEW_NOT_COMPILED_OR_RUN",
+    "head_unchanged": BASE,
+    "index_unchanged_sha256": pin(index),
+    "staged_delta_empty": True,
+    "primary_preimage": "Exact canonical41 full1150 before edit; NOT private diagnostic46",
+    "builder_current_preimage": "Diagnostic46 full1150; testceb96cd89a3f4ea82b07c308068443e10394c1df9ff8b4dcba2820bc845be247",
+    "canonical41_receipt_sha256": pin(FROZEN / "source-review-receipt.json"),
+    "builder46_binding_map_sha256": pin(DIAGNOSTIC / "diagnostic-full-source-bindings.json"),
+    "only_changed_existing_input": TEST,
+    "only_changed_method": NAME,
+    "canonical41_test_before_sha256": preimage[TEST],
+    "builder_diagnostic46_test_before_sha256": builder_preimage[TEST],
+    "canonical48_test_after_sha256": bindings[TEST],
+    "binding_count": len(bindings),
+    "all1149_other_inputs_unchanged_from_both_preimages": True,
+    "all_production41_bytes_unchanged": True,
+    "all_other11_layout_bodies_and_protected_quick17_fn_depth_presentation_tests_unchanged": True,
+    "original_hit_test_dispatch_coordinates_counter_openclose_layer_and_200ms_statements_preserved": True,
+    "correction": "Wire actual manualToggle/manualPanelRoot, run existing syncLensClusterOffset reflectively between real layout settlement and viewport remeasurement before each hit test; assert pairwise disjoint manual/lens/Fn bounds",
+    "forbidden_shortcuts_absent": "No formula duplication, translation override, control hiding, touch forwarding, performClick or time change",
+    "failure45": "12actualcases11pass1fail;86notrun; preserved failed",
+    "diagnostic47": "1actualcase1fail; manualarrowDOWN/UP at SECOND_TAP320,330; lens/Fn/option not receiver; preserved failed",
+    "diagnostic46_remains_private_immutable": True,
+    "compiled_or_device_resolution": "NOT CLAIMED",
+    "README_status": "Byte-identical41; pending compilation/host/device qualification remains accurate",
+    "cumulative19_source_path_pins": pins,
+    "delta_from41_sha256": pin(OUT / "delta-from41.patch"),
+    "delta_from_builder_diagnostic46_sha256": pin(OUT / "delta-from-diagnostic46.patch"),
+    "complete_source_patch_sha256": pin(OUT / "source.patch"),
+    "full_source_binding_map_sha256": pin(OUT / "full-source-bindings.json"),
+    "immutable_evidence_binding_map_sha256": pin(OUT / "immutable-evidence-bindings.json"),
+    "handoff_sha256": pin(OUT / "handoff.md"),
+    "selector_names_sha256": pin(OUT / "selector-test-names.json"),
+    "proposed_selectors_not_run": selectors,
+    "proposed_cases_not_run": 98,
+    "static_checks": "Exact single-input and single-method delta; original statements mechanically normalized/equal;1150hashes,19copies/modes, full/two-delta reverse-checks, diff--check, historical/evidence rehash, HEAD/index equivalence",
+    "not_done": ["Compile/test/build", "production edits", "APK/version/native", "phone/USB", "Git mutation/publication", "cleanup"],
+    "release": "Parent source review and separate sole-builder GO required",
+}
+(OUT / "source-review-receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+print(json.dumps({
+    "directory": str(OUT),
+    "receipt_sha256": pin(OUT / "source-review-receipt.json"),
+    "test_sha256": bindings[TEST],
+    "delta41_sha256": receipt["delta_from41_sha256"],
+    "builder_delta46_sha256": receipt["delta_from_builder_diagnostic46_sha256"],
+    "complete_patch_sha256": receipt["complete_source_patch_sha256"],
+    "full_source_map_sha256": receipt["full_source_binding_map_sha256"],
+    "handoff_sha256": receipt["handoff_sha256"],
+}, indent=2))

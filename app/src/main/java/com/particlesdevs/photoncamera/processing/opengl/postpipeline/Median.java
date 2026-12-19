@@ -2,7 +2,7 @@ package com.particlesdevs.photoncamera.processing.opengl.postpipeline;
 
 import android.graphics.Point;
 import android.hardware.camera2.CaptureResult;
-import android.util.Log;
+import com.particlesdevs.photoncamera.util.Log;
 
 import com.particlesdevs.photoncamera.processing.opengl.GLInterface;
 import com.particlesdevs.photoncamera.processing.opengl.GLProg;
@@ -13,7 +13,7 @@ import com.particlesdevs.photoncamera.capture.CaptureController;
 public class Median extends Node {
     Point transposing;
     int size;
-    public Median(Point transpose,int size, String name, int original) {
+    public Median(Point transpose,int size, String name, String original) {
         super(original, name);
         transposing = transpose;
         this.size = size;

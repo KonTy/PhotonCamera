@@ -1,0 +1,168 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source03/source/linux_watchdog_platform.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source04/source/linux_watchdog_platform.py
+@@ -19,6 +19,7 @@
+                      "IMMUTABLE_ORIGINAL_REQUEST_BUDGET_SOURCE_AUTHORITY_CHANGED")
+ 
+     def confirm_native_descriptor_claim(self, fd):
++        self.ledger.require_descriptor(fd, "owned")
+         for record in self.native_boxes:
+             record["claimed"].add(fd)
+ 
+@@ -56,6 +57,11 @@
+         return self.native.monotonic_ns()
+ 
+     def close_owned(self, fd):
++        self.ledger.require_policy()
++        self.require(type(fd) is int and 2 < fd <= 2147483647 and
++                     type(self.ledger.closing_fd) is int and self.ledger.closing_fd == fd and
++                     fd not in self.ledger.borrowed,
++                     "EXACT_RELEASED_OWNED_DESCRIPTOR_CLOSE")
+         self.os.close(fd)
+ 
+     def retry(self, request, operation, *args):
+@@ -68,6 +74,18 @@
+                     raise
+         raise ValueError("UNREACHABLE_EINTR_LIMIT")
+ 
++    def retry_timed(self, request, timeout, operation, *args):
++        self.require(type(timeout) is int and 0 <= timeout <= 2147483647, "EXACT_BOUNDED_TIMED_WAIT")
++        for attempt in range(4):
++            remaining = self.timeout_ms(self, request)
++            wait = min(timeout, remaining)
++            try:
++                return operation(*args, wait)
++            except OSError as error:
++                if error.errno != 4 or attempt == 3:
++                    raise
++        raise ValueError("UNREACHABLE_TIMED_EINTR_LIMIT")
++
+     def before(self, request, role):
+         self.require_original_request_unchanged(request)
+         self.qualifications.require_exact_watchdog_source_native_preimport_authority(request, self.bindings, role)
+@@ -95,6 +113,8 @@
+ 
+     def spawn(self, request, channel, role):
+         self.before(request, role)
++        self.ledger.require_descriptor(channel, "owned")
++        self.ledger.require_policy()
+         spec = self.bindings["launch_specs"][role]
+         self.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials(
+             request, self.bindings, role, spec)
+@@ -132,6 +152,7 @@
+         return self.spawn(request, channel, "physical_observer")
+ 
+     def stat(self, fd):
++        self.ledger.require_descriptor(fd, "either")
+         value = self.os.fstat(fd)
+         row = [value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+                value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns]
+@@ -145,7 +166,8 @@
+         before = self.stat(fd)
+         data = b""
+         while True:
+-            block = self.retry(request, self.os.read, fd, min(65536, limit + 1 - len(data)))
++            self.ledger.require_descriptor(fd, "owned")
++            block = self.retry(request, self.read_owned, fd, min(65536, limit + 1 - len(data)))
+             self.require(type(block) is bytes, "EXACT_PROC_BYTES")
+             if not block:
+                 break
+@@ -157,7 +179,12 @@
+         return data.decode("ascii", "strict")
+ 
+     def open_relative(self, name, flags, parent):
++        self.ledger.require_descriptor(parent, "either")
+         return self.os.open(name, flags, dir_fd=parent)
++
++    def read_owned(self, fd, size):
++        self.ledger.require_descriptor(fd, "owned")
++        return self.os.read(fd, size)
+ 
+     def status(self, raw):
+         fields = {}
+@@ -192,6 +219,7 @@
+                 "raw_uid_fields": status["Uid"], "raw_gid_fields": status["Gid"]}
+ 
+     def capture_spawned_identity(self, pid, pidfd, request):
++        self.ledger.require_descriptor(pidfd, "owned")
+         self.require(type(pid) is int and pid > 1 and type(pidfd) is int and
+                      2 < pidfd <= 2147483647 and pidfd in self.ledger.owned and
+                      pidfd not in self.ledger.borrowed, "OWNED_ATOMIC_PIDFD_IDENTITY_REQUIRED")
+@@ -212,8 +240,10 @@
+                           self.os.O_RDONLY | self.os.O_CLOEXEC, directory)
+         self.ledger.acquire(nsfd, "qualified_proc_pid_namespace_magic_link")
+         ns_before = self.stat(nsfd)
++        self.ledger.require_descriptor(nsfd, "owned")
+         magic = self.native.fstatfs_magic(nsfd)
+         self.require(type(magic) is int and magic == 0x6e736673, "NSFS_MAGIC_REQUIRED")
++        self.ledger.require_descriptor(nsfd, "owned")
+         namespace = [ns_before[0], ns_before[1], self.native.ns_type(nsfd)]
+         self.require(self.vector(namespace, 3) and namespace == request["pid_namespace_identity"],
+                      "ACTUAL_SAME_ROOT_PID_NAMESPACE_ONLY")
+@@ -224,6 +254,7 @@
+                      self.same_typed(pidfd_before, self.stat(pidfd)) and
+                      type(boot_before) is str and boot_before == boot_after == request["boot_id"],
+                      "BOOT_START_PARENT_CREDENTIAL_NAMESPACE_BOOKENDS_CHANGED")
++        self.ledger.require_descriptor(pidfd, "owned")
+         self.require(self.native.poll_fds([pidfd], 0) == [0], "TARGET_EXITED_DURING_ACQUISITION")
+         self.ledger.close(nsfd)
+         self.ledger.close(directory)
+@@ -243,21 +274,34 @@
+         return row
+ 
+     def send_packet(self, channel, packet, fd):
++        self.ledger.require_descriptor(channel, "owned")
++        if fd is not None:
++            self.ledger.require_descriptor(fd, "owned")
+         raw = self.codec.encode_exact_json_bytes(packet)
+         self.require(type(raw) is bytes and len(raw) <= 65536, "BOUNDED_EXACT_PACKET_BYTES")
+-        self.retry(self.request, self.native.send_packet, channel, raw, fd)
++        def send():
++            self.ledger.require_descriptor(channel, "owned")
++            if fd is not None:
++                self.ledger.require_descriptor(fd, "owned")
++            return self.native.send_packet(channel, raw, fd)
++        self.retry(self.request, send)
+ 
+     def receive_packet_raw(self, channel, timeout):
+-        return self.retry(self.request, self.native_call, self.native.receive_packet, channel, timeout)
++        def receive(wait):
++            self.ledger.require_descriptor(channel, "owned")
++            return self.native_call(self.native.receive_packet, channel, wait)
++        return self.retry_timed(self.request, timeout, receive)
+ 
+     def decode_packet(self, raw):
+         return self.codec.decode_exact_json_bytes(raw)
+ 
+     def signal_owned_pidfd_only(self, fd, proof, request, role):
++        self.ledger.require_descriptor(fd, "owned")
+         self.require(type(fd) is int and fd in self.ledger.owned and fd not in self.ledger.borrowed,
+                      "NO_BORROWED_OR_PID_ONLY_SIGNAL")
+         self.qualifications.require_original_owned_pidfd_termination_authority(request, proof, fd, role, self.bindings)
+         self.require(self.same_typed(self.stat(fd), proof["pidfd_stat"]), "SIGNAL_PIDFD_REBOUND")
++        self.ledger.require_descriptor(fd, "owned")
+         try:
+             self.native.pidfd_sigkill(fd)
+         except OSError as error:
+@@ -266,7 +310,11 @@
+             self.qualifications.require_acquired_exited_original_pidfd(proof, fd, request, self.bindings)
+ 
+     def poll_target_and_root(self, pidfd, channel, timeout):
+-        events = self.retry(self.request, self.native.poll_fds, [pidfd, channel], timeout)
++        def poll(wait):
++            self.ledger.require_descriptor(pidfd, "owned")
++            self.ledger.require_descriptor(channel, "owned")
++            return self.native.poll_fds([pidfd, channel], wait)
++        events = self.retry_timed(self.request, timeout, poll)
+         self.require(self.vector(events, 2) and all(event & ~0x003b == 0 for event in events),
+                      "EXACT_PIDFD_CHANNEL_POLL_EVENTS")
+         self.require(events[0] & 0x0028 == 0 and events[1] & 0x0028 == 0, "POLL_ERR_OR_FD_REUSE")
+@@ -279,7 +327,9 @@
+ 
+     def verify_self_postexec_lifetime(self, request):
+         life = self.bindings["self_lifetime"]
++        self.ledger.require_descriptor(life["creator_thread_fd"], "borrowed")
+         self.qualifications.require_preexec_postexec_unchanged_credentials_fd_exec_proof(life, request, self.bindings)
++        self.ledger.require_descriptor(life["creator_thread_fd"], "borrowed")
+         self.require(type(life["creator_thread_fd"]) is int and life["creator_thread_fd"] > 2 and
+                      life["creator_thread_fd"] in self.ledger.borrowed and
+                      type(life["creator_host_pid"]) is int and life["creator_host_pid"] > 1 and

@@ -1,0 +1,111 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+os.umask(0o077)
+FILES = Path(__file__).resolve().parent
+PACKET = FILES / "functional-subject-controls-27225"
+WORK = Path("__PRIVATE_HOST_SCRATCH__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/functional-subject-controls-27225")
+OUTPUT = FILES / "functional-subject-controls-27225-retention"
+RECEIPT_SHA256 = "c60daeb73b218e148d522d0424526fbe09793ce9505b122a0bc23791e58cd2fc"
+BINARY_SUFFIXES = {".apk", ".bin", ".idx"}
+TEXT_SUFFIXES = {".jsonl", ".log", ".json", ".java", ".html", ".css", ".js", ".xml", ".txt", ".ninja"}
+
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def main():
+    receipt_path = PACKET / "receipt.json"
+    require(sha(receipt_path) == RECEIPT_SHA256, "Accepted receipt changed")
+    receipt = json.loads(receipt_path.read_text())
+    require(not WORK.is_symlink() and WORK.resolve(strict=True) == WORK, "Unexpected work root")
+    require(not OUTPUT.exists(), "Retention output already exists")
+    retained = {}
+    disposable = {}
+    totals = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+    suites = []
+
+    for name, pin in sorted(receipt["work"].items()):
+        relative = Path(name)
+        require(not relative.is_absolute() and ".." not in relative.parts, "Invalid pinned path")
+        source = WORK / relative
+        require(source.resolve(strict=True) == source, "Symlink in pinned path: " + name)
+        require(source.is_file(), "Missing pinned file: " + name)
+        require(source.stat().st_size == pin["bytes"] and sha(source) == pin["sha256"],
+                "Pinned file changed: " + name)
+        if source.suffix in BINARY_SUFFIXES:
+            disposable[name] = pin
+            continue
+        require(source.suffix in TEXT_SUFFIXES or source.name == ".ninja_log",
+                "Unclassified pinned file: " + name)
+        data = source.read_bytes()
+        require(b"\0" not in data, "Binary content in text file: " + name)
+        data.decode("utf-8")
+        retained[name] = pin
+        if name.startswith("source/app/build/test-results/testDebugUnitTest/TEST-"):
+            suite = ET.fromstring(data)
+            counts = {key: int(suite.get(key, "0")) for key in totals}
+            for key, value in counts.items():
+                totals[key] += value
+            suites.append({"name": suite.get("name"), "path": name, **counts})
+
+    require(len(retained) == 98 and len(disposable) == 10, "Unexpected evidence classification")
+    require(len(suites) == 12 and totals == receipt["test_totals"], "Original test evidence differs")
+    require(totals == {"tests": 100, "failures": 0, "errors": 0, "skipped": 0},
+            "Original test totals differ")
+    OUTPUT.mkdir(mode=0o700)
+    for name, pin in retained.items():
+        target = OUTPUT / "text" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as stream:
+            stream.write((WORK / name).read_bytes())
+        require(target.stat().st_size == pin["bytes"] and sha(target) == pin["sha256"],
+                "Retained copy mismatch: " + name)
+    require(sha(receipt_path) == RECEIPT_SHA256, "Accepted receipt changed during retention")
+    require(all(sha(WORK / name) == pin["sha256"] for name, pin in receipt["work"].items()),
+            "Pinned work changed during retention")
+    result = {
+        "kind": "nonbinary-evidence-retention",
+        "accepted_receipt_sha256": RECEIPT_SHA256,
+        "retained": retained,
+        "retained_files": len(retained),
+        "retained_bytes": sum(pin["bytes"] for pin in retained.values()),
+        "binary_files_not_copied": disposable,
+        "binary_backup_created": False,
+        "source_or_package_changed": False,
+        "files_deleted": 0,
+        "new_tests_or_builds_run": False,
+        "original_test_suites": suites,
+        "original_test_totals": totals,
+        "duplicate_report_xmls_not_summed": True,
+        "cleanup_authorized": False,
+        "cleanup_requires": ["Explicit parent consumer release", "Explicit C consumer release"],
+        "retention_is_not_consumer_release": True
+    }
+    destination = OUTPUT / "receipt.json"
+    with destination.open("x") as stream:
+        json.dump(result, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+    print(json.dumps({
+        "receipt": str(destination),
+        "sha256": sha(destination),
+        "retained_files": result["retained_files"],
+        "retained_bytes": result["retained_bytes"],
+        "binary_files_not_copied": len(disposable),
+        "files_deleted": 0,
+        "original_test_totals": totals
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()

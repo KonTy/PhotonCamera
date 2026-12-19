@@ -1,0 +1,125 @@
+class FinalizationFake(FakeRuntime):
+    def __init__(self, mode="normal"):
+        super().__init__(mode)
+        self.persistence=[];self.emitted=[];self.final_ready=False;self.injected=False;self.metadata_ready=False;self.stage="";self.reached_return=False;self.head_drift=False;self.index_drift=False
+        original_check=self.capabilities["subprocess"].check_output
+        def check(command,**kwargs):
+            maximum=kwargs.pop("timeout",None)
+            if maximum is None or not 0 < maximum <= 15:raise AssertionError("missing-or-unbounded-timeout")
+            value=original_check(command,**kwargs)
+            if self.phase=="retired":
+                if (self.mode=="head" or self.head_drift) and command==["git","rev-parse","HEAD"]:return b"foreign-head\n"
+                if (self.mode=="index" or self.index_drift) and command==["git","diff","--cached","--name-only"]:return b"staged-path\n"
+                if self.mode=="unit-unretired" and command[:3]==["systemctl","--user","show"]:return "LoadState=loaded\nActiveState=failed\nMainPID=0\nControlGroup="+self.group+"\n"
+            return value
+        self.capabilities["subprocess"].check_output=check
+        original_popen=self.capabilities["subprocess"].Popen
+        def popen(*args,**kwargs):
+            client=original_popen(*args,**kwargs);original_wait=client.wait
+            def wait(timeout):
+                if not 0 < timeout <= 12:raise AssertionError("unbounded-client-wait")
+                value=original_wait(timeout)
+                if self.mode=="client-bool":return False
+                if self.mode=="client-nonzero":return 143
+                return value
+            client.wait=wait
+            return client
+        self.capabilities["subprocess"].Popen=popen
+        self.capabilities["os"].O_DIRECTORY=os.O_DIRECTORY
+        def fsync(fd):self.persistence.append(["fsync-start",self.fds[fd][0],self.clock])
+        self.capabilities["os"].fsync=fsync
+        original_hash=self.capabilities["hashlib"].sha256;runtime=self
+        class TimedHash(original_hash):
+            def hexdigest(self):
+                value=super().hexdigest()
+                if runtime.mode=="late-hash" and self.data==runtime.files.get(str(out/"native-configure-only-10.json")) and not runtime.injected:
+                    runtime.clock=341.;runtime.injected=True
+                return value
+        self.capabilities["hashlib"].sha256=TimedHash
+        self.capabilities["emit"]=self.emit
+    def transform_write(self,path,data):
+        if path.endswith("only-10.log"):
+            data="Running as unit: "+self.unit+"\n"+data
+            if self.mode=="missing-task":data="\n".join(line for line in data.splitlines() if "configureCMakeDebug[armeabi-v7a]" not in line)+"\n"
+            if self.mode=="skipped-configure":data=data.replace(":app:configureCMakeDebug[armeabi-v7a]",":app:configureCMakeDebug[armeabi-v7a] SKIPPED")
+            if self.mode=="killed-term":data=data.replace("code=exited, status=0/SUCCESS","code=killed, status=15/TERM")
+            if self.mode=="default-success":data="\n".join(line for line in data.splitlines() if not line.startswith("Main processes terminated"))+"\n"
+            if self.mode=="duplicate-unit":data+="Running as unit: "+self.unit+"\n"
+            if self.mode=="foreign-unit":data=data.replace("Running as unit: "+self.unit,"Running as unit: foreign.service")
+            if self.mode=="contradictory-terminal":data+="Main processes terminated with: code=killed, status=15/TERM\n"
+        return data
+    def after_write(self,path):
+        if self.mode=="late-write" and path.endswith("only-10.json") or self.mode=="late-completion-write" and path.endswith("only-10.completion.json"):
+            self.clock=341.;self.injected=True
+    def emit(self,line):
+        self.emitted.append(line)
+        if self.mode=="late-emission":self.clock=341.;self.injected=True
+    def now(self):
+        self.ensure_final_metadata()
+        frame=inspect.currentframe().f_back;label=frame.f_locals.get("label","");self.stage=label
+        late={"late-serialization":"final-receipt-encoded","late-completion-encoding":"completion-encoded"}
+        if self.mode in late and label==late[self.mode] and not self.injected:self.clock=341.;self.injected=True
+        if self.mode=="late-caller" and self.reached_return and label=="":self.clock=341.;self.injected=True
+        if label=="entrypoint-return":self.reached_return=True
+        if self.mode.startswith("late-drift-") and label=="receipt-readback-seal:source47" and not self.injected:
+            self.mutate(self.mode[len("late-drift-"):]);self.injected=True
+        if self.mode=="postcompletion-source" and label=="completion-seal:source47" and not self.injected:self.mutate("source");self.injected=True
+        if self.mode=="postemission-input" and label=="post-emission-seal:source47" and not self.injected:self.mutate("input");self.injected=True
+        self.clock+=.001
+        return self.clock
+    def mutate(self,kind):
+        if kind=="head":self.head_drift=True
+        elif kind=="index":self.index_drift=True
+        elif kind=="source":self.files[root+"/app/src/main/cpp/CMakeLists.txt"]+=b"\n"
+        elif kind=="input":self.files[next(k for k in self.files if k.endswith(".a"))]+=b"changed"
+        elif kind=="version":self.files[root+"/app/version.properties"]+=b"\n"
+        elif kind=="native":self.files[root+"/app/src/main/cpp/late.cpp"]=b"unexpected authored path"
+    def ensure_final_metadata(self):
+        if self.phase!="retired" or self.metadata_ready:return
+        self.metadata_ready=True
+        c=frozen["configuration"];n=c["native"];ndk="@HOME@/Android/Sdk/ndk/27.0.12077973";ninja="@HOME@/Android/Sdk/cmake/3.22.1/bin/ninja"
+        for abi,base in n["abi_roots"].items():
+            cache={"ANDROID_ABI":abi,"CMAKE_BUILD_TYPE":"Debug","CMAKE_SYSTEM_VERSION":"26","CMAKE_TOOLCHAIN_FILE":ndk+"/build/cmake/android.toolchain.cmake","CMAKE_MAKE_PROGRAM":ninja}
+            self.files[base+"/CMakeCache.txt"]="\n".join(k+":STRING="+v for k,v in cache.items()).encode()
+            for lang in ["C","CXX"]:
+                props={"CMAKE_"+lang+"_ABI_COMPILED":"TRUE","CMAKE_"+lang+"_COMPILER_WORKS":"TRUE","CMAKE_"+lang+"_SIZEOF_DATA_PTR":"8" if abi=="arm64-v8a" else "4","CMAKE_"+lang+"_BYTE_ORDER":"LITTLE_ENDIAN","CMAKE_"+lang+"_IMPLICIT_LINK_LIBRARIES":"dl;m;c"}
+                self.files[base+"/CMakeFiles/3.22.1-g37088a8/CMake"+lang+"Compiler.cmake"]="\n".join('set('+k+' "'+v+'")' for k,v in props.items()).encode()
+            model={"info":{"name":abi},"cxxBuildFolder":base,"abiPlatformVersion":26,
+                "cmake":{"buildCommandArgs":"-j2","effectiveConfiguration":{"inheritEnvironments":[],"variables":[]}},
+                "variant":{"cmakeSettingsConfiguration":"android-gradle-plugin-predetermined-name",
+                           "optimizationTag":"Debug","isDebuggableEnabled":True,
+                           "module":{"ndkFolder":ndk,"ndkVersion":"27.0.12077973",
+                                     "cmakeToolchainFile":ndk+"/build/cmake/android.toolchain.cmake",
+                                     "ninjaExe":ninja,"makeFile":root+"/app/src/main/cpp/CMakeLists.txt"}}}
+            self.files[root+"/app/build/intermediates/cxx/Debug/1f6z5v94/logs/"+abi+"/build_model.json"]=json.dumps(model).encode()
+            targets=["ncnnMl","dngCreator","allocator","flacRecorder","mcraw","camera2native"]+(["halidealign"] if abi=="arm64-v8a" else [])
+            native={"buildFiles":[root+"/app/src/main/cpp/CMakeLists.txt"],
+                    "buildTargetsCommandComponents":[ninja,"-j2","-C",base,"{LIST_OF_TARGETS_TO_BUILD}"],
+                    "libraries":{name:{"artifactName":name,"abi":abi,"toolchain":"toolchain","runtimeFiles":[],
+                        "output":root+"/app/build/intermediates/cxx/Debug/1f6z5v94/obj/"+abi+"/lib"+name+".so"} for name in targets}}
+            self.files[base+"/android_gradle_build.json"]=json.dumps(native).encode()
+            imports=[str(pathlib.Path(root)/p) for p in frozen["plan"]["archiveSha256Bookends"] if "/"+abi+"/" in p]
+            self.files[base+"/build.ninja"]=("# synthetic project rule inventory, never executed\n"+"\n".join(imports)+"\n-fopenmp "+ndk+"/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/aarch64/libomp.a\n").encode()
+            self.files[base+"/CMakeFiles/rules.ninja"]=b"rule CXX_COMPILER__target_Debug\n  command = fake-clang\nrule CXX_SHARED_LIBRARY_LINKER__target_Debug\n  command = fake-link\n"
+        if self.mode in ["source","input","native","version"]:self.mutate(self.mode)
+        if self.mode=="header-text-cap":self.files[next(iter(n["abi_roots"].values()))+"/synthetic_comp.h"]=b"header"
+        if self.mode=="project-output":self.files[next(iter(n["abi_roots"].values()))+"/libdngCreator.so"]=b"unexpected project output"
+        if self.mode=="missing-profile":del self.files[root+"/app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/build_model.json"]
+        if self.mode=="missing-ninja":del self.files[n["abi_roots"]["armeabi-v7a"]+"/build.ninja"]
+        if self.mode=="unfinished-abi":
+            key=n["abi_roots"]["armeabi-v7a"]+"/CMakeFiles/3.22.1-g37088a8/CMakeCXXCompiler.cmake";self.files[key]=self.files[key].replace(b"TRUE",b"FALSE")
+        if self.mode=="wrong-jobs":
+            key=n["abi_roots"]["armeabi-v7a"]+"/android_gradle_build.json";self.files[key]=self.files[key].replace(b"-j2",b"-j3")
+    def exists(self,p):
+        if self.mode=="tree-unretired" and self.phase=="retired" and (p==self.cg or p.startswith("/proc/90000")):return True
+        return super().exists(p)
+    def stat(self,p):
+        value=super().stat(p)
+        if self.phase=="retired" and self.mode in ["generated-cap","text-cap"] and p.endswith("/CMakeCache.txt") or self.phase=="retired" and self.mode=="header-text-cap" and p.endswith("_comp.h") or self.phase=="retired" and self.mode=="receipt-text-cap" and p.endswith("only-10.log"):
+            value.st_size=300*1024**2 if self.mode=="generated-cap" else 9*1024**2
+        return value
+    def read(self,p):
+        data=super().read(p)
+        if self.mode=="receipt-readback-mismatch" and p.endswith("only-10.json"):return data+b" "
+        if self.mode=="completion-readback-mismatch" and p.endswith("only-10.completion.json"):return data+b" "
+        return data

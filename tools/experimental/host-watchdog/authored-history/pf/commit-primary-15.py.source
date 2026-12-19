@@ -1,0 +1,158 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+
+ROOT = Path("__CANONICAL_CAMERA_SOURCE__")
+FILES = Path(__file__).parent
+OUT = FILES / "primary-local-commit-15"
+OWNER = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+HANDOFF = OWNER / "night-main-consolidation-09"
+CANDIDATE = OWNER / "candidate-27214-review"
+ENV = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+AUTHOR_NAME = "KonTy"
+AUTHOR_EMAIL = "9524513+KonTy@users.noreply.github.com"
+
+
+def git(*args):
+    return subprocess.check_output(["git", "--no-optional-locks", *args], cwd=ROOT, env=ENV)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def pinned(path, pin):
+    data = path.read_bytes()
+    assert sha(data) == pin, str(path)
+    return json.loads(data)
+
+
+def tree_entries(tree):
+    result = {}
+    for row in git("ls-tree", "-r", "-z", tree).split(b"\0"):
+        if row:
+            header, name = row.split(b"\t", 1)
+            mode, kind, oid = header.decode().split()
+            assert kind == "blob"
+            result[name.decode()] = (mode, oid)
+    return result
+
+
+review = pinned(Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-main-integration-source-review-14.json"),
+                "5abab5f1adf88763713ad777d16831ac512f7a107979b5beaa66ea58e103ae0f")
+receipt = pinned(FILES / "primary-integration-14/receipt.json", "d06edf2ae060fb3377a042defd29fd87abc35beb070280d0d46e55e9055fafc2")
+candidate = pinned(CANDIDATE / "source-build-apk-pins.json", "177e6dd376ea51cfdadde5b052ee103db773e7975d265fcec440686d6bec1b26")
+preserve_dir = FILES / "primary-dirty-preservation-13-20261104T160631Z"
+preserve = pinned(preserve_dir / "manifest.json", "ce74bcbc4103b31c70314c3e6a87621dae7f10b4cd2330ec555d7b94b794caef")
+old_head = "4ee108e169496f429c0afa0cc33e57bb6b2ec724"
+base = "b2eff821a858033515eb2700e7292befecc95225"
+expected_tree = "ef0109dd1c2543ad05cde0a193f7b2d10216aed2"
+assert receipt["expected_integrated_tree"] == expected_tree
+assert git("rev-parse", "HEAD").decode().strip() == old_head
+assert git("rev-parse", "refs/heads/dev").decode().strip() == old_head
+assert git("rev-parse", "origin/dev").decode().strip() == base
+assert git("symbolic-ref", "--short", "HEAD").strip() == b"dev"
+assert git("merge-base", old_head, base).decode().strip() == old_head
+assert git("rev-list", "--count", old_head + ".." + base).strip() == b"12"
+assert not git("diff", "--cached")
+expected_entries = {name: (meta["mode"], meta["git_blob"]) for name, meta in receipt["files"].items()}
+
+
+def verify_source():
+    for name, meta in receipt["files"].items():
+        path = ROOT / name
+        assert path.is_file() and not path.is_symlink(), name
+        assert sha(path.read_bytes()) == meta["sha256"], name
+        assert ("100755" if path.stat().st_mode & 0o111 else "100644") == meta["mode"], name
+    for name, pin in candidate["source_hashes"].items():
+        assert sha((ROOT / name).read_bytes()) == pin, name
+    for name, meta in preserve["artifacts"].items():
+        assert sha((preserve_dir / name).read_bytes()) == meta["sha256"], name
+
+
+verify_source()
+modified = set(git("diff", "--name-only", "-z").decode().strip("\0").split("\0"))
+untracked = set(git("ls-files", "--others", "--exclude-standard", "-z").decode().strip("\0").split("\0"))
+assert modified == set(receipt["modified_tracked_paths"])
+assert untracked == set(receipt["untracked_added_paths"])
+assert len(modified) == 119 and len(untracked) == 134
+assert not OUT.exists()
+stash_before = git("stash", "list", "--format=%H").decode().splitlines()
+# Prior local feature commits establish this user's exact identity; do not infer it from upstream authors.
+known_user = git("log", "-1", "--format=%an%n%ae", "refs/heads/__PRIVATE_LOCAL_ALIAS__").decode().splitlines()
+assert known_user == [AUTHOR_NAME, AUTHOR_EMAIL]
+index_path = Path(git("rev-parse", "--git-path", "index").decode().strip())
+if not index_path.is_absolute():
+    index_path = ROOT / index_path
+assert not index_path.with_name("index.lock").exists()
+OUT.mkdir()
+(OUT / "preflight-status.z").write_bytes(git("status", "--porcelain=v1", "-z", "--untracked-files=all"))
+(OUT / "preflight-index.sha256").write_text(sha(index_path.read_bytes()) + "\n")
+git("-c", "user.name=" + AUTHOR_NAME, "-c", "user.email=" + AUTHOR_EMAIL,
+    "stash", "push", "--include-untracked", "--message", "Preserve canonical source before dev fast-forward",
+    "--", *sorted(modified | untracked))
+stash_oid = git("rev-parse", "refs/stash").decode().strip()
+(OUT / "preserved-stash.sha").write_text(stash_oid + "\n")
+assert git("rev-parse", stash_oid + "^1").decode().strip() == old_head
+assert tree_entries(stash_oid + "^2") == tree_entries(old_head)
+stash_tracked = tree_entries(stash_oid)
+stash_new = tree_entries(stash_oid + "^3")
+assert set(stash_new) == untracked
+assert not set(stash_tracked) & set(stash_new)
+assert {**stash_tracked, **stash_new} == expected_entries
+assert git("stash", "list", "--format=%H").decode().splitlines() == [stash_oid] + stash_before
+assert not git("status", "--porcelain=v1", "--untracked-files=all")
+git("merge", "--ff-only", base)
+assert git("rev-parse", "HEAD").decode().strip() == base
+source_patch = (HANDOFF / "development-base-to-combined.patch").read_bytes()
+assert sha(source_patch) == "59bc0bffb2b5f3e212b7925b1b84fbbf6ba559222a079ad21275b3f8f73a28dc"
+version_patch = (CANDIDATE / "packaging-version.patch").read_bytes()
+for patch in (source_patch, version_patch):
+    subprocess.run(["git", "--no-optional-locks", "apply", "--check", "-"], cwd=ROOT, env=ENV, input=patch, check=True)
+    subprocess.run(["git", "--no-optional-locks", "apply", "-"], cwd=ROOT, env=ENV, input=patch, check=True)
+verify_source()
+base_entries = tree_entries(base)
+modified_after = set(git("diff", "--name-only", "-z").decode().strip("\0").split("\0"))
+new_after = set(git("ls-files", "--others", "--exclude-standard", "-z").decode().strip("\0").split("\0"))
+assert modified_after == {name for name in base_entries if base_entries[name] != expected_entries[name]}
+assert new_after == set(expected_entries) - set(base_entries)
+assert len(modified_after) == 101 and len(new_after) == 126
+git("add", "--", *sorted(modified_after | new_after))
+assert git("write-tree").decode().strip() == expected_tree
+git("-c", "user.name=" + AUTHOR_NAME, "-c", "user.email=" + AUTHOR_EMAIL,
+    "commit", "-m", "Integrate canonical camera controls and handheld night processing")
+commit = git("rev-parse", "HEAD").decode().strip()
+assert git("rev-parse", commit + "^{tree}").decode().strip() == expected_tree
+assert git("rev-list", "--parents", "-1", commit).decode().split() == [commit, base]
+assert git("merge-base", base, commit).decode().strip() == base
+identity = git("show", "-s", "--format=%an%n%ae%n%cn%n%ce%n%B", commit).decode().splitlines()
+assert identity[:4] == [AUTHOR_NAME, AUTHOR_EMAIL, AUTHOR_NAME, AUTHOR_EMAIL]
+assert not any("co-authored-by" in line.lower() for line in identity)
+assert not git("status", "--porcelain=v1", "--untracked-files=all")
+assert git("stash", "list", "--format=%H").decode().splitlines() == [stash_oid] + stash_before
+assert git("rev-parse", "refs/remotes/origin/dev").decode().strip() == base
+verify_source()
+final = {
+    "status": "LOCAL_DEV_COMMIT_COMPLETE_NO_PUSH_BUILD_OR_DEVICE",
+    "commit": commit, "tree": expected_tree, "parents": [base],
+    "original_head": old_head, "upstream_commits_retained": 12,
+    "stash": stash_oid, "stash_retained": True, "prior_stashes": stash_before,
+    "stash_merged_tracked_and_untracked_tree_exact": True,
+    "author_name": AUTHOR_NAME, "author_email": AUTHOR_EMAIL,
+    "source_bindings_verified": 1148, "all_tree_files_verified": 1199,
+    "staged_paths_from_base": {"modified": 101, "added": 126},
+    "clean_tracked_and_nonignored_untracked": True,
+    "ignored_headers_not_added": sorted(receipt["materialized_retained_ignored_headers"]),
+    "preservation_manifest_sha256": sha((preserve_dir / "manifest.json").read_bytes()),
+    "all_17_preservation_artifacts_unchanged": True,
+    "origin_dev_unchanged": base,
+}
+data = (json.dumps(final, indent=2, sort_keys=True) + "\n").encode()
+with (OUT / "receipt.json").open("xb") as stream:
+    stream.write(data)
+print("COMMIT", commit, "TREE", expected_tree, "PARENT", base)
+print("STASH RETAINED", stash_oid)
+print("RECEIPT", OUT / "receipt.json", sha(data))

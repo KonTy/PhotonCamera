@@ -1,0 +1,132 @@
+import argparse
+import csv
+from fractions import Fraction
+import hashlib
+import importlib.util
+import json
+import math
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path.cwd() / "tools" / "video-lab"))
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--capture", type=Path, required=True)
+parser.add_argument("--output", type=Path, required=True)
+args = parser.parse_args()
+receipt = json.loads((args.capture / "capture.json").read_text())
+assert receipt["container"] == "apv"
+assert receipt["result"] == "CAPTURE_RETIRED_REQUIRES_DECODE"
+assert not receipt["retirementRequiresFurtherVerification"]
+outputs = receipt["newOutputs"]
+assert len(outputs) == 4 and {Path(e["localPath"]).name for e in outputs} == {
+    "RAW_APV.mp4", "RAW_MIC.flac", "RAW_AV_SYNC.json", "GYROFLOW.gcsv"}
+for entry in outputs:
+    source = Path(entry["localPath"])
+    assert entry["transferred"] and source.parent == args.capture
+    with source.open("rb") as stream:
+        assert hashlib.file_digest(stream, "sha256").hexdigest() == entry["sha256"]
+args.output.mkdir(exist_ok=False)
+completed = subprocess.run([
+    "python3", "-B", "tools/video-lab/analyze.py", str(args.capture / "RAW_APV.mp4"),
+    "--output", str(args.output / "video"), "--target-fps", "30",
+    "--requested-bitrate-mbps", "98", "--expect-width", "1280", "--expect-height", "720",
+    "--expect-bit-depth", "10", "--expect-chroma", "4:2:2", "--expect-transfer", "sdr",
+    "--timeout", "180",
+], timeout=600)
+video = json.loads((args.output / "video/report.json").read_text())
+assert video["full_video_audio_decode"] == "VIDEO_PASS_NO_AUDIO_PRESENT"
+assert video["video"]["codec"] == "apv"
+assert all(m["field"] == "average_fps" for m in video["request_mismatches"])
+probe = json.loads(subprocess.check_output([
+    "ffprobe", "-v", "error", "-show_streams", "-show_frames", "-of", "json",
+    str(args.capture / "RAW_MIC.flac"),
+], timeout=60))
+assert len(probe["streams"]) == 1 and probe["streams"][0]["codec_name"] == "flac"
+spec = importlib.util.spec_from_file_location("camera_analysis", "tools/video-lab/analyze.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+audio = module.audio_timing(probe["frames"], probe["streams"][0])
+assert audio["gaps_above_one_timebase_tick"] == audio["overlaps_above_one_timebase_tick"] == 0
+assert probe["streams"][0]["channels"] == 2 and int(probe["streams"][0]["sample_rate"]) == 48000
+pcm = subprocess.check_output([
+    "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "1",
+    "-i", str(args.capture / "RAW_MIC.flac"), "-map", "0:a:0",
+    "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
+], timeout=90)
+assert len(pcm) == audio["samples_per_channel"] * 4 and any(pcm)
+clock = json.loads((args.capture / "RAW_AV_SYNC.json").read_text())
+count = video["decoded_timing"]["decoded_frames"]
+assert clock["encodedVideoFrames"] == count
+assert clock["audio"]["pcmFramesWritten"] == audio["samples_per_channel"]
+assert clock["audioVideoSynchronizationQualified"] is False
+assert clock["audio"]["fileSampleZeroMappingVerified"] is False
+lines = (args.capture / "GYROFLOW.gcsv").read_text().splitlines()
+header = next(i for i, line in enumerate(lines) if line.startswith("t,gx,gy,gz,"))
+rows = list(csv.reader(lines[header + 1:]))
+assert rows and all(len(row) == len(lines[header].split(",")) for row in rows)
+assert all(math.isfinite(float(value)) for row in rows for value in row)
+timestamps = [int(row[0]) for row in rows]
+assert all(b > a for a, b in zip(timestamps, timestamps[1:]))
+assert len(rows) == receipt["apvGyroCompletion"]["samples"]
+logs = (args.capture / "logcat.txt").read_text()
+if "rawProgressLog" in receipt:
+    progress = receipt["rawProgressLog"]
+    assert progress["file"] == "progress-logcat.txt"
+    content = (args.capture / progress["file"]).read_bytes()
+    assert hashlib.sha256(content).hexdigest() == progress["sha256"]
+    assert len(content.decode().splitlines()) == progress["lines"]
+    logs += "\n" + content.decode()
+timestamps_by_frame = {}
+for timestamp, index in re.findall(
+        r"RAW APV frame: sourceTimestamp=(\d+) frames=(\d+)", logs):
+    index, timestamp = int(index), int(timestamp)
+    if index in timestamps_by_frame:
+        assert timestamps_by_frame[index] == timestamp, "Conflicting source frame timestamps"
+    timestamps_by_frame[index] = timestamp
+logged = sorted(timestamps_by_frame.items())
+indices = [index for index, _ in logged]
+assert logged and indices == sorted(set(indices)) and 1 <= indices[0] <= indices[-1] <= count
+assert all(b[1] > a[1] for a, b in zip(logged, logged[1:]))
+if indices[0] == 1:
+    assert logged[0][1] == clock["firstEncodedCameraTimestampNs"]
+frames = json.loads((args.output / "video/video-frames.json").read_text())["frames"]
+tick = Fraction(video["decoded_timing"]["time_base"])
+assert tick == Fraction(1, 90000)
+assert all(frame["key_frame"] == 1 for frame in frames)
+errors = [abs(Fraction(frames[index - 1]["pts"]) * tick - Fraction(
+    (timestamp - clock["firstEncodedCameraTimestampNs"]) // 1000, 1000000))
+    for index, timestamp in logged]
+packets = json.loads(subprocess.check_output([
+    "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_packets",
+    "-show_entries", "packet=pts", "-of", "json", str(args.capture / "RAW_APV.mp4"),
+], timeout=60))["packets"]
+assert [packet["pts"] for packet in packets] == [frame["pts"] for frame in frames]
+result = {
+    "result": "STRICT_FORMAT_RATE_PASS" if not video["request_mismatches"]
+              else "DECODED_REQUEST_MISMATCHES",
+    "capture": str(args.capture), "actualInput": receipt["expectedApvInput"],
+    "fullyDecodedFrames": count,
+    "actualFps": video["decoded_timing"]["observed_fps_first_to_last"],
+    "videoSpanSeconds": video["decoded_timing"]["first_to_last_span_seconds"],
+    "encodedGaps": video["decoded_timing"]["estimated_missing_frame_intervals"],
+    "strictRequestMismatches": video["request_mismatches"],
+    "containerPacketAndDecodedFramePtsExactlyMatch": True,
+    "loggedCameraTimestampFramesRetained": len(logged),
+    "allFrameCameraTimestampEvidenceAvailable": len(logged) == count,
+    "allFramePtsWithinOne90kTickOfLoggedCameraOrigin": len(logged) == count and max(errors) <= tick,
+    "maxRetainedSourceToContainerTimestampErrorSeconds": float(max(errors)),
+    "allFramesIntra": True, "audio": audio, "pcmNonzero": True,
+    "pcmSha256": hashlib.sha256(pcm).hexdigest(),
+    "gyroSamples": len(rows), "gyroTimestampsStrictlyIncreasing": True,
+    "clockFrameAndPcmCountsMatch": True, "allFourSourceHashesVerified": True,
+    "audioVideoSynchronizationQualified": False, "fileSampleZeroMappingVerified": False,
+    "limitations": ["Source-to-container one-tick precision remains unqualified when false",
+                   "Encoded depth does not establish effective optical/GPU precision",
+                   "No physical AV sync, sample-zero or combined128MiB acceptance"],
+}
+(args.output / "audit.json").write_text(json.dumps(result, indent=2) + "\n")
+print(json.dumps(result, indent=2), flush=True)

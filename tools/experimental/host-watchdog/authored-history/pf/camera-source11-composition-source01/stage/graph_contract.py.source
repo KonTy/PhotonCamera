@@ -1,0 +1,227 @@
+"""Shared current no-action graph contract for the maintained discovery route and parent closure."""
+from pathlib import Path
+
+SCHEMA = "CURRENT_NO_ACTION_GRAPH_METADATA_V1"
+SELECTED_TASK = ":circularbarlib:createFullJarDebug"
+SELECTED_IMPLEMENTATION = "com.android.build.gradle.tasks.ZipMergingTask"
+SOURCE_SHA = "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8"
+P_CONTROL_SHA = "ccfa0d4f934f9236e7d1664107dea54fb4381f8ba08634bec2a7c5cb9992e87a"
+CODE_SHA = "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0"
+COVERAGE_SHA = "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956"
+GRADLE = "__PRIVATE_HOME__/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_plan(plan, policy, intended_base):
+    require(plan["mode"] == "discover" and plan["graph_metadata_only"] is True and
+            plan["dynamic_closure_complete"] is False and plan["source_inputs_count"] == 1227 and
+            plan["selected_test_classes"] == [] and plan["external_configurations"] == [] and
+            plan["source_manifest_sha256"] == SOURCE_SHA and
+            plan["current_control_manifest_sha256"] == P_CONTROL_SHA and
+            plan["graph_schema"] == SCHEMA and policy["selected_task"] == SELECTED_TASK and
+            policy["all_task_execution"] == "UNCONDITIONALLY_REFUSED",
+            "CURRENT_GRAPH_PLAN_SCOPE_OR_PROVENANCE_CHANGED")
+    argv = plan["gradle_argv"]
+    expected = [
+        GRADLE, "--offline", "--no-daemon", "--no-watch-fs", "--max-workers=1", "--no-parallel",
+        "--no-configuration-cache", "--no-build-cache", "--no-problems-report", "--console=plain",
+        "--info", "--dry-run", "-Pkotlin.compiler.execution.strategy=in-process",
+        "-Dkotlin.daemon.enabled=false", "-Dorg.gradle.jvmargs=-Xmx1024m",
+        "-Pandroid.builder.sdkDownload=false", "-Porg.gradle.java.installations.auto-download=false",
+        "-I", str(Path(intended_base) / "discovery.init.gradle"), "-PcameraStartupTiming=true",
+        "-PcameraShutterGeometryCache=false", "-PcameraInitialVideoRequestBatch=false",
+        "-PcameraCooperativeRetirement=true", "-PcameraRetirementSourceSha256=" + CODE_SHA,
+        "-PcameraRetirementCoverageSha256=" + COVERAGE_SHA, SELECTED_TASK,
+    ]
+    require(argv == expected, "CURRENT_GRAPH_EXACT_ARGV_CHANGED")
+    require(argv.count("-I") == 1 and argv[argv.index("-I") + 1] ==
+            str(Path(intended_base) / "discovery.init.gradle") and
+            argv[-1] == SELECTED_TASK and [arg for arg in argv if arg.startswith(":")] == [SELECTED_TASK] and
+            "--tests" not in argv and "-x" not in argv and
+            "-PcameraRetirementSourceSha256=" + CODE_SHA in argv and
+            "-PcameraRetirementCoverageSha256=" + COVERAGE_SHA in argv,
+            "CURRENT_GRAPH_SELECTED_TASK_OR_CODE_FLAGS_CHANGED")
+    require(all(flag in argv for flag in ("--offline", "--dry-run", "--no-daemon", "--no-watch-fs",
+            "--max-workers=1", "--no-parallel", "--no-configuration-cache", "--no-build-cache",
+            "-Dorg.gradle.jvmargs=-Xmx1024m", "-Pandroid.builder.sdkDownload=false",
+            "-Porg.gradle.java.installations.auto-download=false")),
+            "CURRENT_GRAPH_OFFLINE_HEAP_OR_NO_ACTION_OPTIONS_CHANGED")
+
+
+def validate_scope(release):
+    require(release["graph_schema"] == SCHEMA and release["graph_metadata_only"] is True and
+            release["selected_task"] == SELECTED_TASK and release["source_inputs_count"] == 1227 and
+            release["source_manifest_sha256"] == SOURCE_SHA and
+            release["current_P_control_manifest_sha256"] == P_CONTROL_SHA,
+            "CURRENT_GRAPH_RELEASE_SCOPE_OR_P_SOURCE_CHANGED")
+    require(all(release[name] is False for name in (
+        "graph_task_execution_authority", "artifact_resolution_authority", "output_production_authority",
+        "java_compile_authority", "kotlin_compile_authority", "test_authority", "native_authority",
+        "package_authority", "device_authority", "complete_dynamic_closure_claim")),
+        "CURRENT_GRAPH_RELEASE_HAS_EXECUTION_OR_READINESS_AUTHORITY")
+
+
+def validate_parent_record(record, state, issuer, source_sha, control_sha, plan_sha, cache_sha):
+    require(record["state"] == state and record["issuer_session"] == issuer and
+            record["source_only"] is True and record["runtime_authority"] is False and
+            record["source_manifest_sha256"] == source_sha and
+            record["control_manifest_sha256"] == control_sha and record["plan_sha256"] == plan_sha and
+            record["cache_copy_manifest_sha256"] == cache_sha,
+            "CURRENT_GRAPH_PARENT_SOURCE_OR_INPUT_RECORD_UNBOUND")
+
+
+def validate_report(report, policy, token, plan):
+    from graph_metadata_validator import validate_graph_metadata
+    require(type(report["observedTaskCount"]) is int and
+            all(type(report[key]) is int for key in ("taskActionsExecuted", "testsExecuted")) and
+            all(type(row["observed_order"]) is int for row in report["tasks"]),
+            "CURRENT_GRAPH_INTEGER_OBSERVATIONS_NOT_TYPED")
+    value = validate_graph_metadata(report, policy, token, plan["source_manifest_sha256"],
+                                    plan["current_control_manifest_sha256"])
+    selected = [row for row in report["tasks"] if row["path"] == SELECTED_TASK]
+    require(len(selected) == 1 and selected[0]["implementation_class"] == SELECTED_IMPLEMENTATION and
+            report["requiredProjectOutputs"] == [] and report["configurations"] == [] and
+            report["outputExistence"] == "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+            "CURRENT_GRAPH_SELECTED_IMPLEMENTATION_OR_OUTPUT_PROMOTION")
+    return value
+
+
+def validate_job_final(final, report, token, observation_sha, plan, plan_sha):
+    require(final["state"] == "OBSERVATION_ONLY_NOT_READINESS" and final["mode"] == "discover" and
+            final["graph_schema"] == SCHEMA and final["graph_metadata_only"] is True and
+            final["child_exit"] == 0 and final["gradle_exit"] == 1 and final["post_validation_complete"] is True and
+            final["task_actions_executed"] == 0 and final["tests_executed"] == 0 and
+            final["dynamic_closure_complete"] is False and final["input_readiness"] is False and
+            final["output_readiness"] is False and final["budget_sha256"] == token and
+            final["observation_sha256"] == observation_sha and final["plan_sha256"] == plan_sha and
+            final["source_manifest_sha256"] == plan["source_manifest_sha256"] and
+            final["current_P_control_manifest_sha256"] == plan["current_control_manifest_sha256"] and
+            final["graph_state"] == report["graphState"] and
+            final["observed_task_count"] == report["observedTaskCount"] and
+            final["outputs"] == "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+            "CURRENT_GRAPH_FINAL_BINDING_OR_AUTHORITY_CHANGED")
+
+
+def validate_parent_closure(final, report, token, observation_sha, plan, plan_sha, policy):
+    value = validate_report(report, policy, token, plan)
+    validate_job_final(final, report, token, observation_sha, plan, plan_sha)
+    return {"state": "NO_ACTION_GRAPH_OBSERVATION_ONLY_NOT_INPUT_OR_RUNTIME_READINESS",
+            "observed_count": value["observed_count"], "forbidden_graph": value["forbidden_graph"],
+            "runtime_authority": False, "output_readiness": False, "input_readiness": False}
+
+
+def validate_parent_retired_closure(final, report, token, observation_sha, plan, plan_sha, policy,
+                                   controller, retirement, retirement_sha, budget, budget_sha, binding, binding_sha, parent_pid):
+    from retirement_provenance import validate_retirement
+    require(controller["state"] == "PASS_DISCOVERY_CONTROL_EXACT_RETIRED_NOT_READINESS" and
+            controller["parent_retirement_raw_sha256"] == retirement_sha and
+            controller["cli_exit"] == retirement["reaped_returncode"] == 0 and
+            controller["original_deadline_monotonic"] == budget["deadline_monotonic"] and
+            retirement["query_finished_monotonic"] <= controller["finished_monotonic"] <= budget["deadline_monotonic"],
+            "FAILED_CONTROLLER_CANNOT_PROMOTE_PARENT_CLOSURE")
+    value = validate_parent_closure(final, report, token, observation_sha, plan, plan_sha, policy)
+    validate_retirement(retirement, budget, budget_sha, binding, binding_sha, parent_pid)
+    require(token == budget_sha, "PARENT_GRAPH_AND_DIRECT_RETIREMENT_BUDGET_DIFFER")
+    return value
+
+
+def validate_startup_composition(startup, budget, budget_sha, binding, root_owner):
+    roles = {"root", "control", "supervise", "job", "nested_launch"}
+    owner_map = startup["owner_map"]
+    require(owner_map["state"] == "ACTUAL_SOURCE11_STARTUP_OWNER_MAP_BOUND_TO_ORIGINAL_BUDGET" and
+            owner_map["budget_sha256"] == budget_sha and
+            owner_map["original_deadline_monotonic"] == budget["deadline_monotonic"] and
+            owner_map["boot_id"] == budget["boot_id"] and
+            owner_map["unit"] == budget["unit"] and
+            type(owner_map["query_finished_monotonic"]) in (int, float) and
+            0 <= owner_map["query_finished_monotonic"] <= budget["deadline_monotonic"] and
+            set(owner_map["roles"]) == set(startup["receipts"]) == set(startup["prefixes"]) == roles,
+            "SOURCE11_STARTUP_COMPOSITION_SCOPE_OR_ORIGINAL_BUDGET_CHANGED")
+    expected_parents = {
+        "root": startup["root_prefix"],
+        "control": startup["control_parent"] + "/control",
+        "supervise": owner_map["work"] + "/python-startup/supervise",
+        "job": owner_map["work"] + "/python-startup/job",
+        "nested_launch": owner_map["work"] + "/python-startup/nested_launch",
+    }
+    host_ids = set()
+    for role in sorted(roles):
+        receipt, observed, owner = startup["receipts"][role], startup["prefixes"][role], owner_map["roles"][role]
+        prefix = receipt["prefix"]
+        require(type(prefix) is str and prefix == expected_parents[role] and
+                observed["path"] == prefix and observed["empty"] is True and
+                receipt["prefix_stat"] == observed["stat"] and type(observed["stat"]) is list and
+                len(observed["stat"]) == 9 and all(type(item) is int for item in observed["stat"]) and
+                observed["stat"][2] & 0o7777 == 0o500 and observed["stat"][3] == receipt["visible_uid"],
+                "SOURCE11_STARTUP_PREFIX_ROLE_OWNER_OR_FD_IDENTITY_CHANGED")
+        require(receipt["state"] == "STARTUP_PREFIX_AND_SOURCE_CENSUS_ONLY_NOT_IMPORT_USE_OR_GRAPH_ACCEPTANCE" and
+                receipt["role"] == role and receipt["bytecode_writes_disabled"] is True and
+                type(receipt["no_site"]) is int and receipt["no_site"] == 1 and
+                type(receipt["isolated"]) is int and receipt["isolated"] == 1 and
+                receipt["manifest_sha256"] == startup["manifest_sha256"] and
+                receipt["startup_consumption_sha256"] == startup["startup_consumption_sha256"],
+                "SOURCE11_STARTUP_INTERPRETER_OR_CONSUMPTION_NOT_BOUND")
+        require(type(owner["host_pid"]) is int and owner["host_pid"] > 1 and
+                type(owner["host_parent_pid"]) is int and owner["host_parent_pid"] > 1 and
+                type(receipt["visible_pid"]) is int and type(receipt["visible_parent_pid"]) is int and
+                type(receipt["visible_uid"]) is int and receipt["visible_uid"] >= 0 and
+                owner["boot_id"] == budget["boot_id"] and owner["visible_pid"] == receipt["visible_pid"] and
+                owner["visible_uid"] == receipt["visible_uid"] and
+                owner["acquired_observation"] is True and
+                type(owner["observed_monotonic"]) in (int, float) and
+                0 <= owner["observed_monotonic"] <= owner_map["query_finished_monotonic"],
+                "SOURCE11_VISIBLE_OWNER_IS_NOT_BOUND_ACTUAL_HOST_OBSERVATION")
+        fields = owner["raw_host_stat"].rsplit(") ", 1)[1].split()
+        require(owner["raw_host_stat"].split(" (", 1)[0] == str(owner["host_pid"]) and
+                int(fields[1]) == owner["host_parent_pid"] and fields[19] == owner["start_ticks"] and
+                owner["raw_boot"].strip() == budget["boot_id"], "SOURCE11_RAW_HOST_OWNER_CHANGED")
+        status = owner["raw_host_status"].splitlines()
+        namespace_ids = [line.split()[1:] for line in status if line.startswith("NSpid:")]
+        require(len(namespace_ids) == 1 and namespace_ids[0][0] == str(owner["host_pid"]) and
+                namespace_ids[0][-1] == str(receipt["visible_pid"]),
+                "SOURCE11_NAMESPACE_VISIBLE_PID_NOT_HOST_OWNER_PROOF")
+        require(owner["host_pid"] not in host_ids, "SOURCE11_STARTUP_ROLE_HOST_PID_REUSED")
+        host_ids.add(owner["host_pid"])
+        if role in ("supervise", "job", "nested_launch"):
+            require(receipt["budget"] == budget and receipt["budget_sha256"] == budget_sha and
+                    receipt["work"] == owner_map["work"] and
+                    owner["raw_host_cgroup"].strip() == "0::" + binding["exact_cgroup_path"].removeprefix("/sys/fs/cgroup"),
+                    "SOURCE11_UNIT_BUDGET_OR_CGROUP_ROLE_CHANGED")
+    require(owner_map["roles"]["root"]["host_pid"] == root_owner["parent_pid"] and
+            owner_map["roles"]["control"]["host_pid"] == root_owner["pid"] and
+            owner_map["roles"]["control"]["host_parent_pid"] == root_owner["parent_pid"] and
+            owner_map["roles"]["control"]["start_ticks"] == root_owner["start_ticks"] and
+            owner_map["roles"]["supervise"]["host_pid"] == int(binding["actual_unit"]["ExecMainPID"]),
+            "SOURCE11_STARTUP_ROOT_CONTROL_SUPERVISOR_ACQUIRED_BINDING_CHANGED")
+    job = owner_map["roles"]["job"]
+    chain = job["host_parent_chain"]
+    require(type(chain) is list and 0 < len(chain) <= 8,
+            "SOURCE11_JOB_SUPERVISOR_BRIDGE_UNOBSERVED")
+    parent = job["host_parent_pid"]
+    seen = {job["host_pid"]}
+    for bridge in chain:
+        require(type(bridge["host_pid"]) is int and bridge["host_pid"] == parent and
+                parent not in seen and type(bridge["host_parent_pid"]) is int and
+                bridge["acquired_observation"] is True and bridge["boot_id"] == budget["boot_id"] and
+                bridge["raw_boot"].strip() == budget["boot_id"] and
+                type(bridge["observed_monotonic"]) in (int, float) and
+                0 <= bridge["observed_monotonic"] <= owner_map["query_finished_monotonic"] and
+                bridge["raw_host_cgroup"].strip() ==
+                "0::" + binding["exact_cgroup_path"].removeprefix("/sys/fs/cgroup"),
+                "SOURCE11_JOB_SUPERVISOR_RAW_BRIDGE_SCOPE_CHANGED")
+        fields = bridge["raw_host_stat"].rsplit(") ", 1)[1].split()
+        require(bridge["raw_host_stat"].split(" (", 1)[0] == str(parent) and
+                int(fields[1]) == bridge["host_parent_pid"] and fields[19] == bridge["start_ticks"],
+                "SOURCE11_JOB_SUPERVISOR_RAW_BRIDGE_IDENTITY_CHANGED")
+        seen.add(parent)
+        parent = bridge["host_parent_pid"]
+    require(chain[-1]["host_pid"] == owner_map["roles"]["supervise"]["host_pid"] and
+            chain[-1]["start_ticks"] == owner_map["roles"]["supervise"]["start_ticks"] and
+            owner_map["roles"]["nested_launch"]["host_parent_pid"] == job["host_pid"],
+            "SOURCE11_JOB_NESTED_STARTUP_PARENT_CHAIN_CHANGED")
+    return {"state": "SOURCE11_STARTUP_OWNER_PREFIX_AND_ORIGINAL_BUDGET_BOUND_NOT_MODULE_USE",
+            "roles": sorted(roles), "runtime_or_input_readiness": False}

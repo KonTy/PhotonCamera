@@ -1,0 +1,296 @@
+"""Generated Source regressions for acquired-byte execution and exact wrapper review relations."""
+import ast
+import builtins
+import copy
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest import mock
+
+import test_graph_wrapper_source as models
+
+wrapper = models.wrapper
+HERE = Path(__file__).resolve().parent
+OLD = HERE.parent / "camera-source10-graph-wrapper-source01"
+NAMES = ("graph_metadata_validator", "retirement_provenance", "graph_contract",
+         "v3_helpers", "delegation", "control")
+
+
+def old_wrapper():
+    source = (OLD / wrapper.CANONICAL.name).read_bytes()
+    module = types.ModuleType("frozen_graph_wrapper_source01")
+    module.__file__ = str(OLD / wrapper.CANONICAL.name)
+    exec(compile(source, module.__file__, "exec", dont_inherit=True), module.__dict__)
+    return module
+
+
+class SourceOnlyRuntime(wrapper.Runtime):
+    def __init__(self, source=None, fail_after=False):
+        super().__init__()
+        self.source = source or {name: b"MARKER = 0\n" for name in NAMES}
+        self.calls = []
+        self.fail_after = fail_after
+    def bound(self, path, expected=None):
+        name = path.stem
+        self.calls.append((name, dict(expected or {})))
+        raw = self.source[name]
+        if self.fail_after and len([row for row in self.calls if row[0] == name]) > 1:
+            raise wrapper.Refused("POST_SOURCE_PIN_CHANGED")
+        return raw, {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
+                     "bytes": len(raw), "mode": "0400", "stat": [0, 0, 0, 0, 0, 1, len(raw), 0, 0]}
+
+
+def controls(source):
+    return {"files": [{"path": name + ".py", "sha256": hashlib.sha256(raw).hexdigest(),
+                       "bytes": len(raw), "mode": "0400"} for name, raw in source.items()]}
+
+
+class Source02CorrectionTests(unittest.TestCase):
+    def test_cached_loader_countermodel_old_executes_marker1_new_executes_acquired_marker0(self):
+        old = old_wrapper()
+        source = {name: b"MARKER = 0\n" for name in NAMES}
+        rows = controls(source)
+        poisoned_loads = []
+        class CachedLoader:
+            def create_module(self, spec):
+                return None
+            def exec_module(self, module):
+                poisoned_loads.append(module.__name__)
+                module.MARKER = 1
+        def cached_spec(name, path):
+            # Models the source loader selecting timestamp-valid unbound cached bytecode.
+            return importlib.util.spec_from_loader(name, CachedLoader(), origin=str(path))
+        with mock.patch.dict(sys.modules, {}, clear=False), \
+                mock.patch.object(wrapper.sys, "dont_write_bytecode", True), \
+                mock.patch.object(importlib.util, "spec_from_file_location", side_effect=cached_spec):
+            for name in NAMES:
+                sys.modules.pop(name, None)
+            old_rt = old.Runtime()
+            old_rt.bound = SourceOnlyRuntime(source).bound
+            old_rt.load_contracts(rows)
+            self.assertEqual(poisoned_loads, list(NAMES))
+            self.assertTrue(all(old_rt.contracts[name].MARKER == 1 for name in NAMES))
+            for name in NAMES:
+                sys.modules.pop(name, None)
+            poisoned_loads.clear()
+            new_rt = SourceOnlyRuntime(source)
+            new_rt.load_contracts(rows)
+            self.assertEqual(poisoned_loads, [])
+            self.assertTrue(all(new_rt.contracts[name].MARKER == 0 for name in NAMES))
+            self.assertTrue(all(new_rt.contracts[name].__spec__.loader is None for name in NAMES))
+
+    def test_compile_uses_exact_acquired_bytes_and_prior_loaded_module_imports_without_cache(self):
+        source = {name: b"MARKER = 0\n" for name in NAMES}
+        source["control"] = b"import graph_contract\nMARKER = graph_contract.MARKER\n"
+        actual_compile = builtins.compile
+        compiled = []
+        def compile_source(raw, filename, mode, **kwargs):
+            compiled.append((raw, filename, mode, kwargs))
+            return actual_compile(raw, filename, mode, **kwargs)
+        with mock.patch.dict(sys.modules, {}, clear=False), \
+                mock.patch.object(wrapper.sys, "dont_write_bytecode", True), \
+                mock.patch.object(builtins, "compile", side_effect=compile_source), \
+                mock.patch.object(importlib.util, "spec_from_file_location", side_effect=AssertionError("CACHE_OR_PATH_LOADER_DENIED")):
+            for name in NAMES:
+                sys.modules.pop(name, None)
+            rt = SourceOnlyRuntime(source)
+            result = rt.load_contracts(controls(source))
+            self.assertIs(result, rt.contracts["graph_contract"])
+            self.assertEqual(rt.contracts["control"].MARKER, 0)
+            self.assertEqual([raw for raw, *_ in compiled], [source[name] for name in NAMES])
+            self.assertTrue(all(mode == "exec" and kwargs["dont_inherit"] is True
+                                for _, _, mode, kwargs in compiled))
+            self.assertTrue(all(row[1].get("retain_bytes") is True for row in rt.calls[::2]))
+
+    def test_invalid_source_compile_removes_only_failed_module_and_never_returns_graph(self):
+        source = {name: b"MARKER = 0\n" for name in NAMES}
+        source["retirement_provenance"] = b"this is not valid python !!!\n"
+        with mock.patch.dict(sys.modules, {}, clear=False), mock.patch.object(wrapper.sys, "dont_write_bytecode", True):
+            for name in NAMES:
+                sys.modules.pop(name, None)
+            rt = SourceOnlyRuntime(source)
+            with self.assertRaises(SyntaxError):
+                rt.load_contracts(controls(source))
+            self.assertNotIn("retirement_provenance", sys.modules)
+            self.assertNotIn("graph_contract", rt.contracts)
+            self.assertEqual(rt.contracts["graph_metadata_validator"].MARKER, 0)
+
+    def test_acquired_source_hash_length_and_postpin_changes_are_rejected(self):
+        for mutation in ("hash", "length", "post"):
+            rt = SourceOnlyRuntime(fail_after=mutation == "post")
+            real_bound = rt.bound
+            def bound(path, expected=None):
+                raw, pin = real_bound(path, expected)
+                if mutation == "hash":
+                    pin["sha256"] = "f" * 64
+                elif mutation == "length":
+                    pin["bytes"] += 1
+                return raw, pin
+            rt.bound = bound
+            with self.subTest(mutation=mutation), mock.patch.dict(sys.modules, {}, clear=False), \
+                    mock.patch.object(wrapper.sys, "dont_write_bytecode", True):
+                for name in NAMES:
+                    sys.modules.pop(name, None)
+                with self.assertRaises(wrapper.Refused):
+                    rt.load_contracts(controls(rt.source))
+
+    def test_exact_wrong_review_countermodel_old_reaches_acquire_successor_refuses_preclock(self):
+        old = old_wrapper()
+        def runtime():
+            rt = models.FakeRuntime()
+            rt.metadata[rt.auth["wrapper_review"]["path"]] = {
+                "state": "NOT_A_CAMERA_WRAPPER_SOURCE_REVIEW",
+                "result": "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS",
+                "wrapper_sha256": "b" * 64}
+            return rt
+        with mock.patch.object(Path, "resolve", autospec=True, side_effect=lambda path, **kwargs: path), \
+                mock.patch.object(wrapper.os, "fsync", return_value=None):
+            old_rt = runtime()
+            with mock.patch.object(old, "__file__", str(old.CANONICAL)):
+                _, code = old.invocation(*(["a" * 64] * 4), runtime=old_rt)
+            self.assertEqual(code, 0)
+            self.assertIn("acquire", old_rt.events)
+            new_rt = runtime()
+            with mock.patch.object(wrapper, "__file__", str(wrapper.CANONICAL)):
+                result, code = wrapper.invocation(*(["a" * 64] * 4), runtime=new_rt)
+            self.assertEqual(code, 1)
+            self.assertNotIn("begin_clock", new_rt.events)
+            self.assertNotIn("current1270", new_rt.events)
+            self.assertNotIn("acquire", new_rt.events)
+            self.assertEqual(result["independent_closure"], "UNKNOWN")
+
+    def test_review_wrong_state_source_hash_packet_path_hash_bytes_mode_or_destination_rejects(self):
+        mutations = ("state", "wrapper_hash", "packet_path", "packet_hash", "packet_bytes",
+                     "packet_mode", "packet_state", "packet_wrapper", "destination", "missing")
+        for mutation in mutations:
+            rt = models.FakeRuntime()
+            review = rt.metadata[rt.auth["wrapper_review"]["path"]]
+            packet = rt.metadata[rt.auth["reviewed_wrapper_packet"]["path"]]
+            if mutation == "state":
+                review["state"] = "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE01_NOT_ACCEPTED"
+            elif mutation == "wrapper_hash":
+                review["wrapper"] = dict(review["wrapper"], sha256="b" * 64)
+            elif mutation.startswith("packet_") and mutation in ("packet_path", "packet_hash", "packet_bytes", "packet_mode"):
+                key = {"packet_path": "path", "packet_hash": "sha256", "packet_bytes": "bytes", "packet_mode": "mode"}[mutation]
+                review["packet"][key] = {"path": "/synthetic/stale-packet.json", "sha256": "b" * 64,
+                                         "bytes": 999, "mode": "0600"}[key]
+            elif mutation == "packet_state":
+                packet["state"] = "NOT_CURRENT_SOURCE"
+            elif mutation == "packet_wrapper":
+                packet["wrapper"] = dict(packet["wrapper"], sha256="b" * 64)
+            elif mutation == "destination":
+                packet["canonical_wrapper_destination"] = "/synthetic/not-current.py"
+            else:
+                del review["wrapper"]
+            with self.subTest(mutation=mutation):
+                result, code = models.WrapperSourceTests().run_synthetic(rt)
+                self.assertEqual(code, 1)
+                self.assertNotIn("begin_clock", rt.events)
+                self.assertNotIn("acquire", rt.events)
+                self.assertFalse(result["input_or_runtime_readiness"])
+
+    def test_matching_review_packet_and_wrapper_relations_reach_only_synthetic_closure(self):
+        rt = models.FakeRuntime()
+        review = rt.metadata[rt.auth["wrapper_review"]["path"]]
+        packet = rt.metadata[rt.auth["reviewed_wrapper_packet"]["path"]]
+        wrapper.validate_wrapper_review(review, packet, rt.auth, "a" * 64)
+        result, code = models.WrapperSourceTests().run_synthetic(rt)
+        self.assertEqual(code, 0, result["errors"])
+        self.assertEqual(result["input_after"], "EXACT_CURRENT1270_FULLBYTES_MODE_FD_PATH9_UNCHANGED")
+        self.assertFalse(result["produce59_original9_upgrade"])
+
+    def test_original27_method_logic_and_unaffected_wrapper_helpers_are_byte_AST_exact(self):
+        old_tests = (OLD / "test_graph_wrapper_source.py").read_text()
+        new_tests = (HERE / "test_graph_wrapper_source.py").read_text()
+        def tests(text):
+            return {node.name: node for node in ast.walk(ast.parse(text))
+                    if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+        before, after = tests(old_tests), tests(new_tests)
+        self.assertEqual(len(before), 27)
+        self.assertEqual(set(before), set(after))
+        for name, node in before.items():
+            self.assertEqual(ast.dump(node), ast.dump(after[name]))
+            self.assertEqual(ast.get_source_segment(old_tests, node), ast.get_source_segment(new_tests, after[name]))
+        old_source = (OLD / wrapper.CANONICAL.name).read_text()
+        new_source = (HERE / wrapper.CANONICAL.name).read_text()
+        old_functions = {node.name: node for node in ast.walk(ast.parse(old_source)) if isinstance(node, ast.FunctionDef)}
+        new_functions = {node.name: node for node in ast.walk(ast.parse(new_source)) if isinstance(node, ast.FunctionDef)}
+        for name, node in old_functions.items():
+            if name in ("load_contracts", "invocation", "validate_authorization", "preflight", "acquire"):
+                continue
+            self.assertEqual(ast.get_source_segment(old_source, node), ast.get_source_segment(new_source, new_functions[name]))
+        for name in ("graph_contract.py", "retirement_provenance.py", "graph_metadata_validator.py"):
+            self.assertEqual((OLD / "prior-art" / name).read_bytes(), (HERE / "prior-art" / name).read_bytes())
+
+    def test_dummy_canonical_cache_or_legacy_bytecode_refuses_without_opening_or_deleting_it(self):
+        rt = wrapper.Runtime()
+        for present in (None, wrapper.BASE / "__pycache__", wrapper.BASE / "control.pyc",
+                        wrapper.BASE / "graph_contract.pyo", wrapper.BASE / "job.pyc",
+                        wrapper.BASE / "nested_launch.pyc", wrapper.BASE / "supervise.pyo"):
+            touched = []
+            def lstat(path):
+                touched.append(path)
+                if path == present:
+                    return types.SimpleNamespace(st_mode=0o100400)
+                raise FileNotFoundError(path)
+            with self.subTest(present=present), mock.patch.object(Path, "lstat", lstat), \
+                    mock.patch.object(Path, "open", side_effect=AssertionError("BYTECODE_BODY_READ_DENIED")), \
+                    mock.patch.object(Path, "unlink", side_effect=AssertionError("CACHE_DELETION_DENIED")):
+                if present is None:
+                    rt.refuse_canonical_bytecode()
+                    self.assertEqual(len(touched), 19)
+                else:
+                    with self.assertRaises(wrapper.Refused):
+                        rt.refuse_canonical_bytecode()
+                    self.assertIn(present, touched)
+
+    def test_bytecode_refusal_runs_before_preflight_clock_budget_or_cli_Popen(self):
+        rt = wrapper.Runtime()
+        rt.refuse_canonical_bytecode = mock.Mock(side_effect=wrapper.Refused("CANONICAL_BYTECODE_PRESENT"))
+        with mock.patch.object(wrapper.time, "monotonic", side_effect=AssertionError("CLOCK_NOT_AUTHORIZED")), \
+                mock.patch.object(wrapper.subprocess, "Popen", side_effect=AssertionError("NO_ACTOR")):
+            with self.assertRaisesRegex(wrapper.Refused, "BYTECODE_PRESENT"):
+                rt.preflight({}, {}, {})
+            with self.assertRaisesRegex(wrapper.Refused, "BYTECODE_PRESENT"):
+                rt.acquire({}, {})
+        self.assertEqual(rt.refuse_canonical_bytecode.call_count, 2)
+
+    def test_postexecution_cache_presence_and_missing_presence_permission_are_nonadmitting(self):
+        rt = models.FakeRuntime(fail={"refuse_canonical_bytecode"})
+        result, code = models.WrapperSourceTests().run_synthetic(rt)
+        self.assertEqual(code, 1)
+        self.assertFalse(result["input_or_runtime_readiness"])
+        self.assertEqual(result["input_after"], "UNKNOWN_NOT_REACHED")
+        auth = models.authorization()
+        auth["canonical_helper_bytecode_presence_check_authority"] = False
+        with self.assertRaises(wrapper.Refused):
+            wrapper.validate_authorization(auth, *(["a" * 64] * 3))
+
+    def test_pinned_adjacent_helper_import_surface_uses_only_six_preloaded_helpers(self):
+        supplement = json.loads((HERE / "root-instruction-supplement/preservation.json").read_text())
+        imports = supplement["pinned_source_import_audit"]
+        expected_local = {
+            "control.py": {"v3_helpers", "graph_contract", "retirement_provenance", "delegation"},
+            "graph_contract.py": {"graph_metadata_validator", "retirement_provenance"},
+            "graph_metadata_validator.py": set(), "retirement_provenance.py": set(),
+            "v3_helpers.py": set(), "delegation.py": set(),
+        }
+        helper_names = set(wrapper.CANONICAL_HELPERS)
+        for filename, expected in expected_local.items():
+            observed = set()
+            for text in imports[filename]:
+                for node in ast.walk(ast.parse(text)):
+                    if isinstance(node, ast.Import):
+                        observed.update(alias.name for alias in node.names if alias.name in helper_names)
+                    elif isinstance(node, ast.ImportFrom) and node.module in helper_names:
+                        observed.add(node.module)
+            self.assertEqual(observed, expected)
+        self.assertEqual(imports["job.py"][-3:], ["import control", "import graph_contract", "from v3_helpers import write"])
+
+
+if __name__ == "__main__":
+    unittest.main()

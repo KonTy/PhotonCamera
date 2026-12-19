@@ -1,0 +1,39 @@
+"""Final independent direct readback of the sealed private SOURCE acquisition proposal."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-graph-acquisition-source06"
+packet_path = OUT / "source-route-preparation06.json"
+raw = packet_path.read_bytes()
+assert hashlib.sha256(raw).hexdigest() == "0fe2386fbe9321eac63df358a97c27d33cfcf4d88c8adeac948c7e4b7198ae02"
+packet = json.loads(raw)
+pres = json.loads((OUT / "preservation.json").read_text())
+row = next(row for row in pres["records"] if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper = Path(row["archive"]["path"])
+helper_raw = helper.read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == row["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), str(helper), "exec"), globals())
+pins = packet["stable_direct_pins"]
+for row in pins:
+    assert read(Path(row["path"]))[1] == row
+result = {
+    "state": "PRIVATE_SOURCE_GRAPH_ROUTE_PREPARATION_DIRECT_READBACK_ONLY",
+    "packet": read(packet_path)[1], "stable_direct_pins": len(pins),
+    "54current_origins_and_independent_archives": "UNCHANGED",
+    "actions": "No payload/archive/JVM/Gradle/SDK/proc/sys/resources/clock/device/actor or canonical change",
+    "readback_script": read(Path(__file__).resolve())[1],
+    "limits": "Proposed callback+pureroutine only; coupled route/plan/closure revisions REQUIRED before invocation. "
+              "Missing FullJar creator/class/member hash remains UNKNOWN. Exact no-action observed graph unacquired. "
+              "This is not installed source, input admission, parent one-use permission or task expansion."
+}
+for row in pins:
+    assert read(Path(row["path"]))[1] == row
+publish(OUT / "final-readback06.json", (json.dumps(result, indent=2) + "\n").encode())
+print(json.dumps(read(OUT / "final-readback06.json")[1]))

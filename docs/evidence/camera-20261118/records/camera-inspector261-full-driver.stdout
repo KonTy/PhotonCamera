@@ -1,0 +1,22 @@
+ACTUAL_COMPLETE_INSPECTION_ERROR AssertionError('Missing or duplicate actual original finalization line')
+{
+  "qualified": false,
+  "completeInspectionQualified": false,
+  "actualCallerExit": 1,
+  "strictVerifierExit": null,
+  "strictQualifiedBoolean": null,
+  "fullOwnedRetirementConfirmed": true,
+  "sourceInputsMatch": true,
+  "nativeMatches": false,
+  "nativeFiles": 150,
+  "nativeBytes": 119844012,
+  "actualInspection": null,
+  "evidenceSha256": {
+    "apv-helper-compile-81.json": "211af3b7b1ee276224961e65c0d9fc1eb11fb7c7549fd05813b93a88525fba19",
+    "apv-helper-compile-81.completion.json": "b7776d9bc800b63bf0d6483f91599ee186b327c78964aa00938b11a3ece5638c",
+    "apv-helper-compile-81.actual.stdout": "2e501adc890a7ee0dbd1ad9078de89672a316e949747fb16a9021852a0bf8615",
+    "apv-helper-compile-81.actual.stderr": "15227327603c3c3c170577cabdbc3625ea7716da4b3fb7a305ecfcf6332e8e21"
+  },
+  "independentHandbackSha256": "45312f2887c802dbd8311ad44eb763fdd987927c1e21994515373ac48f674f81",
+  "fullElapsedSeconds": 30.622514385031536
+}

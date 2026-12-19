@@ -1,0 +1,476 @@
+"""Inert future runner Source. No loader/allocator qualification is issued here."""
+
+import hashlib
+import json
+import math
+import os
+import stat
+import types
+
+_ROOT = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+_MATRIX_PIN = (_ROOT + "native79-matrix.json", "b48877da8baccb28c9e4db955d379d7c73c02896ce85feb282983dfe3e1a017a", 196586)
+_CLASSIFIER_PIN = (_ROOT + "native79-static-prefix-classification02.json", "29dc4b83318619f456662482fd481950f2ba47b8897d9e4df36ede4b0b9ee673", 162330)
+_MANIFEST_PIN = (_ROOT + "native79-manifest.json", "83f83b17a6289bad2908e20007fd2c25f33fa7980c830d46ee34d612ffbbdd50", 36483)
+_NATIVE_SOURCE_PIN = (
+    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source06/source/watchdog_native.c",
+    "675fc7193cd1e400d5768c11e9c7492f557959b8025e8446cfb0fc755fa672bf", 15251)
+_NATIVE_SOURCE_FD9 = (64768, 51272899, 33024, 1000, 1000, 1, 15251, 1794060848729427915, 1794060885862790151)
+_MODULE_NAME = "camera_watchdog_native"
+_MODULE_ARTIFACT_PATH = None
+_MODULE_ARTIFACT_SHA256 = None
+_LOADER_ADMISSION = "UNISSUED"
+_ALLOCATOR_ADMISSION = "UNISSUED"
+_ALLOCATOR_BRIDGE_PATH = None
+_ALLOCATOR_BRIDGE_SHA256 = None
+_MAX_CONSTRUCTION = 1048576
+_MAX_DEPTH = 8
+_QUARANTINE = [None, None, None, None, None, None, None, None, None, None, None, None]
+_ALLOCATION_CONTRACT = (
+    "Qualified fixed allocator bridge, not caller callbacks or final-object sys.getsizeof.",
+    "Hard refusal BEFORE every allocation exceeding the remaining cumulative1MiB.",
+    "All Python object/PyMem/raw/native allocator domains used by construction, temporary conversion, realloc, frames, exceptions and reporting covered.",
+    "Cumulative actual charged bytes never refunded on free; growth/realloc and temporary buffers accounted; no sampling gaps.",
+    "One qualified isolated owned helper/invocation, no unobserved threads, callbacks, GC/finalizer or free-threading allocations.",
+    "Budget remains active before first decode through last argument disposal; emergency diagnostic/quarantine capacity separately qualified.",
+    "Actual measurements and bridge identity/ABI/provenance independently admitted; static4096 reservation is not allocation credit.",
+    "Dropping a local reference is not disposal proof; traceback/exception cycles and partial construction stay accounted until independently qualified disposal or owned-helper retirement.",
+    "Allocator begin/finalization can fail after side effects; an absent handle or failed receipt means unknown held state, not transactional rollback or inactive accounting.")
+_ROW_CONTRACTS = (
+    ("N79-01", "receive_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-02", "receive_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-03", "receive_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-04", "receive_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-05", "receive_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-06", "receive_packet", "METH_VARARGS", 3, "ValueError"),
+    ("N79-07", "receive_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-08", "receive_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-09", "receive_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-10", "receive_packet", "METH_VARARGS", 3, "ValueError"),
+    ("N79-11", "ns_type", "METH_O", 1, "TypeError"),
+    ("N79-12", "ns_type", "METH_O", 1, "TypeError"),
+    ("N79-13", "ns_type", "METH_O", 1, "ValueError"),
+    ("N79-14", "fstatfs_magic", "METH_O", 1, "TypeError"),
+    ("N79-15", "fstatfs_magic", "METH_O", 1, "ValueError"),
+    ("N79-16", "pidfd_sigkill", "METH_O", 1, "TypeError"),
+    ("N79-17", "pidfd_sigkill", "METH_O", 1, "ValueError"),
+    ("N79-18", "open_self_thread_pidfd", "METH_O", 1, "TypeError"),
+    ("N79-19", "open_self_thread_pidfd", "METH_O", 1, "TypeError"),
+    ("N79-20", "open_self_thread_pidfd", "METH_O", 1, "TypeError"),
+    ("N79-21", "open_self_thread_pidfd", "METH_O", 1, "TypeError"),
+    ("N79-22", "socket_pair", "METH_O", 1, "TypeError"),
+    ("N79-23", "socket_pair", "METH_O", 1, "TypeError"),
+    ("N79-24", "socket_pair", "METH_O", 1, "TypeError"),
+    ("N79-25", "send_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-26", "send_packet", "METH_VARARGS", 3, "ValueError"),
+    ("N79-27", "send_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-28", "send_packet", "METH_VARARGS", 3, "TypeError"),
+    ("N79-29", "clone_exec_pdeath", "METH_VARARGS", 8, "TypeError"),
+    ("N79-30", "clone_exec_pdeath", "METH_VARARGS", 8, "ValueError"),
+    ("N79-31", "clone_exec_pdeath", "METH_VARARGS", 8, "TypeError"),
+    ("N79-32", "clone_exec_pdeath", "METH_VARARGS", 8, "ValueError"),
+    ("N79-33", "poll_fds", "METH_VARARGS", 2, "TypeError"),
+    ("N79-34", "poll_fds", "METH_VARARGS", 2, "TypeError"),
+    ("N79-35", "poll_fds", "METH_VARARGS", 2, "ValueError"),
+    ("N79-36", "poll_fds", "METH_VARARGS", 2, "TypeError"),
+    ("N79-37", "poll_fds", "METH_VARARGS", 2, "ValueError"))
+
+
+class PreparationFailure(Exception):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+def _require(condition, code):
+    if not condition:
+        raise PreparationFailure(code)
+
+
+def _fd9(value):
+    return (value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+            value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+
+
+def _read_fixed(pin):
+    path, digest, length = pin
+    before = os.stat(path, follow_symlinks=False)
+    _require(stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode) == 0o400
+             and before.st_uid == os.geteuid() and before.st_nlink == 1
+             and before.st_size == length and length <= _MAX_CONSTRUCTION, "INPUT_STAT_REFUSAL")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        _require(_fd9(before) == _fd9(os.fstat(fd)), "INPUT_FD_REFUSAL")
+        parts, size = [], 0
+        while size <= length:
+            block = os.read(fd, min(65536, length + 1 - size))
+            if not block:
+                break
+            parts.append(block)
+            size += len(block)
+        _require(size == length, "INPUT_LENGTH_REFUSAL")
+        raw = b"".join(parts)
+        _require(hashlib.sha256(raw).hexdigest() == digest, "INPUT_DIGEST_REFUSAL")
+        _require(_fd9(before) == _fd9(os.fstat(fd)) == _fd9(os.stat(path, follow_symlinks=False)),
+                 "INPUT_CHANGED")
+        if pin == _NATIVE_SOURCE_PIN:
+            _require(_fd9(before) == _NATIVE_SOURCE_FD9, "NATIVE_SOURCE_IDENTITY_REFUSAL")
+        return raw
+    finally:
+        os.close(fd)
+
+
+def _shape(node, depth):
+    _require(type(node) is dict and depth <= _MAX_DEPTH, "ENCODING_DEPTH_OR_TYPE")
+    kind = node.get("builtin")
+    _require(type(kind) is str, "ENCODING_BUILTIN")
+    if kind == "NoneType":
+        _require(set(node) == {"builtin"}, "ENCODING_NONE")
+    elif kind == "bool":
+        _require(set(node) == {"builtin", "value"} and type(node["value"]) is bool, "ENCODING_BOOL")
+    elif kind == "int":
+        _require(set(node) == {"builtin", "decimal"} and type(node["decimal"]) is str
+                 and node["decimal"] in ("-1", "0", "1", "2", "3", "4", "5"), "ENCODING_INT_DECIMAL")
+    elif kind == "float":
+        _require(set(node) == {"builtin", "decimal"} and type(node["decimal"]) is str
+                 and node["decimal"] == "0.0", "ENCODING_FINITE_FLOAT_DECIMAL")
+    elif kind == "str":
+        _require(set(node) == {"builtin", "codepoints"} and type(node["codepoints"]) is list
+                 and len(node["codepoints"]) <= 1, "ENCODING_UNICODE")
+        for cp in node["codepoints"]:
+            _require(type(cp) is int and 0 <= cp <= 1114111 and not 55296 <= cp <= 57343, "ENCODING_CODEPOINT")
+    elif kind in ("bytes", "bytearray"):
+        _require(set(node) == {"builtin", "hex"} and type(node["hex"]) is str
+                 and len(node["hex"]) <= 194 and len(node["hex"]) % 2 == 0
+                 and all(ch in "0123456789abcdef" for ch in node["hex"]), "ENCODING_HEX")
+        _require(node["hex"] == "00" * (len(node["hex"]) // 2), "NONZERO_BOX_OR_PAYLOAD_UNISSUED")
+    elif kind in ("list", "tuple"):
+        _require(set(node) == {"builtin", "items"} and type(node["items"]) is list
+                 and len(node["items"]) <= 3, "ENCODING_SEQUENCE")
+        for item in node["items"]:
+            _shape(item, depth + 1)
+    else:
+        raise PreparationFailure("UNSUPPORTED_BUILTIN")
+
+
+def _row_digest(row):
+    return hashlib.sha256(json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                                    allow_nan=False).encode("ascii")).hexdigest()
+
+
+def _bind_row(row, contract, source_lines):
+    identity, export, dispatch, arity, expected = contract
+    _require(type(row) is dict and type(row["id"]) is str and row["id"] == identity
+             and row["module"] == _MODULE_NAME and row["export"] == export
+             and row["dispatch"] == dispatch and type(row["arity"]) is int
+             and row["arity"] == arity and type(row["arguments"]) is list
+             and len(row["arguments"]) == arity and row["expected_exception_class"] == expected,
+             "ROW_ID_EXPORT_ARITY_EXCEPTION_REFUSAL")
+    _require(row["execution"] == "NOT_EXECUTED" and row["actual_result"] is None
+             and row["pass_credit"] == "NONE", "ROW_EXECUTION_CREDIT_REFUSAL")
+    _require(type(row["Source"]) is dict and type(row["Source"]["bytes"]) is int
+             and type(row["Source"]["Root_FD9"]) is list and len(row["Source"]["Root_FD9"]) == 9
+             and all(type(value) is int for value in row["Source"]["Root_FD9"])
+             and row["Source"]["path"] == _NATIVE_SOURCE_PIN[0]
+             and row["Source"]["sha256"] == _NATIVE_SOURCE_PIN[1]
+             and row["Source"]["bytes"] == _NATIVE_SOURCE_PIN[2]
+             and row["Source"]["mode"] == "0400"
+             and tuple(row["Source"]["Root_FD9"]) == _NATIVE_SOURCE_FD9, "ROW_SOURCE_PIN_REFUSAL")
+    for proof in row["Source_proof"] + [row["first_unreached_operation"]]:
+        _require(proof["Source"] == row["Source"] and type(proof["literal"]) is str
+                 and type(proof["lines"]) is list and proof["lines"], "ROW_SOURCE_PROOF_REFUSAL")
+        for number in proof["lines"]:
+            _require(type(number) is int and 1 <= number <= len(source_lines)
+                     and proof["literal"] in source_lines[number - 1], "ROW_SOURCE_LINE_REFUSAL")
+    for argument in row["arguments"]:
+        _shape(argument, 1)
+
+
+def _bind_inputs():
+    matrix = json.loads(_read_fixed(_MATRIX_PIN))
+    classified = json.loads(_read_fixed(_CLASSIFIER_PIN))
+    manifest = json.loads(_read_fixed(_MANIFEST_PIN))
+    source_lines = _read_fixed(_NATIVE_SOURCE_PIN).decode("utf-8").splitlines()
+    rows = matrix["vectors"]
+    _require(type(rows) is list and len(rows) == len(_ROW_CONTRACTS)
+             and len(classified["rows"]) == len(rows) == len(manifest["row_bindings"]), "ROW_ROSTER_REFUSAL")
+    digests = []
+    for index, contract in enumerate(_ROW_CONTRACTS):
+        row = rows[index]
+        _bind_row(row, contract, source_lines)
+        witness = classified["rows"][index]
+        bound = manifest["row_bindings"][index]
+        _require(witness["id"] == bound["id"] == contract[0]
+                 and witness["row_pointer"] == bound["matrix_pointer"] == "/vectors/" + str(index)
+                 and witness["expected_exception_class"] == bound["expected_exception_class_DATA"] == contract[4]
+                 and witness["classification"] == "STATIC_PREFIX_WITNESS_CONFORMS_NOT_EXECUTED",
+                 "STATIC_CLASSIFIER_BINDING_REFUSAL")
+        digests.append(_row_digest(row))
+    return rows, tuple(digests), source_lines
+
+
+def _qualified_fixed_loader():
+    _require(_LOADER_ADMISSION == "QUALIFIED_FIXED_PINNED_LOADER"
+             and type(_MODULE_ARTIFACT_PATH) is str and os.path.isabs(_MODULE_ARTIFACT_PATH)
+             and type(_MODULE_ARTIFACT_SHA256) is str and len(_MODULE_ARTIFACT_SHA256) == 64,
+             "FIXED_MODULE_LOADER_QUALIFICATION_UNAVAILABLE")
+    raise PreparationFailure("FIXED_MODULE_LOADER_BRIDGE_UNISSUED")
+
+
+def _qualified_allocator_begin():
+    _require(_ALLOCATOR_ADMISSION == "QUALIFIED_HARD_CUMULATIVE_ACTUAL_ALLOCATOR"
+             and type(_ALLOCATOR_BRIDGE_PATH) is str and os.path.isabs(_ALLOCATOR_BRIDGE_PATH)
+             and type(_ALLOCATOR_BRIDGE_SHA256) is str and len(_ALLOCATOR_BRIDGE_SHA256) == 64,
+             "ACTUAL_ALLOCATION_QUALIFICATION_UNAVAILABLE")
+    raise PreparationFailure("ACTUAL_ALLOCATION_BRIDGE_UNISSUED")
+
+
+def _fixed_allocator_snapshot(session, final):
+    raise PreparationFailure("ACTUAL_ALLOCATION_SNAPSHOT_BRIDGE_UNISSUED")
+
+
+def _validate_allocation_receipt(receipt, previous):
+    _require(_ALLOCATOR_ADMISSION == "QUALIFIED_HARD_CUMULATIVE_ACTUAL_ALLOCATOR"
+             and type(_ALLOCATOR_BRIDGE_SHA256) is str and len(_ALLOCATOR_BRIDGE_SHA256) == 64
+             and type(previous) is int and 0 <= previous <= _MAX_CONSTRUCTION
+             and type(receipt) is dict
+             and type(receipt.get("cumulative_actual_allocated_bytes")) is int
+             and previous <= receipt["cumulative_actual_allocated_bytes"] <= _MAX_CONSTRUCTION
+             and receipt.get("hard_limit_before_every_allocation") is True
+             and receipt.get("all_domains_and_temporaries_covered") is True
+             and receipt.get("cumulative_free_never_refunded") is True
+             and receipt.get("no_unobserved_threads_or_intervals") is True
+             and receipt.get("qualified_bridge_sha256") == _ALLOCATOR_BRIDGE_SHA256,
+             "ACTUAL_ALLOCATION_RECEIPT_REFUSAL")
+    return receipt
+
+
+def _allocator_checkpoint(session):
+    # Snapshot validation is not pre-allocation enforcement; that bridge is unissued.
+    _require(type(session) is dict and type(session.get("last_actual_total")) is int,
+             "ACTUAL_ALLOCATION_SESSION_REFUSAL")
+    receipt = _validate_allocation_receipt(_fixed_allocator_snapshot(session, False), session["last_actual_total"])
+    session["last_actual_total"] = receipt["cumulative_actual_allocated_bytes"]
+    return receipt
+
+
+def _allocator_finish(session):
+    receipt = _validate_allocation_receipt(_fixed_allocator_snapshot(session, True), session["last_actual_total"])
+    _require(receipt.get("finalized_after_argument_disposal") is True, "ACTUAL_ALLOCATION_FINALIZATION_REFUSAL")
+    return receipt
+
+
+def _decode(node, depth, session):
+    _allocator_checkpoint(session)
+    _shape(node, depth)
+    kind = node["builtin"]
+    if kind == "NoneType":
+        result = None
+    elif kind == "bool":
+        result = node["value"]
+    elif kind == "int":
+        result = int(node["decimal"], 10)
+    elif kind == "float":
+        result = float(node["decimal"])
+        _require(type(result) is float and math.isfinite(result), "DECODE_NONFINITE")
+    elif kind == "str":
+        parts = []
+        for cp in node["codepoints"]:
+            _allocator_checkpoint(session)
+            parts.append(chr(cp))
+            _allocator_checkpoint(session)
+        result = "".join(parts)
+        del parts
+    elif kind == "bytes":
+        result = bytes.fromhex(node["hex"])
+    elif kind == "bytearray":
+        result = bytearray.fromhex(node["hex"])
+    elif kind in ("list", "tuple"):
+        items = []
+        for encoded in node["items"]:
+            items.append(_decode(encoded, depth + 1, session))
+            _allocator_checkpoint(session)
+        result = items if kind == "list" else tuple(items)
+    else:
+        raise PreparationFailure("UNSUPPORTED_DECODE_BUILTIN")
+    _allocator_checkpoint(session)
+    return result
+
+
+def _prepare_fixed_method(native, export):
+    _require(_LOADER_ADMISSION == "QUALIFIED_FIXED_PINNED_LOADER"
+             and type(native) is types.ModuleType and native.__name__ == _MODULE_NAME
+             and native.__file__ == _MODULE_ARTIFACT_PATH, "NATIVE_BINDING_IDENTITY_REFUSAL")
+    if export == "receive_packet":
+        function = native.receive_packet
+    elif export == "ns_type":
+        function = native.ns_type
+    elif export == "fstatfs_magic":
+        function = native.fstatfs_magic
+    elif export == "pidfd_sigkill":
+        function = native.pidfd_sigkill
+    elif export == "open_self_thread_pidfd":
+        function = native.open_self_thread_pidfd
+    elif export == "socket_pair":
+        function = native.socket_pair
+    elif export == "send_packet":
+        function = native.send_packet
+    elif export == "clone_exec_pdeath":
+        function = native.clone_exec_pdeath
+    elif export == "poll_fds":
+        function = native.poll_fds
+    else:
+        raise PreparationFailure("EXPORT_UNISSUED")
+    _require(type(function) is types.BuiltinFunctionType and function.__self__ is native,
+             "NATIVE_METHOD_BINDING_REFUSAL")
+    return function
+
+
+def _exception_tag(error):
+    kind = type(error)
+    if kind is TypeError:
+        return "TypeError"
+    if kind is ValueError:
+        return "ValueError"
+    if kind is MemoryError:
+        return "MemoryError"
+    if kind is PreparationFailure:
+        return "PreparationFailure"
+    return "UNLISTED_EXCEPTION_TYPE"
+
+
+
+def _quarantine_failure(error, arguments, session, finalization=False):
+    _QUARANTINE[11] = "ACCOUNTING_STATE_UNKNOWN_HELD_PENDING_QUALIFIED_HELPER_RETIREMENT"
+    if arguments is not None and _QUARANTINE[1] is None:
+        _QUARANTINE[1] = arguments
+    if session is not None and _QUARANTINE[10] is None:
+        _QUARANTINE[10] = session
+    if finalization:
+        slot = 8
+    elif _QUARANTINE[2] is None:
+        slot = 2
+    elif _QUARANTINE[4] is None:
+        slot = 4
+    else:
+        slot = 6
+    # Linear fail-stop control flow permits at most two nonfinal catches and one final catch.
+    _QUARANTINE[slot] = error
+    _QUARANTINE[slot + 1] = BaseException.__traceback__.__get__(error)
+
+
+def _quarantine_return(returned, arguments, session):
+    _QUARANTINE[11] = "ACCOUNTING_STATE_UNKNOWN_HELD_PENDING_QUALIFIED_HELPER_RETIREMENT"
+    _QUARANTINE[0] = returned
+    _QUARANTINE[1] = arguments
+    _QUARANTINE[10] = session
+
+
+def run_from_fixed_inputs():
+    reports = [{"id": row[0], "status": "UNRUN", "execution": "NOT_EXECUTED", "actual_result": None,
+                "pass_credit": "NONE", "failure_code": None} for row in _ROW_CONTRACTS]
+    report = {"status": "PREPARATION_PENDING", "rows": reports, "allocator_receipt": None,
+              "accepting_record": False, "Sourcecopy": "HELD", "allocator_status": None,
+              "allocator_transaction": None, "allocation_transaction": None,
+              "failure_code": None, "exception_type": None, "allocation_finalization_error": None}
+    if _QUARANTINE[11] is not None:
+        report["status"] = "PREPARATION_FAILED"
+        report["failure_code"] = "OWNED_HELPER_QUARANTINE_NOT_RETIRED"
+        report["allocator_status"] = _QUARANTINE[11]
+        return report
+    session = None
+    accounting_begin_attempted = False
+    arguments = None
+    try:
+        _require(_LOADER_ADMISSION == "QUALIFIED_FIXED_PINNED_LOADER"
+                 and _ALLOCATOR_ADMISSION == "QUALIFIED_HARD_CUMULATIVE_ACTUAL_ALLOCATOR",
+                 "SOURCE_ONLY_RUNTIME_QUALIFICATIONS_UNISSUED")
+        rows, digests, source_lines = _bind_inputs()
+        native = _qualified_fixed_loader()
+        accounting_begin_attempted = True
+        session = _qualified_allocator_begin()
+    except BaseException as error:
+        if accounting_begin_attempted:
+            _quarantine_failure(error, arguments, session)
+            report["status"] = "PREPARATION_FAILED_ALLOCATION_ACQUISITION_UNKNOWN_HELD"
+            report["allocator_status"] = _QUARANTINE[11]
+            report["allocation_transaction"] = "Begin may have side effects before raising; absent handle is not rollback proof."
+        else:
+            report["status"] = "PREPARATION_FAILED"
+        report["failure_code"] = error.code if type(error) is PreparationFailure else "PREPARATION_UNEXPECTED_EXCEPTION"
+        report["exception_type"] = _exception_tag(error)
+        return report
+    try:
+        for index, contract in enumerate(_ROW_CONTRACTS):
+            row_report = reports[index]
+            arguments = None
+            try:
+                _bind_row(rows[index], contract, source_lines)
+                _require(_row_digest(rows[index]) == digests[index], "ROW_CHANGED_BEFORE_DECODE")
+                arguments = tuple(_decode(value, 1, session) for value in rows[index]["arguments"])
+                _allocator_checkpoint(session)
+                _bind_row(rows[index], contract, source_lines)
+                _require(_row_digest(rows[index]) == digests[index]
+                         and len(arguments) == contract[3], "ROW_CHANGED_BEFORE_ENTRY")
+                _require((contract[2] == "METH_O" and len(arguments) == 1)
+                         or (contract[2] == "METH_VARARGS" and len(arguments) == contract[3]),
+                         "DISPATCH_ARITY_REFUSAL")
+                function = _prepare_fixed_method(native, contract[1])
+                _allocator_checkpoint(session)
+                if contract[4] == "TypeError":
+                    expected = TypeError
+                elif contract[4] == "ValueError":
+                    expected = ValueError
+                else:
+                    raise PreparationFailure("EXPECTED_EXCEPTION_CLASS_UNISSUED")
+            except BaseException as error:
+                _quarantine_failure(error, arguments, session)
+                row_report.update(status="PREPARATION_FAILED", actual_result={"exception_type": _exception_tag(error)},
+                                  failure_code=error.code if type(error) is PreparationFailure else "DECODE_UNEXPECTED_EXCEPTION")
+                report["status"] = "FAILED_STOPPED_REQUIRES_OWNED_HELPER_RETIREMENT"
+                arguments = None
+                return report
+            row_report["execution"] = "ENTRY_ATTEMPTED"
+            try:
+                returned = function(*arguments)
+            except BaseException as error:
+                if type(error) is expected:
+                    row_report.update(status="EXPECTED_EXACT_EXCEPTION", execution="EXECUTED",
+                                      actual_result={"exception_type": contract[4], "expected_exact_type_observed": True})
+                else:
+                    _quarantine_failure(error, arguments, session)
+                    row_report.update(status="UNEXPECTED_EXCEPTION", execution="EXECUTED",
+                                      actual_result={"exception_type": _exception_tag(error), "expected_exact_type_observed": False})
+                    report["status"] = "FAILED_STOPPED_REQUIRES_OWNED_HELPER_RETIREMENT"
+                    return report
+            else:
+                _quarantine_return(returned, arguments, session)
+                row_report.update(status="UNEXPECTED_RETURN", execution="EXECUTED",
+                                  actual_result={"returned": True, "value_not_inspected": True})
+                report["status"] = "FAILED_STOPPED_REQUIRES_OWNED_HELPER_RETIREMENT"
+                return report
+            finally:
+                # Only drop this local root; no assertion that traceback/GC roots are disposed.
+                arguments = None
+            _allocator_checkpoint(session)
+        report["status"] = "OBSERVATIONS_COMPLETE_NOT_ACCEPTANCE"
+        return report
+    except BaseException as error:
+        _quarantine_failure(error, arguments, session)
+        report["status"] = "FAILED_STOPPED_REQUIRES_OWNED_HELPER_RETIREMENT"
+        report["failure_code"] = error.code if type(error) is PreparationFailure else "RUNNER_UNEXPECTED_EXCEPTION"
+        report["exception_type"] = _exception_tag(error)
+        return report
+    finally:
+        try:
+            if _QUARANTINE[11] is not None:
+                report["allocator_status"] = _QUARANTINE[11]
+                report["allocator_transaction"] = "Held; no snapshot/finalize/retry/disable after failure. Separate qualified helper retirement required."
+            else:
+                report["allocator_receipt"] = _allocator_finish(session)
+        except BaseException as error:
+            _quarantine_failure(error, arguments, session, finalization=True)
+            report["status"] = "FAILED_ALLOCATION_FINALIZATION_UNKNOWN_HELD"
+            report["allocator_receipt"] = None
+            report["allocator_status"] = _QUARANTINE[11]
+            report["allocation_finalization_error"] = _exception_tag(error)
+            report["allocator_transaction"] = "Finish/control reporting may have side effects before raising; active/inactive and disposal remain unknown. No retry or rollback claim."

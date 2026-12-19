@@ -1,0 +1,105 @@
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+SOURCE = Path(__file__).with_name("camera-native-fixture-qualification-04.py")
+spec = importlib.util.spec_from_file_location("qualification04", SOURCE)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+
+class QualificationTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.base = Path(self.directory.name)
+        self.close = self.base / "closed.json"
+        self.base_patch = mock.patch.object(module, "BASE", self.base)
+        self.close_patch = mock.patch.object(module, "CLOSE", self.close)
+        self.base_patch.start()
+        self.close_patch.start()
+        self.addCleanup(self.base_patch.stop)
+        self.addCleanup(self.close_patch.stop)
+        self.grant = self.base / "camera-native-platform-fixture-window-grant-04.json"
+
+    def write_grant(self, start=10, end=20):
+        raw = json.dumps({"status": "ACTIVE_READ_ONLY", "descriptor_sha256": module.DESCRIPTOR_SHA,
+                          "start_monotonic": start, "deadline_monotonic": end}).encode()
+        self.grant.write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    def test_closed_rejected_before_grant_read(self):
+        self.close.write_bytes(b"closed")
+        with mock.patch.object(module, "private_bytes") as reader:
+            with self.assertRaisesRegex(RuntimeError, "PRESENT"):
+                module.Lease(self.grant, "0" * 64)
+        reader.assert_not_called()
+
+    def test_expired_rejected_without_runtime_or_tool_access(self):
+        digest = self.write_grant()
+        with mock.patch.object(module.time, "monotonic", return_value=20):
+            with self.assertRaisesRegex(RuntimeError, "NO_NEW_ADMISSION"):
+                module.Lease(self.grant, digest)
+
+    def test_overlong_window_rejected(self):
+        digest = self.write_grant(end=311)
+        with self.assertRaisesRegex(RuntimeError, "GRANT_DEADLINE"):
+            module.Lease(self.grant, digest)
+
+    def test_closed_after_initialization_rejected(self):
+        digest = self.write_grant()
+        with mock.patch.object(module.time, "monotonic", return_value=15):
+            lease = module.Lease(self.grant, digest)
+            self.close.write_bytes(b"closed")
+            with self.assertRaisesRegex(RuntimeError, "PRESENT"):
+                lease.step()
+
+    def test_grant_change_rejected(self):
+        digest = self.write_grant()
+        with mock.patch.object(module.time, "monotonic", return_value=15):
+            lease = module.Lease(self.grant, digest)
+            self.grant.write_bytes(b"changed")
+            with self.assertRaisesRegex(RuntimeError, "GRANT_CHANGED"):
+                lease.step()
+
+    def test_private_size_cap_before_content_read(self):
+        path = self.base / "large"
+        path.write_bytes(b"abcd")
+        with self.assertRaisesRegex(RuntimeError, "PRIVATE_TYPE_SIZE"):
+            module.private_bytes(path, 3)
+
+    def test_empty_historical_capture_is_valid(self):
+        path = self.base / "empty"
+        path.write_bytes(b"")
+        info = module.identity(path.lstat())
+        pin = {"path": str(path), "resolved": str(path), "identity": info,
+               "logical_identity": info, "bytes": 0, "sha256": hashlib.sha256(b"").hexdigest()}
+        self.assertEqual(module.file_pin(pin, mock.Mock()), pin)
+
+    def test_declared_private_alias_binds_exact_target(self):
+        target = self.base / "target"
+        target.write_bytes(b"private")
+        alias = self.base / "alias"
+        alias.symlink_to(target.name)
+        pin = {"path": str(alias), "resolved": str(target),
+               "identity": module.identity(target.lstat()),
+               "logical_identity": module.identity(alias.lstat()),
+               "bytes": 7, "sha256": hashlib.sha256(b"private").hexdigest()}
+        self.assertEqual(module.file_pin(pin, mock.Mock()), pin)
+
+    def test_hash_mismatch_stops(self):
+        path = self.base / "input"
+        path.write_bytes(b"private")
+        info = module.identity(path.lstat())
+        pin = {"path": str(path), "resolved": str(path), "identity": info,
+               "logical_identity": info, "bytes": 7, "sha256": "0" * 64}
+        with self.assertRaisesRegex(RuntimeError, "INPUT_HASH"):
+            module.file_pin(pin, mock.Mock())
+
+
+if __name__ == "__main__":
+    unittest.main()

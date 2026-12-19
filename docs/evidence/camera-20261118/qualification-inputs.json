@@ -1,0 +1,1344 @@
+{
+  "scope": "SELECTED_544_ENDURANCE_AND_570_HDR_RAW_METADATA_NOT_BINARY_BACKUP",
+  "files": [
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10/capture.json",
+      "bytes": 2194,
+      "sha256": "beb9b769c20543a996840da62b401a36d099ddb272de60adfcb6d6746b88c8de",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10/startup-logcat.txt",
+      "bytes": 5643,
+      "sha256": "ab964f69be2551cf52db8ab103256d3257599b4423eb81248a1424a0f6ce7c4c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "bytes": 254777,
+      "sha256": "aa97f63680dad87e9d01f906e6a73f9dfeca3029300557f57e494f99cd32cb51",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "bytes": 225790,
+      "sha256": "902b01026f449978a424870f54dec1fa31382ec683092b37ab710e3a1b814d57",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/report.json",
+      "bytes": 5641,
+      "sha256": "931d83f2f390ceacd0e8f1ef758332457aa18e9cd0d5b0b657af40fe0cf0606e",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/streams.json",
+      "bytes": 5154,
+      "sha256": "3ac414cdd0d54a22b66b7659fac9111dd156dab434f926c688a6501413942b6d",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/01-0_6x-hlg10-50M/0_6x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "bytes": 950270,
+      "sha256": "030fc6b8ebc9152d9ba66cf8a7b4661439ce53f5e4c444642744e4ac648078b9",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10/capture.json",
+      "bytes": 2191,
+      "sha256": "6e19c23cacf3544a3742849dd797639f17836139136ab98867027db7f92f57e2",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10/startup-logcat.txt",
+      "bytes": 5644,
+      "sha256": "03ecd1864c99eae5bd76e0bae61b7449ef654fb251ea877dd21975d40ed2b33f",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "bytes": 258618,
+      "sha256": "5ceab0e80878ce4148533734cb67675d86d84fdc4d92a03e4818936feeb92c45",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "bytes": 231950,
+      "sha256": "78c4754df97aaa171cbf7ed292565747becbb6c00b389c3ee2f4b57d0ebe9f74",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/report.json",
+      "bytes": 5478,
+      "sha256": "c1e7d7f53532bea0d69ad7c79f7a882a00992670d6e21404c9e96c4eb0859055",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/streams.json",
+      "bytes": 5146,
+      "sha256": "7bde5e89c96a22a8180f652b7349d6a5647043a0116c4534987351464bfabae7",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/02-3x-hlg10-50M/3x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "bytes": 976219,
+      "sha256": "ba7b1347aa27793c2011d84044fddcab68fc2950c624a612545c26e38ea49201",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10/capture.json",
+      "bytes": 2195,
+      "sha256": "006d44dc8d1b0f053f77514d9c44ccf43bcc191a95363c700672cedef9a260aa",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10/startup-logcat.txt",
+      "bytes": 5643,
+      "sha256": "e1a619c832ed21e2da1c9e2739f6c38e0f93d34bd8fef20c5337718e95f94bb1",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "bytes": 254617,
+      "sha256": "1ef924a31240efbaaaf2bc85063af1da2c104b54ef693047079e6346be650940",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "bytes": 228366,
+      "sha256": "ebef5dd355d2e0e8bfeff07e861814bc002aea6056f80332e7649196c7996eda",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/report.json",
+      "bytes": 5649,
+      "sha256": "5711dabac1e5f69e6db467b57e12839adad798d0531a9538b54073394c875b66",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/streams.json",
+      "bytes": 5159,
+      "sha256": "06f04380d72610f92f955900b31c04c494383826afb95f0530cfc5f1cd5120c8",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/03-9_8x-hlg10-50M/9_8x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "bytes": 961121,
+      "sha256": "8db5688a5991461619a2e576be4c098b0330f795b5ba489d49a4aebd782ccfcd",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq/capture.json",
+      "bytes": 2192,
+      "sha256": "8655aa4466f9c1eaed55f80efe07f51091199cbd5aa92f5d0862f1909bfb240d",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "bytes": 5644,
+      "sha256": "59d286ca578153030dcd86cb63f24dd3a0dbf66b597a4da9a094a5e8366391f4",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "bytes": 254778,
+      "sha256": "9421e769f3b5e5ee87ffc23536daa7b9f5533ace8c73546789f348a30bc68ea2",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "bytes": 228814,
+      "sha256": "c9f5d3c3a176d6ff8c72e3fdf229188c1cc7d3d00b7a5ce0500dacef74e0211c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "bytes": 5663,
+      "sha256": "843eb20613aad658d86f38baeddd53888da8e00e61eb0d63b529fcb53532d8c7",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "bytes": 5149,
+      "sha256": "6cfb5591c1be4748a2104a3e23810bc210764cef510d527f0a2be6fbef1a6949",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/04-1x-hdr10-50M/1x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "bytes": 963003,
+      "sha256": "d270230111fda32a478aacf45fb8e2bafd882197b4c09bde3cdd54cf525c4692",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq/capture.json",
+      "bytes": 2198,
+      "sha256": "e7412581d5a9de9e30f5ebb756f60f70d6669b25133d0581476ac0bd60108d37",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "bytes": 5642,
+      "sha256": "4f5825cc5882d247dcba46ffa9e316179ee13995faa1ab9cc1f4798972728f0c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "bytes": 258217,
+      "sha256": "bb8e5673a3c81e2a4059c8c6c303c9316cbe6b7e6b8f347d74f5e5db63b6cbe8",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "bytes": 228926,
+      "sha256": "dcd16e58669d5daa34aecc0dc1aaf7477e4dee56599f3961b31f04d28c9c41b4",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "bytes": 5662,
+      "sha256": "265107219525a651cadbe92880928cb10bbc46b23e58c8e3732d65129aca0123",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "bytes": 5153,
+      "sha256": "f20f3a6bd15625a7ebb41b40f3728ba993aac572813b69502feef0250503bd33",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/05-0_6x-hdr10-50M/0_6x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "bytes": 963482,
+      "sha256": "d528736929434949503315765e42d15d2dc300a7419979df57dee90001c1e1d9",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq/capture.json",
+      "bytes": 2195,
+      "sha256": "b730146cbe14c68b0c99217e39f580eb4e6e62738b4d3df9113e0c92e0d27a4c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "bytes": 5645,
+      "sha256": "cdc087e8baca4da30cb5cdc1d5d390d5a02b747a78a5b3e67e9e8af56fe78d59",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "bytes": 254698,
+      "sha256": "fcc6fe3493b2491b54f5e569358e2acf8a81c1bd4590f38bb21e792b27fa9778",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "bytes": 228478,
+      "sha256": "13aac74651992562b10697d9c1bf153418cc9ed297db4437ed8d5872f90c297d",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "bytes": 5487,
+      "sha256": "549053012bcc731acfe5aa6174e67820ac1281a9fd71289382e0f9930f009d05",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "bytes": 5147,
+      "sha256": "c4ba4dd4b9b0138f5297519c1d1ad6531c4cb5adbd5808f37c681e59e0f415fb",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/06-3x-hdr10-50M/3x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "bytes": 961587,
+      "sha256": "2bb4a498414dabfb3f48b1f30de44541e2aa7eb086f8031b3a0e9b8364813008",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq/capture.json",
+      "bytes": 2199,
+      "sha256": "0937a5ab5073ca286ee460e1d08886e62eb709f6bd402db71fa6784f19ae892d",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "bytes": 5645,
+      "sha256": "489ede0b6656075f6506bc1ab1eff42afb2d5adef59e15eacc27b02c04177975",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "bytes": 258777,
+      "sha256": "6e2f6958cee206978b5230dd0f8f2c52b3318b319ec9edd508886f1950967765",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "bytes": 232062,
+      "sha256": "c77c523fd9744e85d1c0678126fb3494595be1dcd08b6060209a6ab5fd603ddc",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "bytes": 5663,
+      "sha256": "225aab3ee2b1fb2167209e3f3c83c13d40c39d57d21a73e322acbd14bbf96158",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "bytes": 5156,
+      "sha256": "e3e547ccd08672277416dcfb996ed58de059b40626b397ac46fad0543354dae0",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27283-hdr-8k30-fn-sustained433/07-9_8x-hdr10-50M/9_8x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "bytes": 976697,
+      "sha256": "e6b0d8fedf6f7b717f62304406aed4b3a26058b2d377887adde304ff9d9ca037",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10/capture.json",
+      "bytes": 6272,
+      "sha256": "61fc5b2848a78a9c8f52bef950a592aa91af7bbb73eabcb9129e241bd061d5d9",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10/startup-logcat.txt",
+      "bytes": 5651,
+      "sha256": "3f442a7b465e59572594bd0f79805f57b3a72bb9da6ae6a1dc10ce1e388cf04b",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "bytes": 254537,
+      "sha256": "0ce6f0b16cd2a87c67e1aaa5e3fc27c4148c20b7e0e5be753157089c37bf3d6c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "bytes": 227694,
+      "sha256": "08743125d4da117c76474f0eb0f8a8e54fab7c320265053f9111e2c81ed9b9e8",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/report.json",
+      "bytes": 5658,
+      "sha256": "ca543341291a6e6f79ede21fe1e18aed9b3632689a8bbed8fb5500adc64dc56f",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/streams.json",
+      "bytes": 5172,
+      "sha256": "a417a1a7bc92f75337e24c978771402f9bb481f1c2d3ce8feb7eb0f1b77fa8df",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/01-0_6x-hlg10-200M/0_6x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "bytes": 956262,
+      "sha256": "c74472ec353078cbbf8c29a23aa1f5ea9a39098279c5502829476080611edd31",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10/capture.json",
+      "bytes": 6267,
+      "sha256": "6d83d09476cab56aa6adbc7fd27032d4e2befe3c5f33b5ecb62727e17e740fab",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10/startup-logcat.txt",
+      "bytes": 6731,
+      "sha256": "53af61f772f941bdba1f96a571eb87e9857427461950a300c8e01e921b875217",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "bytes": 254458,
+      "sha256": "54e614cbb1cd102f289a370123142b819291ec726f251c7e951820c3dbbbe4e6",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "bytes": 226686,
+      "sha256": "5e5dad9655471b8506d59eaf1d056578ab4a5473878aa508b3dd2f28b9224a0f",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/report.json",
+      "bytes": 6428,
+      "sha256": "bb2575a4ca5f56e9c19efad9a23adf1b5ed8b6b030f5f6fc5a2b641fc6b8e6f1",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/streams.json",
+      "bytes": 5164,
+      "sha256": "b83b7b016405077f715db1e5f9857938c82b1519578b66f9ca848b6ec314a238",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/02-3x-hlg10-200M/3x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "bytes": 952033,
+      "sha256": "c8d330da1e5c8c6430cf646bbc3c42473f17a6bbb11985e20a0eb2fdc1ac286b",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10/capture.json",
+      "bytes": 6274,
+      "sha256": "48b1efca1223d101111abefc5bb387174be925e392bece4b9bec38910ef81104",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10/startup-logcat.txt",
+      "bytes": 5651,
+      "sha256": "2ed32ec3b7831f41d273f7c52af32f85996b0808288e140897512fa1d98fd4a1",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "bytes": 258217,
+      "sha256": "7e4a45bf1be4755d81c795e7ced576a6e6e7a8eff54df31b190b32831b029c81",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "bytes": 232286,
+      "sha256": "9b83b04f15ec13108be5ce866499807150bb886789c8707ab828c7acb8e91db4",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/report.json",
+      "bytes": 5664,
+      "sha256": "9bb05ce551a2c600d1242eaa093826bff4eb076715721bdead5ab27cd81fa5a7",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/streams.json",
+      "bytes": 5173,
+      "sha256": "0b4270e62020908b2592c384c83e6ca1f08c7a579f770c9acf3fbaf45201925f",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/03-9_8x-hlg10-200M/9_8x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "bytes": 975562,
+      "sha256": "e3b3d4611c610d08023d32c76616877dba6bdc187af0139cd3f233731c7c5595",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq/capture.json",
+      "bytes": 6273,
+      "sha256": "a721ad04dae66c287586aba338f232e01b38a68cb2b77667052171c8a9d7bc0a",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "bytes": 5650,
+      "sha256": "08b1f932aac132bacb45e6947259640c67688124e78bd87a173a4f951f7869bb",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "bytes": 254778,
+      "sha256": "cde69abdd9e2c4286a6ccbd48104892c869e6a1879b8a9b2ab9d59af8e8d79ac",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "bytes": 229150,
+      "sha256": "174f9847bb2bfdb573c15fe48c0a28a135045c0b9d01f6898cfba4894d3852bb",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "bytes": 5671,
+      "sha256": "c7ba95a4f2b684786e6ac6130b6b621de0b8e4da85130a5ef815e7725e95e333",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "bytes": 5170,
+      "sha256": "170ca7f5e9d6d76d6930e7431551df883f631d431bb34103bf3b199b860d3f6a",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/04-1x-hdr10-200M/1x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "bytes": 962374,
+      "sha256": "71a671cb61b04900cea6b97d55a35f0a5bbf97f703782f77996ddbd529c5d371",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq/capture.json",
+      "bytes": 6276,
+      "sha256": "5d97c7517471399852f408cde6f9529d4d265f9b6309b453ae5a05c4da8a5bf8",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "bytes": 5651,
+      "sha256": "3d752743f4fbd3513d45e67e15764c0c0e09a8a0dc2d651625b8f09e65527ed6",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "bytes": 258617,
+      "sha256": "dbfcbf4e6c90170fe6a1672dbe64c2f1fdc817dc154322049caaf6ef8cae57fe",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "bytes": 229934,
+      "sha256": "9c84c385a31c476894e301d127c050c37e8ce8d9c09d842d6d4ab25bd9c1f6c4",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "bytes": 6409,
+      "sha256": "b48d4e6342d630a6c4e333d9c7011c952cce111be51bd701ee86cfdfbf032c2c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "bytes": 5165,
+      "sha256": "67f89428746cf7bf7b66d286817944682ca637b2a0c63bbb190a578339234d79",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/05-0_6x-hdr10-200M/0_6x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "bytes": 965679,
+      "sha256": "66252863028c01abbd41062df9d738560f144b458b5a17ebcde2ed03e22f42a1",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq/capture.json",
+      "bytes": 6274,
+      "sha256": "61086f55d490d24df0ffb3adb7cbbbb933436c4eca8883d1ae782438ddd4116e",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "bytes": 6653,
+      "sha256": "a4eacd5af9d455757fa5d0749dc3f1d9840da7a0d6c16963678474565499351c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "bytes": 258377,
+      "sha256": "aebc839b0146883c911e970a735d29949c31a39b45ca1486e70384394182bb67",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "bytes": 230270,
+      "sha256": "4dadcf3b4051a785d8b7b73cdfe8d94fbdf32d0463cbbf47e854b97446e1810f",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "bytes": 6574,
+      "sha256": "cb649c6511e78b386a3aaa4f5d0b96d8b40a4686908fe2e90a48a9986763f9ba",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "bytes": 5168,
+      "sha256": "0c5b3cd2cd44ca30116935468b1f100cb15542da3455d0e2ab789e5ba2b8d9e7",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "bytes": 967107,
+      "sha256": "6c35baa0a2f132aafc77c4ce6bb4fb57939ed1d5d7592464a21699fa814624e8",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq/capture.json",
+      "bytes": 6278,
+      "sha256": "5e3143a0cd447498d2143e38ca3af5cccf217e4690f103500c1c57661e9a3cbc",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq/startup-logcat.txt",
+      "bytes": 5651,
+      "sha256": "a03612b604a0ffbd4bff3ab85b9af067bb3bf6bddd0b66fed539ba1e46607ceb",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/audio-frames.json",
+      "bytes": 254857,
+      "sha256": "e73b9edd46b242f20ec39587b183c21884e6db7eb5ad27e545cff1d3087981f8",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/native-frame-sha256.txt",
+      "bytes": 228590,
+      "sha256": "e4f0e85bb271ac35274e624cb0b0203bb2b23d7485feeac89a0b2f1bacfed0fa",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/report.json",
+      "bytes": 5682,
+      "sha256": "46f51251ecf4fc5002e9de8590d0cf983ba79ba56c17ae502dcbcc6766fce1c1",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/streams.json",
+      "bytes": 5176,
+      "sha256": "8ab0a0f06014ce322fbb160ee0e230ac2dd0b19b2e2e9429c51982c14445eb9e",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/07-9_8x-hdr10-200M/9_8x-7680x4320-30-hdr10-pq-analysis/video-frames.json",
+      "bytes": 960022,
+      "sha256": "fccea32d0f658bfbb859cde99a81b168dce9a9843cbbda414a6edaf65b94be7e",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10/capture.json",
+      "bytes": 6264,
+      "sha256": "a9ae14d229317d56edf721fce8979d553225f59a1e8b140674fc14c363da5cb9",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10/startup-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10/startup-logcat.txt",
+      "bytes": 5651,
+      "sha256": "098a4d986de360418907f97eeefefedf9723374f73aff0b3daad79ae7a6fda28",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/audio-frames.json",
+      "bytes": 254697,
+      "sha256": "aaff1ff5bd20e7e2a184a8444da564adc11b63c846988ae06b19403f92392199",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/native-frame-sha256.txt",
+      "bytes": 229038,
+      "sha256": "72f86431ec389d732a7f2b9db7dbfa0ce382d5c18c9f5cf4b6d31a2a25792f61",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/report.json",
+      "bytes": 5676,
+      "sha256": "f5ec2972ac6c27e1e1c440cecd7696b118667ece92b1e8b7df0157454bfe2ced",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/streams.json",
+      "bytes": 5164,
+      "sha256": "ef4d335e2132c81990bcff780ff8b1139e5f53d8ed348787600f76889545dbe0",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509/01-1x-hlg10-200M/1x-7680x4320-30-hlg10-analysis/video-frames.json",
+      "bytes": 961906,
+      "sha256": "1a9a0e1c2796ec7804c360bdc34921d9f65fd2302119058c5887774d58f53819",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/audio-frames.json",
+      "bytes": 11908860,
+      "sha256": "8936c2d4c93fcaac31cfbdc25befe6b2c5f0c3dcf39048461f08db7f09169386",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/native-frame-sha256.txt",
+      "bytes": 20915326,
+      "sha256": "095a935c491f0b2389a864cdc693b6878d7cf8b0091a553aaab92c68deac005c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/pixel-formats.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/pixel-formats.json",
+      "bytes": 195132,
+      "sha256": "da83ebadaff86274220baf85b19577dac06415ad470d886e3a86067a09319677",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/report.json",
+      "bytes": 7866,
+      "sha256": "9f417ac547819ceb0900817c3a75c4b8bde8e32b237c4d372e19d8eded295942",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/streams.json",
+      "bytes": 5209,
+      "sha256": "06b56459445b77fc80fa4d3441b677e732fb8582e352505dfb0174cfed79588f",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/video-frames.json",
+      "bytes": 88255252,
+      "sha256": "eca4923808928845215f54a66093d0e9f1628e02e54d15f9928f808909f9c4cb",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/01-0.6x-hlg10-50M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/01-0.6x-hlg10-50M/report.json",
+      "bytes": 5687,
+      "sha256": "ff6bf31f7d3dede8abe18ae9d6600a3c99950dbb2b043ec7c84a50aa0bd06408",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/01-0.6x-hlg10-50M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/01-0.6x-hlg10-50M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/01-0.6x-hlg10-50M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/01-0.6x-hlg10-50M/video-packets.json",
+      "bytes": 273567,
+      "sha256": "745b3932dc118cdc81c42370f439490a36b6f5bbd18bb76d317bb022fa5f28dd",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/02-3x-hlg10-50M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/02-3x-hlg10-50M/report.json",
+      "bytes": 5676,
+      "sha256": "ee4fb411503e8fdb2c5084051ad3030e43b0f5a1a8907a0a51aaebe4040efbe9",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/02-3x-hlg10-50M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/02-3x-hlg10-50M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/02-3x-hlg10-50M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/02-3x-hlg10-50M/video-packets.json",
+      "bytes": 280911,
+      "sha256": "c69c7fd139bc7640beb2bf8f3b2fcf69bb9ea7eabc44f8bcb259afed1b30777c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/03-9.8x-hlg10-50M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/03-9.8x-hlg10-50M/report.json",
+      "bytes": 5690,
+      "sha256": "957882ca9fdc00a29bd1bc668f23ecbf0a203588635eda682d2267a2e33c4c90",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/03-9.8x-hlg10-50M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/03-9.8x-hlg10-50M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/03-9.8x-hlg10-50M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/03-9.8x-hlg10-50M/video-packets.json",
+      "bytes": 276690,
+      "sha256": "8a92a0fe2bfc4dd710383bd006f1dd71b9688107ea73efd02182a54e39572001",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/04-1x-hdr10-50M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/04-1x-hdr10-50M/report.json",
+      "bytes": 5689,
+      "sha256": "53e9307d2632f39f904a60f3b48b1b2ec98613c709d0fdaa82405a3eb6603f9a",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/04-1x-hdr10-50M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/04-1x-hdr10-50M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/04-1x-hdr10-50M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/04-1x-hdr10-50M/video-packets.json",
+      "bytes": 277228,
+      "sha256": "492660c5cc40103a39fc2793aeffb1db958e82f497f3301f81a1a64a753c810c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/05-0.6x-hdr10-50M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/05-0.6x-hdr10-50M/report.json",
+      "bytes": 5696,
+      "sha256": "4f3afc34d90beb483cf52899410b0919332dedfc39fab755aac343d32f1c7250",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/05-0.6x-hdr10-50M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/05-0.6x-hdr10-50M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/05-0.6x-hdr10-50M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/05-0.6x-hdr10-50M/video-packets.json",
+      "bytes": 277371,
+      "sha256": "3fe500c93f121f9dcdc1a70cac46d978ead4f4905cc25516825ed72f57c30c24",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/06-3x-hdr10-50M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/06-3x-hdr10-50M/report.json",
+      "bytes": 5686,
+      "sha256": "1ec90d93e2b071b723d8d4b739a24b6de96b24fdda7e060c49dae93c770dda68",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/06-3x-hdr10-50M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/06-3x-hdr10-50M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/06-3x-hdr10-50M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/06-3x-hdr10-50M/video-packets.json",
+      "bytes": 276689,
+      "sha256": "0d016c69866803ddee62e7f4ad31a6806a5c614303264d0685a816728f279993",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/07-9.8x-hdr10-50M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/07-9.8x-hdr10-50M/report.json",
+      "bytes": 5691,
+      "sha256": "00f2b885edaf150311b75516ca5c9db05af978e1a8e9f1b9359fe48e9bcd3908",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/07-9.8x-hdr10-50M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/07-9.8x-hdr10-50M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/07-9.8x-hdr10-50M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/07-9.8x-hdr10-50M/video-packets.json",
+      "bytes": 281178,
+      "sha256": "ec38ebe34826f09a5d6b93fa30591aecf98940cc713df0a885ed4931543b87dc",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/08-1x-hlg10-200M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/08-1x-hlg10-200M/report.json",
+      "bytes": 5733,
+      "sha256": "b71731d1545cc32dc839a10edcc5f0ea3d51f5913d10950f76042697d5715863",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/08-1x-hlg10-200M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/08-1x-hlg10-200M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/08-1x-hlg10-200M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/08-1x-hlg10-200M/video-packets.json",
+      "bytes": 277575,
+      "sha256": "aa232e7ff660b47867a9f8a8ded5cc9ec8af1fbad826a1dd9aaba611ac2cfd43",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/09-0.6x-hlg10-200M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/09-0.6x-hlg10-200M/report.json",
+      "bytes": 5746,
+      "sha256": "7dc530c4ae78070e31e20d236fc8d6f93c6b824365e43f8746e11543cd73f362",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/09-0.6x-hlg10-200M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/09-0.6x-hlg10-200M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/09-0.6x-hlg10-200M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/09-0.6x-hlg10-200M/video-packets.json",
+      "bytes": 275911,
+      "sha256": "2677a955c69768733162b7af7b98ba7568fea48aec435549341880ec280da379",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/10-3x-hlg10-200M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/10-3x-hlg10-200M/report.json",
+      "bytes": 5736,
+      "sha256": "32333dbd50135fb4a1f27d67a1b88401e9456132e0e51836462f521d87eecc57",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/10-3x-hlg10-200M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/10-3x-hlg10-200M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/10-3x-hlg10-200M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/10-3x-hlg10-200M/video-packets.json",
+      "bytes": 274754,
+      "sha256": "452b3d5107b19b25115fd0eff000d62d6b0832f1d5ae1b61847dd94037886db4",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/11-9.8x-hlg10-200M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/11-9.8x-hlg10-200M/report.json",
+      "bytes": 5745,
+      "sha256": "2a83c114261dc7a791a3d247d4befc7b58b4bab05fac7d6465721816d6f22c5c",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/11-9.8x-hlg10-200M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/11-9.8x-hlg10-200M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/11-9.8x-hlg10-200M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/11-9.8x-hlg10-200M/video-packets.json",
+      "bytes": 281480,
+      "sha256": "5c9782405edc2b3e29e620dea768187ca11a64cc2f63a0eb0a58960a239f1ee0",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/12-1x-hdr10-200M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/12-1x-hdr10-200M/report.json",
+      "bytes": 5745,
+      "sha256": "6990cac6f31783fd3fc610704a23d83256dcffb925e7632f855afad8f94ce2fe",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/12-1x-hdr10-200M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/12-1x-hdr10-200M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/12-1x-hdr10-200M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/12-1x-hdr10-200M/video-packets.json",
+      "bytes": 277708,
+      "sha256": "1abded1786c8f97575eff41f8eab0f212f5ad89413d4184f68ddfa348c99d691",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/13-0.6x-hdr10-200M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/13-0.6x-hdr10-200M/report.json",
+      "bytes": 5714,
+      "sha256": "f8a53f2dbd6ca9f831fd9cc78ff8518acb4fd6ce4b6b571b4f4487fba4900b65",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/13-0.6x-hdr10-200M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/13-0.6x-hdr10-200M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/13-0.6x-hdr10-200M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/13-0.6x-hdr10-200M/video-packets.json",
+      "bytes": 278639,
+      "sha256": "bb7fa8633f87130729f0889d8e1425fefaf51c6b5a92b1b3d848b8580d360554",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/14-3x-hdr10-200M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/14-3x-hdr10-200M/report.json",
+      "bytes": 5747,
+      "sha256": "0822aa7a5360ad048a78ca031d9ef373d787d75be55d20446fffd3209048e6ba",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/14-3x-hdr10-200M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/14-3x-hdr10-200M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/14-3x-hdr10-200M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/14-3x-hdr10-200M/video-packets.json",
+      "bytes": 279106,
+      "sha256": "d76dfb2fbbaf1f21e2be710ea5102323e667465a7203f67fc5aa50783df9df48",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/15-9.8x-hdr10-200M/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/15-9.8x-hdr10-200M/report.json",
+      "bytes": 5755,
+      "sha256": "45005b58f31bc9dbe8fbe1aa0aca7544a6a00c086226777f4b41dd05b219582e",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/15-9.8x-hdr10-200M/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/15-9.8x-hdr10-200M/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-bitrate570-retained-hdr-controls/15-9.8x-hdr10-200M/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-bitrate570-retained-hdr-controls/15-9.8x-hdr10-200M/video-packets.json",
+      "bytes": 276958,
+      "sha256": "803c82b3ef556dd251d00ec3d93a7b70c202a113c50a741d689e3e9a0c205e06",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance550-packet-scan/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-endurance550-packet-scan/report.json",
+      "bytes": 184921,
+      "sha256": "e6b2beed734ade27267b48d72bd92507bffac0be1d112e80823e9a17af95c0c3",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance550-packet-scan/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-endurance550-packet-scan/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sameInode": false
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance550-packet-scan/video-packets.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/camera-endurance550-packet-scan/video-packets.json",
+      "bytes": 25696683,
+      "sha256": "2dcb6e2e6621221082ce350afc35cb49f8e9665c313037b05244dd2d2fa79967",
+      "sameInode": false
+    }
+  ],
+  "fileCount": 190,
+  "bytes": 176398866,
+  "allSurvivingHashesVerified": true,
+  "limits": [
+    "Exact metadata-only selection; no app/SDK/native/class binary copied.",
+    "No original receipt path/hash rewritten and no qualification promoted.",
+    "Raw inputs for other historical camera features were not selected.",
+    "No deletion approval; fresh writer/recency checks remain mandatory."
+  ]
+}

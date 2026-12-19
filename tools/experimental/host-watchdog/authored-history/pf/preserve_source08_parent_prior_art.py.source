@@ -1,0 +1,43 @@
+"""Preserve separately accepted parent SOURCE prior art; no actor or authority transfer."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-current-discovery-source08/parent-prior-art"
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+CF = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+hp = next(row for row in json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+packet_path = PF / "euicc15-parent-retirement-provenance-source03/source-preparation03.json"
+review_path = CF / "parent-retirement-provenance-source03-review.json"
+packet_raw, packet_pin = read(packet_path)
+review_raw, review_pin = read(review_path)
+assert packet_pin["sha256"] == "6ce0e13e09ca54ca5af3ed52f491b402a5ccd2e84cf776b370a24f5ed5234964"
+assert review_pin["sha256"].startswith("584a19fd") and (review_pin["bytes"], review_pin["mode"]) == (12829, "0400")
+packet, review = json.loads(packet_raw), json.loads(review_raw)
+assert review["packet"]["sha256"] == packet_pin["sha256"]
+assert review["result"] == "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS"
+code_pin = next(row for row in packet["records"] if row["path"].endswith("/issue-and-run-reviewed-euicc15-once.py"))
+assert read(Path(code_pin["path"]))[1] == code_pin
+OUT.mkdir(mode=0o700)
+records = []
+for index, path in enumerate((packet_path, review_path, Path(code_pin["path"]), Path(__file__).resolve())):
+    raw, pin = read(path)
+    archive = OUT / f"{index:02d}-{path.name}.retained"
+    publish(archive, raw)
+    records.append({**pin, "archive": read(archive)[1]})
+publish(OUT / "preservation.json", (json.dumps({
+    "state": "SOURCE_PRIOR_ART_ONLY_NO_E_ISSUER_GATES_OR_AUTHORITY_TRANSFER",
+    "records": records, "current_D07_P_namespace": "UNCHANGED",
+    "actual03_raw_retirement_gap": "NOT_RETROFITTED_OR_INFERRED",
+}, indent=2) + "\n").encode())
+print(json.dumps(read(OUT / "preservation.json")[1]))

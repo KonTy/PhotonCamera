@@ -1,7 +1,7 @@
 package com.particlesdevs.photoncamera.processing.opengl.postpipeline;
 
 import android.graphics.drawable.BitmapDrawable;
-import android.util.Log;
+import com.particlesdevs.photoncamera.util.Log;
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.processing.opengl.GLFormat;
@@ -13,7 +13,7 @@ import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
 import java.nio.ByteBuffer;
 
 public class ShadowTexturing extends Node {
-    public ShadowTexturing(int rid, String name) {
+    public ShadowTexturing(String rid, String name) {
         super(rid, name);
     }
 

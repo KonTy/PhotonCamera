@@ -1,0 +1,342 @@
+"""One prospective read-only camera input check; no discovery or workload."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import time
+import traceback
+
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10")
+C_FILES = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+CANONICAL = ROOT / "run-camera-source10-genuine-input-check-01.py"
+AUTH = ROOT / "camera-source10-genuine-input-authorization-01.json"
+ACCEPTANCE = ROOT / "camera-source10-canonical-source-acceptance01.json"
+PREFIX = "camera-source10-genuine-input-"
+SOURCE_SHA = "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8"
+MANIFEST_SHA = "a5b92999a65b212fc329f30aca30c16f214c13eedec00ab1fdc83f91653e125e"
+PACKET_SHA = "38e0bd707254bcff15947854f5b8d54bdaa3462cf371d021df25d32ec19d98a0"
+EXPECTED = {"state": "HOLD", "heavy_commands": 0, "device_commands": 0,
+            "blockers": ["NO_EXACT_SEPARATE_DISCOVERY_RELEASE"],
+            "dynamic_closure_complete": False, "tests_executed": 0}
+FORBIDDEN_AUTHORITIES = ("compile_authority", "clock_authority", "runtime_authority",
+                         "device_authority", "graph_authority", "SDK_payload_authority",
+                         "cache_payload_authority", "resource_authority")
+
+
+def require(value, message):
+    if not value:
+        raise RuntimeError(message)
+
+
+def valid_sha(value):
+    return type(value) is str and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def signature(value):
+    return [value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+            value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns]
+
+
+def pin(path):
+    require(path.is_absolute() and path.resolve(strict=True) == path, "PIN_ANCESTRY_NOT_DIRECT")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and
+                before.st_nlink == 1, "PIN_NOT_OWNED_SINGLETON_REGULAR")
+        digest = hashlib.sha256()
+        count = 0
+        while True:
+            block = os.read(fd, 1024 * 1024)
+            if not block:
+                break
+            digest.update(block)
+            count += len(block)
+        after = os.fstat(fd)
+        require(path.resolve(strict=True) == path and
+                signature(before) == signature(after) == signature(path.lstat()) and
+                count == before.st_size, "PIN_CHANGED_DURING_ACQUISITION")
+        return {"path": str(path), "sha256": digest.hexdigest(), "bytes": count,
+                "mode": format(stat.S_IMODE(before.st_mode), "04o"),
+                "stat_before": signature(before), "stat_after": signature(after)}
+    finally:
+        os.close(fd)
+
+
+def publish(path, value):
+    require(path.parent.resolve(strict=True) == path.parent, "PUBLICATION_PARENT_REDIRECTED")
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as output:
+            fd = None
+            output.write(raw)
+            output.flush()
+            os.fchmod(output.fileno(), 0o400)
+            os.fsync(output.fileno())
+    finally:
+        if fd is not None:
+            os.close(fd)
+    require(path.read_bytes() == raw, "PUBLICATION_READBACK_CHANGED")
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def exclusive_log(path, result=None, stream=None):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        if result is not None:
+            result["raw_streams_created"].append(stream)
+        return os.fdopen(fd, "wb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def read_bound(path, expected_sha):
+    observed = pin(path)
+    require(valid_sha(expected_sha) and observed["sha256"] == expected_sha, "BOUND_JSON_CHANGED")
+    value = json.loads(path.read_bytes())
+    require(pin(path) == observed and type(value) is dict, "BOUND_JSON_READ_CHANGED")
+    return value, observed
+
+
+def validate_authorization(auth, wrapper_sha, acceptance_sha, wrapper_review_sha):
+    require(auth.get("read_only_input_check_authority") is True and
+            all(auth.get(key) is False for key in FORBIDDEN_AUTHORITIES) and
+            auth.get("attempt") == "01" and
+            auth.get("argv") == ["/usr/bin/python3", "-B", str(BASE / "control.py"), "check"] and
+            auth.get("canonical_wrapper_sha256") == wrapper_sha and
+            auth.get("parent_SOURCE_acceptance_sha256") == acceptance_sha and
+            auth.get("C_wrapper_SOURCE_review_sha256") == wrapper_review_sha and
+            valid_sha(auth.get("C_current_SOURCE_review_sha256")) and
+            type(auth.get("checker_timeout_seconds")) is int and auth["checker_timeout_seconds"] == 180 and
+            type(auth.get("cleanup_timeout_seconds")) is int and auth["cleanup_timeout_seconds"] == 5 and
+            type(auth.get("required_exit")) is int and auth["required_exit"] == 2 and
+            type(auth.get("required_stderr_bytes")) is int and auth["required_stderr_bytes"] == 0 and
+            auth.get("control_manifest_sha256") == MANIFEST_SHA and
+            auth.get("source_manifest_sha256") == SOURCE_SHA and
+            auth.get("reviewed_source_packet_sha256") == PACKET_SHA,
+            "NOT_EXACT_PROSPECTIVE_INPUT_ONLY_AUTHORIZATION")
+
+
+def validate_output(value, exit_code, stderr):
+    require(type(value) is dict and type(exit_code) is int and exit_code == 2 and stderr == b"" and
+            all(type(value.get(key)) is int and value[key] == 0
+                for key in ("heavy_commands", "device_commands", "tests_executed")) and
+            value.get("dynamic_closure_complete") is False and value == EXPECTED,
+            "CANONICAL_INPUT_CHECK_REFUSED_FAILED_OR_WRONG_TYPED_SHAPE")
+
+
+def source_control_preimages():
+    controls, _ = read_bound(BASE / "control-manifest.json", MANIFEST_SHA)
+    source, _ = read_bound(BASE / "source-manifest.json", SOURCE_SHA)
+    require(type(controls.get("files")) is list and len(controls["files"]) == 42 and
+            type(source.get("files")) is list and len(source["files"]) == 1227,
+            "EXACT_42_CONTROLS_1227_ORIGINS_REQUIRED")
+    records = []
+    destinations = set()
+    for source_rows, rows in ((False, controls["files"]), (True, source["files"])):
+        for row in rows:
+            require(type(row) is dict and type(row.get("path")) is str, "MANIFEST_ROW_NOT_TYPED")
+            relative = Path(row["path"])
+            require(relative.parts and not relative.is_absolute() and
+                    ".." not in relative.parts and str(relative) == row["path"],
+                    "MANIFEST_RELATIVE_PATH_UNSAFE")
+            if source_rows:
+                require(row["path"] not in destinations, "DUPLICATE_SOURCE_DESTINATION")
+                destinations.add(row["path"])
+                require(type(row.get("origin")) is str, "SOURCE_ORIGIN_NOT_TYPED")
+                target = Path(row["origin"])
+            else:
+                target = BASE / relative
+            require(valid_sha(row.get("sha256")) and type(row.get("bytes")) is int and
+                    row["bytes"] >= 0, "MANIFEST_PIN_NOT_TYPED")
+            record = pin(target)
+            require(record["sha256"] == row["sha256"] and record["bytes"] == row["bytes"],
+                    "SOURCE_OR_CONTROL_BYTES_CHANGED")
+            if not source_rows:
+                require(type(row.get("mode")) is str and row["mode"] == "0400" and
+                        record["mode"] == row["mode"], "CANONICAL_SOURCE_CONTROL_MODE_CHANGED")
+            records.append(record)
+    records.append(pin(BASE / "control-manifest.json"))
+    require(len(records) == len({row["path"] for row in records}) == 1270,
+            "EXACT_UNIQUE_1270_CENSUS_REQUIRED")
+    return records
+
+
+def main(authorization_sha256=None, wrapper_sha256=None,
+         parent_source_acceptance_sha256=None, wrapper_review_sha256=None):
+    supplied = (authorization_sha256, wrapper_sha256, parent_source_acceptance_sha256,
+                wrapper_review_sha256)
+    if all(value is None for value in supplied):
+        print(json.dumps({"state": "HOLD", "heavy_commands": 0, "device_commands": 0,
+                          "blockers": ["NO_EXPLICIT_PROSPECTIVE_CAMERA_INPUT_AUTHORIZATION"]}))
+        return 2
+    require(all(valid_sha(value) for value in supplied), "FOUR_EXACT_BINDINGS_REQUIRED")
+    require(Path(__file__).resolve(strict=True) == CANONICAL and CANONICAL.parent == ROOT,
+            "NONCANONICAL_INPUT_WRAPPER_REFUSED")
+    wrapper_pin = pin(CANONICAL)
+    require(wrapper_pin["sha256"] == wrapper_sha256, "CANONICAL_WRAPPER_CHANGED")
+    auth, auth_pin = read_bound(AUTH, authorization_sha256)
+    validate_authorization(auth, wrapper_sha256, parent_source_acceptance_sha256, wrapper_review_sha256)
+    outputs = {kind: ROOT / (PREFIX + kind + "-01" + extension)
+               for kind, extension in (("consumption", ".json"), ("preimage", ".json"),
+                                       ("result", ".json"), ("stdout", ""), ("stderr", ""))}
+    require(all(not path.exists() and not path.is_symlink() for path in outputs.values()),
+            "INPUT_AUTHORIZATION_ALREADY_CONSUMED")
+    consumption = publish(outputs["consumption"], {
+        "state": "ONE_INPUT_ONLY_AUTHORIZATION_CONSUMED_BEFORE_PREFLIGHT_OR_POPEN",
+        "authorization_sha256": authorization_sha256, "argv": auth["argv"],
+        "compile_grant_issued": False, "clock_issued": False, "runtime_authority": False})
+    result = {"state": "FAIL_CAMERA_INPUT_ADMISSION_ONLY",
+              "authorization_sha256": authorization_sha256, "consumption_sha256": consumption,
+              "parent_SOURCE_acceptance_sha256": parent_source_acceptance_sha256,
+              "C_current_SOURCE_review_sha256": auth["C_current_SOURCE_review_sha256"],
+              "C_wrapper_SOURCE_review_sha256": wrapper_review_sha256, "argv": auth["argv"],
+              "actual_exit_code": None, "actual_JSON": None, "errors": [],
+              "source_control_byte_mode_full_stat_unchanged": False,
+              "after_predicate": "NOT_REACHED_UNKNOWN",
+              "compile_grant_issued": False, "clock_issued": False, "runtime_authority": False,
+              "device_commands": 0, "graph_qualified": False, "owner_cleanup_qualified": False,
+              "original_source_filesystem_history": "UNKNOWN",
+              "cache_and_SDK_payloads": "NOT_ACQUIRED", "raw_streams_created": []}
+    process = None
+    failed = True
+    try:
+        acceptance, acceptance_pin = read_bound(ACCEPTANCE, parent_source_acceptance_sha256)
+        require(acceptance.get("state") == "PARENT_ACCEPTS_SOURCE10_CANONICAL_TEXT_COPY_ONLY" and
+                acceptance.get("destination") == str(BASE) and
+                acceptance.get("control_manifest_sha256") == MANIFEST_SHA and
+                acceptance.get("source_manifest_sha256") == SOURCE_SHA and
+                acceptance.get("reviewed_source_packet_sha256") == PACKET_SHA and
+                acceptance.get("C_review", {}).get("sha256") == auth["C_current_SOURCE_review_sha256"],
+                "CURRENT_CANONICAL_SOURCE_ACCEPTANCE_NOT_BOUND")
+        metadata = [auth_pin, acceptance_pin, wrapper_pin]
+        for key, sha in (("C_wrapper_SOURCE_review_path", wrapper_review_sha256),
+                         ("C_current_SOURCE_review_path", auth["C_current_SOURCE_review_sha256"])):
+            require(type(auth.get(key)) is str and Path(auth[key]).parent == C_FILES,
+                    "SOURCE_REVIEW_NOT_C_OWNER")
+            review, observed = read_bound(Path(auth[key]), sha)
+            require(review.get("result") == "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS",
+                    "SOURCE_REVIEW_NOT_ACCEPTING")
+            if key == "C_wrapper_SOURCE_review_path":
+                require(review.get("state") == "CAMERA_SOURCE10_INPUT_ONLY_WRAPPER_SOURCE03_CONFORMANCE_ONLY" and
+                        review.get("wrapper_sha256") == wrapper_sha256, "WRAPPER_SOURCE_NOT_ACCEPTED")
+            else:
+                require(acceptance["C_review"].get("path") == auth[key] and
+                        review.get("state") == acceptance["C_review"].get("state"),
+                        "CURRENT_SOURCE_REVIEW_STATE_OR_PATH_NOT_BOUND")
+            metadata.append(observed)
+        records = source_control_preimages()
+        result["source_control_records"] = len(records)
+        result["preimage_sha256"] = publish(outputs["preimage"], {
+            "state": "CURRENT_1227_ORIGINS_42_CONTROLS_PLUS_MANIFEST_PREIMAGE",
+            "authorization_sha256": authorization_sha256, "records": records,
+            "source_origin_modes": "CURRENT_OBSERVATION_NOT_HISTORICAL_MODE_QUALIFICATION"})
+        require(all(pin(Path(row["path"])) == row for row in metadata), "METADATA_CHANGED_BEFORE_POPEN")
+        result["started_monotonic"] = time.monotonic()
+        with exclusive_log(outputs["stdout"], result, "stdout") as stdout, \
+                exclusive_log(outputs["stderr"], result, "stderr") as stderr:
+            execution_error = None
+            cleanup_errors = []
+            try:
+                process = subprocess.Popen(auth["argv"], stdout=stdout, stderr=stderr)
+                result["direct_input_checker_pid"] = process.pid
+                result["actual_exit_code"] = process.wait(timeout=180)
+            except BaseException as error:
+                execution_error = error
+            finally:
+                if process is not None:
+                    try:
+                        if process.poll() is None:
+                            try:
+                                process.kill()
+                            finally:
+                                process.wait(timeout=5)
+                    except BaseException as error:
+                        cleanup_errors.append(error)
+                        result["errors"].append({"role": "acquired_checker_cleanup",
+                                                 "type": type(error).__name__,
+                                                 "traceback": traceback.format_exc()})
+                for output in (stdout, stderr):
+                    try:
+                        output.flush()
+                        os.fsync(output.fileno())
+                    except BaseException as error:
+                        cleanup_errors.append(error)
+                        result["errors"].append({"role": "raw_log_flush",
+                                                 "type": type(error).__name__,
+                                                 "traceback": traceback.format_exc()})
+            if execution_error is not None:
+                raise execution_error
+            require(not cleanup_errors, "CHECKER_CLEANUP_OR_RAW_LOG_FLUSH_FAILED")
+        result["finished_monotonic"] = time.monotonic()
+        stdout = outputs["stdout"].read_bytes()
+        stderr = outputs["stderr"].read_bytes()
+        result.update(stdout_sha256=hashlib.sha256(stdout).hexdigest(),
+                      stderr_sha256=hashlib.sha256(stderr).hexdigest(),
+                      stdout_bytes=len(stdout), stderr_bytes=len(stderr))
+        result["actual_JSON"] = json.loads(stdout)
+        validate_output(result["actual_JSON"], result["actual_exit_code"], stderr)
+        require(all(pin(Path(row["path"])) == row for row in records), "INPUT_CHANGED_AFTER_CHECK")
+        require(all(pin(Path(row["path"])) == row for row in metadata), "METADATA_CHANGED_AFTER_CHECK")
+        require(all(signature(Path(row["path"]).lstat()) == row["stat_after"] for row in records),
+                "SOURCE_CONTROL_FINAL_BATCH_CHANGED")
+        result["source_control_byte_mode_full_stat_unchanged"] = True
+        result["after_predicate"] = "REACHED_ALL_1270_CURRENT_RECORDS_UNCHANGED"
+        failed = False
+    except BaseException as error:
+        result["errors"].insert(0, {"role": "primary", "type": type(error).__name__,
+                                   "traceback": traceback.format_exc()})
+    finally:
+        for key in ("stdout", "stderr"):
+            try:
+                path = outputs[key]
+                present = path.exists() or path.is_symlink()
+                created = key in result["raw_streams_created"]
+                if created and not present:
+                    result[key + "_raw_acquisition"] = "CREATED_BUT_MISSING_AT_RETENTION"
+                    raise RuntimeError("CREATED_RAW_LOG_DISAPPEARED_BEFORE_RETENTION")
+                if present:
+                    observed = pin(path)
+                    result[key + "_raw_pin"] = observed
+                    if not created:
+                        result[key + "_raw_acquisition"] = "NOT_CREATED_BY_WRAPPER_BUT_PATH_PRESENT"
+                    validated_sha = result.get(key + "_sha256")
+                    if validated_sha is not None:
+                        validated_bytes = result.get(key + "_bytes")
+                        require(valid_sha(validated_sha) and type(validated_bytes) is int and
+                                observed["sha256"] == validated_sha and observed["bytes"] == validated_bytes,
+                                "RAW_LOG_CHANGED_AFTER_OUTPUT_VALIDATION")
+                else:
+                    result[key + "_raw_acquisition"] = "NOT_CREATED_BEFORE_FAILURE"
+            except BaseException as error:
+                failed = True
+                result["errors"].append({"role": "raw_log_retention", "stream": key,
+                                         "type": type(error).__name__,
+                                         "traceback": traceback.format_exc()})
+        result["state"] = ("FAIL_CAMERA_INPUT_ADMISSION_ONLY" if failed else
+                           "PASS_CAMERA_INPUT_ADMISSION_ONLY_NO_DISCOVERY_AUTHORITY")
+        publish(outputs["result"], result)
+    print(json.dumps(result, indent=2))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Default HOLD; no source adoption or discovery authority")
+    parser.add_argument("--authorization-sha256")
+    parser.add_argument("--wrapper-sha256")
+    parser.add_argument("--parent-source-acceptance-sha256")
+    parser.add_argument("--wrapper-review-sha256")
+    arguments = parser.parse_args()
+    raise SystemExit(main(arguments.authorization_sha256, arguments.wrapper_sha256,
+                          arguments.parent_source_acceptance_sha256, arguments.wrapper_review_sha256))

@@ -1,0 +1,63 @@
+import importlib.util
+from pathlib import Path
+import os
+import stat
+import types
+import unittest
+from unittest import mock
+
+path = Path(__file__).with_name("camera-native-fixture-qualification-driver-05.py")
+spec = importlib.util.spec_from_file_location("driver05", path)
+driver = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(driver)
+
+
+class DriverTests(unittest.TestCase):
+    def check_actor(self, actor):
+        module = types.SimpleNamespace()
+        lease = mock.Mock()
+        expected = driver.WINDOW / "camera-native-platform-fixture-window-grant-04.json"
+        close = driver.WINDOW / "camera-native-platform-fixture-window-close-04.json"
+
+        def constructor(path, digest):
+            self.assertEqual(module.BASE, driver.WINDOW)
+            self.assertEqual(module.CLOSE, close)
+            self.assertEqual(path, expected)
+            self.assertEqual(digest, "a" * 64)
+            return lease
+
+        def require(ok, reason):
+            if not ok:
+                raise RuntimeError(reason)
+
+        def qualify(stage, path, digest):
+            self.assertEqual(module.Lease(path, digest), lease)
+            self.assertEqual(stage, "before")
+            output = driver.WINDOW if actor == "parent" else driver.LEAD / "camera-native-window-05"
+            self.assertEqual(module.BASE, output)
+            self.assertEqual(module.CLOSE, close)
+
+        module.Lease = constructor
+        module.require = require
+        module.qualify = mock.Mock(side_effect=qualify)
+        info = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=os.getuid())
+        with mock.patch.object(driver, "load", return_value=module), mock.patch.object(Path, "lstat", return_value=info):
+            driver.run(actor, "before", "a" * 64)
+        module.qualify.assert_called_once_with("before", expected, "a" * 64)
+        lease.step.assert_called_once()
+
+    def test_parent_fresh_namespace(self):
+        self.check_actor("parent")
+
+    def test_lead_authenticates_parent_namespace_before_output_rebinding(self):
+        self.check_actor("lead")
+
+    def test_unknown_actor_rejected_before_source_load(self):
+        with mock.patch.object(driver, "load") as load:
+            with self.assertRaisesRegex(RuntimeError, "EXACT_ACTOR_STAGE"):
+                driver.run("foreign", "before", "a" * 64)
+        load.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

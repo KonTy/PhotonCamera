@@ -1,0 +1,121 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source05/adapter/qualified_capture_guard.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source06/adapter/qualified_capture_guard.py
+@@ -4,6 +4,12 @@
+ def guard_need(value, message):
+     if not value:
+         raise ValueError(message)
++
++
++class GuardFDRefused(ValueError):
++    def __init__(self, record):
++        self.record = record
++        super().__init__(repr(record))
+ 
+ 
+ class QualifiedCaptureGuard:
+@@ -15,6 +21,58 @@
+         self.original_budget = original_budget
+         self.request = None
+         self.bindings = None
++        self.cap_owned = set()
++        self.shared_acquired = None
++        self.shared_borrowed = None
++        self.descriptor_refusals = []
++
++    def bind_descriptor_ownership(self, acquired, borrowed):
++        guard_need(self.shared_acquired is None and self.shared_borrowed is None and
++                   type(acquired) is dict and type(borrowed) is set, "EXACT_ONE_USE_FD_OWNERSHIP_POLICY")
++        self.shared_acquired, self.shared_borrowed = acquired, borrowed
++
++    def borrowed_descriptors(self):
++        guard_need(type(self.shared_acquired) is dict and type(self.shared_borrowed) is set and
++                   type(self.bindings) is dict, "FD_OWNERSHIP_POLICY_UNISSUED_BEFORE_OPEN")
++        roster = self.bindings["inherited_borrowed_fd_roster"]
++        guard_need(type(roster) is list and 0 < len(roster) <= 64, "EXACT_FINITE_BORROWED_FD_ROSTER")
++        descriptors = set()
++        for row in roster:
++            guard_need(type(row) is dict and type(row["fd"]) is int and 2 < row["fd"] <= 2147483647 and
++                       type(row["stat"]) is list and len(row["stat"]) == 9 and
++                       all(type(value) is int for value in row["stat"]), "EXACT_BORROWED_FD_BINDING")
++            descriptors.add(row["fd"])
++        required = [self.bindings["original_cgroup"], self.bindings["proc_root"],
++                    self.bindings["output_parent"], *self.bindings["metadata_parents"].values()]
++        for row in required:
++            guard_need(type(row) is dict and type(row["fd"]) is int and row["fd"] in descriptors and
++                       type(row["stat"]) is list and len(row["stat"]) == 9 and
++                       all(type(value) is int for value in row["stat"]) and
++                       any(item["fd"] == row["fd"] and item["stat"] == row["stat"] for item in roster),
++                       "REQUIRED_BORROWED_FD_NOT_ROSTER_BOUND")
++        guard_need(all(type(fd) is int and 2 < fd <= 2147483647
++                       for fd in self.shared_acquired.keys() | self.shared_borrowed),
++                   "SHARED_FD_LEDGER_TYPES")
++        return descriptors | self.shared_borrowed
++
++    def claim_cap_descriptor(self, fd, borrowed):
++        reason = None
++        if type(fd) is not int:
++            reason = "NONEXACT_INTEGER"
++        elif not 2 < fd <= 2147483647:
++            reason = "LOW_NEGATIVE_OR_OUT_OF_RANGE"
++        elif fd in borrowed or fd in self.shared_borrowed:
++            reason = "BORROWED_ALIAS"
++        elif fd in self.shared_acquired or fd in self.cap_owned:
++            reason = "ALREADY_ACQUIRED_ALIAS"
++        if reason is not None:
++            record = {"phase": "cap_descriptor_acquisition", "reason": reason,
++                      "returned_type": type(fd).__name__, "fd": fd if type(fd) is int else None,
++                      "ownership": "UNTRUSTED_NOT_USED_OR_CLOSED",
++                      "pending": "REQUIRES_SEPARATE_OWNERSHIP_RESOLUTION_NO_AUTOMATIC_CLEANUP"}
++            self.descriptor_refusals.append(record)
++            raise GuardFDRefused(record)
++        self.cap_owned.add(fd)
+ 
+     def require_remaining_original_deadline(self):
+         deadline = self.original_budget["deadline_monotonic"]
+@@ -27,14 +85,20 @@
+         self.qualifications.require_live_original_deadline_watchdog(self.original_budget)
+ 
+     def read_cap(self, name):
++        borrowed = self.borrowed_descriptors()
+         parent = self.bindings["original_cgroup"]["fd"]
+         flags = self.os.O_RDONLY | self.os.O_NOFOLLOW | self.os.O_CLOEXEC
+         fd = self.retry(self.os.open, name, flags, dir_fd=parent)
++        self.claim_cap_descriptor(fd, borrowed)
+         primary = None
+         secondary = None
+         result = None
+         try:
+             before = self.retry(self.os.fstat, fd)
++            names = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_nlink",
++                     "st_size", "st_mtime_ns", "st_ctime_ns")
++            before_fields = [getattr(before, key) for key in names]
++            guard_need(all(type(value) is int for value in before_fields), "CGROUP_CAP_BEFORE_EXACT_INTS")
+             raw = b""
+             while True:
+                 block = self.retry(self.os.read, fd, 65 - len(raw))
+@@ -43,15 +107,21 @@
+                     break
+                 raw += block
+             after = self.retry(self.os.fstat, fd)
+-            names = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_nlink",
+-                     "st_size", "st_mtime_ns", "st_ctime_ns")
+-            guard_need(all(type(getattr(before, key)) is int and
+-                           getattr(before, key) == getattr(after, key) for key in names),
++            after_fields = [getattr(after, key) for key in names]
++            guard_need(all(type(value) is int for value in after_fields) and before_fields == after_fields,
+                        "CGROUP_CAP_FD_CHANGED")
+             result = raw.decode("ascii").strip()
+         except BaseException as error:
+             primary = {"type": type(error).__name__, "message": str(error)}
+         try:
++            guard_need(fd in self.cap_owned, "CLOSE_ONLY_THIS_CAP_ACQUIRED_DESCRIPTOR")
++            if fd in self.borrowed_descriptors() or fd in self.shared_acquired:
++                record = {"phase": "cap_descriptor_cleanup", "reason": "OWNERSHIP_CHANGED_AFTER_ACQUISITION",
++                          "returned_type": "int", "fd": fd, "ownership": "UNRESOLVED_NOT_CLOSED",
++                          "pending": "SEPARATE_OWNERSHIP_RESOLUTION_REQUIRED"}
++                self.descriptor_refusals.append(record)
++                raise GuardFDRefused(record)
++            self.cap_owned.remove(fd)
+             self.os.close(fd)
+         except BaseException as error:
+             secondary = {"type": type(error).__name__, "message": str(error)}

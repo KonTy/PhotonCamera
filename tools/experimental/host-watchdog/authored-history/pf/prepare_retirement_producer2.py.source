@@ -1,0 +1,77 @@
+"""Prepare only small private source controls and exact versioned source evidence."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import urllib.request
+import zipfile
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-producer-control-01"
+B = F / "cooperative-retirement-producer-control-02"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert sha((OLD / "source-seal.json").read_bytes()) == "a09f7fce247d7b17addd46db1a0776e11d238d528796a8ec04754bc1dfafef6f"
+B.mkdir(mode=0o700)
+manifest = json.loads((OLD / "control-manifest.json").read_text())
+assert len(manifest["files"]) == 97
+omitted = {"delta.json", "delta.patch", "pure-tests-first.log", "pure-tests-second.log", "pure-tests-final.log"}
+for row in manifest["files"]:
+    data = (OLD / row["path"]).read_bytes()
+    assert sha(data) == row["sha256"]
+    if row["path"] not in omitted:
+        destination = B / row["path"]
+        save(destination, data)
+        destination.chmod(int(row["mode"], 8))
+plan = json.loads((B / "plan.json").read_text().replace(str(OLD), str(B)))
+(B / "plan.json").write_text(json.dumps(plan, sort_keys=True, indent=2) + "\n")
+pred = json.loads((B / "predecessor.json").read_text())
+for name in ("control-manifest.json", "source-seal.json"):
+    pred["pins"][str(OLD / name)] = sha((OLD / name).read_bytes())
+for row in manifest["files"]:
+    pred["pins"][str(OLD / row["path"])] = row["sha256"]
+pred["producer01_correction"] = {
+    "state": "SOURCE_ONLY_NO_RELEASE",
+    "all97_control_records": "PINNED_AND_PRESERVED",
+    "source_manifest_1227_and_code_coverage": "UNCHANGED",
+    "reason": "Absent declared NO-SOURCE outputs are not necessarily missing required produced inputs; completion event count is not action count.",
+}
+(B / "predecessor.json").write_text(json.dumps(pred, sort_keys=True, indent=2) + "\n")
+
+url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-gradle-plugin/2.2.0/kotlin-gradle-plugin-2.2.0-sources.jar"
+with urllib.request.urlopen(url, timeout=30) as response:
+    data = response.read(5000000)
+assert sha(data) == "1f022dc8991877bbf65b9185c4d4d9855424b93077831d985704e2d8347f409c"
+members = {}
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    for member in archive.namelist():
+        if member.rsplit("/", 1)[-1] in ("AbstractKotlinCompile.kt", "AbstractKotlinCompileTool.kt", "AbstractKotlinCompileToolBase.kt"):
+            content = archive.read(member)
+            path = B / "empty-source-evidence/kotlin" / member
+            save(path, content)
+            members[str(path.relative_to(B))] = {"member": member, "sha256": sha(content), "bytes": len(content)}
+url_gradle = "https://raw.githubusercontent.com/gradle/gradle/v8.11.1/subprojects/core-api/src/main/java/org/gradle/api/tasks/TaskInputs.java"
+with urllib.request.urlopen(url_gradle, timeout=30) as response:
+    content = response.read(200000)
+path = B / "empty-source-evidence/gradle/TaskInputs.java"
+save(path, content)
+members[str(path.relative_to(B))] = {"url": url_gradle, "sha256": sha(content), "bytes": len(content)}
+save(B / "empty-source-evidence.json", (json.dumps({
+    "kotlin_url": url, "kotlin_archive_sha256": sha(data), "binary_archive_retained": False,
+    "members": members,
+}, sort_keys=True, indent=2) + "\n").encode())
+print(json.dumps({"directory": str(B), "copied_small_control_files": len(manifest["files"]) - len(omitted),
+                  "new_source_members": list(members)}))

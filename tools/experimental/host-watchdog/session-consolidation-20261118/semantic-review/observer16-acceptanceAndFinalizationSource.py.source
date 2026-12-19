@@ -1,0 +1,212 @@
+def budget(label):
+        now = time.monotonic()
+        if now >= window_end:
+            raise TimeoutError("configure-window-expired:" + label)
+        return now
+
+def remaining_timeout(maximum):
+        return min(maximum, window_end - budget("subprocess-timeout"))
+
+def encode_record(value, label):
+        budget(label + "-encoding-start")
+        encoded = (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
+        if len(encoded) > 8 * 1024**2:
+            raise ValueError(label + "-text-cap")
+        budget(label + "-encoded")
+        return encoded
+
+def persist_once(path, encoded, mode, label):
+        budget(label + "-write-start")
+        other_text = sum(item.stat().st_size for item in [log, pending_path, receipt, completion_path] if item != path and item.exists())
+        if other_text + len(encoded) > 8 * 1024**2:
+            raise ValueError("owned-text-cap-before-" + label)
+        budget(label + "-text-cap-checked")
+        with path.open(mode, buffering=0) as stream:
+            if stream.write(encoded) != len(encoded):
+                raise OSError(label + "-short-write-no-retry")
+            budget(label + "-written")
+            stream.flush()
+            budget(label + "-flush")
+            os.fsync(stream.fileno())
+            budget(label + "-fsync")
+        budget(label + "-directory-open")
+        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            budget(label + "-directory-fsync-start")
+            os.fsync(directory_fd)
+            budget(label + "-directory-fsync")
+        finally:
+            os.close(directory_fd)
+        budget(label + "-readback-start")
+        actual = path.read_bytes()
+        budget(label + "-readback")
+        expected_hash = hashlib.sha256(encoded).hexdigest()
+        actual_hash = hashlib.sha256(actual).hexdigest()
+        budget(label + "-hashed")
+        if actual != encoded or actual_hash != expected_hash:
+            raise ValueError(label + "-exact-readback-hash-mismatch")
+        return actual_hash
+
+def exact_normal_service(text):
+        lines = [line.strip() for line in text.splitlines()]
+        units = [line for line in lines if line.startswith("Running as unit:")]
+        exits = [line for line in lines if line.startswith("Main processes terminated with:")]
+        results = [line for line in lines if line.startswith("Finished with result:")]
+        return (units == ["Running as unit: " + unit]
+                and exits == ["Main processes terminated with: code=exited, status=0/SUCCESS"]
+                and results == ["Finished with result: success"]
+                and type(rc) is int and rc == 0 and not r["forcedStop"]
+                and r["interventions"] == [])
+
+def take_metadata(name):
+        budget("metadata-read-start")
+        data = (root / name).read_bytes()
+        budget("metadata-read-end")
+        if len(data) > 8 * 1024**2:
+            raise ValueError("metadata-file-text-cap:" + name)
+        return data.decode("utf-8")
+
+def inspect_both_abi_metadata():
+        evidence = {}
+        for abi, base in config["native"]["abi_roots"].items():
+            relative = str(pathlib.Path(base).relative_to(root))
+            cache_text = take_metadata(relative + "/CMakeCache.txt")
+            cache = {}
+            for key, value in re.findall(r"(?m)^([A-Za-z0-9_]+):[^=\n]+=([^\n]*)$", cache_text):
+                if key in cache:
+                    raise ValueError("duplicate-cmake-cache-key:" + key)
+                cache[key] = value
+            ndk = "@HOME@/Android/Sdk/ndk/27.0.12077973"
+            required = {"ANDROID_ABI": abi, "CMAKE_BUILD_TYPE": "Debug", "CMAKE_SYSTEM_VERSION": "26",
+                        "CMAKE_TOOLCHAIN_FILE": ndk + "/build/cmake/android.toolchain.cmake",
+                        "CMAKE_MAKE_PROGRAM": "@HOME@/Android/Sdk/cmake/3.22.1/bin/ninja"}
+            if any(cache.get(key) != value for key, value in required.items()):
+                raise ValueError("missing-or-mismatched-abi-cache:" + abi)
+            compiler_evidence = {}
+            for lang in ["C", "CXX"]:
+                record = take_metadata(relative + "/CMakeFiles/3.22.1-g37088a8/CMake" + lang + "Compiler.cmake")
+                def value(key):
+                    values = re.findall(r"(?m)^set\(" + re.escape(key) + r'\s+([^\n]*)\)\s*$', record)
+                    if len(values) != 1:
+                        raise ValueError("unproved-compiler-property:" + key)
+                    return values[0].strip().strip('"')
+                expected = {"CMAKE_" + lang + "_ABI_COMPILED": "TRUE", "CMAKE_" + lang + "_COMPILER_WORKS": "TRUE",
+                            "CMAKE_" + lang + "_SIZEOF_DATA_PTR": "8" if abi == "arm64-v8a" else "4",
+                            "CMAKE_" + lang + "_BYTE_ORDER": "LITTLE_ENDIAN"}
+                if any(value(key) != wanted for key, wanted in expected.items()):
+                    raise ValueError("unfinished-compiler-abi:" + abi + ":" + lang)
+                implicit = value("CMAKE_" + lang + "_IMPLICIT_LINK_LIBRARIES")
+                if not implicit:
+                    raise ValueError("missing-implicit-link-evidence")
+                compiler_evidence[lang] = dict(expected, implicitLinkLibraries=implicit)
+            models = []
+            for name in r["generatedFiles"]:
+                if pathlib.Path(name).name == "build_model.json":
+                    model = json.loads(take_metadata(name))
+                    if model.get("cxxBuildFolder") == base:
+                        models.append((name, model))
+            if len(models) != 1:
+                raise ValueError("selected-profile-model-unobservable:" + abi)
+            model_name, model = models[0]
+            cmake = model.get("cmake", {})
+            effective = cmake.get("effectiveConfiguration", {})
+            if model.get("abiPlatformVersion") != 26 or cmake.get("buildCommandArgs") != "-j2" or effective.get("name") != "android-gradle-plugin-predetermined-name" or effective.get("inheritEnvironments") != ["ndk"]:
+                raise ValueError("selected-profile-unproved-or-mismatched:" + abi)
+            native_model = json.loads(take_metadata(relative + "/android_gradle_build.json"))
+            libraries = native_model.get("libraries", {})
+            targets = {"ncnnMl", "dngCreator", "allocator", "flacRecorder", "mcraw", "camera2native"} | ({"halidealign"} if abi == "arm64-v8a" else set())
+            if not isinstance(libraries, dict) or len(libraries) != len(targets) or {lib.get("artifactName") for lib in libraries.values()} != targets:
+                raise ValueError("project-target-model-mismatch:" + abi)
+            commands = [native_model.get("buildTargetsCommandComponents")]
+            for lib in libraries.values():
+                if lib.get("abi") != abi or lib.get("buildType") != "Debug":
+                    raise ValueError("library-abi-or-buildtype-mismatch")
+                commands.append(lib.get("buildCommandComponents"))
+            for args in commands:
+                if not isinstance(args, list) or not args or args[0] != required["CMAKE_MAKE_PROGRAM"] or args.count("-j2") != 1 or any(not isinstance(arg, str) or arg.startswith("@") or (arg.startswith("-j") and arg != "-j2") for arg in args):
+                    raise ValueError("direct-ninja-j2-unproved:" + abi)
+                iterator = iter(args[1:])
+                directories = 0
+                for arg in iterator:
+                    if arg == "-C":
+                        directories += 1
+                        if next(iterator, None) != base or directories > 1:
+                            raise ValueError("foreign-direct-ninja-directory")
+                    elif arg not in targets | {"-j2", "$targets"}:
+                        raise ValueError("unsupported-direct-ninja-argument:" + arg)
+            ninja = take_metadata(relative + "/build.ninja")
+            rules = take_metadata(relative + "/CMakeFiles/rules.ninja")
+            rule_classes = re.findall(r"(?m)^rule ([A-Za-z0-9_]+)\s*$", rules)
+            if not rule_classes or not any(name.startswith("CXX_COMPILER__") for name in rule_classes) or not any(name.startswith("CXX_SHARED_LIBRARY_LINKER__") for name in rule_classes):
+                raise ValueError("project-rule-class-inspection-incomplete")
+            imports = [name for name in inputs if name.endswith(".a") and "/" + abi + "/" in name and str(root / name) in ninja]
+            if not imports:
+                raise ValueError("native-imports-unobservable:" + abi)
+            if abi == "arm64-v8a" and ("-fopenmp" not in ninja or "/lib/linux/aarch64/libomp.a" not in ninja):
+                raise ValueError("openmp-configuration-unproved")
+            evidence[abi] = {"selectedProfileModel": model_name, "effectiveConfiguration": effective,
+                             "base": base, "platform": 26, "buildType": "Debug", "ndk": ndk,
+                             "compilerAbi": compiler_evidence, "directNinjaCommands": commands,
+                             "ruleClasses": rule_classes, "imports": imports}
+        return evidence
+
+def nonprobe_outputs():
+        allowed = set()
+        for abi, base in config["native"]["abi_roots"].items():
+            cwd = base + "/CMakeFiles/CMakeTmp"
+            objects = [name for name in r["generatedFiles"] if name.endswith(".o") and str(root / name).startswith(cwd + "/")]
+            if objects:
+                context = produce_probe(cwd, stable_read, config["native"])
+                allowed.update(context["objects"])
+            for lang, filename in [("C", "CMakeCCompilerId.c"), ("CXX", "CMakeCXXCompilerId.cpp")]:
+                directory = base + "/CMakeFiles/3.22.1-g37088a8/CompilerId" + lang
+                name = directory + "/" + pathlib.PurePath(filename).stem + ".o"
+                if str(pathlib.Path(name).relative_to(root)) in r["generatedFiles"]:
+                    if hashlib.sha256(stable_read(directory + "/" + filename)).hexdigest() != config["native"]["compiler_id_sha256"][lang]:
+                        raise ValueError("unbound-compiler-id-object")
+                    allowed.add(name)
+        return [name for name in r["generatedFiles"] if name.endswith((".o", ".so", ".a")) and str(root / name) not in allowed]
+
+def final_checks(label):
+        result = {}
+        def check(name, action):
+            budget(label + ":" + name)
+            try:
+                passed = action()
+                result[name] = passed is True
+                if passed is not True:
+                    r["finalGuardErrors"].append({"stage": label, "guard": name, "error": "mandatory guard not true"})
+            except Exception as error:
+                if isinstance(error, TimeoutError):
+                    raise
+                result[name] = False
+                r["finalGuardErrors"].append({"stage": label, "guard": name, "error": type(error).__name__ + ": " + str(error)})
+            budget(label + ":" + name + ":done")
+        check("source47", lambda: all(sha(root / p) == h for p, h in plan["dirtySourceBookends"].items()))
+        check("sourceFreeze", lambda: all(sha(root / p) == h for p, h in plan["sourceFreeze"].items()))
+        check("input14", lambda: all(sha(pathlib.Path(p)) == h for p, h in inputs.items()))
+        check("nativeInventory", lambda: bool(source_inventory) and inventory(root / "app/src/main/cpp") == source_inventory)
+        check("head", lambda: git("rev-parse", "HEAD").decode().strip() == plan["head"])
+        check("index", lambda: git("diff", "--cached", "--name-only") == b"")
+        check("version", lambda: sha(root / "app/version.properties") == plan["sourceFreeze"]["app/version.properties"])
+        check("aliasBindings", lambda: (aliases_unchanged(), True)[1])
+        check("resourceFloors", lambda: resources()["memAvailableBytes"] >= 6 * 1024**3)
+        check("generatedCaps", lambda: generated() == r["generatedFiles"])
+        current = state()
+        check("unitRetired", lambda: current == {"LoadState": "not-found", "ActiveState": "inactive", "MainPID": "0", "ControlGroup": ""})
+        check("knownCgroupRetired", lambda: cg is not None and not cg.exists())
+        check("ownedPidsRetired", lambda: bool(r["observedPids"]) and not any((pathlib.Path("/proc") / pid).exists() for pid in r["observedPids"]))
+        check("clientRetired", lambda: proc is not None and type(rc) is int and proc.poll() is not None)
+        check("noProjectObjects", lambda: nonprobe_outputs() == [])
+        expected_tasks = plan["expectedTaskWhitelist"]
+        check("exactTasks", lambda: len(r["tasks"]) == len(expected_tasks) and {node for node, suffix in r["tasks"]} == set(expected_tasks) and all(suffix.strip() == "" for node, suffix in r["tasks"] if "configureCMake" in node))
+        check("gateAndControls", lambda: r["released"] is True and r["pidfdSignalCount"] == 1 and r.get("controls") == expected and r.get("partialBaselineBeforeVerified") is True)
+        def metadata():
+            observed = inspect_both_abi_metadata()
+            if r.get("bothAbiMetadata") is not None and r["bothAbiMetadata"] != observed:
+                raise ValueError("metadata-changed-between-final-guards")
+            r["bothAbiMetadata"] = observed
+            return set(observed) == {"arm64-v8a", "armeabi-v7a"}
+        check("bothAbiMetadata", metadata)
+        r["finalGuardPasses"].append({"stage": label, "checks": result})
+        return all(result.values())

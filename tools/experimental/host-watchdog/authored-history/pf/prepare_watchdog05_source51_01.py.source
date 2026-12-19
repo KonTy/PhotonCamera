@@ -1,0 +1,116 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+OLD = F + "camera-observer-deadline-watchdog-source04/"
+H = F + "camera-observer-deadline-watchdog-source05/"
+helpers = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+helper_path = F + "preserve_watchdog05_scope51_first01.py"
+helper_raw = open(helper_path, "rb").read(262145)
+assert len(helper_raw) <= 262144
+selected = [node for node in ast.parse(helper_raw).body if isinstance(node, ast.FunctionDef) and
+            node.name in ("read", "emit")]
+assert len(selected) == 2
+exec(compile(ast.Module(body=selected, type_ignores=[]), helper_path + ":METADATA_ONLY", "exec"), helpers)
+read, emit = helpers["read"], helpers["emit"]
+first_raw, first_pin = read(F + "watchdog05-scope51-FIRST-preservation01/FIRST-preservation51.json", {
+    "sha256": "61dee6e22a8547cca7027e41d2b63f94cc92708b9821fe786368e1f1e472fea9",
+    "bytes": 81891, "mode": "0400"})
+first = json.loads(first_raw)
+assert len(first["pairs"]) == 78 and first["FIRST_reads"] == 77
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+grant = json.loads(read(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+source_pins = {pair["original"]["path"].rsplit("/", 1)[1]: pair["original"]
+               for pair in first["pairs"] if "/source/" in pair["original"]["path"] and
+               pair["original"]["path"].startswith(OLD)}
+assert set(source_pins) == {"deadline_watchdog.py", "linux_watchdog_platform.py",
+                            "watchdog_entry_protocol.py", "watchdog_native.c"}
+patch_pin = next(pair["original"] for pair in first["pairs"]
+                 if pair["original"]["path"] == grant["inputs"]["unapplied_patch_DATA"]["path"])
+patch = read(patch_pin["path"], patch_pin)[0].decode("utf-8", "strict").splitlines(True)
+header = patch[2].strip().split()
+start, count = [int(value) for value in header[1][1:].split(",")]
+new_start, new_count = [int(value) for value in header[2][1:].split(",")]
+removed = [line[1:] for line in patch[3:] if line.startswith("-")]
+added = [line[1:] for line in patch[3:] if line.startswith("+")]
+assert start == new_start == 135 and count == len(removed) == 5 and new_count == len(added) == 48
+platform_raw = read(source_pins["linux_watchdog_platform.py"]["path"], source_pins["linux_watchdog_platform.py"])[0]
+read(source_pins["linux_watchdog_platform.py"]["path"], grant["inputs"]["exact_Source04_linux"])
+lines = platform_raw.decode().splitlines(True)
+assert lines[start - 1:start - 1 + count] == removed
+candidate = "".join(lines[:start - 1] + added + lines[start - 1 + count:]).encode()
+ast.parse(candidate)
+packet_raw, packet_pin = read(OLD + "source-preparation04.json", {
+    "sha256": "8f31cc22bd74e3020d2145bb38c8b78dc56b0695cfc95874248b62438f784bdc",
+    "bytes": 5120, "mode": "0400"})
+packet = json.loads(packet_raw)
+metadata = [(packet_raw, packet_pin)]
+for name in ("manifest", "preservation", "scope", "contract"):
+    metadata.append(read(packet[name]["path"], packet[name]))
+metadata.append(read(OLD + "final-readback04.json", {
+    "sha256": "aab5fe70eca452edbf02574c7e5522e7794cd1d17405717e174738f631f22e66",
+    "bytes": 2155, "mode": "0400"}))
+manifest = json.loads(metadata[1][0])
+for ledger in [manifest["direct_predecessors"], *manifest["wholebyte_pair_ledgers"].values()]:
+    total = 0
+    for part in ledger["parts"]:
+        raw, pin = read(part["part"]["path"], part["part"])
+        assert len(raw) <= 2097152
+        body = json.loads(raw)
+        assert body["start"] == total and body["count"] == len(body["rows"])
+        total += len(body["rows"])
+        metadata.append((raw, pin))
+    assert total == ledger["total"]
+# Ledger rows are preserved metadata; no old member/body pointer is opened here.
+fixture_paths = [F + "watchdog04-selected-models.py", F + "watchdog03-selected-models.py",
+                 F + "watchdog02-selected-models.py"]
+fixtures = []
+for path in fixture_paths:
+    expected = next((pin for pin in manifest["files"] if pin["path"] == path), None)
+    raw, pin = read(path, expected)
+    assert len(raw) <= 262144
+    ast.parse(raw)
+    fixtures.append((raw, pin))
+os.mkdir(H, 0o700)
+for name in ("source", "metadata-preimages", "fixture-preimages"):
+    os.mkdir(H + name, 0o700)
+metadata_pairs = []
+for index, (raw, pin) in enumerate(metadata):
+    archive = emit(H + "metadata-preimages/%03d.retained" % index, raw)
+    metadata_pairs.append({"original": pin, "archive": archive})
+fixture_pairs = []
+for index, (raw, pin) in enumerate(fixtures):
+    archive = emit(H + "fixture-preimages/%02d.retained" % index, raw)
+    fixture_pairs.append({"original": pin, "archive": archive})
+candidate_pin = None
+for name, pin in source_pins.items():
+    raw = candidate if name == "linux_watchdog_platform.py" else read(pin["path"], pin)[0]
+    output = H + "source/" + name
+    emit(output, raw)
+    os.chmod(output, 0o600)
+    if name == "linux_watchdog_platform.py":
+        candidate_pin = read(output)[1]
+os.chmod(__file__, 0o400)
+preservation = emit(H + "preservation05.json", {
+    "state": "SOURCE05_SCOPE51_FIRST_COMPLETE_PATCH_CANDIDATE_AND_METADATA_ONLY_OLD_LEDGERS",
+    "FIRST": first_pin, "FIRST_pairs": first["pairs"], "FIRST_reads": 77, "issuer": 1,
+    "source_preimages": list(source_pins.values()), "patch_DATA": patch_pin,
+    "candidate_before_tightly_coupled_repairs": candidate_pin,
+    "metadata_pairs": metadata_pairs, "fixture_pairs": fixture_pairs,
+    "inherited_metadata_ledgers": {"direct": manifest["direct_predecessors"],
+                                   "pairs": manifest["wholebyte_pair_ledgers"],
+                                   "held": manifest["held_Sourcecopy"]},
+    "metadata_reference_policy": "OLD_LEDGER_ROWS_AND_HELD_DESCRIPTORS_METADATA_ONLY_NOT_REOPENED_NOT_CURRENT_FULLBODY_PROOF; C30_MISSING_BODY_OCCURRENCES_NEVER_DEREFERENCED",
+    "scope49_discrepancy": "10_PAIRS_IN_49_VS_8_PLUS_ISSUER_NINE_REQUIRED; EXTRA_READBACK49_NOT_EXACT49_COMPLIANCE_OR_RETROGRANTED; CURRENT_PATCH_DATA_ACQUIRED_ONLY_BY_NEW51",
+    "historical_qualification": "C4_FAILURES_METADATA_AND_GRANTED_SOURCE_TRACE_ONLY; P396_398_BODY_CAPTURE_SCHEMA_UNQUALIFIED; P429_EXACT_HISTORICAL_FIXTURE_STAT_UNKNOWN; ORIGINAL_METADATA_RETAINED_VERBATIM",
+    "operator": read(__file__)[1], "actual_after": None, "Sourcecopy": "HELD",
+    "native_or_original_Source04_execution": False})
+print(json.dumps({"preservation": preservation, "FIRST_pairs": 78, "metadata_pairs": len(metadata_pairs),
+                  "fixture_pairs": len(fixture_pairs), "candidate": candidate_pin}, indent=2))

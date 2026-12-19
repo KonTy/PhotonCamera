@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="eight_k_preview_warning_hide" type="id"/>
     <item name="manualimpl" type="id"/>
     <item name="manual_palette" type="id"/>
     <item name="hdrx_off_button" type="id"/>
@@ -10,8 +11,10 @@
     <item name="flash_odd_button" type="id"/>
     <item name="flash_auto_button" type="id"/>
     <item name="flash_on_button" type="id"/>
-    <item name="fps60_off_button" type="id"/>
-    <item name="fps60_on_button" type="id"/>
+    <item name="fps_auto_button" type="id"/>
+    <item name="fps24_button" type="id"/>
+    <item name="fps30_button" type="id"/>
+    <item name="fps60_button" type="id"/>
     <item name="timer_off_button" type="id"/>
     <item name="timer3s_button" type="id"/>
     <item name="timer10s_button" type="id"/>
@@ -31,10 +34,30 @@
     <item name="eis_entry_layout" type="id"/>
     <item name="eis_off_button" type="id"/>
     <item name="eis_on_button" type="id"/>
+    <item name="eis_super_button" type="id"/>
+    <item name="eis_horizon_button" type="id"/>
     <item name="saveraw_entry_layout" type="id"/>
     <item name="raw_off_button" type="id"/>
     <item name="raw_on_button" type="id"/>
+    <item name="raw_only_button" type="id"/>
     <item name="btsvr_on_button" type="id"/>
     <item name="btsvr_off_button" type="id"/>
     <item name="batterysaver_entry_layout" type="id"/>
+    <item name="bracketing_entry_layout" type="id"/>
+    <item name="bracketing_off_button" type="id"/>
+    <item name="bracketing_normal_button" type="id"/>
+    <item name="bracketing_high_button" type="id"/>
+    <item name="ae_metering_std_entry_layout" type="id"/>
+    <item name="ae_metering_std_off_button" type="id"/>
+    <item name="ae_metering_std_center_button" type="id"/>
+    <item name="ae_metering_std_average_button" type="id"/>
+    <item name="ae_metering_std_spot_button" type="id"/>
+    <item name="zoom_ratio_tag" type="id"/>
+    <item name="zoom_hidden_tag" type="id"/>
+    <item name="zoom_alpha_anim_tag" type="id"/>
+    <item name="zoom_offnative_tag" type="id"/>
+    <item name="quick_pipeline_entry" type="id"/>
+    <item name="quick_capture_encoded_video" type="id"/>
+    <item name="quick_capture_raw_video" type="id"/>
+    <item name="ui_rotation_target" type="id"/>
 </resources>

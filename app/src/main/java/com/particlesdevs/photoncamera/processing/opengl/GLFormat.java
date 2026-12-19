@@ -1,10 +1,9 @@
 package com.particlesdevs.photoncamera.processing.opengl;
 
 import android.graphics.Bitmap;
-import android.renderscript.Element;
-import android.renderscript.RenderScript;
 
 import static android.opengl.GLES20.GL_CLAMP_TO_EDGE;
+import static android.opengl.GLES20.GL_LINEAR;
 import static android.opengl.GLES20.GL_NEAREST;
 import static android.opengl.GLES30.GL_BYTE;
 import static android.opengl.GLES30.GL_FLOAT;
@@ -15,6 +14,7 @@ import static android.opengl.GLES30.GL_R16UI;
 import static android.opengl.GLES30.GL_R32F;
 import static android.opengl.GLES30.GL_R32I;
 import static android.opengl.GLES30.GL_R32UI;
+import static android.opengl.GLES30.GL_R8;
 import static android.opengl.GLES30.GL_R8I;
 import static android.opengl.GLES30.GL_R8UI;
 import static android.opengl.GLES30.GL_RED;
@@ -26,6 +26,7 @@ import static android.opengl.GLES30.GL_RG16UI;
 import static android.opengl.GLES30.GL_RG32F;
 import static android.opengl.GLES30.GL_RG32I;
 import static android.opengl.GLES30.GL_RG32UI;
+import static android.opengl.GLES30.GL_RG8;
 import static android.opengl.GLES30.GL_RG8I;
 import static android.opengl.GLES30.GL_RG8UI;
 import static android.opengl.GLES30.GL_RGB;
@@ -35,6 +36,7 @@ import static android.opengl.GLES30.GL_RGB16UI;
 import static android.opengl.GLES30.GL_RGB32F;
 import static android.opengl.GLES30.GL_RGB32I;
 import static android.opengl.GLES30.GL_RGB32UI;
+import static android.opengl.GLES30.GL_RGB8;
 import static android.opengl.GLES30.GL_RGB8I;
 import static android.opengl.GLES30.GL_RGB8UI;
 import static android.opengl.GLES30.GL_RGBA;
@@ -44,6 +46,7 @@ import static android.opengl.GLES30.GL_RGBA16UI;
 import static android.opengl.GLES30.GL_RGBA32F;
 import static android.opengl.GLES30.GL_RGBA32I;
 import static android.opengl.GLES30.GL_RGBA32UI;
+import static android.opengl.GLES30.GL_RGBA8;
 import static android.opengl.GLES30.GL_RGBA8I;
 import static android.opengl.GLES30.GL_RGBA8UI;
 import static android.opengl.GLES30.GL_RGBA_INTEGER;
@@ -52,6 +55,7 @@ import static android.opengl.GLES30.GL_RG_INTEGER;
 import static android.opengl.GLES30.GL_SHORT;
 import static android.opengl.GLES30.GL_UNSIGNED_BYTE;
 import static android.opengl.GLES30.GL_UNSIGNED_INT;
+import static android.opengl.GLES30.GL_UNSIGNED_INT_24_8;
 import static android.opengl.GLES30.GL_UNSIGNED_SHORT;
 
 public class GLFormat {
@@ -72,7 +76,10 @@ public class GLFormat {
         UNSIGNED_16(9, 2),
         UNSIGNED_32(10, 4),
         UNSIGNED_64(11, 8),
-        BOOLEAN(12, 1);
+        BOOLEAN(12, 1),
+        SIMPLE_8(13, 1),
+        /** Packed GL_RGB10_A2 sink: 4 bytes/pixel at 4 channels (mSize 1). */
+        RGB10_A2(14, 1);
         final int mID;
         public final int mSize;
 
@@ -93,46 +100,34 @@ public class GLFormat {
         mFormat = format;
         mChannels = 1;
     }
+    public Bitmap.Config getBufferedImageConfig() {
+        switch (mFormat) {
+            case NONE:
+                break;
+            case FLOAT_16:
+            case FLOAT_32:
+            case UNSIGNED_16:
+            case UNSIGNED_8:
+            case SIGNED_8:
+            case SIMPLE_8:
+                return Bitmap.Config.ARGB_8888;
+        }
+        return Bitmap.Config.ARGB_8888;
+    }
 
     public GLFormat(DataType format, int channels) {
         mFormat = format;
         mChannels = channels;
-    }
-    public Element getElement(RenderScript rs){
-        switch (mFormat){
-            case FLOAT_16: {
-                switch (mChannels) {
-                    case 1:
-                        return Element.F16(rs);
-                    case 2:
-                        return Element.F16_2(rs);
-                    case 3:
-                        return Element.F16_3(rs);
-                    case 4:
-                        return Element.F16_4(rs);
-                }
-                break;
-            }
-            case SIGNED_16: {
-                switch (mChannels) {
-                    case 1:
-                        return Element.I16(rs);
-                    case 2:
-                        return Element.I16_2(rs);
-                    case 3:
-                        return Element.I16_3(rs);
-                    case 4:
-                        return Element.I16_4(rs);
-                }
-                break;
-            }
+        if(mFormat == DataType.FLOAT_16 || mFormat == DataType.FLOAT_32 || mFormat == DataType.FLOAT_64){
+            filter = GL_LINEAR;
         }
-        return null;
     }
     public int getGLFormatInternal() {
         switch (mFormat) {
             case NONE:
-                break;
+                return -1;
+            case RGB10_A2:
+                return android.opengl.GLES30.GL_RGB10_A2;
             case FLOAT_16:
                 switch (mChannels) {
                     case 1:
@@ -199,6 +194,17 @@ public class GLFormat {
                     case 4:
                         return GL_RGBA8I;
                 }
+            case SIMPLE_8:
+                switch (mChannels) {
+                    case 1:
+                        return GL_R8;
+                    case 2:
+                        return GL_RG8;
+                    case 3:
+                        return GL_RGB8;
+                    case 4:
+                        return GL_RGBA8;
+                }
             case SIGNED_16:
                 switch (mChannels) {
                     case 1:
@@ -225,22 +231,6 @@ public class GLFormat {
         return 0;
     }
 
-    public Bitmap.Config getBitmapConfig() {
-        switch (mFormat) {
-            case NONE:
-                break;
-            case FLOAT_16:
-                return Bitmap.Config.RGBA_F16;
-            case FLOAT_32:
-            case UNSIGNED_16:
-                return Bitmap.Config.HARDWARE;
-            case UNSIGNED_8:
-                return Bitmap.Config.ARGB_8888;
-            case SIGNED_8:
-                return Bitmap.Config.ARGB_8888;
-        }
-        return Bitmap.Config.ARGB_8888;
-    }
 
     public int getGLFormatExternal() {
         switch (mFormat) {
@@ -250,6 +240,8 @@ public class GLFormat {
             case FLOAT_32:
             case FLOAT_64:
             case SIGNED_8:
+            case SIMPLE_8:
+            case RGB10_A2:
             case UNSIGNED_8:
                 switch (mChannels) {
                     case 1:
@@ -295,6 +287,10 @@ public class GLFormat {
                 return GL_UNSIGNED_INT;
             case SIGNED_8:
                 return GL_BYTE;
+            case SIMPLE_8:
+                return GL_UNSIGNED_BYTE;
+            case RGB10_A2:
+                return android.opengl.GLES30.GL_UNSIGNED_INT_2_10_10_10_REV;
             case SIGNED_16:
                 return GL_SHORT;
             case SIGNED_32:
@@ -307,6 +303,9 @@ public class GLFormat {
         switch (mFormat) {
             case NONE:
                 break;
+            // SIMPLE_8 is GL_R8/GL_RGBA8 (normalized unorm): sampled as float
+            // via sampler2D, unlike UNSIGNED_8 which is GL_*8UI integer-only.
+            case SIMPLE_8:
             case FLOAT_16:
             case FLOAT_32:
             case FLOAT_64:
@@ -374,6 +373,7 @@ public class GLFormat {
         switch (mFormat) {
             case NONE:
                 break;
+            case SIMPLE_8: // normalized unorm, not integer
             case FLOAT_16:
             case FLOAT_32:
             case FLOAT_64:
@@ -394,6 +394,7 @@ public class GLFormat {
 
     public String getTemSamp() {
         switch (mFormat) {
+            case SIMPLE_8: // normalized unorm, not integer
             case FLOAT_32:
             case FLOAT_64:
             case FLOAT_16:
@@ -412,7 +413,6 @@ public class GLFormat {
         return "sampler2D";
     }
 
-    @androidx.annotation.NonNull
     @Override
     public String toString() {
         return "GLFormat{" +

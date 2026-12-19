@@ -1,0 +1,129 @@
+import ast
+import builtins
+import contextlib
+import copy
+import hashlib
+import io
+import json
+import os
+import pathlib
+import re
+import shlex
+import sys
+import time
+import traceback
+import types
+
+OUT = pathlib.Path(__file__).parent
+source_path = OUT / "advance-camera-controller.py"
+source = source_path.read_text()
+assertions = {node.lineno: ast.unparse(node.test)
+              for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Assert)}
+artifacts = {name: (OUT / name).read_bytes() for name in (
+    "native-build-controller-157.json", "native-build-controller-145.json",
+    "native-build-controller-105.json")}
+handback = json.dumps({
+    "qualified": True, "fullOwnedRetirementConfirmed": True,
+    "inputSourceHashMatches": {"synthetic": True}}).encode()
+
+
+class MetadataBoundary(Exception):
+    pass
+
+
+results = []
+for stage, count, expected in (
+        (42, 990, True), (42, 989, False), (42, 991, False), (42, 988, False),
+        (38, 989, True), (38, 990, False), (40, 989, True), (40, 990, False),
+        (36, 988, True), (36, 989, False)):
+    junit = ("OK (" + str(count) + " tests)\n").encode()
+    reads = []
+    boundary_calls = []
+
+    class MockPath:
+        def __init__(self, value):
+            self.path = pathlib.Path(value)
+
+        def __str__(self):
+            return str(self.path)
+
+        def __truediv__(self, value):
+            return MockPath(self.path / value)
+
+        @property
+        def parent(self):
+            return MockPath(self.path.parent)
+
+        def read_bytes(self):
+            reads.append(str(self.path))
+            if self.path.name in artifacts:
+                return artifacts[self.path.name]
+            if self.path.name.endswith("-handback.json"):
+                return handback
+            assert self.path.name == "junit.txt", ("Unexpected fixture read", str(self.path))
+            return junit
+
+        def read_text(self):
+            return self.read_bytes().decode()
+
+    def metadata_boundary(argv, **kwargs):
+        assert argv == ["git", "ls-files", "-m", "-o", "--exclude-standard", "-z"]
+        assert str(kwargs["cwd"]) == "@PHOTON_CAMERA_ROOT@"
+        boundary_calls.append(argv)
+        raise MetadataBoundary()
+
+    def deny(*args, **kwargs):
+        raise AssertionError("Unexpected subprocess or controller-correction execution")
+
+    modules = {
+        "ast": ast, "copy": copy, "hashlib": hashlib, "json": json, "os": os,
+        "pathlib": types.SimpleNamespace(Path=MockPath), "re": re, "shlex": shlex,
+        "subprocess": types.SimpleNamespace(check_output=metadata_boundary, run=deny, Popen=deny),
+        "sys": types.SimpleNamespace(argv=[str(source_path), str(stage), "197"]),
+        "time": time,
+        "camera_gate_readiness": types.SimpleNamespace(
+            correct_gate_readiness=deny, correct_normal_service_format=deny),
+        "camera_observation_freezer": types.SimpleNamespace(
+            correct_observation_freezer=deny, correct_terminal_freeze_failure=deny,
+            correct_terminal_gate_retirement=deny)}
+
+    def fixture_import(name, *args, **kwargs):
+        assert name in modules, ("Unexpected fixture import", name)
+        return modules[name]
+
+    namespace = {"__file__": str(source_path), "__name__": "__main__",
+                 "__builtins__": dict(vars(builtins), __import__=fixture_import)}
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        try:
+            exec(compile(source, str(source_path), "exec"), namespace)
+            raise AssertionError("Expected count denial or explicit metadata boundary")
+        except MetadataBoundary:
+            accepted = True
+        except AssertionError as error:
+            final = traceback.extract_tb(error.__traceback__)[-1]
+            assert final.filename == str(source_path), traceback.format_exc()
+            assert "expected_tests" in assertions[final.lineno], traceback.format_exc()
+            assert not boundary_calls
+            accepted = False
+    expected_stage = "42" if stage in (38, 40, 42) else "40"
+    assert str(OUT / ("apv-helper-compile-" + expected_stage) / "junit.txt") in reads
+    if stage == 42:
+        assert str(OUT / "native-build-43-handback.json") in reads
+        assert str(OUT / "native-build-41-handback.json") not in reads
+    assert len(boundary_calls) == int(accepted)
+    results.append({
+        "packageStage": stage, "syntheticJunitCount": count,
+        "expectedAccepted": expected, "actualAcceptedToMockedMetadataBoundary": accepted,
+        "passed": accepted == expected, "realProcessActions": 0, "realFileWrites": 0})
+
+failures = [row for row in results if not row["passed"]]
+print(json.dumps({
+    "source": str(source_path), "sourceSha256": hashlib.sha256(source.encode()).hexdigest(),
+    "wholeAuthorEntrypointWithSyntheticIO": True, "cases": results,
+    "failures": len(failures), "realProcessActions": 0,
+    "realFileWrites": 0, "runtimeQualificationClaimed": False}, indent=2))
+if "--expect-regression" in sys.argv[1:]:
+    assert [(row["packageStage"], row["syntheticJunitCount"]) for row in failures] == [
+        (42, 990), (42, 989)]
+else:
+    assert not failures

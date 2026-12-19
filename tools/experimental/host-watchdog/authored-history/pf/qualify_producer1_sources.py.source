@@ -1,0 +1,67 @@
+"""Extract exact source/class provenance for the observed task implementations."""
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import urllib.request
+import zipfile
+
+F = Path(__file__).parent
+B = F / "cooperative-retirement-producer-control-01"
+OLD = F / "cooperative-retirement-discovery-control-07"
+evidence = json.loads((B / "agp-source-evidence.json").read_text())
+data = urllib.request.urlopen(evidence["url"], timeout=60).read()
+assert hashlib.sha256(data).hexdigest() == evidence["download_sha256"]
+graph = json.loads((B / "observed07-graph.json").read_text())["tasks"]
+simple = {row["type"].removesuffix("_Decorated").rsplit(".", 1)[-1] for row in graph}
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    texts = {name: archive.read(name) for name in archive.namelist() if name.endswith((".kt", ".java"))}
+    for name, raw in texts.items():
+        if any(re.search(rb"\bclass\s+" + item.encode() + rb"\b", raw) for item in simple) or \
+                ("/dependency/" in name and any(item in name for item in
+                 ("IdentityTransform", "JetifyTransform", "LibrarySymbolTable", "AarResourcesCompiler",
+                  "CollectResourceSymbols", "ClassesDirToClasses", "PlatformAttrTransform"))):
+            target = B / "agp-source" / name
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(raw)
+            evidence["members"][name] = {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+with (B / "agp-source-evidence.json").open("w") as stream:
+    json.dump(evidence, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+cache = json.loads((OLD / "cache-copy-inputs.json").read_text())["files"]
+archives = [row for row in cache if row["path"].endswith(".jar") and
+            ("/com.android.tools.build/gradle/8.10.1/" in row["path"] or
+             "instrumented-gradle-8.10.1.jar" in row["path"] or
+             "/org.jetbrains.kotlin/kotlin-gradle-plugin/2.2.0/" in row["path"] or
+             "instrumented-kotlin-gradle-plugin-2.2.0-gradle811.jar" in row["path"])]
+gradle = Path("__PRIVATE_HOME__/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/lib")
+classes = {row["type"].removesuffix("_Decorated").replace(".", "/") + ".class" for row in graph}
+classes.update({
+    "com/android/build/gradle/internal/DependencyConfigurator.class",
+    "com/android/build/gradle/internal/tasks/PackageForHostTest$CreationAction.class",
+})
+for directory in (gradle, gradle / "plugins"):
+    for path in directory.glob("*.jar"):
+        with zipfile.ZipFile(path) as archive:
+            if classes.intersection(archive.namelist()):
+                archives.append({"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                                 "destination": None})
+rows = []
+for item in archives:
+    path = Path(item["path"])
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == item["sha256"]
+    with zipfile.ZipFile(path) as archive:
+        found = {name: hashlib.sha256(archive.read(name)).hexdigest()
+                 for name in classes if name in archive.namelist()}
+    if found:
+        rows.append({"origin": str(path), "private_destination": item["destination"],
+                     "sha256": item["sha256"], "classes": found})
+assert all(any(name in row["classes"] for row in rows) for name in classes)
+(B / "implementation-origins.json").write_text(json.dumps({
+    "archives": rows, "qualification": "EXACT_RETAINED_CLASS_AND_ARCHIVE_BYTES_NO_JVM",
+    "source_binary_relation": "Published AGP8.10.1 source corroborated by exact retained class membership; not recompiled equivalence.",
+}, indent=2, sort_keys=True) + "\n")
+print(json.dumps({"source_members": len(evidence["members"]), "implementation_archives": len(rows),
+                  "task_classes": len(classes)}))

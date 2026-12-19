@@ -9,13 +9,36 @@
             android:layout="@layout/preference_category_layout"
             android:key="@string/pref_category_general_key"
             android:title="@string/general">
+        <SwitchPreferenceCompat
+                android:key="@string/pref_camera_ready_mode_key"
+                android:defaultValue="false"
+                android:persistent="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/camera_ready_title"
+                android:summary="@string/camera_ready_summary" />
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
-                android:key="@string/pref_frame_count_key"
+                android:key="@string/pref_night_retained_area_key"
                 android:layout="@layout/preference_seekbar"
-                android:title="@string/frame_count"
-                android:defaultValue="@string/pref_framecount_default"
-                app:maxValue="50"
+                android:title="@string/night_retained_area"
+                android:summary="@string/night_retained_area_summary"
+                android:defaultValue="@string/pref_night_retained_area_default"
                 app:minValue="1"
+                app:maxValue="100"
+                app:stepPerUnit="1"
+                app:showSeekBarValue="true"
+                app:isFloat="false" />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="@string/pref_astrophotography_key"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/astrophotography_title"
+                android:summary="@string/astrophotography_summary" />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="@string/pref_binning_key"
+                android:defaultValue="@bool/pref_binning_default"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/binning"
+                android:summary=""
                 android:icon="@drawable/ic_burst_mode_black_24dp"
                 />
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
@@ -33,6 +56,36 @@
                 android:title="@string/camera_sounds"
                 android:summary=""
                 android:icon="@drawable/ic_camera_sounds"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="@string/pref_hide_gallery_icon_key"
+                android:defaultValue="@bool/pref_hide_gallery_icon_default"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/hide_gallery_icon"
+                android:summary=""
+                android:icon="@drawable/ic_hide_gallery"
+                />
+        <ListPreference
+                android:key="@string/pref_lens_bar_position_key"
+                android:defaultValue="@string/pref_lens_bar_position_default"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/lens_bar_position"
+                app:useSimpleSummaryProvider="true"
+                android:summary=""
+                android:entries="@array/lens_bar_position_entries"
+                android:entryValues="@array/lens_bar_position_entryvalues"
+                android:icon="@drawable/ic_multi_lens"
+                />
+        <ListPreference
+                android:key="@string/pref_viewfinder_brightness_key"
+                android:defaultValue="@string/pref_viewfinder_brightness_default"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/viewfinder_brightness"
+                app:useSimpleSummaryProvider="true"
+                android:summary=""
+                android:entries="@array/viewfinder_brightness_entries"
+                android:entryValues="@array/viewfinder_brightness_entryvalues"
+                android:icon="@drawable/ic_saturation"
                 />
         <ListPreference
                 android:key="@string/pref_show_grid_key"
@@ -54,38 +107,473 @@
                 android:icon="@drawable/ic_rounded_corner"
                 />
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
-                android:key="@string/pref_show_watermark_key"
-                android:defaultValue="@bool/pref_show_watermark_default"
                 android:layout="@layout/preference_with_margin"
-                android:title="@string/turn_on_watermark"
+                android:key="@string/pref_horizon"
+                android:title="@string/show_horizon_on_preview"
                 android:summary=""
-                android:icon="@drawable/ic_watermark"
+                android:defaultValue="false"
+                android:icon="@drawable/ic_tune_black_24dp"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_show_advanced_settings"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Show advanced settings"
+                android:summary="Reveal merge internals, debug and developer options"
+                />
+    </PreferenceCategory>
+    <PreferenceCategory
+            android:layout="@layout/preference_category_layout"
+            android:key="@string/pref_category_video_shortcut_key"
+            android:title="@string/video_settings">
+    <PreferenceScreen
+            android:layout="@layout/preference_with_margin"
+            android:key="pref_video_settings_submenu"
+            android:title="@string/video_settings"
+            android:summary="@string/video_settings_summary"
+            android:icon="@drawable/ic_burst_mode_black_24dp">
+        <PreferenceCategory
+                android:layout="@layout/preference_category_layout"
+                android:key="@string/pref_category_video_key"
+                android:title="@string/video_settings">
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="pref_lapse_close_device"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Close camera between long interval shots"
+                    android:summary="For intervals of 60 seconds or more, closes the camera device between shots and reopens it before the next one. Saves more battery; each shot waits for the camera to reopen. Needs the screen on"
+                    android:icon="@drawable/ic_ois"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="pref_lapse_process_while_recording"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Lapse processing: process while recording"
+                    android:summary="Records hyperlapse in 5 minute parts and assembles each part in the background while you keep recording; the parts are joined into one video at Stop. Uses more battery while recording"
+                    android:icon="@drawable/ic_ois"/>
+            <ListPreference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="@string/pref_video_resolution_key"
+                    android:title="@string/video_resolution"
+                    app:useSimpleSummaryProvider="true"
+                    android:icon="@drawable/ic_saturation"
+                    android:entries="@array/video_resolution_entries"
+                    android:entryValues="@array/video_resolution_entryvalues"
+                    android:defaultValue="@string/pref_video_resolution_default"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
+                    android:layout="@layout/preference_seekbar"
+                    android:key="@string/pref_video_bitrate_key"
+                    android:title="@string/video_bitrate"
+                    android:defaultValue="@string/video_bitrate_default"
+                    app:minValue="30"
+                    app:maxValue="130"
+                    app:stepPerUnit="1"
+                    android:icon="@drawable/ic_saturation"
+                    />
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_hide_8k_preview_warning_key"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/eight_k_preview_warning_setting"
+                    android:summary="@string/eight_k_preview_warning_setting_summary"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_video_lab_key"
+                    android:defaultValue="false"
+                    android:title="@string/video_lab"
+                    android:summary="@string/video_lab_summary"/>
+            <ListPreference
+                    android:key="pref_video_lab_preset"
+                    android:persistent="false"
+                    android:defaultValue="custom"
+                    android:title="@string/video_lab_preset"
+                    android:summary="@string/video_lab_preset_summary"
+                    android:entries="@array/video_lab_preset_entries"
+                    android:entryValues="@array/video_lab_preset_values"/>
+            <ListPreference
+                    android:key="pref_video_lab_bitrate_common"
+                    android:persistent="false"
+                    android:defaultValue="custom"
+                    android:title="@string/video_lab_bitrate_common"
+                    android:entries="@array/video_lab_bitrate_entries"
+                    android:entryValues="@array/video_lab_bitrate_values"/>
+            <EditTextPreference
+                    android:key="@string/pref_video_lab_bitrate_key"
+                    android:defaultValue="50"
+                    android:title="@string/video_lab_bitrate"
+                    android:summary="@string/video_lab_bitrate_summary"/>
+            <EditTextPreference
+                    android:key="@string/pref_video_lab_fps_key"
+                    android:defaultValue="30"
+                    android:title="@string/video_lab_fps"
+                    android:summary="@string/video_lab_fps_summary"/>
+            <ListPreference
+                    android:key="pref_video_lab_fps_common"
+                    android:persistent="false"
+                    android:defaultValue="custom"
+                    android:title="@string/video_lab_fps_common"
+                    android:entries="@array/video_lab_fps_entries"
+                    android:entryValues="@array/video_lab_fps_values"/>
+            <ListPreference
+                    android:key="@string/pref_video_lab_color_key"
+                    android:defaultValue="sdr8"
+                    android:title="@string/video_lab_color"
+                    android:summary="@string/video_lab_color_summary"
+                    android:entries="@array/video_lab_color_entries"
+                    android:entryValues="@array/video_lab_color_values"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_video_lab_record_only_hdr_key"
+                    android:defaultValue="false"
+                    android:title="@string/video_lab_record_only_hdr"
+                    android:summary="@string/video_lab_record_only_hdr_summary"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_video_hevc_key"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/video_save_storage"
+                    android:summary="@string/video_save_storage_summary"
+                    android:icon="@drawable/ic_save"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_video_hdr_key"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/video_hdr"
+                    android:summary="@string/video_hdr_summary"
+                    android:icon="@drawable/ic_gradient_black_24dp"/>
+            <ListPreference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="@string/pref_video_hdr_transfer_key"
+                    android:title="@string/video_hdr_transfer"
+                    app:useSimpleSummaryProvider="true"
+                    android:icon="@drawable/ic_gradient_black_24dp"
+                    android:entries="@array/video_hdr_transfer_entries"
+                    android:entryValues="@array/video_hdr_transfer_entryvalues"
+                    android:defaultValue="@string/video_hdr_transfer_default"/>
+            <ListPreference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="@string/pref_video_color_range_key"
+                    android:title="@string/video_color_range"
+                    app:useSimpleSummaryProvider="true"
+                    android:icon="@drawable/ic_gradient_black_24dp"
+                    android:entries="@array/video_color_range_entries"
+                    android:entryValues="@array/video_color_range_entryvalues"
+                    android:defaultValue="@string/video_color_range_default"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_video_ois_key"
+                    android:defaultValue="true"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/video_ois"
+                    android:summary="@string/video_ois_summary"
+                    android:icon="@drawable/ic_ois"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_video_screen_off_indicator_key"
+                    android:defaultValue="true"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Show recording indicator during screen off recording"
+                    android:summary="The SOR (screen off recording) chip shows a black screen with a blinking red dot. Off leaves the screen to the Power button; recording continues either way"
+                    android:icon="@drawable/ic_ois"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="pref_lapse_finish_later"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Lapse processing: finish later"
+                    android:summary="Off: a hyperlapse is assembled in the background right after Stop. On: it is saved with its stabilization data and assembled later, when the phone is charging or when this is switched off. The camera is free either way"
+                    android:icon="@drawable/ic_ois"/>
+            <ListPreference
+                    android:key="pref_lapse_resolution"
+                    android:defaultValue="1920x1080"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Lapse resolution"
+                    app:useSimpleSummaryProvider="true"
+                    android:entries="@array/lapse_resolution_entries"
+                    android:entryValues="@array/lapse_resolution_values"
+                    android:icon="@drawable/ic_ois"/>
+            <Preference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="pref_lapse_list"
+                    android:title="Lapse processing list"
+                    android:summary="Waiting sources and finished hyperlapses and timelapses, with Process, Open, Share and Delete"
+                    android:icon="@drawable/ic_ois"/>
+            <Preference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="pref_lapse_process_now"
+                    android:title="Process saved lapses now"
+                    android:summary="Assembles every hyperlapse saved for later. Sources are in DCIM/Camera, named HYPERLAPSE_SOURCE_*, and are kept until the result is verified"
+                    android:icon="@drawable/ic_ois"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_video_use_logical_id_key"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/video_use_logical_id"
+                    android:summary="@string/video_use_logical_id_summary"
+                    android:icon="@drawable/ic_multi_lens"/>
+            <EditTextPreference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="@string/pref_video_logical_id_key"
+                    android:title="@string/video_logical_id"
+                    android:summary="@string/video_logical_id_summary"
+                    android:dialogTitle="@string/video_logical_id"
+                    android:inputType="number"
+                    android:numeric="integer"
+                    android:singleLine="true"
+                    app:useSimpleSummaryProvider="true"
+                    android:icon="@drawable/ic_multi_lens"
+                    android:defaultValue="@string/video_logical_id_default"/>
+            <EditTextPreference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="@string/pref_video_logical_lenses_key"
+                    android:title="@string/video_logical_lenses"
+                    android:summary="@string/video_logical_lenses_summary"
+                    android:dialogTitle="@string/video_logical_lenses"
+                    android:inputType="text"
+                    android:singleLine="true"
+                    app:useSimpleSummaryProvider="true"
+                    android:icon="@drawable/ic_multi_lens"
+                    android:defaultValue="@string/video_logical_lenses_default"/>
+            <EditTextPreference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="@string/pref_video_hdr_session_type_key"
+                    android:title="@string/video_hdr_session_type"
+                    android:summary="@string/video_session_type_summary"
+                    android:dialogTitle="@string/video_hdr_session_type"
+                    android:inputType="numberSigned"
+                    android:numeric="integer"
+                    android:singleLine="true"
+                    app:useSimpleSummaryProvider="true"
+                    android:icon="@drawable/ic_gradient_black_24dp"
+                    android:defaultValue="@string/video_session_type_default"/>
+            <EditTextPreference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="@string/pref_video_sdr_session_type_key"
+                    android:title="@string/video_sdr_session_type"
+                    android:summary="@string/video_session_type_summary"
+                    android:dialogTitle="@string/video_sdr_session_type"
+                    android:inputType="numberSigned"
+                    android:numeric="integer"
+                    android:singleLine="true"
+                    app:useSimpleSummaryProvider="true"
+                    android:icon="@drawable/ic_gradient_black_24dp"
+                    android:defaultValue="@string/video_session_type_default"/>
+            <PreferenceScreen
+                    android:layout="@layout/preference_with_margin"
+                    android:key="pref_video_tunable_submenu"
+                    android:title="@string/video_tunable_keys_sdr"
+                    android:summary="@string/video_tunable_summary_sdr"
+                    android:icon="@drawable/ic_add"/>
+            <PreferenceScreen
+                    android:layout="@layout/preference_with_margin"
+                    android:key="pref_video_hdr_tunable_submenu"
+                    android:title="@string/video_tunable_keys_hdr"
+                    android:summary="@string/video_tunable_summary_hdr"
+                    android:icon="@drawable/ic_add"/>
+        </PreferenceCategory>
+        <PreferenceCategory
+                android:layout="@layout/preference_category_layout"
+                android:key="@string/pref_category_audio_key"
+                android:title="@string/audio_settings">
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
+                    android:layout="@layout/preference_seekbar"
+                    android:key="@string/pref_audio_bitrate_key"
+                    android:title="@string/audio_bitrate"
+                    android:defaultValue="@string/audio_bitrate_default"
+                    app:minValue="32"
+                    app:maxValue="512"
+                    app:stepPerUnit="1"
+                    android:icon="@drawable/ic_camera_sounds"
+                    />
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_audio_stereo_key"
+                    android:defaultValue="true"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/audio_stereo"
+                    android:summary="@string/audio_stereo_summary"
+                    android:icon="@drawable/ic_camera_sounds"/>
+            <ListPreference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="@string/pref_audio_source_key"
+                    android:title="@string/audio_source"
+                    app:useSimpleSummaryProvider="true"
+                    android:icon="@drawable/ic_camera_sounds"
+                    android:entries="@array/audio_source_entries"
+                    android:entryValues="@array/audio_source_entryvalues"
+                    android:defaultValue="@string/audio_source_default"/>
+        </PreferenceCategory>
+        <PreferenceCategory
+                android:layout="@layout/preference_category_layout"
+                android:key="@string/pref_category_rawvideo_key"
+                android:title="@string/raw_video_settings">
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_rawvideo_downscale_4x_key"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/rawvideo_downscale_4x"
+                    android:summary=""
+                    android:icon="@drawable/ic_burst_mode_black_24dp"/>
+            <ListPreference
+                    android:key="@string/pref_rawvideo_container_key"
+                    android:defaultValue="@string/pref_rawvideo_container_default"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/rawvideo_container"
+                    app:useSimpleSummaryProvider="true"
+                    android:icon="@drawable/ic_save"
+                    android:entries="@array/rawvideo_container_entries"
+                    android:entryValues="@array/rawvideo_container_entryvalues"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_rawvideo_crop_169_key"
+                    android:defaultValue="true"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/rawvideo_crop_169"
+                    android:summary=""
+                    android:icon="@drawable/ic_burst_mode_black_24dp"/>
+        </PreferenceCategory>
+    </PreferenceScreen>
+    </PreferenceCategory>
+    <PreferenceCategory
+            android:layout="@layout/preference_category_layout"
+            android:key="@string/pref_category_photo_key"
+            android:title="@string/photo_settings">
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
+                android:key="@string/pref_frame_count_key"
+                android:layout="@layout/preference_seekbar"
+                android:title="@string/frame_count"
+                android:defaultValue="@string/pref_framecount_default"
+                app:maxValue="200"
+                app:minValue="1"
+                android:icon="@drawable/ic_burst_mode_black_24dp"
                 />
         <ListPreference
+                android:key="pref_night_preset_key"
+                android:defaultValue="HANDHELD"
                 android:layout="@layout/preference_with_margin"
-                android:key="@string/pref_af_mode_key"
-                android:title="@string/af_mode"
+                android:title="Night mode preset"
                 app:useSimpleSummaryProvider="true"
-                android:icon="@drawable/ic_focus"
-                android:entries="@array/af_mode_entries"
-                android:entryValues="@array/af_mode_entryvalues"
-                android:defaultValue="@string/pref_af_mode_default_value"/>
-
-        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
-                android:key="@string/pref_show_afdata_key"
-                android:defaultValue="@bool/pref_show_afdata_default"
-                android:layout="@layout/preference_with_margin"
-                android:title="@string/turn_on_afdata"
-                android:summary=""
-                android:icon="@drawable/ic_developer"
+                android:entries="@array/night_preset_entries"
+                android:entryValues="@array/night_preset_values"
                 />
-        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
-                android:title="@string/pref_save_per_lens_string"
+        <SwitchPreferenceCompat
+                android:key="pref_night_linear_denoise"
+                android:defaultValue="true"
                 android:layout="@layout/preference_with_margin"
-                android:key="@string/pref_save_per_lens_settings"
-                android:icon="@drawable/ic_multi_lens"
-                app:defaultValue="false"
-
+                android:title="Night linear denoise"
+                android:summary="Noise-model steered denoise on the merged linear RAW before tone mapping"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_long_stack"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night long stack (tripod)"
+                android:summary="When the phone is still: about 20 frames of up to 1 s each at low ISO for much less noise"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_3mp"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night 3 MP output"
+                android:summary="Average 2x2 pixels in linear light for about half the noise (output 1/4 of the pixels, no Ultra HDR)"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_sigma_clip"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night sigma clipping"
+                android:summary="Drop merge samples more than 3 sigma from the running estimate (hot pixels, planes, passing lights)"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_amaze_pedestal"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night demosaic pedestal (debug)"
+                android:summary="Offset the Bayer by a small constant before AMaZE in Night to avoid divide-by-near-zero spikes"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_ai_reinject"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night AI detail re-injection"
+                android:summary="Experimental tuning only: restore fine edge detail the AI denoiser removed"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_debug_dump"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night stage dumps (debug)"
+                android:summary="Write PNGs of merge, cleanup and post-AI stages to DCIM/PhotonDebug"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_native_cfa_dng"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Native CFA DNG (debug)"
+                android:summary="With 200/50 MP stills, also save the un-remosaiced multi-cell frame with its 8x8 CFA pattern"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_bracket_frame_dngs"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Bracket frame DNGs (debug)"
+                android:summary="With a 200 MP EV bracket, also save every remosaiced frame as its own DNG (~400 MB each)"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_hdr_ghost_reject"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="200 MP HDR ghost rejection (debug)"
+                android:summary="Drop bracket samples that disagree with the merge beyond the sensor noise profile"
+                />
+        <ListPreference
+                android:key="pref_night_tuning"
+                android:defaultValue="experimental"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night tuning"
+                app:useSimpleSummaryProvider="true"
+                android:entries="@array/night_tuning_entries"
+                android:entryValues="@array/night_tuning_values"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_still_stab_off"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night stills: stabilization off (debug)"
+                android:summary="Request video stabilization off for Night stills; logs per-frame sharpness with exposure and gyro to judge hardware OIS"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_use_dark"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Use dark frames"
+                android:summary="Subtract the stored master dark (fixed pattern, hot pixels) from Night RAW frames when ISO and exposure match"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_calibrate_dark"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Calibrate dark frames"
+                android:summary="Cover the lens, then take one Night shot: its frames become the master dark for that ISO/exposure. Switches itself off afterwards"
+                />
+        <SwitchPreferenceCompat
+                android:key="night_ai_denoise"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/night_ai_denoise"
+                android:summary="@string/night_ai_denoise_summary"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
+                android:key="night_ai_denoise_strength"
+                android:layout="@layout/preference_seekbar"
+                android:title="@string/night_ai_denoise_strength"
+                android:defaultValue="100"
+                app:minValue="0"
+                app:maxValue="100"
+                app:stepPerUnit="1"
+                android:dependency="night_ai_denoise"
+                />
+        <ListPreference
+                android:key="night_ai_denoise_passes"
+                android:defaultValue="1"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/night_ai_denoise_passes"
+                app:useSimpleSummaryProvider="true"
+                android:entries="@array/night_ai_denoise_passes_entries"
+                android:entryValues="@array/night_ai_denoise_passes_values"
+                android:dependency="night_ai_denoise"
                 />
     </PreferenceCategory>
     <PreferenceCategory
@@ -141,14 +629,16 @@
             android:layout="@layout/preference_category_layout"
             android:key="@string/pref_category_hdrx_key"
             android:title="@string/hdrx">
-        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
-                android:key="@string/pref_save_raw_key"
-                android:defaultValue="@bool/pref_save_raw_default"
+        <ListPreference
                 android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_save_raw_key"
                 android:title="@string/raw"
-                android:summary=""
+                app:useSimpleSummaryProvider="true"
                 android:icon="@drawable/ic_raw"
-                />
+                android:summary=""
+                android:entries="@array/raw_mode_entries"
+                android:entryValues="@array/raw_mode_entryvalues"
+                android:defaultValue="@string/pref_raw_mode_default_value"/>
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                 android:key="@string/pref_hdrx_nr_key"
                 android:defaultValue="@bool/pref_hdrx_nr_default"
@@ -163,8 +653,8 @@
                 android:title="@string/sharpness"
                 android:summary=""
                 android:defaultValue="@string/pref_sharpness_seekbar_default"
-                app:maxValue="2.0"
-                app:minValue="0"
+                app:maxValue="1.0"
+                app:minValue="-0.2"
                 app:isFloat="true"
                 app:stepPerUnit="20"
                 android:icon="@drawable/ic_grain_black_24dp"
@@ -175,6 +665,18 @@
                 android:title="@string/saturation"
                 android:summary=""
                 android:defaultValue="@string/pref_saturation_seekbar_default"
+                app:maxValue="3"
+                app:minValue="0"
+                app:isFloat="true"
+                app:stepPerUnit="10"
+                android:icon="@drawable/ic_saturation"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
+                android:key="@string/pref_contrast_seekbar_key"
+                android:layout="@layout/preference_seekbar"
+                android:title="@string/contrast"
+                android:summary=""
+                android:defaultValue="@string/pref_contrast_seekbar_default"
                 app:maxValue="3"
                 app:minValue="0"
                 app:isFloat="true"
@@ -200,11 +702,23 @@
                 android:summary=""
                 android:defaultValue="@string/pref_noise_seekbar_default"
                 app:maxValue="4"
-                app:minValue="-4"
+                app:minValue="-6"
                 app:isFloat="true"
                 app:stepPerUnit="10"
                 android:icon="@drawable/ic_compressor"
             />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
+                android:key="@string/pref_merge_seekbar_key"
+                android:layout="@layout/preference_seekbar"
+                android:title="@string/noise_merge_str"
+                android:summary=""
+                android:defaultValue="@string/pref_noise_merge_seekbar_default"
+                app:maxValue="8"
+                app:minValue="-4"
+                app:isFloat="true"
+                app:stepPerUnit="10"
+                android:icon="@drawable/ic_compressor"
+                />
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
                 android:key="@string/pref_shadows_seekbar_key"
                 android:layout="@layout/preference_seekbar"
@@ -217,27 +731,29 @@
                 app:stepPerUnit="10"
                 android:icon="@drawable/ic_compressor"
                 />
-        <ListPreference
-                android:layout="@layout/preference_with_margin"
-                android:key="@string/pref_cfa_key"
-                android:title="@string/cfa"
-                app:useSimpleSummaryProvider="true"
-                android:icon="@drawable/ic_bayer"
-                android:entries="@array/cfapat_entries"
-                android:entryValues="@array/cfapat_entryValues"
-                android:defaultValue="@string/pref_cfa_default_value"
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
+                android:key="@string/pref_compressor_seekbar_key"
+                android:layout="@layout/preference_seekbar"
+                android:title="@string/compressor"
+                android:summary=""
+                android:defaultValue="@string/pref_compressor_seekbar_default"
+                app:maxValue="8.0"
+                app:minValue="-1.0"
+                app:isFloat="true"
+                app:stepPerUnit="10"
+                android:icon="@drawable/ic_compressor"
                 />
         <ListPreference
                 android:layout="@layout/preference_with_margin"
-                android:key="@string/pref_align_method_key"
+                android:key="@string/pref_preview_format_key"
                 app:useSimpleSummaryProvider="true"
-                android:title="@string/align_method"
-                android:icon="@drawable/ic_burst_mode_black_24dp"
-                android:entries="@array/alignset_entries"
-                android:entryValues="@array/alignset_entryValues"
-                android:defaultValue="@string/pref_align_method_default"
+                android:title="@string/preview_format"
+                android:icon="@drawable/ic_saturation"
+                android:entries="@array/preview_format_entries"
+                android:entryValues="@array/preview_format_entryValues"
+                android:defaultValue="@string/pref_preview_format_default"
+                />
 
-                />
     </PreferenceCategory>
     <PreferenceCategory
         android:layout="@layout/preference_category_layout"
@@ -264,13 +780,196 @@
             android:entryValues="@array/theme_accent_entryValues"
             android:defaultValue="@string/pref_theme_accent_default_value"
             />
+        <ListPreference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_viewfinder_background_key"
+                android:title="@string/viewfinder_background"
+                app:useSimpleSummaryProvider="true"
+                android:icon="@drawable/ic_gradient_black_24dp"
+                android:entries="@array/viewfinder_background_entries"
+                android:entryValues="@array/viewfinder_background_entryValues"
+                android:defaultValue="@string/pref_viewfinder_background_default_value"/>
+        <ListPreference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_bar_background_key"
+                android:title="@string/bar_background"
+                app:useSimpleSummaryProvider="true"
+                android:icon="@drawable/ic_gradient_black_24dp"
+                android:entries="@array/bar_background_entries"
+                android:entryValues="@array/bar_background_entryValues"
+                android:defaultValue="@string/pref_bar_background_default_value"/>
+    </PreferenceCategory>
+    <PreferenceCategory
+            android:layout="@layout/preference_category_layout"
+            android:key="@string/pref_category_advanced_key"
+            android:title="@string/advanced">
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                 android:layout="@layout/preference_with_margin"
-                android:key="@string/pref_show_gradient_key"
-                android:title="@string/show_gradient"
+                android:key="@string/pref_tapped_subject_focus_key"
+                android:title="@string/tapped_subject_focus"
+                android:summary="@string/tapped_subject_focus_summary"
+                android:defaultValue="false"/>
+        <ListPreference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_af_mode_key"
+                android:title="@string/af_mode"
+                app:useSimpleSummaryProvider="true"
+                android:icon="@drawable/ic_focus"
+                android:entries="@array/af_mode_entries"
+                android:entryValues="@array/af_mode_entryvalues"
+                android:defaultValue="@string/pref_af_mode_default_value"/>
+        <ListPreference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_peak_method_key"
+                app:useSimpleSummaryProvider="true"
+                android:title="@string/focus_peaking"
+                android:icon="@drawable/ic_focus"
+                android:entries="@array/focuspeakset_entries"
+                android:entryValues="@array/focuspeakset_entryValues"
+                android:defaultValue="2"
+                />
+        <ListPreference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_show_afdata_key"
+                android:title="@string/turn_on_afdata"
+                app:useSimpleSummaryProvider="true"
+                android:icon="@drawable/ic_developer"
+                android:entries="@array/afdata_entries"
+                android:entryValues="@array/afdata_entryValues"
+                android:defaultValue="0"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:title="@string/pref_save_per_lens_string"
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_save_per_lens_settings"
+                android:icon="@drawable/ic_multi_lens"
+                app:defaultValue="false"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="@string/pref_preserve_manual_wb_key"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/preserve_manual_wb"
                 android:summary=""
-                android:icon="@drawable/ic_gradient_black_24dp"
-                android:defaultValue="@bool/pref_show_gradient_def_value"/>
+                android:icon="@drawable/ic_multi_lens"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="@string/pref_auto_zoom_switch_key"
+                android:defaultValue="@bool/pref_auto_zoom_switch_default"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/auto_zoom_lens_switch"
+                android:summary="@string/auto_zoom_lens_switch_summary"
+                android:icon="@drawable/ic_focus"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="pref_dial_haptics"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Haptic feedback on dials"
+                android:summary="A short tick on every notch of the manual control dials"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="@string/pref_save_heic_key"
+                android:defaultValue="@bool/pref_save_heic_default"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/save_heic"
+                android:summary="@string/save_heic_summary"
+                android:icon="@drawable/ic_burst_mode_black_24dp"
+                />
+        <ListPreference
+                android:key="pref_heic_bit_depth"
+                android:defaultValue="10"
+                android:layout="@layout/preference_with_margin"
+                android:title="HEIC bit depth"
+                app:useSimpleSummaryProvider="true"
+                android:summary=""
+                android:entries="@array/heic_bit_depth_entries"
+                android:entryValues="@array/heic_bit_depth_entryvalues"
+                android:icon="@drawable/ic_burst_mode_black_24dp"
+                />
+        <ListPreference
+                android:key="pref_force_ui_orientation"
+                android:defaultValue="auto"
+                android:layout="@layout/preference_with_margin"
+                android:title="Force UI orientation"
+                app:useSimpleSummaryProvider="true"
+                android:summary=""
+                android:entries="@array/force_orientation_entries"
+                android:entryValues="@array/force_orientation_entryvalues"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="@string/pref_ultrahdr_key"
+                android:defaultValue="@bool/pref_ultrahdr_default"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/ultrahdr"
+                android:summary="@string/ultrahdr_summary"
+                android:icon="@drawable/ic_uhdr_black_24dp"
+                />
+        <ListPreference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_cfa_key"
+                android:title="@string/cfa"
+                app:useSimpleSummaryProvider="true"
+                android:icon="@drawable/ic_bayer"
+                android:entries="@array/cfapat_entries"
+                android:entryValues="@array/cfapat_entryValues"
+                android:defaultValue="@string/pref_cfa_default_value"
+                />
+        <ListPreference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_align_method_key"
+                app:useSimpleSummaryProvider="true"
+                android:title="@string/align_method"
+                android:icon="@drawable/ic_burst_mode_black_24dp"
+                android:entries="@array/alignset_entries"
+                android:entryValues="@array/alignset_entryValues"
+                android:defaultValue="@string/pref_align_method_default"
+                />
+        <ListPreference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_color_method_key"
+                app:useSimpleSummaryProvider="true"
+                android:title="@string/color_method"
+                android:icon="@drawable/ic_saturation"
+                android:entries="@array/colorset_entries"
+                android:entryValues="@array/colorset_entryValues"
+                android:defaultValue="@string/pref_align_method_default"
+                />
+        <PreferenceScreen
+                android:layout="@layout/preference_with_margin"
+                android:title="Tunable Settings"
+                android:summary="Advanced tunable parameters"
+                android:key="pref_tunable_submenu"
+                android:icon="@drawable/ic_tune_black_24dp">
+            <!-- Tunable preferences will be added here dynamically -->
+        </PreferenceScreen>
+        <PreferenceScreen
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/sensor_configurations"
+                android:summary="@string/sensor_configurations_summary"
+                android:key="pref_sensor_config_submenu"
+                android:icon="@drawable/ic_bayer">
+            <!-- Sensor config preferences will be added here dynamically -->
+        </PreferenceScreen>
+    </PreferenceCategory>
+    <PreferenceCategory
+            android:layout="@layout/preference_category_layout"
+            android:key="@string/pref_category_device_key"
+            android:title="@string/pref_category_device_key_title">
+        <Preference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_fetch_configurations_key"
+                android:title="@string/fetch_configurations"
+                android:summary="@string/fetch_configurations_summary"
+                android:icon="@drawable/ic_refresh"
+                android:persistent="false"/>
+        <Preference
+                android:layout="@layout/preference_with_margin"
+                android:key="pref_capability_probe"
+                android:title="Device capability test"
+                android:summary="Quick suite: opens each lens and tries RAW, 4K/8K, APV, high speed and HDR to record what really works on this phone"
+                android:icon="@drawable/ic_refresh"
+                android:persistent="false"/>
     </PreferenceCategory>
     <PreferenceCategory
             android:layout="@layout/preference_category_layout"
@@ -318,6 +1017,13 @@
                     />
             <Preference
                     android:layout="@layout/preference_about"
+                    app:singleLineTitle="true"
+                    android:enabled="false"
+                    android:persistent="false"
+                    android:key="@string/pref_this_device_key"
+                    />
+            <Preference
+                    android:layout="@layout/preference_about"
                     android:key="@string/pref_contributors_key"
                     android:icon="@drawable/ic_github"
                     android:title="@string/contributors_title"
@@ -334,13 +1040,6 @@
                     android:enabled="false"
                     android:persistent="false"
                     android:key="@string/all_devices_names"
-                    />
-            <Preference
-                    android:layout="@layout/preference_about"
-                    app:singleLineTitle="true"
-                    android:enabled="false"
-                    android:persistent="false"
-                    android:key="@string/pref_this_device_key"
                     />
         </PreferenceScreen>
     </PreferenceCategory>

@@ -1,0 +1,375 @@
+"""Private placement proposal. No entry point, imports, copy or authority at module load."""
+
+
+class PlacementFailure(Exception):
+    def __init__(self, errors, published):
+        self.errors = errors
+        self.published = published
+        super().__init__(repr({"errors": errors, "published": published, "admitting": False}))
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def descriptor(row):
+    require(type(row) is dict and
+            all(key in row for key in ("path", "sha256", "bytes", "mode")), "DESCRIPTOR_FIELDS")
+    path, sha, size, mode = (row[key] for key in ("path", "sha256", "bytes", "mode"))
+    require(type(path) is str and path.startswith("/") and
+            all(part not in ("", ".", "..") for part in path.split("/")[1:]) and
+            type(sha) is str and len(sha) == 64 and all(ch in "0123456789abcdef" for ch in sha) and
+            type(size) is int and size > 0 and type(mode) is str and mode == "0400",
+            "DESCRIPTOR_TYPES_OR_VALUES")
+    return {key: row[key] for key in ("path", "sha256", "bytes", "mode")}
+
+
+def validate_source_review(review, plan):
+    require(type(review) is dict and
+            review["state"] == "CAMERA_SOURCE11_COMPOSITION_CONFORMANCE_ONLY" and
+            review["result"] == "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS",
+            "FRESH_EXACT_COMPOSITION_SOURCE_CONFORMANCE_REQUIRED")
+    require(descriptor(review["packet"]) == descriptor(plan["composition_packet"]) and
+            descriptor(review["wrapper"]) == descriptor(plan["composition_wrapper"]) and
+            descriptor(review["prelude"]) == descriptor(plan["composition_prelude"]),
+            "C_REVIEW_SOURCE_PACKET_WRAPPER_PRELUDE_RELATION")
+    require(plan["actual_after"] is None and plan["copy_input_runtime_authority"] is False,
+            "PREPARATION_CANNOT_ISSUE_LIVE_AUTHORITY")
+
+
+def validate_decision(decision, plan, plan_pin, tool_pin, review_pin, state):
+    require(type(decision) is dict and decision["state"] == state and
+            decision["issuer_session"] == plan["Root_session"] and
+            descriptor(decision["plan"]) == descriptor(plan_pin) and
+            descriptor(decision["transaction_source"]) == descriptor(tool_pin) and
+            descriptor(decision["composition_review"]) == descriptor(review_pin) and
+            descriptor(decision["composition_packet"]) == descriptor(plan["composition_packet"]) and
+            decision["destination"] == plan["destination"] and
+            decision["Root_wrapper_destination"] == plan["Root_wrapper_destination"] and
+            decision["source_roster"] == plan["fixed_files"] and
+            decision["metadata_outputs"] == plan["derived_outputs"] and
+            decision["one_use"] is True and decision["no_overwrite"] is True and
+            all(decision[key] is False for key in
+                ("input_authority", "runtime_authority", "graph_authority", "startup_authority",
+                 "cache_authority", "SDK_authority", "unit_authority", "device_authority")),
+            "EXACT_SEPARATE_SOURCE_COPY_DECISION_REQUIRED:" + state)
+
+
+def check_actual(pin, row, uid):
+    descriptor(pin)
+    require(descriptor(pin) == descriptor(row) and
+            type(pin.get("stat")) is list and len(pin["stat"]) == 9 and
+            all(type(item) is int for item in pin["stat"]) and
+            pin["stat"][3] == uid and pin["stat"][5] == 1 and
+            pin["stat"][6] == pin["bytes"] and pin["stat"][2] & 0o7777 == 0o400,
+            "ACTUAL_ACQUIRED_RUNTIME_ORDER_FD9_REQUIRED")
+
+
+def validate_plan(plan):
+    require(type(plan) is dict and plan["state"] == "PRIVATE_SOURCE11_PLACEMENT_PREPARATION_ONLY" and
+            type(plan["uid"]) is int and plan["uid"] >= 0 and
+            type(plan["Root_session"]) is str and
+            plan["actual_after"] is None and plan["copy_input_runtime_authority"] is False,
+            "PRIVATE_FIXED_PLAN_REQUIRED")
+    fixed = plan["fixed_files"]
+    require(type(fixed) is list and len(fixed) == 47, "EXACT46_CONTROL_AND_ONE_ROOT_WRAPPER_REQUIRED")
+    destinations, sources = set(), set()
+    for row in fixed:
+        require(type(row) is dict and set(row) == {"source", "destination", "role"},
+                "FIXED_SOURCE_ROW_SCHEMA")
+        descriptor(row["source"])
+        require(type(row["destination"]) is str and row["destination"] not in destinations and
+                row["source"]["path"] not in sources, "FIXED_SCOPE_DUPLICATE")
+        destination = row["destination"]
+        if row["role"] == "Root_wrapper":
+            require(destination == plan["Root_wrapper_destination"], "ROOT_WRAPPER_DESTINATION")
+        else:
+            require(row["role"] == "control" and destination.startswith(plan["destination"] + "/") and
+                    "/" not in destination[len(plan["destination"]) + 1:], "CONTROL_DESTINATION_SCOPE")
+        destinations.add(destination)
+        sources.add(row["source"]["path"])
+    require(sum(row["role"] == "Root_wrapper" for row in fixed) == 1 and
+            plan["derived_outputs"]["actual_placement"] == plan["destination"] + "/source11-actual-placement.json" and
+            plan["derived_outputs"]["control_manifest"] == plan["destination"] + "/control-manifest.json" and
+            not destinations.intersection(plan["derived_outputs"].values()) and
+            len(set(plan["derived_outputs"].values())) == 4,
+            "DERIVED_OUTPUT_SCOPE_OR_CYCLE")
+    require(plan["per_file_bytes"] == 16777216 and plan["aggregate_bytes"] == 33554432 and
+            plan["metadata_bytes"] == 2097152 and plan["directory_mode"] == "0700",
+            "BOUNDED_METADATA_TRANSACTION_LIMITS_CHANGED")
+
+
+def execute_transaction(io, plan_pin, transaction_pin, review_pin, decision_pin, publication_pin):
+    """Future separately qualified caller only; never invoked by Source preparation."""
+    errors, published = [], []
+    try:
+        plan = io.json(plan_pin, 2097152)
+        validate_plan(plan)
+        descriptor(transaction_pin)
+        io.verify(transaction_pin)
+        review = io.json(review_pin, 2097152)
+        validate_source_review(review, plan)
+        decision = io.json(decision_pin, 2097152)
+        validate_decision(decision, plan, plan_pin, transaction_pin, review_pin,
+                          "ROOT_SOURCE11_SOURCE_COPY_DECISION_ONLY_V1")
+        io.require_scope(plan, plan_pin, transaction_pin, review_pin, decision_pin, publication_pin)
+        io.require_directory(plan["source_parent"], plan["uid"], 0o700)
+        io.require_directory(plan["Root_parent"], plan["uid"], 0o700)
+        io.require_absent(plan["destination"])
+        for path in [plan["Root_wrapper_destination"], *plan["derived_outputs"].values(),
+                     plan["decision_consumption"], plan["publication_consumption"]]:
+            io.require_absent(path)
+        # The decision is spent before publication permission is acquired, never a copy fallback.
+        consumed = io.emit(plan["decision_consumption"], {
+            "state": "SOURCE_COPY_DECISION_CONSUMED_NO_BYTES_PUBLISHED",
+            "decision": descriptor(decision_pin), "plan": descriptor(plan_pin),
+            "transaction_source": descriptor(transaction_pin),
+            "composition_review": descriptor(review_pin), "runtime_authority": False}, errors, published)
+        publication = io.json(publication_pin, 2097152)
+        validate_decision(publication, plan, plan_pin, transaction_pin, review_pin,
+                          "ROOT_SOURCE11_SOURCE_BYTES_PUBLICATION_ONLY_V1")
+        require(descriptor(publication["copy_decision"]) == descriptor(decision_pin) and
+                descriptor(publication["copy_decision_consumption"]) == descriptor(consumed),
+                "SOURCE_PUBLICATION_NOT_BOUND_TO_EXACT_SPENT_DECISION")
+        io.emit(plan["publication_consumption"], {
+            "state": "SOURCE_BYTES_PUBLICATION_CONSUMED_BEFORE_DIRECTORY_CREATION",
+            "publication": descriptor(publication_pin), "copy_decision_consumption": consumed,
+            "runtime_authority": False}, errors, published)
+        fixed_bodies = []
+        total = 0
+        for row in plan["fixed_files"]:
+            raw = io.capture(row["source"], plan["per_file_bytes"])
+            total += len(raw)
+            require(total <= plan["aggregate_bytes"], "FIXED_SOURCE_AGGREGATE_BOUND")
+            fixed_bodies.append((row, raw))
+        # All approved bytes acquired before first source-byte publication.
+        io.mkdir_exclusive(plan["destination"], plan["uid"], 0o700, errors, published)
+        actual = []
+        for row, raw in fixed_bodies:
+            pin = io.publish(row["destination"], raw, errors, published)
+            expected = {**descriptor(row["source"]), "path": row["destination"]}
+            check_actual(pin, expected, plan["uid"])
+            actual.append({"fixed_source": descriptor(row["source"]), "actual_after": pin,
+                           "role": row["role"]})
+        for row in actual:
+            io.verify(row["actual_after"])
+        # Startup manifest contains fixed hashes/path/mode ONLY. Its actual FD9 is now distinct.
+        startup = next(row["actual_after"] for row in actual
+                       if row["actual_after"]["path"] == plan["destination"] + "/startup-source-manifest.json")
+        startup_value = io.json(startup, plan["metadata_bytes"])
+        require(startup_value == plan["fixed_startup_manifest"], "STARTUP_FIXED_SOURCE_CONTEXT")
+        report = io.emit(plan["derived_outputs"]["actual_placement"], {
+            "state": "ACTUAL_SOURCE11_SOURCE_PLACEMENT_ONLY_NO_INPUT_OR_STARTUP_ACCEPTANCE",
+            "plan": descriptor(plan_pin), "transaction_source": descriptor(transaction_pin),
+            "composition_review": descriptor(review_pin), "copy_decision": descriptor(decision_pin),
+            "publication": descriptor(publication_pin), "acquired_actual_source": actual,
+            "startup_manifest_actual": startup, "stat_order": "dev,ino,mode,uid,gid,nlink,size,mtime_ns,ctime_ns",
+            "private_staged_FD9_is_not_canonical_FD9": True, "runtime_authority": False},
+            errors, published)
+        controls = [row["actual_after"] for row in actual if row["role"] == "control"] + [report]
+        # No self-reference: report excludes derived files; control manifest includes report, not itself.
+        manifest = io.emit(plan["derived_outputs"]["control_manifest"], {
+            "state": "SOURCE11_ACTUAL_PLACEMENT_CONTROL_MANIFEST_NO_INPUT_ACCEPTANCE",
+            "files": [{**descriptor(pin), "path": pin["path"].rsplit("/", 1)[1],
+                       "actual_after_stat": pin["stat"]} for pin in controls]},
+            errors, published)
+        wrapper = next(row["actual_after"] for row in actual if row["role"] == "Root_wrapper")
+        descriptor_after = io.emit(plan["derived_outputs"]["descriptor"], {
+            "state": "SOURCE11_SOURCE_PLACED_REQUIRES_FRESH_METADATA_ADOPTION_AND_UNUSED_INPUT",
+            "intended_base": plan["destination"], "actual_after": report,
+            "control_manifest": manifest, "startup_manifest": startup, "Root_wrapper": wrapper,
+            "control_file_count": len(controls),
+            "current_input_count": None,
+            "new_unused_input_count_formula": "fresh1227 origin census + acquired control_file_count + controlmanifest",
+            "composition_review": descriptor(review_pin), "source_copy_decision": descriptor(decision_pin),
+            "fresh_actual_Source_metadata_adoption_review": None, "new_unused_input": None,
+            "new_input_C_review": None, "startup_grant": None, "graph_grant": None,
+            "runtime_authority": False}, errors, published)
+        # Recheck every body/FD9 and all authority records after metadata regeneration.
+        for pin in [plan_pin, transaction_pin, review_pin, decision_pin, publication_pin,
+                    consumed, *[row["actual_after"] for row in actual], report, manifest, descriptor_after]:
+            io.verify(pin)
+        return io.emit(plan["derived_outputs"]["receipt"], {
+            "state": "SOURCE11_SOURCE_COPY_ONLY_COMPLETE_NOT_INSTALLATION_OR_RUNTIME_READY",
+            "actual_descriptor": descriptor_after, "actual_placement": report,
+            "control_manifest": manifest, "startup_manifest": startup, "Root_wrapper": wrapper,
+            "published": list(published), "errors": [],
+            "fresh_adoption_metadata_input_admitting_prerequisites": "UNISSUED",
+            "runtime_authority": False}, errors, published)
+    except BaseException as error:
+        errors.append({"phase": "transaction", "type": type(error).__name__, "message": str(error)})
+        raise PlacementFailure(errors, published) from error
+
+
+class PosixPlacementIO:
+    """Not instantiated here. Requires a separately admitted metadata-tool bootstrap."""
+
+    def __init__(self):
+        import os
+        import stat
+        import json
+        import hashlib
+        self.os, self.stat, self.codec, self.hashlib = os, stat, json, hashlib
+        self.scope = None
+
+    def require_scope(self, plan, *authorities):
+        paths = {row["source"]["path"] for row in plan["fixed_files"]}
+        paths.update(row["destination"] for row in plan["fixed_files"])
+        paths.update(plan["derived_outputs"].values())
+        paths.update((plan["decision_consumption"], plan["publication_consumption"]))
+        paths.update(pin["path"] for pin in authorities)
+        self.scope = paths
+
+    def _path(self, path):
+        require(type(path) is str and path.startswith("/") and
+                all(part not in ("", ".", "..") for part in path.split("/")[1:]), "CANONICAL_PATH")
+        if self.scope is not None:
+            require(path in self.scope, "OUTSIDE_FINITE_TRANSACTION_SCOPE")
+        return path
+
+    def _ancestry(self, path):
+        cursor = ""
+        for part in path.split("/")[1:-1]:
+            cursor += "/" + part
+            require(self.stat.S_ISDIR(self.os.lstat(cursor).st_mode), "SYMLINK_OR_NONDIRECTORY_ANCESTRY")
+
+    def _nine(self, value):
+        return [value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+                value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns]
+
+    def _pin(self, path, raw, value):
+        return {"path": path, "sha256": self.hashlib.sha256(raw).hexdigest(),
+                "bytes": len(raw), "mode": format(self.stat.S_IMODE(value.st_mode), "04o"),
+                "stat": self._nine(value)}
+
+    def capture(self, expected, limit):
+        descriptor(expected)
+        path = self._path(expected["path"])
+        self._ancestry(path)
+        fd = self.os.open(path, self.os.O_RDONLY | self.os.O_NOFOLLOW | self.os.O_CLOEXEC)
+        errors, raw = [], b""
+        try:
+            before = self.os.fstat(fd)
+            require(self.stat.S_ISREG(before.st_mode) and before.st_uid == self.os.getuid() and
+                    before.st_nlink == 1 and self.stat.S_IMODE(before.st_mode) == 0o400 and
+                    0 < before.st_size <= limit and
+                    self._nine(before) == self._nine(self.os.lstat(path)), "CAPTURE_OWNED_SINGLETON_BOUND")
+            blocks, length = [], 0
+            while length <= before.st_size:
+                block = self.os.read(fd, min(65536, before.st_size + 1 - length))
+                if not block:
+                    break
+                blocks.append(block)
+                length += len(block)
+            raw = b"".join(blocks)
+            actual = self._pin(path, raw, before)
+            require(length == before.st_size and descriptor(actual) == descriptor(expected) and
+                    self._nine(before) == self._nine(self.os.fstat(fd)) ==
+                    self._nine(self.os.lstat(path)), "CAPTURE_HASH_FD_PATH_CHANGED")
+            if "stat" in expected:
+                require(actual["stat"] == expected["stat"], "POSTPIN_ACTUAL_FD9_CHANGED")
+        except BaseException as error:
+            errors.append({"phase": "capture", "type": type(error).__name__, "message": str(error)})
+        finally:
+            self._close(fd, "capture_close", errors)
+        if errors:
+            raise PlacementFailure(errors, [])
+        return raw
+
+    def verify(self, pin):
+        return self.capture(pin, 16777216)
+
+    def json(self, pin, limit):
+        raw = self.capture(pin, limit)
+        value = self.codec.loads(raw)
+        require(type(value) is dict, "JSON_OBJECT_REQUIRED")
+        return value
+
+    def require_absent(self, path):
+        # Only explicit declared destinations/parents, never inventory or recursive reads.
+        self._ancestry(path)
+        try:
+            self.os.lstat(path)
+        except FileNotFoundError:
+            return
+        raise ValueError("NO_OVERWRITE_DESTINATION_PRESENT:" + path)
+
+    def require_directory(self, path, uid, mode):
+        self._ancestry(path)
+        value = self.os.lstat(path)
+        require(self.stat.S_ISDIR(value.st_mode) and value.st_uid == uid and
+                self.stat.S_IMODE(value.st_mode) == mode, "DIRECTORY_OWNER_MODE")
+
+    def _close(self, fd, phase, errors):
+        try:
+            self.os.close(fd)
+        except BaseException as error:
+            errors.append({"phase": phase, "type": type(error).__name__, "message": str(error)})
+
+    def _fsync_parent(self, path, errors):
+        fd = None
+        try:
+            fd = self.os.open(path.rsplit("/", 1)[0],
+                              self.os.O_RDONLY | self.os.O_DIRECTORY | self.os.O_NOFOLLOW | self.os.O_CLOEXEC)
+            self.os.fsync(fd)
+        except BaseException as error:
+            errors.append({"phase": "parent_fsync", "type": type(error).__name__, "message": str(error)})
+        finally:
+            if fd is not None:
+                self._close(fd, "parent_close", errors)
+
+    def mkdir_exclusive(self, path, uid, mode, errors, published):
+        self._ancestry(path)
+        self.os.mkdir(path, mode)
+        published.append({"path": path, "kind": "directory", "status": "CREATED_NOT_ADMITTING"})
+        value = self.os.lstat(path)
+        require(self.stat.S_ISDIR(value.st_mode) and value.st_uid == uid and
+                self.stat.S_IMODE(value.st_mode) == mode, "NEW_DIRECTORY_MODE_OWNER")
+        self._fsync_parent(path, errors)
+        if errors:
+            raise PlacementFailure(list(errors), list(published))
+
+    def publish(self, path, raw, errors, published):
+        require(type(raw) is bytes and 0 < len(raw) <= 16777216, "PUBLICATION_EXACT_BYTES_BOUND")
+        path = self._path(path)
+        self._ancestry(path)
+        fd = None
+        value = None
+        try:
+            fd = self.os.open(path, self.os.O_WRONLY | self.os.O_CREAT | self.os.O_EXCL |
+                              self.os.O_NOFOLLOW | self.os.O_CLOEXEC, 0o600)
+            published.append({"path": path, "kind": "file", "status": "CREATED_PENDING_VERIFICATION"})
+            value = self.os.fstat(fd)
+            require(self.stat.S_ISREG(value.st_mode) and value.st_uid == self.os.getuid() and
+                    value.st_nlink == 1 and self._nine(value) == self._nine(self.os.lstat(path)),
+                    "PUBLICATION_OPEN_FD_OWNER_CHANGED")
+            offset = 0
+            while offset < len(raw):
+                count = self.os.write(fd, raw[offset:])
+                require(count > 0, "PUBLICATION_SHORT_WRITE")
+                offset += count
+            self.os.fchmod(fd, 0o400)
+            self.os.fsync(fd)
+            value = self.os.fstat(fd)
+            require(value.st_nlink == 1 and value.st_uid == self.os.getuid() and
+                    value.st_size == len(raw) and
+                    self._nine(value) == self._nine(self.os.lstat(path)), "PUBLICATION_FD_PATH_CHANGED")
+        except BaseException as error:
+            errors.append({"phase": "publication", "type": type(error).__name__, "message": str(error)})
+        finally:
+            if fd is not None:
+                self._close(fd, "publication_close", errors)
+        if fd is not None:
+            self._fsync_parent(path, errors)
+        if errors:
+            raise PlacementFailure(list(errors), list(published))
+        pin = self._pin(path, raw, value)
+        require(self.capture(pin, 16777216) == raw, "PUBLICATION_EXACT_READBACK")
+        published[-1]["status"] = "VERIFIED_SOURCE_OR_METADATA_ONLY"
+        return pin
+
+    def emit(self, path, value, errors, published):
+        raw = (self.codec.dumps(value, indent=2, allow_nan=False) + "\n").encode("utf-8")
+        require(len(raw) <= 2097152, "DERIVED_METADATA_SIZE_BOUND")
+        return self.publish(path, raw, errors, published)

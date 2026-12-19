@@ -1,0 +1,164 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import stat
+import sys
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+with open(C + "watchdog05-reader.py") as stream:
+    own_reader = stream.read(65536)
+exec(compile(ast.parse(own_reader), "<RETAINED_OWN_READER_DEFINITIONS>", "exec", dont_inherit=True), globals())
+scope_pin = {"path": R + "cooperative-native79-decoder-runner-source-scope86.json",
+             "sha256": "80a2817e30d7fa05254cf30b874268cbcecfa1eb7bd5b2a1587c91e0c29aebe2",
+             "bytes": 6959, "mode": "0400"}
+first_pin = {"path": C + "native86-FIRST.json",
+             "sha256": "c066b094ff08fc176d652c4c62f80e1786c8649a643c0d0bd207b0db05ee76b4",
+             "bytes": 11873, "mode": "0400"}
+allowed = {scope_pin["path"], first_pin["path"]}
+own_pins = []
+for name in ("native86-decoder-runner.py", "review-native86-source.py", "preserve-native86-FIRST.py"):
+    path = C + name
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    before = os.fstat(fd)
+    assert stat.S_ISREG(before.st_mode) and before.st_uid == os.geteuid() and before.st_nlink == 1
+    raw = os.read(fd, 65536)
+    assert len(raw) == before.st_size and os.read(fd, 1) == b""
+    os.fchmod(fd, 0o400)
+    own_pins.append({"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                     "mode": "0400", "Root_FD9": stamp(os.fstat(fd)),
+                     "binding": "CURRENT_POSTSEAL_NOT_RETROACTIVE_PREPARATION_STAT"})
+    os.close(fd)
+admit(own_pins)
+out = os.open(C + "native86-source-manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+back = os.open(C + "native86-source-readback.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+sys.addaudithook(deny)
+scope, scope_observed = load_scope()
+raw, first_stat = acquire(first_pin)
+first = json.loads(raw)
+assert first["scope"] == scope_observed
+assert first["Source_preparation_before_preservation"] == 0 and len(first["pairs"]) == 9
+assert first["combinedreadback86_included"] is False
+assert [pair["original"] for pair in first["pairs"]] == scope["FIRST_metadata_reads"] + [scope_pin]
+admit([row for pair in first["pairs"] for row in (pair["original"], pair["archive"])])
+raw_inputs = {}
+for pair in first["pairs"]:
+    original, before = acquire(pair["original"])
+    archive, _ = acquire(pair["archive"])
+    assert original == archive and before == pair["original_Root_FD9"]
+    raw_inputs[pair["original"]["path"]] = original
+matrix = json.loads(raw_inputs[scope["FIRST_metadata_reads"][1]["path"]])
+raw, source_stat = acquire(own_pins[0])
+text = raw.decode()
+tree = ast.parse(text, filename="<NEW_RUNNER_SOURCE_STATIC_ONLY>")
+functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+constants = {node.targets[0].id: node.value for node in tree.body
+             if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)}
+contracts = ast.literal_eval(constants["_ROW_CONTRACTS"])
+assert type(contracts) is tuple and len(contracts) == len(matrix["vectors"]) == 37
+assert ast.literal_eval(constants["_MAX_CONSTRUCTION"]) == 1048576
+assert ast.literal_eval(constants["_MAX_DEPTH"]) == 8
+for name in ("_MODULE_ARTIFACT_PATH", "_MODULE_ARTIFACT_SHA256", "_ALLOCATOR_BRIDGE_PATH", "_ALLOCATOR_BRIDGE_SHA256"):
+    assert ast.literal_eval(constants[name]) is None
+for name in ("_LOADER_ADMISSION", "_ALLOCATOR_ADMISSION"):
+    assert ast.literal_eval(constants[name]) == "UNISSUED"
+for contract, row in zip(contracts, matrix["vectors"]):
+    assert contract == (row["id"], row["export"], row["dispatch"], row["arity"], row["expected_exception_class"])
+assert all(row[2:4] == ("METH_O", 1) for row in contracts[10:24])
+assert all(isinstance(node, (ast.Import, ast.Assign, ast.FunctionDef, ast.ClassDef))
+           or isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and type(node.value.value) is str
+           for node in tree.body)
+calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+assert not any(isinstance(node.func, ast.Name) and node.func.id in ("eval", "exec", "getattr", "__import__", "repr")
+               for node in calls)
+assert not any(isinstance(node, ast.ImportFrom) or isinstance(node, ast.Import)
+               and any(alias.name in ("importlib", "ctypes", "subprocess") for alias in node.names) for node in ast.walk(tree))
+assert not functions["run_from_fixed_inputs"].args.args and not functions["run_from_fixed_inputs"].args.kwonlyargs
+for name in ("_qualified_fixed_loader", "_qualified_allocator_begin", "_fixed_allocator_snapshot"):
+    assert isinstance(functions[name].body[-1], ast.Raise)
+run = functions["run_from_fixed_inputs"]
+run_calls = [node for node in ast.walk(run) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)]
+call_sites = {}
+for node in run_calls:
+    call_sites.setdefault(node.func.id, []).append(node.lineno)
+assert min(call_sites["_require"]) < min(call_sites["_bind_inputs"])
+assert min(call_sites["_qualified_fixed_loader"]) < min(call_sites["_qualified_allocator_begin"]) < min(call_sites["_decode"])
+assert max(call_sites["_prepare_fixed_method"]) < min(call_sites["function"])
+assert min(call_sites["_row_digest"]) < min(call_sites["function"])
+assert len(call_sites["function"]) == 1
+assert any(isinstance(node, ast.Compare) and isinstance(node.left, ast.Call)
+           and isinstance(node.left.func, ast.Name) and node.left.func.id == "type"
+           and any(isinstance(item, ast.Name) and item.id == "expected" for item in node.comparators)
+           for node in ast.walk(run))
+native_attrs = {node.attr for node in ast.walk(functions["_prepare_fixed_method"])
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "native"}
+assert native_attrs == {row[1] for row in contracts} | {"__name__", "__file__"}
+decode = functions["_decode"]
+decode_text = ast.get_source_segment(text, decode)
+for token in ("int(node", "float(node", "math.isfinite", "chr(cp)", "bytes.fromhex", "bytearray.fromhex", "tuple(items)"):
+    assert token in decode_text
+assert "_allocator_checkpoint(session)" in decode_text
+assert "sys.getsizeof" not in decode_text and "4096" not in decode_text
+receipt_text = ast.get_source_segment(text, functions["_validate_allocation_receipt"])
+for token in ("type(previous) is int", "type(receipt)", "cumulative_actual_allocated_bytes", "_MAX_CONSTRUCTION",
+              "hard_limit_before_every_allocation", "all_domains_and_temporaries_covered",
+              "cumulative_free_never_refunded", "no_unobserved_threads_or_intervals", "qualified_bridge_sha256"):
+    assert token in receipt_text
+line_evidence = [{"function": name, "lines": [node.lineno, node.end_lineno],
+                  "sha256_function_text": hashlib.sha256(ast.get_source_segment(text, node).encode()).hexdigest()}
+                 for name, node in functions.items()]
+value = {
+    "state": "SEALED_SCOPE86_NEW_PRIVATE_DECODER_RUNNER_SOURCE_WITH_UNISSUED_EXECUTION_GATES",
+    "scope": scope_observed, "FIRST": {"pin": first_pin, "Root_FD9": first_stat, "pairs": first["pairs"]},
+    "Source": {"pin": own_pins[0], "Root_FD9": source_stat},
+    "own_tool_sources": own_pins[1:],
+    "review": "Independent AST/interface/ownership/control-flow examination ONLY; runner module/imports/functions/classes/decoder were NOT executed.",
+    "fixed37_row_contracts": contracts, "function_line_evidence": line_evidence,
+    "interface": {"entrypoint": "run_from_fixed_inputs()", "caller_parameters": 0,
+                  "module_artifact_path_and_digest": "UNISSUED None; no guessed extension path or arbitrary module input.",
+                  "loader_bridge": "Deliberately explicit unavailable primitive until a new separately qualified fixed-loader Source/binding is supplied.",
+                  "native_dispatch": "Nine literal attribute branches, exact BuiltinFunctionType/module identity check, fixed expectedTypeError/ValueError branches; METH_O arity1 retained."},
+    "allocation": {
+        "maximum_cumulative_actual_candidate_construction": 1048576, "maximum_tree_depth": 8,
+        "actual_allocation_bridge": "UNISSUED fixed primitive; no counter/checkpoint execution.",
+        "receipt_checks_are_not_enforcement": True,
+        "required_before_allocation_guarantee": "Qualified hard allocator hook must refuse each overspending allocation before it occurs, cover temporaries/realloc/all used allocation domains and retain cumulative charges without refund.",
+        "source_contract": ast.literal_eval(constants["_ALLOCATION_CONTRACT"]),
+        "unavailable_behavior": "Explicit preparation refusal before input IO or candidate construction/native entry at current admission defaults; no static4096/final-size success fallback.",
+        "ABI_allocator_temporary_GC_threads_diagnostics_guarantees": "UNISSUED, not supplied by this Source."},
+    "ownership_and_results": {
+        "fresh_mutable_arguments": "Each row recursively decodes new list/bytearray instances; no decoded argument cache/shared pendingbox.",
+        "binding_before_future_entry": "Fixed file wholeSHA/mode/stat, complete fixed row table, current nativeSourceFD9, classifier identities, per-row revalidation/digest, prepared literal method and exact arity.",
+        "result_states": ["UNRUN", "PREPARATION_FAILED", "ENTRY_ATTEMPTED", "EXPECTED_EXACT_EXCEPTION", "UNEXPECTED_EXCEPTION", "UNEXPECTED_RETURN", "FAILED_STOPPED", "FAILED_ALLOCATION_FINALIZATION"],
+        "unexpected_result_or_exception": "Stop further entry, do not repr/inspect unknown values; retain failed arguments/unexpected return in a two-slot owned-helper quarantine. No close/signal/process retirement performed.",
+        "quarantine_allocation_tracking": "Remain active pending separately qualified owned-helper retirement; no early finalized-after-disposal claim.",
+        "normal_disposal": "Argument frame discarded under active accounting before final receipt.",
+        "exception_match": "type(error) is exact built-in expected class only; no any-exception PASS, all passcredit staysNONE and accepting_record false.",
+        "host_retirement_transport_immutable_after_validation_handoff": "UNISSUED"},
+    "integration_prerequisites": [
+        "Exact absolute extension artifact, SHA/signer or provenance, loader/ABI/module binding and dispatcher qualification, currently None/unissued.",
+        "Fixed actual allocator start/snapshot/finalize implementation and independently qualified hard-before-allocation coverage/counters/temporary/realloc/thread/GC/emergency reporting contract.",
+        "Exact owned-helper startup/envelope/import/cache/library/host/unit/transport/retirement qualifications; no inputs or implementations supplied by scope86.",
+        "New prospective Source/actor grant before enabling admissions or running even preparation/decoder."],
+    "genuine_own_failures": [], "actual_candidate_materialization": 0,
+    "decoder_runner_module_native_compiler_execution": 0, "actual_result": None,
+    "execution": "NOT_EXECUTED", "pass_credit": "NONE", "old143_or_other_case_seal_transfer": 0,
+    "Root84_85_87_P82": "Metadata chronology only; no contained-body expansion or accepting/bootstrap/retirement/execution transfer.",
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False}
+pin = emit(out, C + "native86-source-manifest.json", value)
+admit([pin])
+again, manifest_stat = acquire(pin)
+assert json.loads(again) == json.loads(json.dumps(value))
+_, after = acquire(own_pins[0], False)
+assert after == source_stat
+readback = emit(back, C + "native86-source-readback.json", {
+    "state": "SOURCE86_PRIVATE_RUNNER_STATIC_MANIFEST_FD_PATH_READBACK",
+    "manifest": pin, "manifest_Root_FD9": manifest_stat,
+    "Source": own_pins[0], "Source_Root_FD9": source_stat,
+    "scope": scope_observed, "FIRST_wholebyte_pairs": 9,
+    "actual_candidate_materialization": 0, "execution": "NOT_EXECUTED", "pass_credit": "NONE",
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+os.close(out)
+os.close(back)
+print(json.dumps({"Source": own_pins[0], "manifest": pin, "readback": readback}, sort_keys=True))

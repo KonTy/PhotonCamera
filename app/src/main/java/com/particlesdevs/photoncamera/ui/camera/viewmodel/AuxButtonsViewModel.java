@@ -21,9 +21,11 @@
 package com.particlesdevs.photoncamera.ui.camera.viewmodel;
 
 import android.hardware.camera2.CameraCharacteristics;
+import android.os.Build;
 
 import androidx.lifecycle.ViewModel;
 
+import com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard;
 import com.particlesdevs.photoncamera.ui.camera.CameraFragment;
 import com.particlesdevs.photoncamera.ui.camera.data.CameraLensData;
 import com.particlesdevs.photoncamera.ui.camera.model.AuxButtonsModel;
@@ -38,32 +40,100 @@ import java.util.Map;
  * ViewModel which connects {@link AuxButtonsModel} with {@link CameraFragment}
  */
 public class AuxButtonsViewModel extends ViewModel {
-    private static final Comparator<CameraLensData> SORT_BY_ZOOM_FACTOR = Comparator.comparingDouble(CameraLensData::getZoomFactor);
+    // Ascending by optical zoom so the horizontal pill reads ultra-wide on the
+    // left through tele on the right (standard camera-app order).
+    private static final Comparator<CameraLensData> SORT_BY_ZOOM_FACTOR = (o1, o2) -> Double.compare(o1.getZoomFactor(), o2.getZoomFactor());
     private final AuxButtonsModel auxButtonsModel = new AuxButtonsModel();
     private boolean initialized = false;
+    private boolean isEnabled = true;
 
     public void initCameraLists(Map<String, CameraLensData> cameraLensDataMap) {
         if (!initialized) {
-            List<CameraLensData> frontCameras = new ArrayList<>();
-            List<CameraLensData> backCameras = new ArrayList<>();
-            cameraLensDataMap.forEach((id, cameraLensData) -> {
-                if (cameraLensData.getFacing() == CameraCharacteristics.LENS_FACING_BACK) {
-                    backCameras.add(cameraLensData);
-                }
-                if (cameraLensData.getFacing() == CameraCharacteristics.LENS_FACING_FRONT) {
-                    frontCameras.add(cameraLensData);
-                }
-            });
-            backCameras.sort(SORT_BY_ZOOM_FACTOR);
-            frontCameras.sort(SORT_BY_ZOOM_FACTOR);
-            auxButtonsModel.setBackCameras(backCameras);
-            auxButtonsModel.setFrontCameras(frontCameras);
+            rebuildCameraLists(cameraLensDataMap);
             initialized = true;
         }
     }
 
+    /** Rebuilds the pill from the normal lens map, bypassing the one-shot guard. */
+    public void rebuildCameraLists(Map<String, CameraLensData> cameraLensDataMap) {
+        List<CameraLensData> frontCameras = new ArrayList<>();
+        List<CameraLensData> backCameras = new ArrayList<>();
+        if (cameraLensDataMap != null) {
+            cameraLensDataMap.forEach((id, cameraLensData) -> {
+                if (CameraProviderRouteGuard.hasKnownProviderFailure(
+                        Build.FINGERPRINT, cameraLensData.getCameraId())) return;
+                if (cameraLensData.getFacing() == CameraCharacteristics.LENS_FACING_BACK)
+                    backCameras.add(cameraLensData);
+                else if (cameraLensData.getFacing() == CameraCharacteristics.LENS_FACING_FRONT)
+                    frontCameras.add(cameraLensData);
+            });
+        }
+        backCameras.sort(SORT_BY_ZOOM_FACTOR);
+        frontCameras.sort(SORT_BY_ZOOM_FACTOR);
+        auxButtonsModel.setBackCameras(backCameras);
+        auxButtonsModel.setFrontCameras(frontCameras);
+        initialized = true;
+    }
+
+    /**
+     * Shows logical member lenses instead of the normal list (video logical
+     * mode). The layout rebuilds on the next {@link #setActiveId(String)}.
+     */
+    public void showLogicalMembers(List<CameraLensData> members) {
+        List<CameraLensData> frontCameras = new ArrayList<>();
+        List<CameraLensData> backCameras = new ArrayList<>();
+        if (members != null) {
+            for (CameraLensData member : members) {
+                if (CameraProviderRouteGuard.hasKnownProviderFailure(
+                        Build.FINGERPRINT, member.getCameraId())) continue;
+                if (member.getFacing() == CameraCharacteristics.LENS_FACING_BACK)
+                    backCameras.add(member);
+                else if (member.getFacing() == CameraCharacteristics.LENS_FACING_FRONT)
+                    frontCameras.add(member);
+            }
+        }
+        backCameras.sort(SORT_BY_ZOOM_FACTOR);
+        frontCameras.sort(SORT_BY_ZOOM_FACTOR);
+        auxButtonsModel.setBackCameras(backCameras);
+        auxButtonsModel.setFrontCameras(frontCameras);
+        initialized = true;
+    }
+
+    static List<String> availableRearIds(
+            String fingerprint, List<CameraLensData> lenses) {
+        List<String> ids = new ArrayList<>();
+        if (lenses == null) return ids;
+        for (CameraLensData lens : lenses) {
+            if (lens != null
+                    && lens.getFacing() == CameraCharacteristics.LENS_FACING_BACK
+                    && !CameraProviderRouteGuard.hasKnownProviderFailure(
+                    fingerprint, lens.getCameraId())) {
+                ids.add(lens.getCameraId());
+            }
+        }
+        ids.sort((left, right) -> {
+            double leftZoom = 0d;
+            double rightZoom = 0d;
+            for (CameraLensData lens : lenses) {
+                if (left.equals(lens.getCameraId())) leftZoom = lens.getZoomFactor();
+                if (right.equals(lens.getCameraId())) rightZoom = lens.getZoomFactor();
+            }
+            return Double.compare(leftZoom, rightZoom);
+        });
+        return ids;
+    }
+
     public void setAuxButtonListener(AuxButtonsLayout.AuxButtonListener auxButtonListener) {
         auxButtonsModel.setAuxButtonListener(auxButtonListener);
+    }
+
+    public boolean isEnabled() {
+        return isEnabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        isEnabled = enabled;
+        auxButtonsModel.setEnabled(enabled);
     }
 
     public void setActiveId(String cameraId) {

@@ -1,0 +1,79 @@
+"""Exact recovered SOURCE antecedent models; no transitive or execution acceptance."""
+import hashlib
+import json
+from pathlib import Path
+import unittest
+from unittest import mock
+
+import control
+import graph_contract
+import job
+import nested_launch
+import supervise
+
+HERE = Path(__file__).resolve().parent
+EXPECTED = "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4"
+
+
+class RecoveredSourceModels(unittest.TestCase):
+    def test_content_origin_exact_utf8_but_original_filesystem_and_live_log_remain_unknown(self):
+        facts = json.loads((HERE / "recovery-content-provenance09.json").read_text())
+        self.assertEqual(facts["original_control_filesystem_nine_stats"], "UNKNOWN_NOT_RECOVERED")
+        self.assertFalse(facts["original_live_log_or_ranges_opened_by_P"])
+        self.assertFalse(facts["C_original_live_log_or_ranges_opened"])
+        self.assertEqual(facts["scope_of_historical_antecedents_complete"], "EXPECTED_SOURCE_CONTENT_SHA_BYTES_ONLY")
+        value = json.loads(Path(facts["frozen_result"]["path"]).read_text())
+        for part in facts["UTF8_content_match_path"]:
+            value = value[part]
+        self.assertIsInstance(value, str)
+        self.assertEqual(hashlib.sha256(value.encode("utf-8")).hexdigest(), EXPECTED)
+        self.assertEqual(len(value.encode("utf-8")), 7512)
+        predecessor = json.loads((HERE / "predecessor.json").read_text())
+        self.assertEqual(predecessor["original_control_filesystem_nine_stats"], "UNKNOWN_NOT_RECOVERED")
+        self.assertFalse(facts["source_adoption_input_graph_clock_runtime_capacity_authority"])
+
+    def test_exact_original_retained_bytes_not_current_changed_control_or_naming_acceptance(self):
+        facts = json.loads((HERE / "recovered-antecedent-source09.json").read_text())
+        recovered = Path(facts["retained_source"]["path"]).read_bytes()
+        self.assertEqual(len(recovered), 7512)
+        self.assertEqual(hashlib.sha256(recovered).hexdigest(), EXPECTED)
+        self.assertEqual(facts["recovered_source"]["sha256"], EXPECTED)
+        self.assertEqual(facts["current_changed_source"]["sha256"],
+                         "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915")
+        self.assertNotEqual(facts["current_changed_source"]["sha256"], EXPECTED)
+        predecessor = json.loads((HERE / "predecessor.json").read_text())
+        self.assertIs(predecessor["historical_antecedents_complete"], True)
+        self.assertEqual(predecessor["missing_exact_historical_source"], [])
+        self.assertEqual(predecessor["pins"][facts["retained_source"]["path"]], EXPECTED)
+        self.assertFalse(facts["runtime_graph_input_adoption_or_clock_authority"])
+        plan = json.loads((HERE / "plan.json").read_text())
+        self.assertEqual(plan["source_inputs_count"], 1227)
+        self.assertEqual(plan["source_manifest_sha256"], graph_contract.SOURCE_SHA)
+        self.assertEqual(plan["current_control_manifest_sha256"], graph_contract.P_CONTROL_SHA)
+
+    def test_real_default_check_remains_hold_without_release_not_current_input_qualification(self):
+        # Only source verification is mocked; this is not a genuine1227 input observation.
+        with mock.patch.object(control, "verify_manifest", return_value={}), \
+                mock.patch.object(control, "verify_source_inputs", return_value={}) as source:
+            result = control.check()
+        source.assert_called_once()
+        self.assertEqual(result["state"], "HOLD")
+        self.assertEqual(result["blockers"], ["NO_EXACT_SEPARATE_DISCOVERY_RELEASE"])
+        self.assertEqual(result["heavy_commands"], 0)
+        self.assertEqual(result["device_commands"], 0)
+        self.assertFalse(result["dynamic_closure_complete"])
+
+    def test_recovery_does_not_bypass_any_private_actor_entrypoint_or_current_parent_records(self):
+        calls = (
+            lambda: control.launch("discover", None, None),
+            lambda: job.authorize_inner(Path("/synthetic/work")),
+            lambda: supervise.main("/synthetic/work", "synthetic"),
+            lambda: nested_launch.execute(Path("/synthetic/work"), []),
+        )
+        with mock.patch.object(control.time, "monotonic", side_effect=AssertionError("REAL_CLOCK_DENIED")), \
+                mock.patch.object(control.subprocess, "Popen", side_effect=AssertionError("REAL_ACTOR_DENIED")):
+            for index, call in enumerate(calls):
+                with self.subTest(entrypoint=index), self.assertRaisesRegex(control.Hold, "PRIVATE_STAGED_SOURCE"):
+                    call()
+        with self.assertRaises(KeyError):
+            control.validate_current_parent_records({})

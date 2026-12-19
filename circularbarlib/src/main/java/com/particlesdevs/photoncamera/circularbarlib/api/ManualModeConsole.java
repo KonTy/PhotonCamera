@@ -32,4 +32,12 @@ public interface ManualModeConsole {
     boolean isPanelVisible();
 
     void retractAllKnobs();
+
+    boolean isFocusParameterSelected();
+
+    boolean isManualFocusModeActive();
+
+    void setPreserveManualWb(boolean preserve);
+
+    void setManualWbValue(double kelvinValue);
 }

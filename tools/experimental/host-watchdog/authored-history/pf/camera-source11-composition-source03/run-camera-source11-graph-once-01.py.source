@@ -1,0 +1,857 @@
+"""Guarded prospective Root graph observation; private/default invocation has no authority."""
+import sys
+
+_startup = getattr(sys, "_photon_startup_isolation", {})
+if not (type(_startup) is dict and _startup.get("role") == "root" and
+        _startup.get("state") == "ENTRY_PREFIX_VALIDATED_NOT_IMPORT_USE_QUALIFICATION" and
+        _startup.get("startup_consumption_state") == "ROOT_STARTUP_ONEUSE_CONSUMED_BEFORE_PREFIX_CREATION" and
+        type(sys.pycache_prefix) is str and type(_startup.get("prefix")) is str and
+        sys.pycache_prefix == _startup["prefix"] and sys.dont_write_bytecode is True and
+        sys.flags.isolated == 1 and sys.flags.no_site == 1):
+    raise RuntimeError("SOURCE11_ROOT_BUILTIN_PRELUDE_AND_ONEUSE_PREREQUISITE_MISSING")
+import startup_bootstrap
+
+import argparse
+import fcntl
+import hashlib
+import importlib.util
+import json
+import math
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import sys
+import time
+import types
+
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-11")
+C_FILES = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+CANONICAL = ROOT / "run-camera-source11-graph-once-01.py"
+AUTHORIZATION = ROOT / "camera-source11-graph-authorization-01.json"
+PREFIX = "camera-source11-graph-"
+SOURCE_SHA = "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8"
+MANIFEST_SHA = None
+PLAN_SHA = None
+CACHE_SHA = "8499d0cc88fa497de3be4a429a0e852a675b5e1e2ada8e8d8a92038a79b0e3e1"
+ADOPTION = ROOT / "camera-source11-current-graph-source-adoption01.json"
+INPUT = ROOT / "camera-source11-current-graph-input-provenance01.json"
+ADOPTION_SHA = None
+INPUT_SHA = None
+ACTUAL_C_SHA = None
+SOURCE11_BINDING = None
+LIMITS = {
+    "whole_clock_seconds": 1800, "memory_max_bytes": 4294967296, "swap_max_bytes": 0,
+    "cpus": [0, 1], "nice": 19, "pids_max": 256, "gradle_heap_mib": 1024, "workers": 1,
+    "root_memory_max_bytes": 536870912, "fresh_memory_bytes": 10200547328,
+    "reserve_bytes": 5368709120,
+}
+DENIED = (
+    "java_compile_authority", "kotlin_compile_authority", "test_authority", "native_authority",
+    "package_authority", "device_authority", "artifact_resolution_authority",
+    "output_production_authority", "graph_task_execution_authority", "complete_dynamic_closure_claim",
+    "E_lane_authority",
+)
+WRAPPER_REVIEW_STATE = "CAMERA_SOURCE11_COMPOSITION_CONFORMANCE_ONLY"
+WRAPPER_PACKET_STATE = "PRIVATE_CAMERA_SOURCE11_COMPOSITION_REQUIRES_REVIEW_NO_ADOPTION_OR_RUNTIME"
+CANONICAL_HELPERS = ("graph_metadata_validator", "retirement_provenance", "graph_contract",
+                     "v3_helpers", "delegation", "control", "job", "nested_launch", "supervise")
+
+
+class Refused(RuntimeError):
+    pass
+
+
+class BoundaryFailure(Refused):
+    def __init__(self, errors):
+        self.errors = errors
+        super().__init__(json.dumps(errors))
+
+
+def require(condition, message):
+    if not condition:
+        raise Refused(message)
+
+
+def sha_valid(value):
+    return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def nine(value):
+    return [value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+            value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns]
+
+
+def error_row(phase, error):
+    row = {"phase": phase, "type": type(error).__name__, "message": str(error), "state": "FAIL_OR_UNKNOWN"}
+    if isinstance(error, BoundaryFailure):
+        row["boundary_errors"] = error.errors
+    return row
+
+
+def close_owned(fd, phase):
+    primary = sys.exc_info()[1]
+    try:
+        os.close(fd)
+    except BaseException as error:
+        errors = ([error_row("primary", primary)] if primary is not None else []) + [error_row(phase, error)]
+        raise BoundaryFailure(errors) from primary
+
+
+def json_bytes(value):
+    return (json.dumps(value, indent=2) + "\n").encode()
+
+
+def output_paths():
+    return {name: ROOT / (PREFIX + name + "-01" + extension)
+            for name, extension in (
+                ("consumption", ".json"), ("presence", ".json"), ("preimages", ".json"),
+                ("owner", ".json"), ("stdout", ""), ("stderr", ""), ("raw-final", ".json"),
+                ("result", ".json"), ("readback", ".json"))}
+
+
+def validate_authorization(auth, wrapper_sha, review_sha, packet_sha):
+    require(auth["state"] == "ROOT_ONE_USE_CAMERA_GRAPH_AUTHORIZATION_V1" and
+            auth["issuer_session"] == ROOT.parent.name and auth["attempt"] == "01",
+            "UNISSUED_OR_WRONG_ROOT_ONE_USE_GRAPH_AUTHORIZATION")
+    require(auth["wrapper_sha256"] == wrapper_sha and auth["wrapper_review"]["sha256"] == review_sha and
+            auth["reviewed_wrapper_packet"]["sha256"] == packet_sha and
+            auth["Root_independently_verified_fresh_wrapper_C_review"] is True,
+            "EXACT_FRESH_WRAPPER_SOURCE_REVIEW_NOT_BOUND")
+    require(SOURCE11_BINDING is not None and
+            auth["control_startup_parent"] == str(ROOT / "camera-source11-control-startup-01") and
+            auth["argv"] == startup_bootstrap.command(
+                "control", auth["control_startup_parent"],
+                ["discover", "--release", auth["release"]["path"],
+                 "--release-sha256", auth["release"]["sha256"]]) and
+            auth["startup_permission_consumption"]["sha256"] == _startup["startup_consumption_sha256"] and
+            auth["control_environment"] == startup_bootstrap.environment(
+                {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, "control", auth["control_startup_parent"]),
+            "ONLY_EXACT_MAINTAINED_DISCOVER_ARGV_ALLOWED")
+    require(all(auth[key] is True for key in (
+        "host_only_no_action_graph_authority", "clock_authority", "resource_authority",
+        "current_source_rehash_authority", "globally_shared_heavy_lane_lock",
+        "canonical_helper_bytecode_presence_check_authority",
+        "startup_receipt_prefix_observation_authority", "startup_owner_map_observation_authority")) and
+        all(auth[key] is False for key in DENIED), "GRAPH_SCOPE_OR_SEPARATE_ACTUAL_PERMISSIONS_MISSING")
+    require(auth["limits"] == LIMITS and
+            all(type(auth["limits"][key]) is type(value) for key, value in LIMITS.items()) and
+            all(type(cpu) is int for cpu in auth["limits"]["cpus"]), "ORIGINAL_P_PROFILE_OR_ROOT_OVERHEAD_CHANGED")
+    for key in ("wrapper_review", "reviewed_wrapper_packet", "release", "payload_read_grant"):
+        row = auth[key]
+        require(type(row) is dict and sha_valid(row["sha256"]) and type(row["bytes"]) is int and
+                row["bytes"] > 0 and row["mode"] == "0400", "UNISSUED_EXACT_PIN:" + key)
+    require(Path(auth["wrapper_review"]["path"]).parent == C_FILES and
+            Path(auth["release"]["path"]).parent == ROOT and
+            Path(auth["payload_read_grant"]["path"]).parent == ROOT,
+            "WRONG_ISSUER_PATH_FOR_FUTURE_GRANT")
+    require(auth["heavy_lane_lock_path"] == str(ROOT / "host-heavy-lane.lock"),
+            "NOT_EXACT_GLOBALLY_SHARED_ROOT_HEAVY_LANE_LOCK")
+
+
+def configure_source11(binding):
+    global SOURCE11_BINDING, MANIFEST_SHA, PLAN_SHA, ADOPTION_SHA, INPUT_SHA, ACTUAL_C_SHA
+    require(binding["state"] == "SOURCE11_ADOPTED_AND_FRESH_INPUT_BOUND_FOR_SEPARATE_GRAPH_DECISION" and
+            binding["actual_after"] is not None and binding["intended_base"] == str(BASE) and
+            type(binding["control_file_count"]) is int and binding["control_file_count"] > 0 and
+            type(binding["current_input_count"]) is int and
+            binding["current_input_count"] == 1227 + binding["control_file_count"] + 1 and
+            binding["current_input_state"] == "CAMERA_SOURCE11_ACTUAL_INPUT_CONFORMANCE_ONLY",
+            "SOURCE11_LAYOUT_ADOPTION_AND_NEW_INPUT_UNISSUED")
+    for name in ("control_manifest", "plan", "adoption", "input", "actual_C_review", "startup_manifest",
+                 "source_C_review", "source_packet"):
+        review_descriptor_core(binding[name])
+    require(binding["control_manifest"]["path"] == str(BASE / "control-manifest.json") and
+            binding["plan"]["path"] == str(BASE / "plan.json") and
+            binding["adoption"]["path"] == str(ADOPTION) and binding["input"]["path"] == str(INPUT) and
+            binding["startup_manifest"]["sha256"] == _startup["manifest_sha256"],
+            "SOURCE11_LIVE_BINDING_PATH_OR_STARTUP_SOURCE_CHANGED")
+    MANIFEST_SHA, PLAN_SHA = binding["control_manifest"]["sha256"], binding["plan"]["sha256"]
+    ADOPTION_SHA, INPUT_SHA = binding["adoption"]["sha256"], binding["input"]["sha256"]
+    ACTUAL_C_SHA = binding["actual_C_review"]["sha256"]
+    SOURCE11_BINDING = binding
+
+
+def review_descriptor_core(row):
+    require(type(row) is dict and
+            all(key in row for key in ("path", "sha256", "bytes", "mode")),
+            "FRESH_WRAPPER_REVIEW_DESCRIPTOR_FIELDS_MISSING")
+    require(type(row["path"]) is str and Path(row["path"]).is_absolute() and
+            str(Path(row["path"])) == row["path"] and ".." not in Path(row["path"]).parts and
+            sha_valid(row["sha256"]) and type(row["bytes"]) is int and row["bytes"] > 0 and
+            type(row["mode"]) is str and row["mode"] == "0400",
+            "FRESH_WRAPPER_REVIEW_DESCRIPTOR_TYPES_OR_VALUES_CHANGED")
+    return {key: row[key] for key in ("path", "sha256", "bytes", "mode")}
+
+
+def validate_wrapper_review(review, packet, auth, wrapper_sha):
+    reviewed_wrapper = review_descriptor_core(review["wrapper"])
+    packet_wrapper = review_descriptor_core(packet["wrapper"])
+    reviewed_packet = review_descriptor_core(review["packet"])
+    expected_packet = review_descriptor_core(auth["reviewed_wrapper_packet"])
+    require(review["state"] == WRAPPER_REVIEW_STATE and
+            review["result"] == "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS" and
+            reviewed_wrapper["sha256"] == wrapper_sha and
+            Path(reviewed_wrapper["path"]).name == CANONICAL.name,
+            "FRESH_WRAPPER_REVIEW_STATE_OR_EXACT_SOURCE_CHANGED")
+    require(reviewed_packet == expected_packet and
+            packet["state"] == WRAPPER_PACKET_STATE and packet_wrapper == reviewed_wrapper and
+            packet["canonical_wrapper_destination"] == str(CANONICAL),
+            "FRESH_WRAPPER_REVIEW_PACKET_RELATION_CHANGED")
+
+
+def validate_release_metadata(release, auth, graph, plan, policy, current_context=None):
+    graph.validate_scope(release, current_context)
+    graph.validate_plan(plan, policy, BASE, current_context)
+    require(release["state"] == "RELEASED_DISCOVERY_ONLY" and release["issuer_session"] == ROOT.parent.name and
+            release["mode"] == "discover" and release["discovery_authority"] is True and
+            release["private_cache_setup_authority"] is True, "NO_EXACT_SEPARATE_DISCOVERY_RELEASE")
+    for key in DENIED[:-1]:
+        require(release[key] is False, "RELEASE_AUTHORITY_EXPANSION:" + key)
+    for key in ("whole_clock_seconds", "memory_max_bytes", "swap_max_bytes", "cpus", "nice", "pids_max"):
+        require(type(release[key]) is type(LIMITS[key]) and release[key] == LIMITS[key],
+                "RELEASE_P_PROFILE_CHANGED:" + key)
+    require(all(type(cpu) is int for cpu in release["cpus"]), "RELEASE_CPU_VALUES_NOT_TYPED")
+    require(release["plan_sha256"] == PLAN_SHA and release["control_manifest_sha256"] == MANIFEST_SHA and
+            release["source_manifest_sha256"] == SOURCE_SHA and release["cache_copy_manifest_sha256"] == CACHE_SHA,
+            "RELEASE_CURRENT_INPUT_BINDINGS_CHANGED")
+    require(release["current_source_adoption_path"] == str(ADOPTION) and
+            release["current_source_adoption_sha256"] == ADOPTION_SHA and
+            release["current_input_provenance_path"] == str(INPUT) and
+            release["current_input_provenance_sha256"] == INPUT_SHA and
+            release["current_SOURCE_C_review_sha256"] ==
+            SOURCE11_BINDING["source_C_review"]["sha256"] and
+            release["reviewed_SOURCE_packet_sha256"] ==
+            SOURCE11_BINDING["source_packet"]["sha256"],
+            "MAINTAINED_ROOT_ADAPTERS_UNBOUND")
+    require(type(release["deadline_monotonic"]) in (int, float) and
+            math.isfinite(release["deadline_monotonic"]) and
+            auth["original_deadline_monotonic"] == release["deadline_monotonic"] and
+            type(release["boot_id"]) is str and release["boot_id"],
+            "ORIGINAL_IMMUTABLE_CLOCK_OR_BOOT_UNISSUED")
+    require(type(release["release_id"]) is str and
+            re.fullmatch(r"[a-z0-9-]{1,45}", release["release_id"]), "UNUSED_RELEASE_ID_INVALID")
+
+
+def validate_payload_grant(grant, auth):
+    require(grant["state"] == "ROOT_EXACT_CAMERA_GRAPH_PAYLOAD_READ_GRANT_V1" and
+            grant["issuer_session"] == ROOT.parent.name and
+            grant["release_sha256"] == auth["release"]["sha256"] and
+            grant["wrapper_sha256"] == auth["wrapper_sha256"] and
+            grant["cache_copy_manifest_sha256"] == CACHE_SHA and
+            grant["cache_manifest_rows"] == 15372 and
+            grant["retained_cache_body_read_and_private_copy_authority"] is True and
+            grant["existing_SDK_and_configuration_read_authority"] is True and
+            grant["downloads_or_installation_authority"] is False and
+            grant["source_input_manifest_sha256"] == SOURCE_SHA,
+            "SEPARATE_PAYLOAD_AND_SDK_CONFIGURATION_READ_GRANT_MISSING")
+
+
+def independent_closure(graph, evidence, release, root_owner, root_reap, stdout, stderr, cli_exit,
+                        current_context=None):
+    require(type(cli_exit) is int and cli_exit == 0 and stderr == b"" and
+            json.loads(stdout) == evidence["controller"], "ACTUAL_CONTROL_CLI_RAW_OR_REAP_MISMATCH")
+    require(root_reap["reaped"] is True and root_reap["returncode"] == cli_exit and
+            root_reap["pid"] == root_owner["pid"] and root_owner["parent_pid"] == root_reap["root_parent_pid"] and
+            root_reap["raw_boot"].strip() == root_owner["boot_id"] == release["boot_id"] and
+            root_reap["direct_cli_absent"] is True and
+            root_reap["finished_monotonic"] <= release["deadline_monotonic"],
+            "ROOT_ACQUIRED_DISCOVER_CLI_RETIREMENT_UNPROVED")
+    require(all(type(root_owner[key]) is int for key in ("pid", "parent_pid", "parent_uid")) and
+            root_owner["pid"] > 1 and root_owner["parent_pid"] > 1 and root_owner["parent_uid"] >= 0,
+            "ROOT_ACQUIRED_OWNER_IDENTIFIERS_NOT_TYPED")
+    fields = root_owner["raw_stat"].rsplit(") ", 1)[1].split()
+    require(root_owner["raw_stat"].split(" (", 1)[0] == str(root_owner["pid"]) and
+            fields[19] == root_owner["start_ticks"] and int(fields[1]) == root_owner["parent_pid"] and
+            root_owner["raw_boot"].strip() == release["boot_id"] and root_owner["ownership"] == "EXACT_ACQUIRED_POPEN_CHILD",
+            "ROOT_RAW_DIRECT_OWNER_UNBOUND")
+    budget = evidence["budget"]
+    require(budget["deadline_monotonic"] == release["deadline_monotonic"] and
+            budget["release_sha256"] == evidence["release_sha256"] and
+            budget["release_canonical_sha256"] ==
+            hashlib.sha256(json.dumps(release, sort_keys=True, separators=(",", ":")).encode()).hexdigest() and
+            budget["unit"] == "photon-retirement-discovery01-" + release["release_id"] + ".service" and
+            evidence["controller"]["errors"] == [] and
+            evidence["supervisor"]["state"] == "PASS", "CURRENT_BUDGET_OR_FAILED_CONTROLLER_CANNOT_ADMIT")
+    # The SAME-query raw owner is systemd-run, whose parent is the acquired discover CLI, not Root.
+    value = graph.validate_parent_retired_closure(
+        evidence["final"], evidence["report"], evidence["budget_sha"], evidence["observation_sha"],
+        evidence["plan"], PLAN_SHA, evidence["policy"], evidence["controller"], evidence["retirement"],
+        evidence["retirement_sha"], budget, evidence["budget_sha"], evidence["binding"],
+        evidence["binding_sha"], root_owner["pid"], current_context)
+    return {"state": "INDEPENDENT_NO_ACTION_GRAPH_AND_RETIRED_PARENT_CLOSURE_NOT_READINESS",
+            "maintained_closure": value, "observed_task_count": evidence["report"]["observedTaskCount"],
+            "observed_task_order": evidence["report"]["observedTaskOrder"],
+            "observed_tasks": evidence["report"]["tasks"],
+            "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED", "tests_executed": 0,
+            "produce59_original9_upgrade": False, "input_or_runtime_readiness": False}
+
+
+class Runtime:
+    """Real host operations exist only behind canonical placement and consumed exact grants."""
+    def __init__(self):
+        self.deadline = None
+        self.lane_fd = None
+        self.pidfd = None
+        self.contracts = {}
+
+    def remaining(self, reserve=0):
+        require(self.deadline is not None, "NO_ISSUED_ORIGINAL_DEADLINE")
+        value = self.deadline - time.monotonic() - reserve
+        require(value > 0, "ORIGINAL_ROOT_DEADLINE_EXHAUSTED")
+        return value
+
+    def bound(self, path, expected=None):
+        path = Path(path)
+        require(path.is_absolute() and path.resolve(strict=True) == path, "SOURCE_OR_EVIDENCE_PATH_REDIRECTED")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            before = nine(os.fstat(fd))
+            require(stat.S_ISREG(before[2]) and before[3] == os.getuid() and before[5] == 1,
+                    "NOT_OWNED_SINGLETON_REGULAR")
+            digest = hashlib.sha256()
+            chunks = []
+            count = 0
+            while True:
+                if self.deadline is not None and path not in output_paths().values():
+                    self.remaining(10)
+                block = os.read(fd, 1024 * 1024)
+                if not block:
+                    break
+                digest.update(block)
+                count += len(block)
+                # Current input verification streams bodies without retaining them.
+                if expected is None or expected.get("retain_bytes", True):
+                    chunks.append(block)
+            require(count == before[6] and nine(os.fstat(fd)) == nine(path.lstat()) == before and
+                    path.resolve(strict=True) == path, "FD_PATH9_CHANGED")
+            pin = {"path": str(path), "sha256": digest.hexdigest(), "bytes": before[6],
+                   "mode": format(stat.S_IMODE(before[2]), "04o"), "stat": before}
+        finally:
+            close_owned(fd, "source_or_evidence_fd_close")
+        if expected is not None:
+            for key in ("path", "sha256", "bytes", "mode", "stat"):
+                if key in expected:
+                    require(pin[key] == expected[key], "BOUND_PIN_CHANGED:" + str(path))
+        return b"".join(chunks), pin
+
+    def json(self, path, expected=None):
+        selected = dict(expected or {})
+        selected["metadata"] = True
+        raw, pin = self.bound(path, selected)
+        value = json.loads(raw)
+        require(type(value) is dict, "JSON_OBJECT_REQUIRED")
+        return value, pin
+
+    def publish(self, path, value):
+        require(path.parent == ROOT and path.parent.resolve(strict=True) == ROOT, "ROOT_PUBLICATION_PATH_CHANGED")
+        raw = json_bytes(value)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            with os.fdopen(fd, "r+b", closefd=False) as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fchmod(fd, 0o400)
+                os.fsync(fd)
+                before = nine(os.fstat(fd))
+                stream.seek(0)
+                require(stream.read() == raw and nine(os.fstat(fd)) == nine(path.lstat()) == before,
+                        "ROOT_PUBLICATION_READBACK_CHANGED")
+        finally:
+            close_owned(fd, "publication_file_fd_close")
+        parent = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(parent)
+        finally:
+            close_owned(parent, "publication_directory_fd_close")
+        return self.bound(path)[1]
+
+    def require_absent(self, paths):
+        for path in paths:
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue
+            raise Refused("ONE_USE_OUTPUT_ALREADY_PRESENT:" + str(path))
+
+    def raw_stream(self, path, name, result):
+        def opener(filename, flags):
+            fd = os.open(filename, flags | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            result["raw_presence"][name]["created"] = True
+            result["raw_presence"][name]["creation_before_wrapper"] = True
+            return fd
+        # Built-in open owns the opener FD during buffer construction, including its failure.
+        return open(path, "x+b", opener=opener)
+
+    def load_contracts(self, controls):
+        require(sys.dont_write_bytecode is True, "CANONICAL_HELPER_IMPORT_MUST_NOT_WRITE_BYTECODE")
+        expected = {row["path"]: row for row in controls["files"]}
+        names = ("graph_metadata_validator", "retirement_provenance", "graph_contract",
+                 "v3_helpers", "delegation", "control")
+        for name in names:
+            path = BASE / (name + ".py")
+            source, acquired = self.bound(path, {**expected[path.name], "path": str(path), "retain_bytes": True})
+            require(hashlib.sha256(source).hexdigest() == acquired["sha256"] and
+                    len(source) == acquired["bytes"], "ACQUIRED_CANONICAL_SOURCE_BYTES_NOT_EXACT")
+            require(name not in sys.modules, "UNREVIEWED_PREIMPORTED_CANONICAL_HELPER:" + name)
+            module = types.ModuleType(name)
+            module.__file__ = str(path)
+            module.__package__ = ""
+            module.__spec__ = importlib.util.spec_from_loader(name, loader=None, origin=str(path))
+            module.__spec__.has_location = True
+            module.__loader__ = None
+            sys.modules[name] = module
+            try:
+                exec(compile(source, str(path), "exec", dont_inherit=True), module.__dict__)
+            except BaseException:
+                if sys.modules.get(name) is module:
+                    del sys.modules[name]
+                raise
+            self.contracts[name] = module
+            self.bound(path, acquired)
+        return self.contracts["graph_contract"]
+
+    def current_inputs(self, review):
+        rows = review["C_fresh_current_observation"]["observations"]
+        require(review["state"] == "CAMERA_SOURCE11_ACTUAL_INPUT_CONFORMANCE_ONLY" and
+                review["result"] == "PASS_NO_REMAINING_SCOPED_INPUT_FINDINGS",
+                "NEW_SOURCE11_INPUT_REVIEW_REQUIRED_NOT_OLD1270")
+        controls, _ = self.json(BASE / "control-manifest.json", {"sha256": MANIFEST_SHA})
+        source, _ = self.json(BASE / "source-manifest.json", {"sha256": SOURCE_SHA})
+        declared = {str(BASE / row["path"]): row for row in controls["files"]}
+        require(len(declared) == len(controls["files"]) and len(source["files"]) == 1227 and
+                type(SOURCE11_BINDING["current_input_count"]) is int and
+                len(declared) == SOURCE11_BINDING["control_file_count"], "CURRENT_MANIFEST_COUNTS_CHANGED")
+        for row in source["files"]:
+            require(type(row["path"]) is str and str(Path(row["path"])) == row["path"] and
+                    not Path(row["path"]).is_absolute() and ".." not in Path(row["path"]).parts,
+                    "UNSAFE_CURRENT_SOURCE_RELATIVE_PATH")
+            require(row["origin"] not in declared, "DUPLICATE_CURRENT1270_SOURCE")
+            declared[row["origin"]] = row
+        declared[str(BASE / "control-manifest.json")] = SOURCE11_BINDING["control_manifest"]
+        require(len(declared) == len({row["path"] for row in rows}) == SOURCE11_BINDING["current_input_count"] and
+                set(declared) == {row["path"] for row in rows}, "CURRENT1270_PATH_SET_CHANGED")
+        pins = []
+        for row in rows:
+            require(row["stat_before"] == row["stat_after"] == row["C_current_nine_FD_path_stat"] and
+                    row["C_current_matches_retained_preflight"] is True, "HISTORICAL_INPUT_REVIEW_NOT_STABLE")
+            expected = {"path": row["path"], "sha256": row["sha256"], "bytes": row["bytes"],
+                        "mode": row["mode"], "stat": row["C_current_nine_FD_path_stat"]}
+            _, pin = self.bound(Path(row["path"]), dict(expected, retain_bytes=False))
+            item = declared[row["path"]]
+            require(pin["sha256"] == item["sha256"] and pin["bytes"] == item["bytes"] and
+                    pin["mode"] == item["mode"], "DECLARED_CURRENT_SOURCE_PIN_CHANGED")
+            pins.append(pin)
+        return pins, controls
+
+    def memory_available(self):
+        return next(int(line.split()[1]) * 1024 for line in Path("/proc/meminfo").read_text().splitlines()
+                    if line.startswith("MemAvailable:"))
+
+    def begin_deadline(self, release, result):
+        deadline = release["deadline_monotonic"]
+        require(type(deadline) in (int, float) and math.isfinite(deadline), "ORIGINAL_DEADLINE_NOT_FINITE")
+        started = time.monotonic()
+        require(120 <= deadline - started <= LIMITS["whole_clock_seconds"], "ORIGINAL_WHOLE_ROOT_CLOCK_INVALID")
+        self.deadline = deadline
+        result["root_started_monotonic"] = started
+        result["original_deadline_monotonic"] = deadline
+        self.root_cap(result)
+
+    def root_cap(self, result):
+        raw_membership = Path("/proc/self/cgroup").read_text()
+        memberships = [line[3:] for line in raw_membership.splitlines() if line.startswith("0::")]
+        require(len(memberships) == 1 and memberships[0].startswith("/user.slice/") and
+                ".." not in Path(memberships[0]).parts, "ROOT_CGROUP_MEMBERSHIP_UNKNOWN")
+        group = Path("/sys/fs/cgroup" + memberships[0])
+        maximum = (group / "memory.max").read_text().strip()
+        swap = (group / "memory.swap.max").read_text().strip()
+        require(maximum.isdecimal() and 0 < int(maximum) <= LIMITS["root_memory_max_bytes"] and swap == "0",
+                "ROOT512MIB_SWAP0_ACTUAL_CAP_UNPROVED")
+        result["root_actual_cap"] = {"raw_cgroup_membership": raw_membership,
+                                    "memory_max": maximum, "memory_swap_max": swap}
+
+    def refuse_canonical_bytecode(self):
+        # -B does not disable cache reads by the unchanged discover CLI and its subprocesses.
+        paths = [BASE / "__pycache__",
+                 *[BASE / (name + suffix) for name in CANONICAL_HELPERS for suffix in (".pyc", ".pyo")]]
+        self.require_absent(paths)
+
+    def preflight(self, auth, release, result):
+        self.refuse_canonical_bytecode()
+        require(self.deadline == release["deadline_monotonic"], "ORIGINAL_ROOT_CLOCK_REPLACED")
+        self.remaining(120)
+        lock = Path(auth["heavy_lane_lock_path"])
+        require(lock.parent == ROOT and ROOT.resolve(strict=True) == ROOT, "HEAVY_LANE_PARENT_CHANGED")
+        self.lane_fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        info = os.fstat(self.lane_fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1 and
+                nine(info) == nine(lock.lstat()), "HEAVY_LANE_LOCK_OWNER_UNKNOWN")
+        fcntl.flock(self.lane_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.root_cap(result)
+        require(self.memory_available() >= LIMITS["fresh_memory_bytes"], "PRE_ROOT_CLI_FRESH9GIB_PLUS512MIB_UNAVAILABLE")
+        control = self.contracts["control"]
+        started = time.monotonic()
+        require(control.validate_release(release, "discover", started) == self.deadline,
+                "MAINTAINED_RELEASE_REFUSED")
+        control.delegation_preflight()
+        result["root_preflight"] = {"actual_root_cap": result["root_actual_cap"],
+                                   "original_deadline_monotonic": self.deadline,
+                                   "fresh_delegation": "CHECKED_THIS_ATTEMPT_NOT_HISTORICAL_REPAIR_ASSUMPTION"}
+
+    def acquire(self, auth, streams):
+        self.refuse_canonical_bytecode()
+        self.remaining(90)
+        self.root_cap({})
+        require(self.memory_available() >= LIMITS["fresh_memory_bytes"], "IMMEDIATE_ROOT_CLI_FRESH_MEMORY_UNAVAILABLE")
+        startup_bootstrap.validate_prefix(_startup)
+        Path(auth["control_startup_parent"]).mkdir(mode=0o700, exist_ok=False)
+        environment = startup_bootstrap.environment(
+            {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, "control", auth["control_startup_parent"])
+        require(environment == auth["control_environment"], "SOURCE11_ACQUIRE_ENV_CHANGED")
+        return subprocess.Popen(auth["argv"], stdout=streams["stdout"], stderr=streams["stderr"],
+                                cwd=ROOT, env=environment, stdin=subprocess.DEVNULL, close_fds=True)
+
+    def startup_evidence(self, auth, evidence):
+        observation, observation_pin = self.json(
+            Path(auth["startup_owner_observation"]["path"]), auth["startup_owner_observation"])
+        rows = observation["roles"]
+        require(observation["state"] == "ACTUAL_SOURCE11_STARTUP_OWNER_MAP_BOUND_TO_ORIGINAL_BUDGET" and
+                observation["budget_sha256"] == evidence["budget_sha"] and
+                observation["work"] == evidence["work"] and
+                set(rows) == {"root", "control", "supervise", "job", "nested_launch"},
+                "SOURCE11_STARTUP_OWNER_MAP_UNISSUED_OR_WRONG_SCOPE")
+        manifest, manifest_pin = self.json(BASE / "startup-source-manifest.json",
+                                          {"sha256": _startup["manifest_sha256"]})
+        expected_stats, metadata = {}, [observation_pin, manifest_pin]
+        require(len(manifest["files"]) == 11, "SOURCE11_STARTUP_CENSUS_COUNT_CHANGED")
+        for row in manifest["files"]:
+            require(type(row["path"]) is str and row["path"] in
+                    {name + ".py" for name in startup_bootstrap.HELPERS} |
+                    {"startup_bootstrap.py", "root_startup_prelude.py"} and
+                    row["path"] not in expected_stats, "SOURCE11_STARTUP_CENSUS_SCOPE_CHANGED")
+            _, source_pin = self.bound(BASE / row["path"],
+                                       {key: row[key] for key in ("sha256", "bytes", "mode")})
+            expected_stats[row["path"]] = source_pin["stat"]
+            metadata.append(source_pin)
+        receipts, prefixes = {}, {}
+        for role, record in rows.items():
+            receipt_path = Path(record["receipt"]["path"])
+            prefix_path = Path(record["prefix"]["path"])
+            expected_prefix = (
+                _startup["prefix"] if role == "root" else
+                auth["control_startup_parent"] + "/control" if role == "control" else
+                observation["work"] + "/python-startup/" + role)
+            require(type(record["prefix"]["path"]) is str and str(prefix_path) == expected_prefix and
+                    receipt_path == prefix_path.parent / (role + "-startup.json"),
+                    "SOURCE11_STARTUP_OBSERVATION_PATH_SCOPE_CHANGED")
+            startup_bootstrap.no_symlink_ancestry(str(prefix_path))
+            receipt, receipt_pin = self.json(receipt_path, record["receipt"])
+            self.contracts["graph_contract"].validate_namespace_owner(record, receipt, evidence["budget"]["boot_id"])
+            self.contracts["graph_contract"].validate_receipt_source_census(
+                receipt, record, expected_stats, manifest_pin["stat"])
+            before = nine(prefix_path.lstat())
+            fd = os.open(prefix_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                require(before == nine(os.fstat(fd)) == nine(prefix_path.lstat()) and
+                        stat.S_IMODE(before[2]) == 0o500 and before[3] == os.getuid() and os.listdir(fd) == [],
+                        "SOURCE11_PREFIX_PARENT_FD_OWNER_MODE_OR_EMPTY_CHANGED")
+            finally:
+                close_owned(fd, "startup_prefix_close")
+            receipts[role] = receipt
+            prefixes[role] = {"path": str(prefix_path), "stat": before, "empty": True}
+            metadata.append(receipt_pin)
+        return {"owner_map": observation, "receipts": receipts, "prefixes": prefixes,
+                "startup_consumption_sha256": _startup["startup_consumption_sha256"],
+                "manifest_sha256": _startup["manifest_sha256"],
+                "root_prefix": _startup["prefix"], "control_parent": auth["control_startup_parent"]}, metadata
+
+    def capture_owner(self, process, release):
+        self.pidfd = os.pidfd_open(process.pid, 0)
+        raw_boot = Path("/proc/sys/kernel/random/boot_id").read_text()
+        raw_stat = (Path("/proc") / str(process.pid) / "stat").read_text()
+        fields = raw_stat.rsplit(") ", 1)[1].split()
+        require(raw_boot.strip() == release["boot_id"] and int(fields[1]) == os.getpid(),
+                "ACQUIRED_DISCOVER_CLI_RAW_OWNER_CHANGED")
+        return {"pid": process.pid, "parent_pid": os.getpid(), "parent_uid": os.getuid(),
+                "start_ticks": fields[19], "raw_stat": raw_stat, "raw_boot": raw_boot,
+                "boot_id": raw_boot.strip(), "ownership": "EXACT_ACQUIRED_POPEN_CHILD",
+                "pidfd_acquired": True}
+
+    def wait(self, process):
+        while process.poll() is None:
+            self.remaining(60)
+            self.root_cap({})
+            require(self.memory_available() >= LIMITS["reserve_bytes"], "ROOT_MONITORED5GIB_RESERVE_LOST")
+            time.sleep(min(0.2, self.remaining(60)))
+        return process.wait(timeout=self.remaining(45))
+
+    def cleanup(self, process, release, owner):
+        if process is None or process.poll() is not None:
+            return
+        if self.pidfd is None:
+            self.pidfd = os.pidfd_open(process.pid, 0)
+        work = BASE / "work" / release["release_id"]
+        stop_error = None
+        try:
+            budget, budget_pin = self.json(work / "attempt-budget.json")
+            require(budget["release_sha256"] == release["_raw_sha256"] and
+                    budget["deadline_monotonic"] == self.deadline, "CLEANUP_ORIGINAL_BUDGET_UNBOUND")
+            control = self.contracts["control"]
+            control.ACTIVE_WORK = work
+            control.ACTIVE_BUDGET_SHA = budget_pin["sha256"]
+            control.stop_owned(work)
+        except BaseException as error:
+            stop_error = error
+        # Reap the acquired CLI first; signal only its exact pidfd if stopping the owned unit did not retire it.
+        try:
+            process.wait(timeout=min(10, self.remaining(20)))
+        except subprocess.TimeoutExpired:
+            signal.pidfd_send_signal(self.pidfd, signal.SIGTERM)
+            process.wait(timeout=min(5, self.remaining(10)))
+        if stop_error is not None:
+            raise Refused("BOUND_UNIT_CLEANUP_UNKNOWN_DESPITE_ACQUIRED_CLI_REAP:" + str(stop_error)) from stop_error
+
+    def root_reap(self, process, owner, release):
+        require(process is not None and owner is not None and type(process.returncode) is int,
+                "ROOT_CLI_REAP_UNKNOWN")
+        try:
+            (Path("/proc") / str(process.pid)).lstat()
+        except FileNotFoundError:
+            absent = True
+        else:
+            absent = False
+        raw_boot = Path("/proc/sys/kernel/random/boot_id").read_text()
+        return {"pid": process.pid, "root_parent_pid": os.getpid(), "reaped": True,
+                "returncode": process.returncode, "raw_boot": raw_boot, "direct_cli_absent": absent,
+                "finished_monotonic": time.monotonic()}
+
+    def evidence(self, release):
+        work = BASE / "work" / release["release_id"]
+        require(work.resolve(strict=True) == work, "ACTUAL_WORK_PATH_REDIRECTED")
+        names = {
+            "controller": "controller-final.json", "supervisor": "supervisor-final.json",
+            "budget": "attempt-budget.json", "binding": "unit-binding.json",
+            "retirement": "parent-retirement-raw.json", "final": "final.json",
+            "report": "reports/discovery-observation.json",
+        }
+        value, pins = {}, {}
+        for label, relative in names.items():
+            value[label], pins[label] = self.json(work / relative)
+        value["plan"], pins["plan"] = self.json(BASE / "plan.json", {"sha256": PLAN_SHA})
+        value["policy"], pins["policy"] = self.json(BASE / "task-policy.json")
+        value.update(budget_sha=pins["budget"]["sha256"], binding_sha=pins["binding"]["sha256"],
+                     retirement_sha=pins["retirement"]["sha256"], observation_sha=pins["report"]["sha256"],
+                     release_sha256=release["_raw_sha256"], work=str(work))
+        return value, pins
+
+    def close(self):
+        errors = []
+        for name in ("pidfd", "lane_fd"):
+            fd = getattr(self, name)
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError as error:
+                    errors.append(error_row("close_" + name, error))
+                setattr(self, name, None)
+        return errors
+
+
+def invocation(authorization_sha=None, wrapper_sha=None, review_sha=None, packet_sha=None, runtime=None):
+    supplied = (authorization_sha, wrapper_sha, review_sha, packet_sha)
+    if all(value is None for value in supplied):
+        return {"state": "HOLD", "blockers": ["NO_EXACT_UNUSED_GRAPH_AUTHORIZATION_RELEASE_AND_PAYLOAD_GRANTS"],
+                "heavy_commands": 0, "device_commands": 0}, 2
+    require(all(sha_valid(value) for value in supplied), "FOUR_EXACT_UNISSUED_SHA_INPUTS_REQUIRED")
+    require(Path(__file__).resolve(strict=True) == CANONICAL, "PRIVATE_GRAPH_WRAPPER_REFUSED_BEFORE_CLOCK_OR_ACTOR")
+    rt = runtime or Runtime()
+    auth, auth_pin = rt.json(AUTHORIZATION, {"sha256": authorization_sha})
+    binding, binding_pin = rt.json(Path(auth["source11_binding"]["path"]), auth["source11_binding"])
+    configure_source11(binding)
+    validate_authorization(auth, wrapper_sha, review_sha, packet_sha)
+    _, wrapper_pin = rt.bound(CANONICAL, {"sha256": wrapper_sha})
+    outputs = output_paths()
+    rt.require_absent(outputs.values())
+    try:
+        consumed = rt.publish(outputs["consumption"], {
+            "state": "ONE_USE_GRAPH_AUTHORIZATION_CONSUMED_BEFORE_PREFLIGHT_CLOCK_OR_ACQUISITION",
+            "authorization": auth_pin, "wrapper": wrapper_pin, "argv": auth["argv"],
+            "review_sha256": review_sha, "packet_sha256": packet_sha,
+            "release": auth["release"], "no_retry": True,
+        })
+    except BaseException as error:
+        failed = {"state": "FAILED_CONSUMPTION_PUBLICATION_NO_PREFLIGHT_OR_ACTOR",
+                  "errors": [error_row("consumption_publication", error)],
+                  "raw_presence": {name: {"path": str(outputs[name]), "created": False, "creation_before_wrapper": False}
+                                   for name in ("stdout", "stderr")},
+                  "consumption": "UNKNOWN_PARTIAL_ARTIFACT_PRESERVED_NO_RETRY",
+                  "input_or_runtime_readiness": False}
+        for name, value in (("presence", failed["raw_presence"]), ("result", failed)):
+            try:
+                rt.publish(outputs[name], value)
+            except BaseException as secondary:
+                failed["errors"].append(error_row("failed_consumption_" + name + "_publication", secondary))
+        return failed, 1
+    result = {"state": "FAIL_OR_UNKNOWN_GRAPH_NO_ACTION_NOT_READINESS", "authorization": auth_pin,
+              "consumption": consumed, "errors": [], "cli_exit": None, "acquired_owner": None,
+              "raw_presence": {name: {"path": str(outputs[name]), "created": False, "creation_before_wrapper": False}
+                               for name in ("stdout", "stderr")},
+              "raw_final": {}, "input_after": "UNKNOWN_NOT_REACHED", "independent_closure": "UNKNOWN",
+              "graph_task_actions_authorized": False, "tests_executed": 0, "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+              "input_or_runtime_readiness": False, "device_commands": 0, "produce59_original9_upgrade": False}
+    streams, process, owner, release = {}, None, None, None
+    metadata_pins, input_pins, graph, evidence_pins = [], [], None, {}
+    try:
+        for name in ("stdout", "stderr"):
+            streams[name] = rt.raw_stream(outputs[name], name, result)
+        review, review_pin = rt.json(Path(auth["wrapper_review"]["path"]), auth["wrapper_review"])
+        reviewed_packet, packet_pin = rt.json(Path(auth["reviewed_wrapper_packet"]["path"]), auth["reviewed_wrapper_packet"])
+        validate_wrapper_review(review, reviewed_packet, auth, wrapper_sha)
+        release, release_pin = rt.json(Path(auth["release"]["path"]), auth["release"])
+        rt.begin_deadline(release, result)
+        payload, payload_pin = rt.json(Path(auth["payload_read_grant"]["path"]), auth["payload_read_grant"])
+        validate_payload_grant(payload, auth)
+        adoption, adoption_pin = rt.json(ADOPTION, {"sha256": ADOPTION_SHA})
+        inputs, input_pin = rt.json(INPUT, {"sha256": INPUT_SHA})
+        current_metadata_pins = []
+        for label, row in inputs["current_metadata_pins"].items():
+            _, observed = rt.bound(Path(row["path"]), row)
+            current_metadata_pins.append(observed)
+        actual_review, actual_pin = rt.json(Path(inputs["actual_input_C_review"]["path"]), {"sha256": ACTUAL_C_SHA})
+        acceptance, acceptance_pin = rt.json(Path(inputs["Root_actual_input_acceptance"]["path"]),
+                                             inputs["Root_actual_input_acceptance"])
+        require(acceptance["actual_input_state"] == "PASS_CAMERA_INPUT_ADMISSION_ONLY_NO_DISCOVERY_AUTHORITY",
+                "GENUINE_CURRENT_INPUT_ACCEPTANCE_NOT_BOUND")
+        input_pins, controls = rt.current_inputs(actual_review)
+        graph = rt.load_contracts(controls)
+        plan, plan_pin = rt.json(BASE / "plan.json", {"sha256": PLAN_SHA})
+        policy, policy_pin = rt.json(BASE / "task-policy.json")
+        for record, state in (
+            (adoption, "SOURCE11_GRAPH_SOURCE_ADOPTED_FOR_LATER_SEPARATE_DECISION"),
+            (inputs, "SOURCE11_GRAPH_INPUT_ACCEPTED_FOR_LATER_SEPARATE_DECISION")):
+            graph.validate_parent_record(record, state, ROOT.parent.name, SOURCE_SHA, MANIFEST_SHA, PLAN_SHA, CACHE_SHA)
+        current_context = {
+            "state": "SOURCE11_CAPTURED_CURRENT_CONTROL_BOUND_TO_REVIEWED_RELEASE",
+            "control_manifest": next(pin for pin in input_pins if pin["path"] == str(BASE / "control-manifest.json")),
+            "plan": plan_pin, "current_source_adoption": adoption_pin, "current_input_provenance": input_pin,
+            "release_control_manifest_sha256": release["control_manifest_sha256"],
+            "release_plan_sha256": release["plan_sha256"],
+        }
+        validate_release_metadata(release, auth, graph, plan, policy, current_context)
+        metadata_pins = [binding_pin, auth_pin, wrapper_pin, review_pin, packet_pin, release_pin, payload_pin, adoption_pin,
+                         input_pin, actual_pin, acceptance_pin, plan_pin, policy_pin] + current_metadata_pins
+        rt.publish(outputs["preimages"], {"metadata": metadata_pins, "Source11_current_input": input_pins,
+                                          "actual_rehash": True, "not_sdk_or_cache_body_qualification": True})
+        rt.preflight(auth, release, result)
+        process = rt.acquire(auth, streams)
+        result["acquired_cli_pid"] = process.pid
+        owner = rt.capture_owner(process, release)
+        result["acquired_owner"] = owner
+        rt.publish(outputs["owner"], owner)
+        result["cli_exit"] = rt.wait(process)
+    except BaseException as error:
+        result["errors"].append(error_row("primary", error))
+    finally:
+        if process is not None:
+            try:
+                if release is not None:
+                    cleanup_release = dict(release, _raw_sha256=auth["release"]["sha256"])
+                    rt.cleanup(process, cleanup_release, owner)
+                require(type(process.returncode) is int, "ACQUIRED_CLI_STILL_UNREAPED")
+                result["cli_exit"] = process.returncode
+            except BaseException as error:
+                result["errors"].append(error_row("acquired_only_cleanup", error))
+        for name, stream in streams.items():
+            for operation in ("flush", "fsync", "close"):
+                try:
+                    if operation == "fsync":
+                        os.fsync(stream.fileno())
+                    else:
+                        getattr(stream, operation)()
+                except BaseException as error:
+                    result["errors"].append(error_row("raw_" + name + "_" + operation, error))
+        try:
+            rt.publish(outputs["presence"], result["raw_presence"])
+        except BaseException as error:
+            result["errors"].append(error_row("raw_presence_publication", error))
+        for name in ("stdout", "stderr"):
+            try:
+                require(process is None or type(process.returncode) is int, "RAW_WRITER_UNREAPED_FINAL_UNKNOWN")
+                raw, pin = rt.bound(outputs[name])
+                require(result["raw_presence"][name]["created"] is True and
+                        pin["bytes"] == len(raw) and pin["sha256"] == hashlib.sha256(raw).hexdigest(),
+                        "RAW_PRESENCE_OR_FINAL_SHA_LENGTH_MISMATCH")
+                result["raw_final"][name] = pin
+            except BaseException as error:
+                result["errors"].append(error_row("raw_" + name + "_readback", error))
+        try:
+            rt.publish(outputs["raw-final"], {"presence": result["raw_presence"], "pins": result["raw_final"]})
+        except BaseException as error:
+            result["errors"].append(error_row("raw_final_publication", error))
+    try:
+        require(not result["errors"] and process is not None and owner is not None,
+                "PRIMARY_CLEANUP_RAW_OR_PUBLICATION_FAILURE_NOT_ADMITTING")
+        release_for_evidence = dict(release, _raw_sha256=auth["release"]["sha256"])
+        evidence, evidence_pins = rt.evidence(release_for_evidence)
+        root_reap = rt.root_reap(process, owner, release)
+        result["root_cli_retirement"] = root_reap
+        stdout, stdout_pin = rt.bound(outputs["stdout"], result["raw_final"]["stdout"])
+        stderr, stderr_pin = rt.bound(outputs["stderr"], result["raw_final"]["stderr"])
+        startup, startup_pins = rt.startup_evidence(auth, evidence)
+        result["startup_composition"] = graph.validate_startup_composition(
+            startup, evidence["budget"], evidence["budget_sha"], evidence["binding"], owner)
+        result["independent_closure"] = independent_closure(
+            graph, evidence, release, owner, root_reap, stdout, stderr, result["cli_exit"], current_context)
+        rt.refuse_canonical_bytecode()
+        for pin in metadata_pins + startup_pins + list(evidence_pins.values()):
+            rt.bound(Path(pin["path"]), pin)
+        for pin in input_pins:
+            rt.bound(Path(pin["path"]), dict(pin, retain_bytes=False))
+        result["input_after"] = "EXACT_FRESH_SOURCE11_INPUT_FULLBYTES_MODE_FD_PATH9_UNCHANGED"
+        result["evidence_pins"] = evidence_pins
+        result["raw_final"] = {"stdout": stdout_pin, "stderr": stderr_pin}
+        result["state"] = "CANDIDATE_INDEPENDENT_NO_ACTION_GRAPH_CLOSURE_REQUIRES_FINAL_SEAL"
+    except BaseException as error:
+        result["errors"].append(error_row("independent_parent_closure_and_postpins", error))
+    result["errors"].extend(rt.close())
+    if result["errors"]:
+        result["state"] = "FAIL_OR_UNKNOWN_GRAPH_NO_ACTION_NOT_READINESS"
+    try:
+        result_pin = rt.publish(outputs["result"], result)
+        rt.bound(outputs["result"], result_pin)
+        for name, pin in result["raw_final"].items():
+            rt.bound(outputs[name], pin)
+        passed = not result["errors"] and result["state"] == "CANDIDATE_INDEPENDENT_NO_ACTION_GRAPH_CLOSURE_REQUIRES_FINAL_SEAL"
+        rt.publish(outputs["readback"], {
+            "state": "PASS_INDEPENDENT_NO_ACTION_GRAPH_CLOSURE_ONLY" if passed else "FAILED_NONADMITTING_PRESERVED",
+            "result": result_pin, "raw_presence": result["raw_presence"], "raw_final": result["raw_final"],
+            "Source11_current_input": result["input_after"], "runtime_or_input_readiness": False})
+        return result, 0 if passed else 1
+    except BaseException as error:
+        result["state"] = "FAIL_OR_UNKNOWN_GRAPH_NO_ACTION_NOT_READINESS"
+        result["errors"].append(error_row("result_or_final_readback_publication", error))
+        return result, 1
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--authorization-sha256")
+    parser.add_argument("--wrapper-sha256")
+    parser.add_argument("--wrapper-review-sha256")
+    parser.add_argument("--wrapper-packet-sha256")
+    args = parser.parse_args()
+    try:
+        result, code = invocation(args.authorization_sha256, args.wrapper_sha256,
+                                  args.wrapper_review_sha256, args.wrapper_packet_sha256)
+    except (Refused, OSError, ValueError, KeyError, TypeError) as error:
+        result, code = {"state": "HOLD_OR_FAILURE", "reason": str(error), "heavy_commands": 0, "device_commands": 0}, 2
+    print(json.dumps(result, indent=2))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

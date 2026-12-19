@@ -1,0 +1,36 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+F = Path(__file__).parent
+prior = F / "cooperative-retirement-bridge-5"
+target = F / "cooperative-retirement-bridge-6"
+tests = F / "cooperative-retirement-host-tests-01"
+next_tests = F / "cooperative-retirement-host-tests-02"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+assert sha(prior / "control.json") == "5162a41d64291ad3f1121f201278fbd48419c80ddbd8f94f0073bc4f5b6e2b42"
+assert sha(tests / "control.json") == "1f6094717956de1ec73fb8650364b2a57a7f86becf90c99cae3fa56991ed4b26"
+assert not target.exists() and not next_tests.exists()
+for root in (prior, tests):
+    for name, expected in json.loads((root / "control.json").read_text())["pins"].items():
+        assert sha(root / name) == expected
+source_pins = json.loads((prior / "source-manifest.json").read_text())["files"]
+test_pins = json.loads((tests / "test-sources.json").read_text())["files"]
+for source, dest, pins in ((prior / "source", target / "source", source_pins),
+                           (tests / "test-src", next_tests / "test-src", test_pins)):
+    for name, expected in pins.items():
+        assert sha(source / name) == expected
+        path = dest / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / name, path)
+        assert sha(path) == expected
+with (target / "predecessor.json").open("x") as stream:
+    json.dump({"source5_control": sha(prior / "control.json"),
+               "test_sources01_control": sha(tests / "control.json"),
+               "authority": "Separate source-only rejection-confirmation primary-preservation successor and future bounded host control; no JVM/START/native/package/device release",
+               "source5_and_tests01_immutable": True}, stream, indent=2)
+    stream.write("\n")

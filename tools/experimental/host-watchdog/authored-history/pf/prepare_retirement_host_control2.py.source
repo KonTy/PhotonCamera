@@ -1,0 +1,37 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-host-control-01"
+NEW = F / "cooperative-retirement-host-control-02"
+E = Path("__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/removable-euicc-delivery-controls-09")
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+assert sha(OLD / "host-control.json") == "64bfb824f6b403dbf38dfd084e537d44765a6eda936638af5535af5554669823"
+assert not NEW.exists()
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+for row in json.loads((OLD / "source-manifest.json").read_text())["files"]:
+    assert sha(OLD / "source" / row["path"]) == row["sha256"]
+NEW.mkdir(mode=0o700)
+for name in ("control.py", "supervise.py", "job.py", "v3_helpers.py", "delegation.py",
+             "host.init.gradle", "plan.json", "profile.json", "parent-policy.json", "source-manifest.json"):
+    shutil.copy2(OLD / name, NEW / name)
+e_manifest = json.loads((E / "control-manifest.json").read_text())
+record = next(row for row in e_manifest["files"] if row["path"] == "junit_contract.py")
+assert sha(E / "junit_contract.py") == record["sha256"]
+shutil.copy2(E / "junit_contract.py", NEW / "junit_contract.py")
+with (NEW / "predecessor.json").open("x") as stream:
+    json.dump({"host_control01_sha256": sha(OLD / "host-control.json"),
+               "host_control01_manifest_sha256": sha(OLD / "control-manifest.json"),
+               "readonly_source_root": str(OLD / "source"),
+               "e09_strict_junit_source_sha256": sha(E / "junit_contract.py"),
+               "e09_control_manifest_sha256": sha(E / "control-manifest.json"),
+               "prepare_script_sha256": sha(Path(__file__)),
+               "authority": "Source-only XML/deadline correction and actual retained read-only inventory; no JVM/unit/cache copy/install/native/device/repair",
+               "01_preserved": True}, stream, indent=2)
+    stream.write("\n")

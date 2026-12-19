@@ -1,0 +1,178 @@
+{
+  "video_packets": 2054,
+  "video_payload_bytes": 1559512922,
+  "packet_span_seconds": 69.1305888888889,
+  "packet_span_exact_seconds": "6221753/90000",
+  "video_payload_mbps": 180.47153331866437,
+  "windows": [
+    {
+      "start_seconds": 0.0,
+      "end_seconds": 5.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 138,
+      "bytes": 129873373,
+      "key_packet_count": 5,
+      "key_packet_bytes": 12948691,
+      "video_payload_mbps": 207.7973968
+    },
+    {
+      "start_seconds": 5.0,
+      "end_seconds": 10.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 149,
+      "bytes": 101324666,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5205852,
+      "video_payload_mbps": 162.1194656
+    },
+    {
+      "start_seconds": 10.0,
+      "end_seconds": 15.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 150,
+      "bytes": 110764626,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5241596,
+      "video_payload_mbps": 177.2234016
+    },
+    {
+      "start_seconds": 15.0,
+      "end_seconds": 20.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 149,
+      "bytes": 110506919,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5254284,
+      "video_payload_mbps": 176.8110704
+    },
+    {
+      "start_seconds": 20.0,
+      "end_seconds": 25.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 150,
+      "bytes": 111750750,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5293132,
+      "video_payload_mbps": 178.8012
+    },
+    {
+      "start_seconds": 25.0,
+      "end_seconds": 30.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 149,
+      "bytes": 111401688,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5281750,
+      "video_payload_mbps": 178.2427008
+    },
+    {
+      "start_seconds": 30.0,
+      "end_seconds": 35.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 149,
+      "bytes": 111927664,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5323848,
+      "video_payload_mbps": 179.0842624
+    },
+    {
+      "start_seconds": 35.0,
+      "end_seconds": 40.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 150,
+      "bytes": 113128008,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5334997,
+      "video_payload_mbps": 181.0048128
+    },
+    {
+      "start_seconds": 40.0,
+      "end_seconds": 45.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 149,
+      "bytes": 112722131,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5360134,
+      "video_payload_mbps": 180.3554096
+    },
+    {
+      "start_seconds": 45.0,
+      "end_seconds": 50.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 150,
+      "bytes": 113912126,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5377507,
+      "video_payload_mbps": 182.2594016
+    },
+    {
+      "start_seconds": 50.0,
+      "end_seconds": 55.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 149,
+      "bytes": 113526031,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5382616,
+      "video_payload_mbps": 181.6416496
+    },
+    {
+      "start_seconds": 55.0,
+      "end_seconds": 60.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 150,
+      "bytes": 114461741,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5377950,
+      "video_payload_mbps": 183.1387856
+    },
+    {
+      "start_seconds": 60.0,
+      "end_seconds": 65.0,
+      "duration_seconds": 5.0,
+      "full_five_seconds": true,
+      "packet_count": 149,
+      "bytes": 111876254,
+      "key_packet_count": 5,
+      "key_packet_bytes": 5428438,
+      "video_payload_mbps": 179.0020064
+    },
+    {
+      "start_seconds": 65.0,
+      "end_seconds": 69.1305888888889,
+      "duration_seconds": 4.130588888888889,
+      "full_five_seconds": false,
+      "packet_count": 123,
+      "bytes": 92336945,
+      "key_packet_count": 4,
+      "key_packet_bytes": 4342506,
+      "video_payload_mbps": 178.83541060865682
+    }
+  ],
+  "window_assignment": "Whole packet bytes assigned by presentation timestamp; not network-rate measurement",
+  "status": "LOCAL_PACKET_BITRATE_ANALYSIS_COMPLETE",
+  "input": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq/VID_20261115_193700_2697830279408636630.mp4",
+  "capture_sha256": "8486450581ba15b8ec641da2686cea2c4f6ca59bc49a80a0b84ea8b10529bd68",
+  "full_decode_report": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512/06-3x-hdr10-200M/3x-7680x4320-30-hdr10-pq-analysis/report.json",
+  "full_decode_report_sha256": "cb649c6511e78b386a3aaa4f5d0b96d8b40a4686908fe2e90a48a9986763f9ba",
+  "decoded_frame_report_sha256": "6c35baa0a2f132aafc77c4ce6bb4fb57939ed1d5d7592464a21699fa814624e8",
+  "packet_report_sha256": "d76dfb2fbbaf1f21e2be710ea5102323e667465a7203f67fc5aa50783df9df48",
+  "requested_bitrate_mbps": 200.0,
+  "scope": "ENCODED_VIDEO_BYTES_NOT_ENCODER_POLICY_OR_PHYSICAL_QUALITY",
+  "limitations": [
+    "Requested bitrate and recorder metrics do not establish the encoder's effective rate-control mode.",
+    "Window variability alone does not identify a clamp, fallback or scene-dependent encoder cause.",
+    "No new capture, decode, physical quality or device-wide qualification is performed."
+  ]
+}

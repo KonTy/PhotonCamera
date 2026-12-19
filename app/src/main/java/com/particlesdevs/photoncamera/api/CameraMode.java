@@ -9,9 +9,12 @@ import java.util.stream.Stream;
 
 public enum CameraMode {
     UNLIMITED(R.string.mode_unlimited),
+    RAWVIDEO(R.string.mode_rawvideo),
+    MOTION(R.string.mode_motion),
     PHOTO(R.string.mode_photo),
     NIGHT(R.string.mode_night),
-    VIDEO(R.string.mode_video);
+    VIDEO(R.string.mode_video),
+    PANORAMA(R.string.mode_panorama);
 
     int stringId;
 

@@ -1,0 +1,83 @@
+import ctypes
+from fractions import Fraction
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import select
+import sys
+import time
+
+
+sys.path.insert(0, str(Path.cwd() / "tools" / "video-lab"))
+from analyze import video_timing
+from report_io import write_json
+
+os.nice(10)
+out = Path(__file__).parent
+base = (out / "camera-basics-27290-main-sdr10-8k60-200M-continuous544"
+        / "01-1x-sdr10-200M" / "1x-7680x4320-60-main10-sdr-(input-precision-unknown)")
+analysis = base.with_name(base.name + "-analysis")
+index = analysis / "video-frames.json"
+destination = out / "camera-endurance552-partial-frame-index.json"
+assert not destination.exists()
+started = time.monotonic()
+libc = ctypes.CDLL(None, use_errno=True)
+fd = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+if fd < 0:
+    raise OSError(ctypes.get_errno(), "Cannot observe the existing frame-index writer")
+try:
+    if libc.inotify_add_watch(fd, os.fsencode(index), 0x8 | 0x400 | 0x800) < 0:
+        raise OSError(ctypes.get_errno(), "Cannot watch the existing frame index")
+    try:
+        raw_frames = index.read_bytes()
+        frame_data = json.loads(raw_frames)
+    except json.JSONDecodeError:
+        poll = select.poll()
+        poll.register(fd, select.POLLIN)
+        print("Waiting for the current frame-index writer to close; no polling or new decode.", flush=True)
+        if not poll.poll(3600_000):
+            raise TimeoutError("Current frame-index phase did not close within one hour")
+        os.read(fd, 65536)
+        raw_frames = index.read_bytes()
+        frame_data = json.loads(raw_frames)
+finally:
+    os.close(fd)
+
+frames = frame_data["frames"]
+packet_root = out / "camera-endurance550-packet-scan"
+packet_report = json.loads((packet_root / "report.json").read_text())
+raw_packets = (packet_root / "video-packets.json").read_bytes()
+assert hashlib.sha256(raw_packets).hexdigest() == packet_report["packetReportSha256"]
+packets = json.loads(raw_packets)["packets"]
+raw_capture = (base / "capture.json").read_bytes()
+assert hashlib.sha256(raw_capture).hexdigest() == packet_report["captureReceiptSha256"]
+capture = json.loads(raw_capture)
+assert packet_report["mediaSha256"] == capture["newOutputs"][0]["sha256"]
+assert len(frames) == len(packets) == packet_report["video_packets"]
+assert [int(f["pts"]) for f in frames] == sorted(int(p["pts"]) for p in packets)
+timing = video_timing(frames, packet_report["videoTimeBase"], 60)
+span = (frames[-1]["pts"] - frames[0]["pts"]) * Fraction(packet_report["videoTimeBase"])
+assert span >= capture["recordingResourceSamples"][-1]["targetOffsetSeconds"] >= 60
+assert len(capture["cadence"]) == 1
+cadence = dict(re.findall(r"(\w+)=(\S+)", capture["cadence"][0]))
+assert cadence["callback_domain"] == "CAMERA2_CAPTURE_RESULTS" and cadence["recorder_finalized"] == "true"
+owned_span = int(cadence["sensor_span_ns"])
+assert owned_span == int(cadence["last_sensor_timestamp_ns"]) - int(cadence["first_sensor_timestamp_ns"])
+losses = int(cadence["active_buffer_losses"])
+report = {
+    "scope": "COMPLETE_VIDEO_FRAME_INDEX_ONLY_NATIVE_HASH_AUDIO_PRESERVATION_PENDING",
+    "decodedFrameIndex": str(index), "decodedFrameIndexSha256": hashlib.sha256(raw_frames).hexdigest(),
+    "packetReport": str(packet_root / "report.json"),
+    "mediaSha256": packet_report["mediaSha256"],
+    "everyPacketAndFramePtsMatches": True, "decodedTiming": timing,
+    "activeOwnedBufferLosses": losses, "activeOwnedSensorSpanNs": owned_span,
+    "ownedLossBudgetWithinObservedSpan": losses * 60 * 10**9 <= 2 * owned_span,
+    "callbackGapEventsNotExactLossCounts": int(cadence["gaps_above_one_and_half_nominal_periods"]),
+    "probeStderrBytesAtInspection": (analysis / "tool-stderr.log").stat().st_size,
+    "nativeFrameHashAudioAndPreservationQualified": False,
+    "waitingAndInspectionSeconds": time.monotonic() - started,
+}
+write_json(destination, report)
+print(json.dumps(report, indent=2), flush=True)

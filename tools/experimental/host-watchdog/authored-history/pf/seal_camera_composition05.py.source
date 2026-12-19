@@ -1,0 +1,231 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import stat
+import ast
+import json
+import hashlib
+import difflib
+from pathlib import Path
+
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+H = F / "camera-source11-composition-source05"
+OLD = F / "camera-source11-composition-source04"
+
+
+def identity(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+
+
+def read(path, expected=None):
+    path = Path(path)
+    for ancestor in [path, *path.parents]:
+        assert not stat.S_ISLNK(ancestor.lstat().st_mode)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        assert before.st_size <= 16777216 and stat.S_ISREG(before.st_mode)
+        assert before.st_uid == os.getuid() and before.st_nlink == 1
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        assert len(raw) == before.st_size and identity(before) == identity(os.fstat(fd)) == identity(path.lstat())
+    finally:
+        os.close(fd)
+    pin = {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "stat": identity(before)}
+    if expected:
+        for key in pin:
+            if key in expected:
+                assert pin[key] == expected[key], (str(path), key)
+    return raw, pin
+
+
+def emit(path, value, raw=False):
+    data = value if raw else (json.dumps(value, indent=2) + "\n").encode()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(data):
+            count = os.write(fd, data[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+def core(pin, path=None):
+    return {key: path if key == "path" and path is not None else pin[key]
+            for key in ("path", "sha256", "bytes", "mode")}
+
+
+def methods(raw):
+    tree = ast.parse(raw)
+    return {node.name: hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
+            for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+
+
+preservation_raw, preservation_pin = read(H / "preservation05.json")
+preservation = json.loads(preservation_raw)
+
+
+def verify_predecessors():
+    for pin in preservation["direct_pins"]:
+        read(pin["path"], pin)
+    for key in ("pairs", "inherited_pairs04", "inherited_pairs03", "inherited_pairs02"):
+        for pair in preservation[key]:
+            assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+    held = preservation["held_transaction"]
+    assert read(held["original"]["path"], held["original"])[0] == read(held["archive"]["path"], held["archive"])[0]
+    try:
+        (F / "cooperative-retirement-discovery-current-11").lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("canonical11 exists")
+
+
+verify_predecessors()
+models_raw, models_pin = read(H / "models-adapter-context04.json")
+models = json.loads(models_raw)
+assert models["cases"] == models["passed"] == 73 and all(row["pass"] for row in models["results"])
+for pin in models["source_pins"]:
+    read(pin["path"], pin)
+model_preimages = []
+for directory, name in (("model-preimages01", "failure01.json"), ("model-preimages02", "result02-preserved.json"),
+                        ("model-preimages03", "result03-preserved.json")):
+    value = json.loads(read(H / directory / name)[0])
+    for row in value["records"]:
+        raw, _ = read(row["archive"])
+        assert len(raw) == row["bytes"] and hashlib.sha256(raw).hexdigest() == row["sha256"]
+    model_preimages.append(value)
+stage_deltas = []
+for path in sorted((H / "stage").iterdir()):
+    if path.name in ("control-manifest.json", "startup-source-manifest.json"):
+        continue
+    raw, _ = read(path)
+    old_raw, old_pin = read(OLD / "stage" / path.name)
+    if path.suffix == ".py":
+        ast.parse(raw)
+        compile(raw, str(path), "exec", dont_inherit=True)
+    changed = raw != old_raw
+    assert not changed or path.name in ("control.py", "job.py")
+    old_methods, new_methods = (methods(old_raw), methods(raw)) if path.suffix == ".py" else ({}, {})
+    changed_methods = [name for name in old_methods.keys() | new_methods.keys()
+                       if old_methods.get(name) != new_methods.get(name)]
+    assert not changed_methods or changed_methods == [{"control.py": "launch", "job.py": "run"}[path.name]]
+    patch = None
+    if changed:
+        patch = emit(H / (path.name + ".source04-to-source05.patch"),
+                     "".join(difflib.unified_diff(old_raw.decode().splitlines(True), raw.decode().splitlines(True),
+                                                 fromfile=str(OLD / "stage" / path.name),
+                                                 tofile=str(path))).encode(), True)
+    stage_deltas.append({"path": str(path), "preimage": old_pin, "changed": changed,
+                         "changed_methods": changed_methods, "patch": patch,
+                         "methods": {name: {"old": old_methods.get(name), "new": new_methods.get(name)}
+                                     for name in sorted(old_methods.keys() | new_methods.keys())}})
+assert read(H / "run-camera-source11-graph-once-01.py")[0] == read(OLD / "run-camera-source11-graph-once-01.py")[0]
+for path in (H / "adapter").iterdir():
+    raw, _ = read(path)
+    if path.suffix == ".py":
+        ast.parse(raw)
+        compile(raw, str(path), "exec", dont_inherit=True)
+native = read(H / "adapter/camera_parent_visibility_native.c")[0]
+assert all(token in native for token in (b"PyLong_CheckExact", b"fstatfs(fd", b"syscall(SYS_statx",
+                                         b"EOPNOTSUPP", b"ENOSYS"))
+snapshots = H / "metadata-before-regeneration"
+snapshots.mkdir(mode=0o700)
+for path in (H / "stage/startup-source-manifest.json", H / "stage/control-manifest.json", H / "discovery-control11.json"):
+    raw, _ = read(path)
+    destination = snapshots / path.name
+    assert not destination.exists()
+    os.rename(path, destination)
+    assert read(destination)[0] == raw
+tools = [F / "prepare_camera_composition05.py", F / "source11-adapter05-models.py",
+         F / "preserve_adapter05_model_failure01.py", F / "preserve_adapter05_model_result02.py",
+         F / "preserve_adapter05_model_result03.py", Path(__file__)]
+for path in [*H.rglob("*"), *tools]:
+    if path.is_file() and path.stat().st_mode & 0o7777 != 0o400:
+        os.chmod(path, 0o400)
+old_startup = json.loads(read(snapshots / "startup-source-manifest.json")[0])
+startup = emit(H / "stage/startup-source-manifest.json", {
+    **old_startup, "files": [core(read(H / "stage" / row["path"])[1], row["path"])
+                            for row in old_startup["files"]]})
+stage = [read(path)[1] for path in sorted((H / "stage").iterdir())]
+assert len(stage) == 47
+control = emit(H / "stage/control-manifest.json", {
+    "state": "PRIVATE_SOURCE11_CONTROL_MANIFEST_NO_ADOPTION",
+    "files": [core(pin, Path(pin["path"]).name) for pin in stage]})
+binding = json.loads(read(snapshots / "discovery-control11.json")[0])
+binding["control_manifest"] = core(control, binding["control_manifest"]["path"])
+binding["current_input"] = "UNRUN_NEW_UNUSED_SOURCE05_BOUND_INPUT_REQUIRED"
+binding["actual_after"] = None
+binding["observer_adapter_Source_C_review"] = None
+binding["observer_source_native_bootstrap_privilege_deadline_authority"] = None
+descriptor = emit(H / "discovery-control11.json", binding)
+callsite_inventory = []
+for path in sorted((H / "stage").glob("*.py")):
+    tree = ast.parse(read(path)[0])
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            name = ast.unparse(node.func)
+            if name in ("check", "control.check"):
+                callsite_inventory.append({"path": str(path), "line": node.lineno, "call": ast.unparse(node),
+                                           "context": "maintained" if path.name in ("control.py", "job.py") else
+                                           "bootstrap local check or frozen historical test/sealer; not a dispatch grant"})
+scope = emit(H / "composition-deltas05.json", {
+    "state": "SOURCE05_FRESH_CONTEXT_CALLSITE_REPAIR_AND_SEPARATE_REAL_ADAPTER_SOURCE",
+    "stage_deltas": stage_deltas, "Root_wrapper": "ENTIRE_BYTES_EXACT04",
+    "parent_visibility_protocol": "ENTIRE_BYTES_EXACT04",
+    "check_callsite_inventory": callsite_inventory, "models": models_pin,
+    "model_sources_and_selected_AST": models["source_pins"], "model_preimages_and_failures": model_preimages,
+    "C03_rejection": preservation["C03"], "contract": read(H / "adapter-contract05.json")[1],
+    "finite_model_read_paths": sorted({row["path"] for row in models["source_pins"]}),
+    "derived_launch_AST": "Exact statements before try and prefix inside try through check; original try/finally not executed. Job AST stops at stub check.",
+    "original129_261_66": "PRESERVED_NOT_RERUN_OR_TRANSFERRED",
+    "new_source_scope": [read(path)[1] for path in sorted((H / "adapter").iterdir())],
+    "native_compilation_platform_and_kernel_operations": "NOT_EXECUTED",
+    "Source04_acceptance": "NOT_ISSUED; inherited C03 finding repaired only in05",
+    "actual_after": None, "Sourcecopy": "HELD", "runtime_authority": False})
+own = [read(path)[1] for path in tools]
+own.extend(read(path)[1] for path in sorted(H.rglob("*")) if path.is_file())
+manifest = emit(H / "source-manifest05.json", {
+    "state": "SOURCE05_FROZEN_FINITE_SOURCE_REVIEW_SCOPE", "files": own,
+    "direct_predecessor_pins": preservation["direct_pins"], "predecessor_archive_pairs": preservation["pairs"],
+    "inherited_pairs04": preservation["inherited_pairs04"], "inherited_pairs03": preservation["inherited_pairs03"],
+    "inherited_pairs02": preservation["inherited_pairs02"], "held_Sourcecopy": preservation["held_transaction"]})
+verify_predecessors()
+for pin in own:
+    read(pin["path"], pin)
+packet = emit(H / "source-preparation05.json", {
+    "state": "PRIVATE_SOURCE05_CONTEXT_FIX_AND_REAL_ADAPTER_SOURCE_PENDING_C_REVIEW",
+    "manifest": manifest, "preservation": preservation_pin, "scope": scope,
+    "contract": read(H / "adapter-contract05.json")[1], "wrapper": read(H / "run-camera-source11-graph-once-01.py")[1],
+    "protocol": read(H / "stage/parent_visibility_protocol.py")[1],
+    "adapter_sources": [read(path)[1] for path in sorted((H / "adapter").iterdir())],
+    "startup_manifest": startup, "control_manifest": control, "binding": descriptor, "models": models_pin,
+    "counts": {"direct_pins": len(preservation["direct_pins"]), "archives": len(preservation["pairs"]),
+               "private_tool_members": len(own), "selected_AST_fake_cases": 73, "passed": 73},
+    "actual_after": None, "Sourcecopy": "HELD", "Source_C_review": None,
+    "canonical_source_input_observer_native_kernel_bootstrap_privilege_runtime_authority": False,
+    "pending_primitives": "Qualified initial-reader/metadata/proc/cgroup FD and Source/native closure, actual startup guard+native DSO/syscall/privilege/deadline-watchdog and fresh Root capture/adoption/admitting input authority, NOT issued",
+    "intended_base": str(F / "cooperative-retirement-discovery-current-11")})
+for pin in own:
+    read(pin["path"], pin)
+verify_predecessors()
+readback = emit(H / "final-readback05.json", {
+    "state": "SOURCE05_EXACT_POSTSEAL_READBACK_NO_ACCEPTANCE_OR_RUNTIME",
+    "packet": packet, "manifest": manifest, "scope": scope,
+    "counts": {"direct_pins": len(preservation["direct_pins"]), "private_tool_members": len(own),
+               "archives": len(preservation["pairs"]), "inherited04": len(preservation["inherited_pairs04"]),
+               "inherited03": len(preservation["inherited_pairs03"]), "inherited02": len(preservation["inherited_pairs02"])},
+    "held_Sourcecopy": "EXACT_PRESERVED_NOT_EXECUTED", "canonical11": "ABSENT",
+    "actual_after": None, "C05_acceptance": None})
+print(json.dumps({"packet": packet, "readback": readback, "manifest": manifest,
+                  "scope": scope, "models": models_pin}, indent=2))

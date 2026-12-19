@@ -1,0 +1,23 @@
+--- compiled/README.md
++++ canonical/README.md
+@@ -460,9 +460,17 @@
+ The retained 27219 safe projection has split sanitized application/platform
+ frames, not the complete original interleaving/message/cause/thread-name record.
+ It identifies only that observed warm-reuse `requestLayout` thread violation.
+-The current UI-thread guard repair and this diagnostic source overlay have no
+-new handset acceptance. Compilation/JUnit execution and an instrumented on-phone
+-measurement require separate parent admission.
++The UI-thread guard repair and instrumentation compiled in a fresh isolated
++normal Gradle/AGP+CMake build for both original ABIs. Canonical debug APK 27222
++(0.97) has verified packaged timing ON, UI dispatch/owner guards and original-
++throwable propagation, with consistent Java/manifest/native build definitions.
++The same production/test source passed 29 selected JUnit methods with each of
++`cameraStartupTiming=false` and `true` before the version-only 27222 rebuild.
++Both gates reported zero failures/errors/XML skips; two diagnostic-only methods
++return early with timing OFF and one disabled-gate method returns early with
++timing ON. The source default remains OFF. This is host compilation, targeted
++regression and package verification, not handset crash-repair/native-runtime
++acceptance or an installed update; separately admitted on-phone checks remain.
+ 
+ `-PcameraInitialVideoRequestBatch=true` enables an experimental, default-OFF
+ initial VIDEO UI transaction. Only an already configured, ordinary current-open

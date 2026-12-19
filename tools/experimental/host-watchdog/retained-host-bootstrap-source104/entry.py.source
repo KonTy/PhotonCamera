@@ -1,0 +1,36 @@
+import sys
+import os
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, BASE)
+from bootstrap_authority import EXPERIMENT_GRANT
+
+if EXPERIMENT_GRANT is None:
+    raise SystemExit("UNISSUED_SEPARATE_HOST_BOOTSTRAP_EXPERIMENT: no clock, backend import, library, bus or unit")
+
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+from bootstrap import admission
+
+role = "supervisor" if not sys.argv[1:] else sys.argv[1]
+grant, layout, library = admission(role)
+if role == "supervisor":
+    if sys.argv[1:]:
+        raise SystemExit("zero-caller-parameter bootstrap entry only")
+    from supervisor import run
+    sys.exit(run(grant, layout, library))
+elif role == "outer":
+    if sys.argv[1:] != ["outer"]:
+        raise SystemExit("fixed internal outer entry")
+    from experiment import run
+    sys.exit(run(grant, layout, library))
+elif role == "worker":
+    if len(sys.argv) != 3:
+        raise SystemExit("fixed internal held worker plan")
+    from bootstrap import strict_json
+    from held_worker import run
+    sys.exit(run(grant, strict_json(sys.argv[2].encode())))
+else:
+    raise SystemExit("unsupported bootstrap role")

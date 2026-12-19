@@ -1,0 +1,68 @@
+"""Import-free dispatch after a separately reviewed Root startup receiver, never an importer."""
+
+
+class ObserverDeadlineBridge:
+    def __init__(self, platform, request, monitor, target, gate):
+        self.platform, self.request = platform, request
+        self.monitor, self.target, self.gate = monitor, target, gate
+        self.platform.qualifications.require_bound_root_gate_source_budget_target_monitor_and_pidfds(
+            gate, monitor, target, request, self.platform.bindings)
+        self.require_live_original_deadline_watchdog(request["original_budget"])
+
+    def require_live_original_deadline_watchdog(self, original_budget):
+        self.platform.require(self.platform.same_typed(original_budget, self.request["original_budget"]),
+                              "OBSERVER_ORIGINAL_WATCHDOG_BUDGET_NOT_EXACT")
+        self.platform.timeout_ms(self.platform, self.request)
+        self.platform.verify_self_postexec_lifetime(self.request)
+        self.platform.require(type(self.platform.os.getpid()) is int and
+                              self.platform.os.getpid() == self.target["host_pid"] and
+                              type(self.platform.os.getppid()) is int and
+                              self.platform.os.getppid() == self.monitor["host_pid"],
+                              "ACTUAL_OBSERVER_AND_MONITOR_PARENT_CHANGED")
+        self.platform.qualifications.require_bound_root_gate_source_budget_target_monitor_and_pidfds(
+            self.gate, self.monitor, self.target, self.request, self.platform.bindings)
+        self.platform.require_original_request_unchanged(self.request)
+
+
+def dispatch_watchdog_role(definitions, platform, request, role, inherited_channel,
+                           borrowed, role_context, capture=None):
+    need = definitions["require"]
+    need(type(role) is str and role in ("Root_launcher", "deadline_monitor", "physical_observer"),
+         "EXACT_NEW_WATCHDOG_ROLE")
+    need(type(role_context) is dict and type(role_context["state"]) is str and
+         role_context["state"] == "ROOT_NEW_WATCHDOG_ROLE_STARTUP_CONTEXT_ACQUIRED" and
+         type(role_context["source_manifest_sha256"]) is str and
+         role_context["source_manifest_sha256"] == request["source_manifest"]["sha256"] and
+         type(role_context["budget_sha256"]) is str and
+         role_context["budget_sha256"] == request["original_budget"]["sha256"],
+         "NEW_ROLE_BOOTSTRAP_SOURCE_BUDGET_CONTEXT_UNISSUED")
+    platform.qualifications.require_new_role_context_bootstrap_source_and_parent_lifetime(
+        role_context, role, request, platform.bindings)
+    if role == "Root_launcher":
+        need(inherited_channel is None and capture is None, "ROOT_LAUNCHER_NO_CAPTURE_OR_CHANNEL_REINTERPRETATION")
+        return definitions["WatchdogSession"](platform, request, borrowed).start()
+    need(type(inherited_channel) is int and 2 < inherited_channel <= 2147483647 and
+         inherited_channel not in borrowed, "EXPLICIT_EXCLUSIVE_INHERITED_CHANNEL_OWNERSHIP_TRANSFER")
+    if role == "deadline_monitor":
+        need(capture is None, "MONITOR_CANNOT_DISPATCH_CAPTURE")
+        return definitions["DeadlineMonitor"](platform, request, inherited_channel, borrowed).run()
+    need(callable(capture), "NEW_AUTHORIZED_OBSERVER_CAPTURE_ENTRY_REQUIRED")
+    req = definitions["validate_request"](request)
+    platform.bind_original_request(req)
+    ledger = definitions["OwnedDescriptors"](platform, borrowed)
+    ledger.acquire(inherited_channel, "exclusive_inherited_monitor_channel")
+    primary = None
+    try:
+        result = definitions["observer_wait_original_gate"](
+            platform, req, role_context["monitor"], role_context["target"], inherited_channel, capture)
+    except BaseException as error:
+        primary = definitions["failure"]("physical_observer_gate_or_capture", error)
+        result = None
+    try:
+        platform.drain_native_pending_acquisitions()
+    except BaseException as error:
+        ledger.secondary.append(definitions["failure"]("native_pending_acquisitions", error))
+    ledger.cleanup()
+    if primary is not None or ledger.secondary:
+        raise definitions["WatchdogRejected"](primary, list(ledger.secondary), list(ledger.pending))
+    return result

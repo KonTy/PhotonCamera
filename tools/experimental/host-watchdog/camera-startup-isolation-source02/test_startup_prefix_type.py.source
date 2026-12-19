@@ -1,0 +1,128 @@
+"""Generated prefix-subclass cache redirect and no-coercion regressions; no campaign imports."""
+import ast
+import importlib.util
+import marshal
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+import test_startup_isolation as models
+
+boot = models.boot
+HERE = Path(__file__).resolve().parent
+OLD = HERE.parent / "camera-startup-isolation-source01"
+
+
+class Prefix(str):
+    def __new__(cls, value, alternate):
+        instance = super().__new__(cls, value)
+        instance.alternate = alternate
+        return instance
+    def rstrip(self, *args):
+        return self.alternate
+
+
+def old_bootstrap():
+    module = types.ModuleType("frozen_camera_startup_source01")
+    module.__file__ = str(OLD / "startup/startup_bootstrap.py")
+    exec(compile(Path(module.__file__).read_bytes(), module.__file__, "exec", dont_inherit=True), module.__dict__)
+    return module
+
+
+class PrefixTypeTests(unittest.TestCase):
+    def test_same_value_subclass_old_guard_reads_alternate_generated_cache_new_guard_refuses(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            source = parent / "generated_prefix_redirect.py"
+            source.write_text("MARKER = 0\n")
+            os.utime(source, (1700000000, 1700000000))
+            alternate = parent / "alternate-generated-cache"
+            with mock.patch.object(sys, "pycache_prefix", str(alternate)):
+                cache = Path(importlib.util.cache_from_source(str(source)))
+            cache.parent.mkdir(mode=0o700, parents=True)
+            value = source.stat()
+            cache.write_bytes(importlib.util.MAGIC_NUMBER +
+                              struct.pack("<III", 0, int(value.st_mtime), value.st_size) +
+                              marshal.dumps(compile("MARKER = 1\n", str(source), "exec")))
+            proxy = models.fake_sys(parent, "control")
+            with mock.patch.object(boot, "sys", proxy), \
+                    mock.patch.object(boot.posix, "environ", models.env(parent, "control")):
+                context = boot.initialize_entry("control", str(parent), os.getuid())
+                poisoned = Prefix(context["prefix"], str(alternate))
+                self.assertEqual(poisoned, context["prefix"])
+                proxy.pycache_prefix = poisoned
+                old = old_bootstrap()
+                with mock.patch.object(old, "sys", proxy):
+                    old.validate_prefix(context)
+                with mock.patch.object(sys, "pycache_prefix", poisoned), \
+                        mock.patch.object(sys, "dont_write_bytecode", True):
+                    spec = importlib.util.spec_from_file_location("generated_prefix_redirect", source)
+                    module = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(module)
+                    self.assertEqual(module.MARKER, 1)
+                self.assertEqual(list((parent / "control").iterdir()), [])
+                with self.assertRaisesRegex(boot.StartupFailure, "EXACT_STR"):
+                    boot.validate_prefix(context)
+                proxy.pycache_prefix = context["prefix"]
+                boot.validate_prefix(context)
+            self.assertTrue(cache.exists())
+
+    def test_exact_current_and_configured_prefix_types_are_checked_before_equality(self):
+        class EqualityTrap(str):
+            def __eq__(self, other):
+                raise AssertionError("PREFIX_EQUALITY_MUST_NOT_RUN")
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            proxy = models.fake_sys(parent, "control")
+            with mock.patch.object(boot, "sys", proxy), \
+                    mock.patch.object(boot.posix, "environ", models.env(parent, "control")):
+                context = boot.initialize_entry("control", str(parent), os.getuid())
+                for current, configured in (
+                        (EqualityTrap(context["prefix"]), context["prefix"]),
+                        (context["prefix"], EqualityTrap(context["prefix"]))):
+                    proxy.pycache_prefix = current
+                    changed = dict(context, prefix=configured)
+                    with self.subTest(current=type(current), configured=type(configured)), \
+                            self.assertRaisesRegex(boot.StartupFailure, "EXACT_STR"):
+                        boot.validate_prefix(changed)
+
+    def test_initial_prefix_subclass_and_configured_parent_are_rejected_without_coercion(self):
+        class CoercionTrap(str):
+            def __str__(self):
+                raise AssertionError("CONFIGURED_PREFIX_MUST_NOT_BE_COERCED")
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            proxy = models.fake_sys(parent, "control")
+            with mock.patch.object(boot, "sys", proxy), \
+                    mock.patch.object(boot.posix, "environ", models.env(parent, "control")):
+                proxy.pycache_prefix = Prefix(str(parent / "control"), "/synthetic/alternate")
+                with self.assertRaises(boot.StartupFailure):
+                    boot.initialize_entry("control", str(parent), os.getuid())
+                self.assertFalse((parent / "control").exists())
+                proxy.pycache_prefix = str(parent / "control")
+                boot.initialize_entry("control", str(parent), os.getuid())
+                proxy._photon_startup_isolation["manifest_sha256"] = "a" * 64
+                for operation in (
+                        lambda: boot.command("job", CoercionTrap(str(parent)), []),
+                        lambda: boot.environment({}, "job", CoercionTrap(str(parent)))):
+                    with self.assertRaises(boot.StartupFailure):
+                        operation()
+
+    def test_old62_modules_are_exact_and_type_successor_has_no_other_bootstrap_function_changes(self):
+        for name in ("test_graph_wrapper_source.py", "test_source02_corrections.py",
+                     "test_source03_review_gate.py", "test_startup_isolation.py",
+                     "run-camera-source10-graph-once-01.py"):
+            self.assertEqual((HERE / name).read_bytes(), (OLD / name).read_bytes())
+        def functions(text):
+            return {node.name: (ast.dump(node), ast.get_source_segment(text, node))
+                    for node in ast.walk(ast.parse(text)) if isinstance(node, ast.FunctionDef)}
+        before = functions((OLD / "startup/startup_bootstrap.py").read_text())
+        after = functions((HERE / "startup/startup_bootstrap.py").read_text())
+        self.assertEqual(set(before), set(after))
+        self.assertEqual({name for name in before if before[name] != after[name]},
+                         {"validate_prefix", "environment", "command"})

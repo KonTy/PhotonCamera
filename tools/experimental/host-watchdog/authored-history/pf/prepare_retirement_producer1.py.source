@@ -1,0 +1,89 @@
+"""Read exact accepted origins and AGP source evidence; no workload setup."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import urllib.request
+import zipfile
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-discovery-control-07"
+BRIDGE = F / "cooperative-retirement-bridge-8"
+NEW = F / "cooperative-retirement-producer-control-01"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(path, value):
+    with path.open("x") as stream:
+        json.dump(value, stream, sort_keys=True, indent=2)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert not NEW.exists()
+assert sha(OLD / "actual07-attempt-and-retirement.json") == "cb9f14c214bc06d4af641d568f8017cbf6cbc45d2e2e284b4c3b64d63c8f561a"
+assert sha(BRIDGE / "control.json") == "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4"
+receipt = json.loads((OLD / "actual07-attempt-and-retirement.json").read_text())
+for name, value in receipt["raw_pins"].items():
+    assert sha(Path(name)) == value
+for base in (OLD, BRIDGE):
+    for row in json.loads((base / "control-manifest.json").read_text())["files"]:
+        assert sha(base / row["path"]) == row["sha256"]
+NEW.mkdir(mode=0o700)
+source = []
+origins = json.loads((BRIDGE / "source-origins.json").read_text())["files"]
+for relative, item in sorted(origins.items()):
+    path = Path(item["path"])
+    assert sha(path) == item["sha256"] and path.stat().st_size == item["bytes"]
+    source.append({"path": relative, "origin": str(path), "sha256": item["sha256"],
+                   "bytes": item["bytes"], "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+old_sources = json.loads((OLD / "source-manifest.json").read_text())["files"]
+tests = [row for row in old_sources if row["path"] not in origins]
+assert len(tests) == 7
+for row in tests:
+    assert sha(Path(row["origin"])) == row["sha256"]
+    source.append(row)
+assert len(source) == 1227 and len({row["path"] for row in source}) == 1227
+save(NEW / "source-manifest.json", {"files": sorted(source, key=lambda row: row["path"]),
+     "bridge8_source_files": 1220, "unchanged_test_files": 7, "Java_methods": "71_UNRUN"})
+report = json.loads((OLD / "work/discovery07-observe-01/reports/discovery-observation.json").read_text())
+save(NEW / "observed07-graph.json", {"source_binding": "SOURCE7_OBSERVATION_NOT_BRIDGE8_RUNTIME",
+     "origin": str(OLD / "work/discovery07-observe-01/reports/discovery-observation.json"),
+     "sha256": sha(OLD / "work/discovery07-observe-01/reports/discovery-observation.json"),
+     "tasks": report["tasks"], "forbidden_tasks_discovery_scope": report["forbiddenTasks"]})
+save(NEW / "predecessor.json", {"pins": {
+    **json.loads((OLD / "predecessor.json").read_text())["pins"],
+    str(OLD / "discovery-control.json"): sha(OLD / "discovery-control.json"),
+    str(OLD / "control-manifest.json"): sha(OLD / "control-manifest.json"),
+    str(OLD / "actual07-attempt-and-retirement.json"): sha(OLD / "actual07-attempt-and-retirement.json"),
+    **receipt["raw_pins"], str(BRIDGE / "control.json"): sha(BRIDGE / "control.json"),
+    **{str(BRIDGE / name): sha(BRIDGE / name) for name in
+       ("source-origins.json", "source-manifest.json", "code-inputs.json", "coverage-inputs.json")},
+}, "state": "SOURCE_ONLY_NO_RELEASE_NO_WORK_NO_CACHECOPY", "prepare_sha256": sha(Path(__file__))})
+url = "https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/8.10.1/gradle-8.10.1-sources.jar"
+data = urllib.request.urlopen(url, timeout=60).read()
+evidence = {"url": url, "download_sha256": hashlib.sha256(data).hexdigest(),
+            "download_bytes": len(data), "members": {}, "binary_retained": False}
+directory = NEW / "agp-source"
+directory.mkdir(mode=0o700)
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    selected = ("PackageForHostTest", "BundleAllClasses", "BundleLibraryClasses",
+                "GenerateTestConfig", "LinkApplicationAndroidResourcesTask", "ShaderCompile",
+                "JavaCompileCreationAction", "UnitTestTaskManager", "AndroidUnitTest",
+                "DependencyConfigurator", "AarTransform", "AarToClass", "MockableJarTransform",
+                "TestConfigInputs")
+    for name in archive.namelist():
+        if name.endswith((".java", ".kt")) and any(part in name for part in selected):
+            raw = archive.read(name)
+            target = directory / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as stream:
+                stream.write(raw)
+            evidence["members"][name] = {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+save(NEW / "agp-source-evidence.json", evidence)
+print(json.dumps({"packet": str(NEW), "sources": len(source), "evidence_members": list(evidence["members"])}))

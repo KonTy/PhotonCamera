@@ -1,0 +1,126 @@
+import collections
+import hashlib
+import json
+import pathlib
+import struct
+import time
+
+ROOT = pathlib.Path("@PHOTON_CAMERA_ROOT@")
+OUTPUT = pathlib.Path(__file__).with_name("camera-native-archive-compiler-identities.json")
+START = time.monotonic()
+READ_BYTES = 0
+assert not OUTPUT.exists()
+
+
+def bounded():
+    assert time.monotonic() - START < 60, "Static archive inspection deadline exceeded"
+
+
+def read_at(stream, offset, size, end):
+    global READ_BYTES
+    bounded()
+    assert 0 <= size <= 1024 * 1024 and 0 <= offset <= end and offset + size <= end
+    READ_BYTES += size
+    assert READ_BYTES <= 64 * 1024 * 1024, "ELF metadata read cap exceeded"
+    stream.seek(offset)
+    data = stream.read(size)
+    assert len(data) == size
+    return data
+
+
+def sha(path):
+    bounded()
+    with path.open("rb") as stream:
+        result = hashlib.file_digest(stream, "sha256").hexdigest()
+    bounded()
+    return result
+
+
+def elf_identity(stream, start, end):
+    header = read_at(stream, start, min(64, end - start), end)
+    assert header[:4] == b"\x7fELF", "Archive contains a non-ELF code member"
+    elf_class, order = header[4:6]
+    assert elf_class in (1, 2) and order == 1
+    machine = struct.unpack_from("<H", header, 18)[0]
+    section_offset = struct.unpack_from("<Q" if elf_class == 2 else "<I",
+                                        header, 40 if elf_class == 2 else 32)[0]
+    entry_size, count, names_index = struct.unpack_from("<HHH", header, 58 if elf_class == 2 else 46)
+    expected_size = 64 if elf_class == 2 else 40
+    assert entry_size == expected_size and 0 < count <= 8192 and names_index < count
+    table = read_at(stream, start + section_offset, count * entry_size, end)
+    layout = "<IIQQQQIIQQ" if elf_class == 2 else "<IIIIIIIIII"
+    sections = [struct.unpack_from(layout, table, index * entry_size) for index in range(count)]
+    names_header = sections[names_index]
+    names = read_at(stream, start + names_header[4], names_header[5], end)
+    comments = []
+    for section in sections:
+        assert section[0] < len(names)
+        name_end = names.find(b"\0", section[0])
+        assert name_end >= 0
+        if names[section[0]:name_end] == b".comment":
+            comments.extend(value.decode("ascii") for value in
+                            read_at(stream, start + section[4], section[5], end).split(b"\0") if value)
+    return machine, comments
+
+
+archives = sorted((ROOT / "app/src/main/cpp").rglob("*.a"))
+assert len(archives) == 13
+results = []
+for path in archives:
+    expected_machine = 40 if "armeabi-v7a" in path.parts else 183
+    size, before = path.stat().st_size, sha(path)
+    machines, compilers = collections.Counter(), collections.Counter()
+    members, missing_comment = 0, 0
+    with path.open("rb") as stream:
+        assert read_at(stream, 0, 8, size) == b"!<arch>\n"
+        offset, long_names = 8, b""
+        while offset < size:
+            assert members < 10000
+            header = read_at(stream, offset, 60, size)
+            assert header[58:] == b"`\n"
+            name, member_size = header[:16].decode("ascii").strip(), int(header[48:58])
+            start, end = offset + 60, offset + 60 + member_size
+            assert start <= end <= size
+            if name == "//":
+                long_names = read_at(stream, start, member_size, end)
+            elif name not in {"/", "/SYM64/"}:
+                if name.startswith("#1/"):
+                    name_size = int(name[3:])
+                    name = read_at(stream, start, name_size, end).rstrip(b"\0").decode("utf-8")
+                    start += name_size
+                elif name.startswith("/"):
+                    name_offset = int(name[1:])
+                    assert name_offset < len(long_names)
+                    name_end = long_names.find(b"\n", name_offset)
+                    assert name_end >= 0
+                    name = long_names[name_offset:name_end].decode("utf-8").rstrip("/")
+                if name not in {"__.SYMDEF", "__.SYMDEF SORTED"}:
+                    machine, comments = elf_identity(stream, start, end)
+                    assert machine == expected_machine, (str(path.relative_to(ROOT)), name, machine)
+                    members += 1
+                    machines[str(machine)] += 1
+                    compilers.update(set(comments))
+                    missing_comment += not comments
+            offset = end + member_size % 2
+        assert offset == size and members > 0
+    assert path.stat().st_size == size and sha(path) == before
+    results.append({
+        "path": str(path.relative_to(ROOT)), "bytes": size, "sha256": before,
+        "elfCodeMembers": members, "elfMachines": dict(machines),
+        "compilerCommentMemberCounts": dict(compilers),
+        "membersWithoutCompilerComment": missing_comment, "hashBookendsMatch": True,
+        "exactProducerSourceOptionsLicenseClosure": False,
+    })
+bounded()
+report = {
+    "scope": "Read-only ar/ELF architecture and compiler-comment inspection; no archive member execution, linking, compilation, acquisition or device action",
+    "sourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "archives": results, "archiveCount": len(results),
+    "elfCodeMemberCount": sum(row["elfCodeMembers"] for row in results),
+    "metadataBytesRead": READ_BYTES, "elapsedSeconds": time.monotonic() - START,
+    "producerRecipeOrLicenseClosureQualified": False,
+    "remainingRequirement": "Compiler identity is not dependency source identity. Exact matching source revisions, producer commands/options and complete transitive license notices are still required; no existing dependency bytes were replaced.",
+}
+with OUTPUT.open("x") as stream:
+    json.dump(report, stream, indent=2)
+print(json.dumps(report, indent=2))

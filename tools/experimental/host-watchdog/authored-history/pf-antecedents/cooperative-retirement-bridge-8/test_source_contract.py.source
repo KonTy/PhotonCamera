@@ -1,0 +1,212 @@
+"""Bounded Python source/grammar fixtures; no JVM, SDK execution or work copy."""
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+OLD = F / "cooperative-retirement-bridge-7"
+TESTS = F / "cooperative-retirement-host-tests-03"
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-source-11")
+QUALIFIED = "app/src/main/java/qualified/retirement/"
+BINDING = "app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java"
+sys.path.insert(0, str(C.parent / "settings-retirement-source-06/python-parser-deps"))
+import javalang
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def source(name):
+    overlay = ROOT / "source-overlay" / name
+    return overlay if overlay.exists() else OLD / "source" / name
+
+
+def normalize(text):
+    for field in ("SOURCE_SHA256", "COVERAGE_SHA256"):
+        text, count = re.subn(r'(static final String ' + field + r' = ")[^"]*(";)',
+                             r'\1<' + field + r'>\2', text)
+        assert count == 1
+    return text
+
+
+class Bridge8SourceFixtures(unittest.TestCase):
+    def test_exact_imported_tracker_adapter_and_unchanged_core_dependencies(self):
+        predecessor = json.loads((ROOT / "predecessor.json").read_text())
+        adoption = json.loads((ROOT / "shared-correction-inputs.json").read_text())
+        self.assertEqual(len(adoption["imports"]), 4)
+        for name, row in adoption["imports"].items():
+            self.assertEqual(sha(source(QUALIFIED + name)), row["sha256"])
+            self.assertEqual(source(QUALIFIED + name).read_bytes(), Path(row["path"]).read_bytes())
+        for name, expected in predecessor["unchanged_dependencies"].items():
+            self.assertEqual(sha(OLD / "source" / QUALIFIED / name), expected)
+        self.assertFalse(any("AckServer" in str(path) or "Provider" in str(path)
+                             for path in (ROOT / "source-overlay").rglob("*")))
+
+    def test_public_tracker_prefix_and_fault_tail_exact(self):
+        new = source(QUALIFIED + "ScopedRetirementTracker.java").read_text()
+        self.assertEqual(sha(C / "ScopedRetirementTracker.java"),
+                         "863441e5780f9fb4107a48c618f8d7ad150b922e1df5b1f63cdcb9e0a6ad319c")
+        for method in ("requireInitializedPublication", "InitializationException", "failure()"):
+            self.assertIn(method, new)
+        self.assertIn("new RetirementFileStorage(journal, temporary, expected)", new)
+        self.assertIn("return publishLocked() && failures == 0;", new)
+        self.assertIn("initialPublicationDurable = publishLocked();", new)
+        self.assertIn("STATE_ONLY_NOT_PUBLICATION_PROOF", new)
+
+    def test_adapter_api26_guard_checked_single_close_no_stale_retry_or_hidden_api(self):
+        text = source(QUALIFIED + "RetirementFileStorage.java").read_text()
+        self.assertIn("final class RetirementFileStorage implements RetirementPublication.Storage", text)
+        self.assertIn("android.system.Os.remove(temporary);", text)
+        for forbidden in ("O_DIRECTORY", "Os.unlink", "ParcelFileDescriptor", ".valid()", "getDeclared", "native "):
+            self.assertNotIn(forbidden, text)
+        self.assertIn("android.os.Build.VERSION.SDK_INT < 27", text)
+        self.assertIn("Public atomic journal descriptor policy unsupported on API26", text)
+        write = text[text.index("@Override public void writeAndSync"):text.index("@Override public void rename")]
+        self.assertLess(write.index("checkedCloseOnExecFlag()"), write.index("namedStat("))
+        close = text[text.index("    private Throwable closeDescriptor("):
+                     text.index("    private static void throwFailure(")]
+        self.assertEqual(close.count("android.system.Os.close("), 1)
+        self.assertNotIn("while", close)
+        self.assertNotIn("return appendFailure", close)
+        self.assertIn("if (primary != additional) primary.addSuppressed(additional);", text)
+        self.assertIn("descriptor = null;", text)
+        self.assertIn("directory = null;", text)
+        self.assertIn("private static final Observer NONE", text)
+        self.assertIn("this(journal, temporary, expected, NONE);", text)
+
+    def test_java_grammar_for_imports_and_generated_binding_only_not_compile(self):
+        for name in (QUALIFIED + "ScopedRetirementTracker.java",
+                     QUALIFIED + "RetirementFileStorage.java", QUALIFIED + "RetirementPublication.java",
+                     QUALIFIED + "RetirementProcessIdentity.java", BINDING,
+                     "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java"):
+            with self.subTest(name=name):
+                javalang.parse.parse(source(name).read_text())
+
+    def test_all71_case_implementations_seven_files_and50_requirements_unchanged(self):
+        pins = json.loads((TESTS / "test-sources.json").read_text())["files"]
+        self.assertEqual(len(pins), 7)
+        cases = []
+        for name, expected in pins.items():
+            path = TESTS / "test-src" / name
+            self.assertEqual(sha(path), expected)
+            tree = javalang.parse.parse(path.read_text())
+            for kind in tree.types:
+                cases.extend((tree.package.name + "." + kind.name, method.name)
+                             for method in kind.methods
+                             if any(annotation.name == "Test" for annotation in method.annotations))
+        self.assertEqual(len(cases), 71)
+        self.assertEqual(len(set(cases)), 71)
+        future = json.loads((OLD / "future-tests.json").read_text())
+        self.assertEqual(future["count"], 50)
+        fixture = (TESTS / "test-src/com/particlesdevs/photoncamera/capture/CameraRetirementHostFixture.java").read_text()
+        self.assertIn("mockConstruction(ScopedRetirementTracker.class", fixture)
+        self.assertIn("publicationFaults", fixture)
+        self.assertIn("retiredAfterConfirmation()", fixture)
+
+    def test_callsite_primary_handling_build_flags_min26_and17owner_audit_unchanged(self):
+        java = "app/src/main/java/com/particlesdevs/photoncamera/"
+        for name in ("app/build.gradle", java + "processing/ImageSaver.java",
+                     java + "app/PhotonCamera.java", "app/src/main/AndroidManifest.xml"):
+            self.assertEqual(source(name).read_bytes(), (OLD / "source" / name).read_bytes())
+        gradle = source("app/build.gradle").read_text()
+        self.assertIn("minSdkVersion 26", gradle)
+        self.assertIn("gradleProperty('cameraCooperativeRetirement').getOrElse('false')", gradle)
+        bridge = source(java + "capture/CameraRetirementBridge.java").read_text()
+        original = (OLD / "source" / java / "capture/CameraRetirementBridge.java").read_text()
+        added = "        tracker.requireInitializedPublication();\n"
+        self.assertEqual(bridge.count(added), 1)
+        self.assertEqual(bridge.replace(added, ""), original)
+        self.assertLess(bridge.index("new ScopedRetirementTracker(context"), bridge.index(added))
+        self.assertLess(bridge.index(added), bridge.index("for (String name : REQUIRED)"))
+        initialize = bridge[bridge.index("public static synchronized void initialize"):
+                            bridge.index("public static org.json.JSONObject publicationAcknowledgement")]
+        self.assertLess(initialize.index("if (!BuildConfig.CAMERA_COOPERATIVE_RETIREMENT) return;"),
+                        initialize.index("new CameraRetirementBridge(context)"))
+        for call in (".initializedAfterOwnerAudit(", ".sealCoverage(", ".sealTerminalAfterAdmissionsClosed("):
+            self.assertNotIn(call, bridge)
+        owner_block = bridge[bridge.index("private static final String[] REQUIRED"):
+                             bridge.index("private static final String TAG")]
+        self.assertEqual(len(re.findall(r'"[^"]+"', owner_block)), 17)
+        self.assertIn("Unbound or mismatched retirement source/coverage inputs", bridge)
+        self.assertEqual(normalize(source(BINDING).read_text()),
+                         normalize((OLD / "source" / BINDING).read_text()))
+
+    def test_overlay_scope_and_prior_actual06_pins_remain_unchanged(self):
+        overlay = sorted(str(path.relative_to(ROOT / "source-overlay"))
+                         for path in (ROOT / "source-overlay").rglob("*") if path.is_file())
+        self.assertEqual(overlay, sorted(["README.md", BINDING,
+                                         QUALIFIED + "ScopedRetirementTracker.java",
+                                         QUALIFIED + "RetirementFileStorage.java",
+                                         QUALIFIED + "RetirementPublication.java",
+                                         QUALIFIED + "RetirementProcessIdentity.java",
+                                         "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java"]))
+        predecessor = json.loads((ROOT / "predecessor.json").read_text())
+        for name, expected in predecessor["pins"].items():
+            self.assertEqual(sha(Path(name)), expected, name)
+        actual = F / "cooperative-retirement-discovery-control-06/actual06-attempt-and-retirement.json"
+        for name, expected in json.loads(actual.read_text())["raw_pins"].items():
+            self.assertEqual(sha(Path(name)), expected)
+        self.assertFalse((ROOT / "work").exists())
+        self.assertFalse((ROOT / "source").exists())
+        self.assertFalse((ROOT / "attempt-budget.json").exists())
+        self.assertEqual(predecessor["qualification"]["source06_discovery"],
+                         "BRIDGE7_ONLY_FAIL_NOT_BRIDGE8_QUALIFICATION")
+
+    def test_composed1220_inputs_are_real_pinned_origins_not_fabricated_build_outputs(self):
+        manifest = json.loads((ROOT / "source-manifest.json").read_text())["files"]
+        origins = json.loads((ROOT / "source-origins.json").read_text())
+        old = json.loads((OLD / "source-manifest.json").read_text())["files"]
+        self.assertEqual(len(old), 1219)
+        self.assertEqual(len(manifest), 1220)
+        self.assertEqual(set(manifest) - set(old), {QUALIFIED + "RetirementFileStorage.java"})
+        self.assertEqual(set(manifest), set(origins["files"]))
+        changed = {name for name, value in manifest.items() if old.get(name) != value}
+        self.assertEqual(changed, {"README.md", BINDING, QUALIFIED + "ScopedRetirementTracker.java",
+                                   QUALIFIED + "RetirementFileStorage.java",
+                                   QUALIFIED + "RetirementPublication.java",
+                                   QUALIFIED + "RetirementProcessIdentity.java",
+                                   "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java"})
+        for name, row in origins["files"].items():
+            path = Path(row["path"])
+            self.assertEqual(path, source(name))
+            self.assertFalse(path.is_symlink())
+            self.assertEqual(sha(path), manifest[name])
+            self.assertEqual(path.stat().st_size, row["bytes"])
+        self.assertEqual(sha(ROOT / "future-tests.json"), sha(OLD / "future-tests.json"))
+
+    def test_new_binding_covers_adapter_and_old_pins_cannot_satisfy_unchanged_gate(self):
+        binding = json.loads((ROOT / "binding.json").read_text())
+        code = json.loads((ROOT / "code-inputs.json").read_text())
+        coverage = json.loads((ROOT / "coverage-inputs.json").read_text())
+        old = json.loads((OLD / "binding.json").read_text())
+        self.assertEqual(binding["source_sha256"], sha(ROOT / "code-inputs.json"))
+        self.assertEqual(binding["coverage_sha256"], sha(ROOT / "coverage-inputs.json"))
+        self.assertNotEqual(binding["source_sha256"], old["source_sha256"])
+        self.assertNotEqual(binding["coverage_sha256"], old["coverage_sha256"])
+        self.assertFalse(binding["source_acceptance_or_enable_authority"])
+        text = source(BINDING).read_text()
+        self.assertIn('SOURCE_SHA256 = "' + binding["source_sha256"] + '"', text)
+        self.assertIn('COVERAGE_SHA256 = "' + binding["coverage_sha256"] + '"', text)
+        self.assertEqual(code["files"][BINDING],
+                         hashlib.sha256(normalize(text).encode()).hexdigest())
+        for name in ("ScopedRetirementTracker.java", "RetirementFileStorage.java",
+                     "RetirementPublication.java", "RetirementProcessIdentity.java"):
+            path = QUALIFIED + name
+            self.assertEqual(code["files"][path], sha(source(path)))
+            self.assertEqual(coverage["files"][path], sha(source(path)))
+        self.assertEqual(coverage["assessment_sha256"], sha(ROOT / "coverage.json"))
+        limits = json.loads((ROOT / "integration-limits.json").read_text())
+        self.assertFalse(limits["default_enabled"])
+        self.assertEqual(limits["owners_audited"], [])
+        self.assertFalse(limits["coverage_sealed"])
+        self.assertFalse(limits["terminal_sealed"])
+        self.assertEqual(limits["host02_complete_input_gate"], "UNCHANGED_NO_SETUP_OR_RELEASE_BYPASS")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
