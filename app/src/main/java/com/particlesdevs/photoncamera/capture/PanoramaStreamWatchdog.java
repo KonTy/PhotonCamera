@@ -9,6 +9,18 @@ public final class PanoramaStreamWatchdog {
 
     private long waitingSinceMs;
     private boolean fallback;
+    private long sweepStartNs;
+
+    public synchronized void start(long nowNs) {
+        reset();
+        sweepStartNs = nowNs;
+    }
+
+    /** A late callback after removing the repeating target can cache the previous sweep's last image. */
+    public synchronized boolean fresh(long timestampNs, long nowNs) {
+        return timestampNs >= sweepStartNs && timestampNs <= nowNs
+                && nowNs - timestampNs <= FALLBACK_MS * 1_000_000L;
+    }
 
     /** A capture was wanted at nowMs and no stream frame was available. */
     public synchronized void missed(long nowMs) {

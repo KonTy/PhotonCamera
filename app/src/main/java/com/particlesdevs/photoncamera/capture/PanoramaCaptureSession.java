@@ -112,10 +112,7 @@ public final class PanoramaCaptureSession {
             return guide(false, "overlap_not_ready", motion, step);
         if (step > spec.maximumAngularStepDegrees(sweepAxis))
             return guide(false, "overlap_exceeded", motion, step);
-        // At the target the phone must be nearly still: no motion blur, and the frame's pose is
-        // the pose the target was measured at.
-        if (motion.angularSpeedDps() > spec.fireSpeedDps())
-            return guide(false, "hold_still", motion, step);
+        // Crossing the target is enough. Retake based on measured blur, not a required stop.
         return guide(true, "overlap_ready", motion, step);
     }
 

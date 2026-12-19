@@ -9144,6 +9144,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 throw new IllegalStateException(PhotonCamera.getStringStatic(reason));
             panoramaRotation = -1;
             panoramaRotation = panoramaUprightRotation();
+            panoramaWatchdog.start(SystemClock.elapsedRealtimeNanos());
             panoramaStreamTarget = false;
             if (panoramaStream != null && mPreviewRequestBuilder != null) {
                 try {
@@ -9177,7 +9178,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             panoramaFrameSequence = 0;
             panoramaFrameFailures = 0;
             panoramaRetakes = 0;
-            panoramaWatchdog.reset();
             panoramaQuality = new PanoramaFrameQuality();
             panoramaSmoothedSpeed = -1f;
             panoramaThumbs.clear();
@@ -9500,20 +9500,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             PanoramaMotion motion = currentPanoramaMotion();
             PanoramaCaptureSession.Guide guide = session.consider(motion);
             notifyPanoramaGuide(guide);
-            if (!guide.ready()) {
-                if (("overlap_exceeded".equals(guide.reason()) || "wrong_direction".equals(guide.reason()))
-                        && session.reanchorDiscontinuity(motion)) {
-                    panoramaLog("heading jump reanchored step=" + Math.round(guide.stepDegrees()));
-                }
-                schedulePanoramaAdvance();
-                return;
-            }
             try {
+                // Drain the stream continuously. The UI pose can be several degrees ahead
+                // of the sensor frame; never require both to cross the target together.
                 if (panoramaStreamTarget && panoramaStream != null && !panoramaWatchdog.useScreenCopy()) {
                     takePanoramaStreamFrame(session);
-                } else {
+                } else if (guide.ready()) {
                     pendingPanoramaMotion = motion;
                     startPanoramaPreviewGrab(session, motion);
+                } else {
+                    schedulePanoramaAdvance();
                 }
             } catch (IllegalArgumentException | IllegalStateException error) {
                 Log.e(TAG, "Panorama frame could not start", error);
@@ -9534,7 +9530,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Long time = preview.get(CaptureResult.SENSOR_EXPOSURE_TIME);
         Integer iso = preview.get(CaptureResult.SENSOR_SENSITIVITY);
         if (time == null || iso == null || time <= 0 || iso <= 0) return;
-        long[] limited = PanoramaExposure.limit(time, iso, 1_000_000_000L / 60,
+        long[] limited = PanoramaExposure.limit(time, iso, 1_000_000_000L / 120,
                 maxSensitivity());
         panoramaLockedExposureNs = limited[0];
         panoramaLockedIso = (int) limited[1];
@@ -10182,10 +10178,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /**
      * Stream frame: the newest YUV image, its pose read at its own SENSOR_TIMESTAMP and the
-     * guidance re-checked with that pose (target within tolerance, phone nearly still).
+     * capture spacing decided from that pose alone.
      */
     private void takePanoramaStreamFrame(PanoramaCaptureSession session) {
         android.media.Image image = panoramaStream.take();
+        long nowNs = SystemClock.elapsedRealtimeNanos();
+        if (image != null && !panoramaWatchdog.fresh(image.getTimestamp(), nowNs)) {
+            panoramaLog("discard stale stream frame ageMs=" + (nowNs - image.getTimestamp()) / 1_000_000L);
+            image.close();
+            image = null;
+        }
         if (image == null) {
             panoramaWatchdog.missed(SystemClock.elapsedRealtime());
             if (panoramaWatchdog.useScreenCopy())
@@ -10194,14 +10196,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             schedulePanoramaAdvance();
             return;
         }
-        panoramaWatchdog.delivered();
         Path frame = null;
         PanoramaMotion pose;
         String failure = null;
         try {
             long timestamp = image.getTimestamp();
             pose = panoramaOrientation.at(timestamp);
+            if (pose == null && panoramaOrientation.active()) {
+                // Do not mix in a later pose or a compass heading from another coordinate system.
+                panoramaWatchdog.missed(SystemClock.elapsedRealtime());
+                schedulePanoramaAdvance();
+                return;
+            }
             if (pose == null) pose = currentPanoramaMotion();
+            panoramaWatchdog.delivered();
             PanoramaCaptureSession.Guide guide = session.consider(pose);
             if (!guide.ready()) {
                 schedulePanoramaAdvance();

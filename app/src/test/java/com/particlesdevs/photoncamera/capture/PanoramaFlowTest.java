@@ -12,6 +12,28 @@ import static org.junit.Assert.*;
 public class PanoramaFlowTest {
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void repeatedSweepRejectsCachedImageAndCapturesWithoutStopping() throws Exception {
+        PanoramaStreamWatchdog clock = new PanoramaStreamWatchdog();
+        long start = 2_000_000_000_000L;
+        clock.start(start);
+        assertFalse(clock.fresh(start - 1_017_039_000_000L, start));
+        assertFalse(clock.fresh(start - 1, start + 40_000_000L));
+        for (int direction : new int[]{1, -1}) {
+            PanoramaCaptureSession session = new PanoramaCaptureSession(PanoramaCaptureSpec.phoneSweep(58));
+            Path frame = temporary.newFile().toPath();
+            for (int i = 0; i <= 120; i++) {
+                long timestamp = start + i * 50_000_000L;
+                assertTrue(clock.fresh(timestamp, timestamp + 160_000_000L));
+                // Simulate callback delays that skip the old 18–21 degree window.
+                if (i % 23 < 18 || i % 23 > 21)
+                    session.accept(frame, new PanoramaMotion(timestamp, 170 + direction * i, 3, 1, 20));
+            }
+            assertTrue(session.frames().size() >= 6);
+            assertTrue(session.sweepDegrees() >= 110);
+            assertTrue(session.beginStitching());
+        }
+    }
+
     @Test public void handSweepWithLateCapturesStillYieldsStitchableFrames() throws Exception {
         PanoramaCaptureSession session = new PanoramaCaptureSession(
                 PanoramaCaptureSpec.phoneSweep(70d));

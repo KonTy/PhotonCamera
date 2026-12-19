@@ -15,9 +15,9 @@ public class PanoramaCaptureSessionTest {
     @Test public void specUsesVisibleOverlapForTheNextCaptureDistance() {
         PanoramaCaptureSpec spec = new PanoramaCaptureSpec(70d, 35, 16, 4d, 4d, 8d);
         assertEquals(46.863195723165425d, spec.requiredAngularStepDegrees(), 1e-9);
-        // A frame fires only within 1.5 deg of its target.
+        // Allow late frames while enough overlap remains.
         assertEquals(spec.requiredAngularStepDegrees() - 1.5d, spec.minimumAngularStepDegrees(), 1e-9);
-        assertEquals(spec.requiredAngularStepDegrees() + 1.5d, spec.maximumAngularStepDegrees(), 1e-9);
+        assertEquals(57.4d, spec.maximumAngularStepDegrees(), 1e-9);
         assertEquals(22.37d,
                 PanoramaCaptureSpec.phoneSweep(70d).requiredAngularStepDegrees(), 0.1d);
     }
@@ -54,16 +54,16 @@ public class PanoramaCaptureSessionTest {
         assertEquals(22.4d, session.frames().get(1).yawDegrees(), 1e-9);
     }
 
-    @Test public void frameWaitsForTheTargetAndAStillPhone() throws Exception {
+    @Test public void frameCanCrossTheTargetInMotion() throws Exception {
         PanoramaCaptureSession session = new PanoramaCaptureSession(
                 PanoramaCaptureSpec.phoneSweep(70d));
         assertEquals("hold_still", session.consider(new PanoramaMotion(1_000, 0d, 0d, 0d, 40d)).reason());
         assertTrue(session.consider(new PanoramaMotion(1_500, 0d, 0d, 0d, 15d)).ready());
         assertTrue(session.accept(temporary.newFile("one.jpg").toPath(),
                 new PanoramaMotion(2_000, 0d, 0d, 0d, 3d)));
-        assertEquals("hold_still", session.consider(new PanoramaMotion(3_000, 22.4d, 0d, 0d, 20d)).reason());
+        assertTrue(session.consider(new PanoramaMotion(3_000, 22.4d, 0d, 0d, 20d)).ready());
         assertEquals("overlap_not_ready", session.consider(new PanoramaMotion(4_000, 20d, 0d, 0d, 3d)).reason());
-        assertEquals("overlap_exceeded", session.consider(new PanoramaMotion(5_000, 25d, 0d, 0d, 3d)).reason());
+        assertTrue(session.consider(new PanoramaMotion(5_000, 25d, 0d, 0d, 3d)).ready());
         assertTrue(session.consider(new PanoramaMotion(6_000, 23d, 0d, 0d, 3d)).ready());
     }
 

@@ -11,10 +11,8 @@ public final class PanoramaCaptureSpec {
     public static final double MIN_STITCH_OVERLAP = 0.18d;
     public static final int SWEEP_OVERLAP_PERCENT = 66;
     public static final double SWEEP_MAX_SPEED_DPS = 45d;
-    /** A frame is taken only this close to its target (degrees along the sweep). */
+    /** Begin sampling just before the nominal target. */
     public static final double TARGET_TOLERANCE_DEGREES = 1.5d;
-    /** ...and only while the phone turns slower than this (deg/s): no blur, no pose lag. */
-    public static final double FIRE_SPEED_DPS = 10d;
 
     private final double fieldOfViewDegrees;
     private final double verticalFieldOfViewDegrees;
@@ -112,10 +110,8 @@ public final class PanoramaCaptureSpec {
     }
 
     public double maximumAngularStepDegrees(PanoramaAxis axis) {
-        return requiredAngularStepDegrees(axis) + TARGET_TOLERANCE_DEGREES;
-    }
-
-    public double fireSpeedDps() {
-        return Math.min(FIRE_SPEED_DPS, maxAngularSpeedDps);
+        // A late camera callback can still bridge the gap if the images overlap.
+        return Math.max(requiredAngularStepDegrees(axis),
+                fieldOfViewDegrees(axis) * (1d - MIN_STITCH_OVERLAP));
     }
 }
