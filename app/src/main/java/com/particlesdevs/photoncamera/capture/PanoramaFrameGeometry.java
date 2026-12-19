@@ -42,4 +42,14 @@ public final class PanoramaFrameGeometry {
         if (Math.abs(gy) >= Math.abs(gx)) return gy > 0f ? 0 : 2;
         return gx > 0f ? 1 : 3;
     }
+
+    /**
+     * Clockwise degrees that turn a sensor-oriented camera frame upright, from the sensor
+     * orientation and the Surface.ROTATION_* quarter turn the phone is held at (the JPEG
+     * orientation rule: device orientation is counter-clockwise from natural).
+     */
+    public static int streamRotation(int sensorOrientation, int heldRotation, boolean front) {
+        int device = (360 - heldRotation * 90) % 360;
+        return front ? (sensorOrientation - device + 360) % 360 : (sensorOrientation + device) % 360;
+    }
 }

@@ -49,6 +49,15 @@ public final class PanoramaFrameQuality {
         return null;
     }
 
+    /**
+     * True when a frame is clearly softer than the sweep so far (blurred), so it is taken again
+     * at the same target. The phone is nearly still at a target, so low sharpness is blur or a
+     * flat scene; the caller limits retakes so a flat wall cannot stall the sweep.
+     */
+    public synchronized boolean retake(double sharpness) {
+        return valid(sharpness) && accepted.size() >= 1 && sharpness < 0.5d * median();
+    }
+
     /** Records an admitted frame; undecodable (NaN/infinite) scores never enter the median. */
     public synchronized void accepted(double sharpness) {
         if (valid(sharpness)) accepted.add(sharpness);
