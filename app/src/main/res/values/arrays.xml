@@ -224,6 +224,9 @@
         <item>@string/four_x4</item>
         <item>@string/golden_ratio</item>
         <item>@string/diag_triangle</item>
+        <item>@string/grid_crop_4k</item>
+        <item>@string/grid_crop_hd</item>
+        <item>@string/grid_crop_both</item>
     </string-array>
     <string-array name="vf_grid_entryvalues">
         <item>0</item>
@@ -231,6 +234,9 @@
         <item>2</item>
         <item>3</item>
         <item>4</item>
+        <item>5</item>
+        <item>6</item>
+        <item>7</item>
     </string-array>
     <string-array name="viewfinder_brightness_entries">
         <item>@string/viewfinder_brightness_keep</item>

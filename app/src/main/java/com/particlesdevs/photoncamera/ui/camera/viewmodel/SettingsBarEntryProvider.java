@@ -207,7 +207,10 @@ public class SettingsBarEntryProvider extends ViewModel {
                 SettingsBarButtonModel.newButtonModel(R.id.grid_33_button, R.drawable.ic_grid_on, R.string.three_x3, 1, gridEntry),
                 SettingsBarButtonModel.newButtonModel(R.id.grid_44_button, R.drawable.ic_grid_on, R.string.four_x4, 2, gridEntry),
                 SettingsBarButtonModel.newButtonModel(R.id.grid_gr_button, R.drawable.ic_grid_on, R.string.golden_ratio, 3, gridEntry),
-                SettingsBarButtonModel.newButtonModel(R.id.grid_dt_button, R.drawable.ic_grid_on, R.string.diag_triangle, 4, gridEntry)
+                SettingsBarButtonModel.newButtonModel(R.id.grid_dt_button, R.drawable.ic_grid_on, R.string.diag_triangle, 4, gridEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.grid_crop_4k_button, R.drawable.ic_grid_on, R.string.grid_crop_4k, 5, gridEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.grid_crop_hd_button, R.drawable.ic_grid_on, R.string.grid_crop_hd, 6, gridEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.grid_crop_both_button, R.drawable.ic_grid_on, R.string.grid_crop_both, 7, gridEntry)
         );
     }
 
