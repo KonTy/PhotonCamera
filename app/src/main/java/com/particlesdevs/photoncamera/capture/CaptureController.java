@@ -1864,6 +1864,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private boolean panoramaStreamTarget;
     private int panoramaStreamRotation;
     private int panoramaRetakes;
+    private final PanoramaStreamWatchdog panoramaWatchdog = new PanoramaStreamWatchdog();
 
     /**
      * True when this session is panorama's: preview plus the YUV frame stream. The stream is
@@ -1876,10 +1877,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             CameraCharacteristics characteristics = mCameraCharacteristics;
             android.util.Size size = characteristics == null ? null : PanoramaFrameStream.choose(
                     characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP));
-            if (size == null || mBackgroundHandler == null) return false;
+            if (size == null) return false;
             if (panoramaStream == null || !panoramaStream.size().equals(size)) {
                 if (panoramaStream != null) panoramaStream.close();
-                panoramaStream = new PanoramaFrameStream(size, mBackgroundHandler);
+                panoramaStream = new PanoramaFrameStream(size);
             }
             return true;
         } catch (RuntimeException error) {
@@ -9176,6 +9177,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             panoramaFrameSequence = 0;
             panoramaFrameFailures = 0;
             panoramaRetakes = 0;
+            panoramaWatchdog.reset();
             panoramaQuality = new PanoramaFrameQuality();
             panoramaSmoothedSpeed = -1f;
             panoramaThumbs.clear();
@@ -9207,7 +9209,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (session.frames().size() < PanoramaCaptureSpec.MIN_FRAMES) {
                 panoramaLog("finish with " + session.frames().size() + " frame(s); cancelled");
                 cancelPanoramaCapture();
-                showToast("Panorama needs at least 2 frames; captured "
+                UserMessages.info("Panorama needs at least 2 frames; captured "
                         + session.frames().size() + ". Keep sweeping so the preview can grow");
                 return false;
             }
@@ -9507,7 +9509,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return;
             }
             try {
-                if (panoramaStreamTarget && panoramaStream != null) {
+                if (panoramaStreamTarget && panoramaStream != null && !panoramaWatchdog.useScreenCopy()) {
                     takePanoramaStreamFrame(session);
                 } else {
                     pendingPanoramaMotion = motion;
@@ -10185,9 +10187,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private void takePanoramaStreamFrame(PanoramaCaptureSession session) {
         android.media.Image image = panoramaStream.take();
         if (image == null) {
+            panoramaWatchdog.missed(SystemClock.elapsedRealtime());
+            if (panoramaWatchdog.useScreenCopy())
+                panoramaLog("stream delivered no frame for " + PanoramaStreamWatchdog.FALLBACK_MS
+                        + "ms (last image " + panoramaStream.lastImageMs() + "); using screen copy");
             schedulePanoramaAdvance();
             return;
         }
+        panoramaWatchdog.delivered();
         Path frame = null;
         PanoramaMotion pose;
         String failure = null;
@@ -10811,7 +10818,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (session.frames().size() < PanoramaCaptureSpec.MIN_FRAMES) {
                 panoramaLog("finish with " + session.frames().size() + " frame(s); cancelled");
                 cancelPanoramaCapture();
-                showToast("Panorama needs at least 2 frames; keep sweeping. Got " + session.frames().size()
+                UserMessages.info("Panorama needs at least 2 frames; keep sweeping. Got " + session.frames().size()
                         + (rejected == null ? "" : " (" + rejected + ")"));
             } else {
                 beginPanoramaStitch(session);

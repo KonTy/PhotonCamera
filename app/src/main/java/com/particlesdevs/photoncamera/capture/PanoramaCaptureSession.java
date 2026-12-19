@@ -69,6 +69,7 @@ public final class PanoramaCaptureSession {
     }
 
     private static final double BACKWARD_JITTER_DEGREES = 3d;
+    static final double FIRST_FRAME_SPEED_DPS = 25d;
 
     public synchronized Guide consider(PanoramaMotion motion) {
         Objects.requireNonNull(motion);
@@ -80,8 +81,9 @@ public final class PanoramaCaptureSession {
         if (Math.abs(PanoramaMotion.wrappedDeltaDegrees(baseRoll, motion.rollDegrees()))
                 > spec.maxRollDriftDegrees())
             return guide(false, "roll_drift", motion, 0d);
+        // The first frame fires on the shutter press unless the phone is clearly swinging.
         if (last == null)
-            return motion.angularSpeedDps() > spec.fireSpeedDps()
+            return motion.angularSpeedDps() > FIRST_FRAME_SPEED_DPS
                     ? guide(false, "hold_still", motion, 0d)
                     : guide(true, "first_frame", motion, 0d);
         if (!latchSweep(motion)) {

@@ -28,11 +28,20 @@ public final class PanoramaFrameStream implements ImageReader.OnImageAvailableLi
     static final int MAX_WIDTH = 2080;
 
     private final ImageReader reader;
+    private final android.os.HandlerThread thread;
     private Image latest;
+    private long lastImageMs;
 
-    public PanoramaFrameStream(Size size, Handler handler) {
+    /**
+     * The listener runs on the stream's own thread, alive as long as the reader: the camera
+     * background thread is quit and recreated with the session, which left the reader posting
+     * to a dead handler (no frames at all on device, 28866).
+     */
+    public PanoramaFrameStream(Size size) {
+        thread = new android.os.HandlerThread("PanoramaStream");
+        thread.start();
         reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 3);
-        reader.setOnImageAvailableListener(this, handler);
+        reader.setOnImageAvailableListener(this, new Handler(thread.getLooper()));
     }
 
     /** Largest 4:3 YUV size no wider than MAX_WIDTH; else the largest at most ~2.2 MP. */
@@ -72,6 +81,7 @@ public final class PanoramaFrameStream implements ImageReader.OnImageAvailableLi
         synchronized (this) {
             if (latest != null) latest.close();
             latest = image;
+            lastImageMs = android.os.SystemClock.elapsedRealtime();
         }
     }
 
@@ -82,10 +92,16 @@ public final class PanoramaFrameStream implements ImageReader.OnImageAvailableLi
         return image;
     }
 
+    /** Uptime (ms) of the newest image received; 0 when none ever arrived. */
+    public synchronized long lastImageMs() {
+        return lastImageMs;
+    }
+
     public synchronized void close() {
         if (latest != null) latest.close();
         latest = null;
         reader.close();
+        thread.quitSafely();
     }
 
     /** Writes the image as a JPEG with an EXIF orientation that turns it upright. */

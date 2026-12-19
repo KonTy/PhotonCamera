@@ -57,7 +57,8 @@ public class PanoramaCaptureSessionTest {
     @Test public void frameWaitsForTheTargetAndAStillPhone() throws Exception {
         PanoramaCaptureSession session = new PanoramaCaptureSession(
                 PanoramaCaptureSpec.phoneSweep(70d));
-        assertEquals("hold_still", session.consider(new PanoramaMotion(1_000, 0d, 0d, 0d, 25d)).reason());
+        assertEquals("hold_still", session.consider(new PanoramaMotion(1_000, 0d, 0d, 0d, 40d)).reason());
+        assertTrue(session.consider(new PanoramaMotion(1_500, 0d, 0d, 0d, 15d)).ready());
         assertTrue(session.accept(temporary.newFile("one.jpg").toPath(),
                 new PanoramaMotion(2_000, 0d, 0d, 0d, 3d)));
         assertEquals("hold_still", session.consider(new PanoramaMotion(3_000, 22.4d, 0d, 0d, 20d)).reason());
