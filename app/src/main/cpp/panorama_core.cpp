@@ -1334,12 +1334,12 @@ cv::Vec3d ray(const cv::Point2f& p, double cx, double cy, double f) {
 }
 
 PairFit fitPair(const std::vector<cv::KeyPoint>& ka, const cv::Mat& da, const std::vector<cv::KeyPoint>& kb,
-                const cv::Mat& db, cv::Size size, double f, const cv::Matx33d& gyro) {
+                const cv::Mat& db, cv::Size size, double f, const cv::Matx33d& gyro,
+                std::vector<std::vector<cv::DMatch>>& knn) {
     PairFit fit;
     if (da.empty() || db.empty()) return fit;
-    cv::BFMatcher matcher(cv::NORM_L2);
-    std::vector<std::vector<cv::DMatch>> knn;
-    matcher.knnMatch(da, db, knn, 2);
+    // Descriptors and their nearest neighbours do not depend on the trial focal length.
+    if (knn.empty()) cv::BFMatcher(cv::NORM_L2).knnMatch(da, db, knn, 2);
     std::vector<cv::DMatch> good;
     std::vector<cv::Vec3d> ra, rb;
     const double cx = size.width / 2.0, cy = size.height / 2.0;
@@ -1398,7 +1398,7 @@ PairFit fitPair(const std::vector<cv::KeyPoint>& ka, const cv::Mat& da, const st
 // Keeps only the central strip of each frame: from the bisector with one neighbour to the
 // bisector with the other plus a blend band; the outer frames keep a little more outward.
 cv::Mat stripMask(cv::Size size, double f, const cv::Matx33d* toPrevious, const cv::Matx33d* toNext) {
-    const double cx = size.width / 2.0, band = size.width * 0.06;
+    const double cx = size.width / 2.0, band = size.width * 0.16;
     auto centreX = [&](const cv::Matx33d& toOther) {
         // Where the neighbour's optical axis falls in this frame.
         const cv::Vec3d axis = toOther.t() * cv::Vec3d(0, 0, 1);
@@ -1415,6 +1415,78 @@ cv::Mat stripMask(cv::Size size, double f, const cv::Matx33d* toPrevious, const 
     const int x0 = std::max(0, static_cast<int>(left)), x1 = std::min(size.width, static_cast<int>(right));
     if (x1 > x0) mask(cv::Rect(x0, 0, x1 - x0, size.height)).setTo(255);
     return mask;
+}
+
+// A single rotation fits distant objects, but a handheld sweep also translates the lens.
+// Measure the residual displacement at textured patches across the common strip. Move
+// both sides halfway, fading to zero away from the seam so corrections cannot accumulate.
+void alignOverlap(cv::UMat& a, cv::UMat& b, const cv::UMat& ma, const cv::UMat& mb,
+                  cv::Point ca, cv::Point cb) {
+    cv::Rect common = cv::Rect(ca, a.size()) & cv::Rect(cb, b.size());
+    if (common.empty()) return;
+    cv::Mat mask = ma.getMat(cv::ACCESS_READ)(common - ca) & mb.getMat(cv::ACCESS_READ)(common - cb);
+    cv::Rect band = cv::boundingRect(mask);
+    if (band.width < 120 || band.height < 160) return;
+    const cv::Rect region = band + common.tl();
+    cv::Mat gray[2];
+    cv::cvtColor(a.getMat(cv::ACCESS_READ)(region - ca), gray[0], cv::COLOR_BGR2GRAY);
+    cv::cvtColor(b.getMat(cv::ACCESS_READ)(region - cb), gray[1], cv::COLOR_BGR2GRAY);
+    constexpr int radius = 24, search = 32, margin = radius + search;
+    std::vector<cv::Point2f> points, offsets;
+    for (int y = margin; y + margin < band.height; y += 48) {
+        for (int x = margin; x + margin < band.width; x += 48) {
+            if (!mask.at<uchar>(band.y + y, band.x + x)) continue;
+            auto match = [&](int from, cv::Point p, cv::Point& shift) {
+                cv::Rect box(p.x - margin, p.y - margin, 2 * margin, 2 * margin);
+                if ((box & cv::Rect({}, band.size())) != box) return false;
+                cv::Mat patch = gray[from](cv::Rect(p.x - radius, p.y - radius, 2 * radius, 2 * radius));
+                cv::Scalar mean, sigma;
+                cv::meanStdDev(patch, mean, sigma);
+                if (sigma[0] < 10) return false;
+                cv::Mat scores;
+                cv::matchTemplate(gray[1 - from](box), patch, scores, cv::TM_CCOEFF_NORMED);
+                double peak;
+                cv::minMaxLoc(scores, nullptr, &peak, nullptr, &shift);
+                shift -= cv::Point(search, search);
+                return peak > 0.82 && cv::norm(shift) < search;
+            };
+            cv::Point p(x, y), delta, back;
+            if (match(0, p, delta) && match(1, p + delta, back) && cv::norm(delta + back) <= 2) {
+                points.emplace_back(p);
+                offsets.emplace_back(delta);
+            }
+        }
+    }
+    if (points.size() < 6) return;
+    cv::Mat grid(band.height / 16 + 1, band.width / 16 + 1, CV_32FC2);
+    for (int y = 0; y < grid.rows; ++y) for (int x = 0; x < grid.cols; ++x) {
+        cv::Point2f pos((x + .5f) * band.width / grid.cols, (y + .5f) * band.height / grid.rows);
+        float weights = .15f;
+        cv::Point2f sum;
+        for (size_t k = 0; k < points.size(); ++k) {
+            auto d = points[k] - pos;
+            float w = std::exp(-d.dot(d) / (2.f * 72 * 72));
+            weights += w;
+            sum += offsets[k] * w;
+        }
+        float edge = std::min({pos.x, pos.y, band.width - pos.x, band.height - pos.y});
+        auto shift = sum * (.5f * std::min(1.f, edge / 80.f) / weights);
+        grid.at<cv::Vec2f>(y, x) = {shift.x, shift.y};
+    }
+    cv::Mat field;
+    cv::resize(grid, field, band.size());
+    auto correct = [&](cv::UMat& image, cv::Point corner, float sign) {
+        cv::Mat map = field * sign;
+        for (int y = 0; y < map.rows; ++y) for (int x = 0; x < map.cols; ++x) {
+            auto& uv = map.at<cv::Vec2f>(y,x);
+            uv += cv::Vec2f(x,y);
+        }
+        cv::Mat part = image.getMat(cv::ACCESS_RW)(region - corner), corrected;
+        cv::remap(part, corrected, map, cv::noArray(), cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+        corrected.copyTo(part, mask(band));
+    };
+    correct(a, ca, -1.f);
+    correct(b, cb, 1.f);
 }
 
 cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<double>& yawDegrees,
@@ -1455,6 +1527,7 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
     const std::vector<cv::Mat> gyroCams = gyroRotations(yawDegrees, haveTilt ? pitchDegrees : zero,
                                                         haveTilt ? rollDegrees : zero, 1.0, direct);
     std::vector<PairFit> pairs(count);
+    std::vector<std::vector<std::vector<cv::DMatch>>> neighbours(count);
     std::vector<cv::Matx33d> world(count, cv::Matx33d::eye());
     {
         cv::Mat g0;
@@ -1479,7 +1552,7 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
             for (size_t i = 1; i < count; ++i) {
                 const PairFit fit = fitPair(features[i - 1].keypoints, features[i - 1].descriptors.getMat(cv::ACCESS_READ),
                                             features[i].keypoints, features[i].descriptors.getMat(cv::ACCESS_READ),
-                                            msize, candidate, turnFor(i));
+                                            msize, candidate, turnFor(i), neighbours[i]);
                 if (fit.fromImages && fit.inliers >= 15) score += fit.inliers;
             }
             // Prefer the calibrated value on ties.
@@ -1516,7 +1589,7 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
         const cv::Matx33d gyroTurn(reinterpret_cast<double*>(yawOnly.data));
         cv::Mat da = features[i - 1].descriptors.getMat(cv::ACCESS_READ);
         cv::Mat db = features[i].descriptors.getMat(cv::ACCESS_READ);
-        pairs[i] = fitPair(features[i - 1].keypoints, da, features[i].keypoints, db, msize, f, gyroTurn);
+        pairs[i] = fitPair(features[i - 1].keypoints, da, features[i].keypoints, db, msize, f, gyroTurn, neighbours[i]);
         if (pairs[i].fromImages) ++imagePairs;
     }
     stamp("pairs");
@@ -1659,6 +1732,12 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
         sizes[i] = w.size();
     }
     stamp("warp");
+    for (size_t i = 1; i < count; ++i) {
+        if (isCancelled()) return {};
+        if (pairs[i].fromImages)
+            alignOverlap(warped[i-1], warped[i], warpedMasks[i-1], warpedMasks[i], corners[i-1], corners[i]);
+    }
+    stamp("parallax");
     BoundedGainCompensator gains;
     // Gains are estimated on quarter-size warps (as stitching_detailed does at seam scale) and
     // applied at full size; full-size estimation cost ~10 s for four frames.
@@ -1681,7 +1760,8 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
         seamMasks[i] = warpedMasks[i].clone();
     }
     stamp("gain");
-    cv::detail::VoronoiSeamFinder seams;
+    // Follow low-disagreement areas instead of cutting through text and hard edges.
+    cv::detail::DpSeamFinder seams(cv::detail::DpSeamFinder::COLOR_GRAD);
     seams.find(seamImages, corners, seamMasks);
     stamp("seam");
     cv::detail::MultiBandBlender blender(false, 5);
