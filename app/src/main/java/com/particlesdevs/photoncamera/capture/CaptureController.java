@@ -9532,11 +9532,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Long time = preview.get(CaptureResult.SENSOR_EXPOSURE_TIME);
         Integer iso = preview.get(CaptureResult.SENSOR_SENSITIVITY);
         if (time == null || iso == null || time <= 0 || iso <= 0) return;
-        long[] limited = PanoramaExposure.limit(time, iso, 1_000_000_000L / 120,
-                maxSensitivity());
+        int[] caps = mCameraCharacteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+        android.util.Range<Long> times = mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
+        if (times == null || caps == null || !Arrays.stream(caps).anyMatch(c ->
+                c == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)) return;
+        long[] limited = PanoramaExposure.sweep(time, iso, times.getLower(), maxSensitivity());
         panoramaLockedExposureNs = limited[0];
         panoramaLockedIso = (int) limited[1];
-        panoramaLog("exposure locked " + limited[0] + "ns iso=" + limited[1]);
+        panoramaLog("sweep exposure request " + limited[0] + "ns iso=" + limited[1]);
     }
 
     private int maxSensitivity() {
@@ -9576,7 +9579,25 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 builder.set(CaptureRequest.LENS_FOCUS_DISTANCE,
                         panoramaPreviousFocusDistance);
             }
-            mPreviewInputRequest = buildPreviewRequest();
+            // The YUV reader consumes the repeating request, not the still builder.
+            // Restore the shared builder immediately; the submitted request is immutable.
+            if (lock && panoramaLockedExposureNs != null && panoramaLockedIso != null) {
+                Integer ae = builder.get(CaptureRequest.CONTROL_AE_MODE);
+                Long previousTime = builder.get(CaptureRequest.SENSOR_EXPOSURE_TIME);
+                Integer previousIso = builder.get(CaptureRequest.SENSOR_SENSITIVITY);
+                try {
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
+                    builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, panoramaLockedExposureNs);
+                    builder.set(CaptureRequest.SENSOR_SENSITIVITY, panoramaLockedIso);
+                    mPreviewInputRequest = buildPreviewRequest();
+                } finally {
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, ae);
+                    builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, previousTime);
+                    builder.set(CaptureRequest.SENSOR_SENSITIVITY, previousIso);
+                }
+            } else {
+                mPreviewInputRequest = buildPreviewRequest();
+            }
             session.setRepeatingRequest(mPreviewInputRequest, mCaptureCallback, mBackgroundHandler);
             if (!lock) {
                 panoramaPreviousAeLock = null;
@@ -10231,7 +10252,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             PanoramaFrameStream.writeJpeg(image, panoramaStreamRotation, frame);
             panoramaLog("stream frame " + image.getWidth() + "x" + image.getHeight() + " rot="
                     + panoramaStreamRotation + " age=" + (SystemClock.elapsedRealtimeNanos() - timestamp) / 1_000_000
-                    + "ms written in " + (SystemClock.elapsedRealtime() - started) + "ms travel=" + travel);
+                    + "ms written in " + (SystemClock.elapsedRealtime() - started) + "ms travel=" + travel
+                    + " previewNs=" + mPreviewExposureTime + " iso=" + mPreviewIso + " focus=" + mFocus);
         } catch (IOException | RuntimeException error) {
             failure = "stream frame not written: " + PanoramaDiagnostics.describe(error);
             pose = currentPanoramaMotion();

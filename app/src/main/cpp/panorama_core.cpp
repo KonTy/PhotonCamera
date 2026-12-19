@@ -1903,6 +1903,8 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                             cams[i].ppy /= scale;
                         }
                         auto stripEngine = cv::Stitcher::create(cv::Stitcher::PANORAMA);
+                        if (dense && cylindrical)
+                            stripEngine->setWarper(cv::makePtr<cv::CylindricalWarper>());
                         stripEngine->setRegistrationResol(cv::Stitcher::ORIG_RESOL);
                         if (stripEngine->setTransform(strips, cams) == cv::Stitcher::OK)
                             engine = stripEngine;
@@ -1916,6 +1918,7 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                          && result.cols < images[0].cols * expectedSpanDegrees / fieldOfViewDegrees * 1.8))) {
                         validity = engine->resultMask().getMat(cv::ACCESS_READ).clone();
                         panorama = result;
+                        if (dense && cylindrical) cylinderFocal = cams[cams.size()/2].focal;
                         geometry.method = 0;
                         note += dense ? "OpenCV panorama strips; " : "OpenCV panorama; ";
                     }

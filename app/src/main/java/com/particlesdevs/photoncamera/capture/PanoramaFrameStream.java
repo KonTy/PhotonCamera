@@ -19,13 +19,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * ~2 MP YUV stream for panorama frames. It is a session output only in panorama mode and a
+ * YUV stream for panorama frames. It is a session output only in panorama mode and a
  * repeating target only during a sweep; the newest image is kept with its SENSOR_TIMESTAMP so the
  * frame's pose can be read at that time.
  */
 public final class PanoramaFrameStream implements ImageReader.OnImageAvailableListener {
-    /** Open Camera's panorama still size limit: about 2 MP, 4:3. */
-    static final int MAX_WIDTH = 2080;
+    /** Up to 4.9 MP; 36 decoded BGR frames still fit the native input budget. */
+    static final int MAX_WIDTH = 2560;
 
     private final ImageReader reader;
     private final android.os.HandlerThread thread;
@@ -110,7 +110,7 @@ public final class PanoramaFrameStream implements ImageReader.OnImageAvailableLi
         byte[] nv21 = nv21(image);
         YuvImage yuv = new YuvImage(nv21, ImageFormat.NV21, w, h, null);
         try (OutputStream out = Files.newOutputStream(output)) {
-            if (!yuv.compressToJpeg(new Rect(0, 0, w, h), 95, out))
+            if (!yuv.compressToJpeg(new Rect(0, 0, w, h), 98, out))
                 throw new IOException("Panorama frame JPEG encode failed");
         }
         ExifInterface exif = new ExifInterface(output.toFile());
