@@ -19,6 +19,7 @@ public class SurfaceViewOverViewfinder extends View {
     private final Paint whitePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint textPaint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
     private final Paint rectPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint cropPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     public boolean isCanvasDrawn = false;
     private RectF afRectToDraw = new RectF();
@@ -43,6 +44,7 @@ public class SurfaceViewOverViewfinder extends View {
 
         rectPaint.setStyle(Paint.Style.STROKE);
         rectPaint.setStrokeWidth(3);
+        cropPaint.setStyle(Paint.Style.STROKE);
     }
 
     @Override
@@ -84,9 +86,33 @@ public class SurfaceViewOverViewfinder extends View {
             case 4:
                 drawSuperDiag(canvas);
                 break;
+            case 5:
+                drawCrop(canvas, 0.5f, Color.WHITE);
+                break;
+            case 6:
+                drawCrop(canvas, 0.25f, Color.CYAN);
+                break;
+            case 7:
+                drawCrop(canvas, 0.5f, Color.WHITE);
+                drawCrop(canvas, 0.25f, Color.CYAN);
+                break;
             default:
                 break;
         }
+    }
+
+    // The overlay matches the visible frame. A 1:1 crop from UHD 8K keeps
+    // half of each axis for UHD 4K, or a quarter for 1080p, in either orientation.
+    private void drawCrop(Canvas canvas, float fraction, int color) {
+        float x = getWidth() * (1f - fraction) / 2f;
+        float y = getHeight() * (1f - fraction) / 2f;
+        float dp = getResources().getDisplayMetrics().density;
+        cropPaint.setColor(Color.BLACK);
+        cropPaint.setStrokeWidth(1.5f * dp);
+        canvas.drawRect(x, y, getWidth() - x, getHeight() - y, cropPaint);
+        cropPaint.setColor(color);
+        cropPaint.setStrokeWidth(0.8f * dp);
+        canvas.drawRect(x, y, getWidth() - x, getHeight() - y, cropPaint);
     }
 
     private void draw3x3(Canvas canvas) {

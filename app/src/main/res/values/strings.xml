@@ -310,6 +310,9 @@
     <string name="off">Off</string>
     <string name="golden_ratio">Golden Ratio</string>
     <string name="diag_triangle">Diag. Triangles</string>
+    <string name="grid_crop_4k">8K → 4K</string>
+    <string name="grid_crop_hd">8K → 1920×1080</string>
+    <string name="grid_crop_both">8K → 4K + 1080p</string>
     <string name="three_x3" translatable="false">3x3</string>
     <string name="four_x4" translatable="false">4x4</string>
     <string name="processing_processname">Processing %1$s...</string>
