@@ -196,7 +196,8 @@
     <string name="start_super_steady_desc">Record Super Steady video</string>
     <string name="panorama_guide_status">Panorama %1$d/%2$d: %3$s</string>
     <string name="panorama_guide_first">hold steady for the first frame</string>
-    <string name="panorama_guide_move">sweep slowly</string>
+    <string name="panorama_guide_move">turn slowly to the next dot</string>
+    <string name="panorama_guide_hold">hold still on the dot</string>
     <string name="panorama_guide_detect">move left, right, up or down to start the sweep</string>
     <string name="panorama_guide_diagonal">move straight, not diagonally</string>
     <string name="panorama_guide_sideways">keep the camera pointed at the same side</string>

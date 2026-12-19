@@ -6,11 +6,15 @@ public final class PanoramaCaptureSpec {
     public static final int MIN_FRAMES = 2;
     public static final int MAX_FRAMES = 16;
     public static final int MIN_OVERLAP_PERCENT = 15;
-    public static final int MAX_OVERLAP_PERCENT = 60;
+    public static final int MAX_OVERLAP_PERCENT = 75;
     /** Smallest overlap that still stitches without ghosting; the capture window ends here. */
     public static final double MIN_STITCH_OVERLAP = 0.18d;
-    public static final int SWEEP_OVERLAP_PERCENT = 55;
+    public static final int SWEEP_OVERLAP_PERCENT = 66;
     public static final double SWEEP_MAX_SPEED_DPS = 45d;
+    /** A frame is taken only this close to its target (degrees along the sweep). */
+    public static final double TARGET_TOLERANCE_DEGREES = 1.5d;
+    /** ...and only while the phone turns slower than this (deg/s): no blur, no pose lag. */
+    public static final double FIRE_SPEED_DPS = 10d;
 
     private final double fieldOfViewDegrees;
     private final double verticalFieldOfViewDegrees;
@@ -44,7 +48,7 @@ public final class PanoramaCaptureSpec {
                 || verticalFieldOfViewDegrees < 10d || verticalFieldOfViewDegrees > 120d)
             throw new IllegalArgumentException("Panorama vertical field of view must be 10-120 degrees");
         if (overlapPercent < MIN_OVERLAP_PERCENT || overlapPercent > MAX_OVERLAP_PERCENT)
-            throw new IllegalArgumentException("Panorama overlap must be 15-60 percent");
+            throw new IllegalArgumentException("Panorama overlap must be 15-75 percent");
         if (frameLimit < MIN_FRAMES || frameLimit > MAX_FRAMES)
             throw new IllegalArgumentException("Panorama frame limit must be 2-16");
         if (!Double.isFinite(maxPitchDriftDegrees) || maxPitchDriftDegrees <= 0d
@@ -66,8 +70,8 @@ public final class PanoramaCaptureSpec {
     }
 
     public static PanoramaCaptureSpec phoneSweep(double horizontalDegrees, double verticalDegrees) {
-        // 55% overlap: a frame every ~0.45 FOV (~40 deg ultrawide, ~30 deg main) so short sweeps
-        // still get several frames and features always have a wide shared area.
+        // 66% overlap: a frame every third of the view (Open Camera uses 3.33 per screen), so
+        // every pair shares a wide, well-textured band and only frame centres are composed.
         // 45 dps keeps preview grabs sharp at the locked exposure.
         return new PanoramaCaptureSpec(horizontalDegrees, verticalDegrees, SWEEP_OVERLAP_PERCENT,
                 MAX_FRAMES, 15d, 15d, SWEEP_MAX_SPEED_DPS);
@@ -100,7 +104,7 @@ public final class PanoramaCaptureSpec {
     }
 
     public double minimumAngularStepDegrees(PanoramaAxis axis) {
-        return requiredAngularStepDegrees(axis);
+        return Math.max(1d, requiredAngularStepDegrees(axis) - TARGET_TOLERANCE_DEGREES);
     }
 
     public double maximumAngularStepDegrees() {
@@ -108,8 +112,10 @@ public final class PanoramaCaptureSpec {
     }
 
     public double maximumAngularStepDegrees(PanoramaAxis axis) {
-        return Math.max(minimumAngularStepDegrees(axis),
-                Math.toDegrees(PanoramaGuidance.yawForOverlap(
-                        Math.toRadians(fieldOfViewDegrees(axis)), MIN_STITCH_OVERLAP)));
+        return requiredAngularStepDegrees(axis) + TARGET_TOLERANCE_DEGREES;
+    }
+
+    public double fireSpeedDps() {
+        return Math.min(FIRE_SPEED_DPS, maxAngularSpeedDps);
     }
 }

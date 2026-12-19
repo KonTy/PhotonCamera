@@ -80,9 +80,36 @@ public class PanoramaGuideView extends View {
             drawStrip(canvas, current, density,
                     turned ? height : width, turned ? width : height,
                     width / 2f, height / 2f);
+            drawTarget(canvas, current, density, turned ? height : width, turned ? width : height,
+                    width / 2f, height / 2f);
         } finally {
             canvas.restore();
         }
+    }
+
+    private final android.graphics.Paint targetPaint =
+            new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+    /**
+     * Open Camera style aim: a ring at the centre and a dot for the next frame's target. The dot
+     * slides toward the ring as the phone turns; the frame is taken when it sits in the ring and
+     * the phone is still.
+     */
+    private void drawTarget(Canvas canvas, PanoramaGuideState current, float density,
+                            float userW, float userH, float cx, float cy) {
+        if (current.axis() == null) return;
+        float ring = 16f * density;
+        float reach = Math.min(userW, userH) * 0.32f;
+        float along = (float) current.dotPosition() * reach;
+        boolean vertical = current.axis() == PanoramaAxis.VERTICAL;
+        float dx = vertical ? 0f : along, dy = vertical ? -along : 0f;
+        targetPaint.setStyle(android.graphics.Paint.Style.STROKE);
+        targetPaint.setStrokeWidth(2.5f * density);
+        targetPaint.setColor(0xFFFFFFFF);
+        canvas.drawCircle(cx, cy, ring, targetPaint);
+        targetPaint.setStyle(android.graphics.Paint.Style.FILL);
+        targetPaint.setColor(current.aligned() ? 0xFF4CD964 : 0xFFFFCC00);
+        canvas.drawCircle(cx + dx, cy + dy, ring * 0.55f, targetPaint);
     }
 
     /** A short strip along the user's horizontal. Nothing else is painted. */

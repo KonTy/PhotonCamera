@@ -80,7 +80,10 @@ public final class PanoramaCaptureSession {
         if (Math.abs(PanoramaMotion.wrappedDeltaDegrees(baseRoll, motion.rollDegrees()))
                 > spec.maxRollDriftDegrees())
             return guide(false, "roll_drift", motion, 0d);
-        if (last == null) return guide(true, "first_frame", motion, 0d);
+        if (last == null)
+            return motion.angularSpeedDps() > spec.fireSpeedDps()
+                    ? guide(false, "hold_still", motion, 0d)
+                    : guide(true, "first_frame", motion, 0d);
         if (!latchSweep(motion)) {
             double travelled = Math.max(
                     Math.abs(PanoramaMotion.wrappedDeltaDegrees(first.yawDegrees(), motion.yawDegrees()))
@@ -107,28 +110,20 @@ public final class PanoramaCaptureSession {
             return guide(false, "overlap_not_ready", motion, step);
         if (step > spec.maximumAngularStepDegrees(sweepAxis))
             return guide(false, "overlap_exceeded", motion, step);
+        // At the target the phone must be nearly still: no motion blur, and the frame's pose is
+        // the pose the target was measured at.
+        if (motion.angularSpeedDps() > spec.fireSpeedDps())
+            return guide(false, "hold_still", motion, step);
         return guide(true, "overlap_ready", motion, step);
     }
 
     /**
-     * A heading sample that moved farther than the speed limit allows is a sensor jump, not a
-     * sweep. Reset the last frame's angles to the new heading so the next real step can be taken.
-     * Returns false when the step is physically possible.
+     * Kept for callers: a heading jump is no longer repaired by relabelling the last stored frame
+     * (that gave an image a pose it was not taken at). The game rotation vector has no magnetic
+     * jumps; the stitcher measures each pair's turn from the images.
      */
     public synchronized boolean reanchorDiscontinuity(PanoramaMotion motion) {
-        if (status != Status.CAPTURING || last == null || frames.isEmpty() || sweepAxis == null)
-            return false;
-        double dt = (motion.timestampNs() - last.timestampNs()) * 1e-9d;
-        if (!(dt > 0d) || dt > 1.5d) return false;
-        if (motion.angularSpeedDps() > spec.maxAngularSpeedDps()) return false;
-        double step = Math.abs(PanoramaMotion.wrappedDeltaDegrees(
-                last.axisDegrees(sweepAxis), motion.axisDegrees(sweepAxis)));
-        if (step <= spec.maxAngularSpeedDps() * dt + 12d) return false;
-        Frame held = frames.get(frames.size() - 1);
-        frames.set(frames.size() - 1, new Frame(held.source(), held.index(), held.captureTimestampNs(),
-                motion.yawDegrees(), motion.pitchDegrees(), motion.rollDegrees()));
-        last = motion;
-        return true;
+        return false;
     }
 
     public synchronized boolean accept(Path source, PanoramaMotion motion) {

@@ -2491,6 +2491,7 @@ public class CameraFragment extends Fragment {
                 int message = switch (guide.reason()) {
                     case "first_frame" -> R.string.panorama_guide_first;
                     case "overlap_ready" -> R.string.panorama_guide_ready;
+                    case "hold_still" -> R.string.panorama_guide_hold;
                     case "too_fast" -> R.string.panorama_guide_fast;
                     case "pitch_drift" -> R.string.panorama_guide_pitch;
                     case "roll_drift" -> R.string.panorama_guide_roll;

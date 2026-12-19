@@ -17,12 +17,12 @@ public class PanoramaFlowTest {
                 PanoramaCaptureSpec.phoneSweep(70d));
         double yaw = 0d;
         long t = 1_000;
-        // A still takes ~1 s, so the sweep overshoots the ideal step; frames must still be accepted.
-        double[] steps = {0d, 45d, 50d, 44d, 52d};
+        // The user stops at each target dot: small misses within the tolerance are accepted.
+        double[] steps = {0d, 22.4d, 23.4d, 21.5d, 23.6d};
         for (int i = 0; i < steps.length; i++) {
             yaw += steps[i];
             Path frame = temporary.newFile("f" + i + ".jpg").toPath();
-            PanoramaMotion motion = new PanoramaMotion(t += 1_000, yaw, 2d, -3d, 20d);
+            PanoramaMotion motion = new PanoramaMotion(t += 1_000, yaw, 2d, -3d, 4d);
             assertTrue("frame " + i, session.accept(frame, motion));
         }
         assertEquals(5, session.frames().size());
@@ -39,7 +39,7 @@ public class PanoramaFlowTest {
         assertEquals("overlap_exceeded", session.consider(
                 new PanoramaMotion(3, 70d, 0d, 0d, 1d)).reason());
         assertTrue(session.accept(temporary.newFile("c.jpg").toPath(),
-                new PanoramaMotion(4, 45d, 0d, 0d, 1d)));
+                new PanoramaMotion(4, 22.4d, 0d, 0d, 1d)));
     }
 
     @Test public void diagnosticsPersistAndRotate() throws Exception {

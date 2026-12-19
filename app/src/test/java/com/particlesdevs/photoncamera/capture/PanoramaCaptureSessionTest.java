@@ -15,9 +15,10 @@ public class PanoramaCaptureSessionTest {
     @Test public void specUsesVisibleOverlapForTheNextCaptureDistance() {
         PanoramaCaptureSpec spec = new PanoramaCaptureSpec(70d, 35, 16, 4d, 4d, 8d);
         assertEquals(46.863195723165425d, spec.requiredAngularStepDegrees(), 1e-9);
-        assertEquals(spec.requiredAngularStepDegrees(), spec.minimumAngularStepDegrees(), 1e-9);
-        assertEquals(59.14d, spec.maximumAngularStepDegrees(), 0.1d);
-        assertEquals(30.99d,
+        // A frame fires only within 1.5 deg of its target.
+        assertEquals(spec.requiredAngularStepDegrees() - 1.5d, spec.minimumAngularStepDegrees(), 1e-9);
+        assertEquals(spec.requiredAngularStepDegrees() + 1.5d, spec.maximumAngularStepDegrees(), 1e-9);
+        assertEquals(22.37d,
                 PanoramaCaptureSpec.phoneSweep(70d).requiredAngularStepDegrees(), 0.1d);
     }
 
@@ -29,7 +30,7 @@ public class PanoramaCaptureSessionTest {
         Path second = temporary.newFile("two.jpg").toPath();
         PanoramaMotion origin = new PanoramaMotion(1_000, 0d, 0d, 0d, 1d);
         PanoramaMotion tooClose = new PanoramaMotion(2_000, 10d, 0d, 0d, 1d);
-        PanoramaMotion ready = new PanoramaMotion(3_000, 45d, 1d, 1d, 2d);
+        PanoramaMotion ready = new PanoramaMotion(3_000, 22.4d, 1d, 1d, 2d);
 
         assertTrue(session.accept(first, origin));
         assertFalse(session.accept(second, tooClose));
@@ -41,20 +42,28 @@ public class PanoramaCaptureSessionTest {
         assertEquals(PanoramaCaptureSession.Status.COMPLETE, session.state().status());
     }
 
-    @Test public void impossibleHeadingJumpIsReanchoredInsteadOfEndingTheSweep() throws Exception {
+    @Test public void headingJumpNeverRelabelsAStoredFrame() throws Exception {
         PanoramaCaptureSession session = new PanoramaCaptureSession(
                 PanoramaCaptureSpec.phoneSweep(70d));
         assertTrue(session.accept(temporary.newFile("one.jpg").toPath(),
                 new PanoramaMotion(1_000_000_000L, 0d, 0d, 0d, 1d)));
         assertTrue(session.accept(temporary.newFile("two.jpg").toPath(),
-                new PanoramaMotion(2_000_000_000L, 45d, 0d, 0d, 1d)));
-        PanoramaMotion jump = new PanoramaMotion(2_200_000_000L, 205d, 0d, 0d, 1d);
-        assertTrue(session.reanchorDiscontinuity(jump));
-        assertEquals(205d, session.frames().get(1).yawDegrees(), 1e-9);
-        assertEquals("overlap_not_ready", session.consider(
-                new PanoramaMotion(2_400_000_000L, 215d, 0d, 0d, 1d)).reason());
+                new PanoramaMotion(2_000_000_000L, 22.4d, 0d, 0d, 1d)));
         assertFalse(session.reanchorDiscontinuity(
-                new PanoramaMotion(3_400_000_000L, 235d, 0d, 0d, 1d)));
+                new PanoramaMotion(2_200_000_000L, 205d, 0d, 0d, 1d)));
+        assertEquals(22.4d, session.frames().get(1).yawDegrees(), 1e-9);
+    }
+
+    @Test public void frameWaitsForTheTargetAndAStillPhone() throws Exception {
+        PanoramaCaptureSession session = new PanoramaCaptureSession(
+                PanoramaCaptureSpec.phoneSweep(70d));
+        assertEquals("hold_still", session.consider(new PanoramaMotion(1_000, 0d, 0d, 0d, 25d)).reason());
+        assertTrue(session.accept(temporary.newFile("one.jpg").toPath(),
+                new PanoramaMotion(2_000, 0d, 0d, 0d, 3d)));
+        assertEquals("hold_still", session.consider(new PanoramaMotion(3_000, 22.4d, 0d, 0d, 20d)).reason());
+        assertEquals("overlap_not_ready", session.consider(new PanoramaMotion(4_000, 20d, 0d, 0d, 3d)).reason());
+        assertEquals("overlap_exceeded", session.consider(new PanoramaMotion(5_000, 25d, 0d, 0d, 3d)).reason());
+        assertTrue(session.consider(new PanoramaMotion(6_000, 23d, 0d, 0d, 3d)).ready());
     }
 
     @Test public void speedPitchRollAndCancellationFailClosed() throws Exception {
@@ -95,12 +104,12 @@ public class PanoramaCaptureSessionTest {
                 PanoramaCaptureSpec.phoneSweep(70d));
         assertTrue(session.accept(temporary.newFile("origin.jpg").toPath(),
                 new PanoramaMotion(1_000, 0d, 0d, 0d, 1d)));
-        PanoramaMotion drifting = new PanoramaMotion(2_000, 52d, 3d, 3d, 1d);
+        PanoramaMotion drifting = new PanoramaMotion(2_000, 22.4d, 3d, 3d, 1d);
         assertTrue(session.accept(temporary.newFile("drift.jpg").toPath(), drifting));
         assertFalse(session.accept(temporary.newFile("too-far.jpg").toPath(),
-                new PanoramaMotion(3_000, 90d, 16d, 0d, 1d)));
+                new PanoramaMotion(3_000, 44.8d, 16d, 0d, 1d)));
         assertFalse(session.accept(temporary.newFile("too-rolled.jpg").toPath(),
-                new PanoramaMotion(4_000, 90d, 0d, 16d, 1d)));
+                new PanoramaMotion(4_000, 44.8d, 0d, 16d, 1d)));
     }
 
     @Test public void jumpAndReverseCannotCreateAValidFrameOrFalseCoverage() throws Exception {
@@ -111,9 +120,9 @@ public class PanoramaCaptureSessionTest {
         assertFalse(session.accept(temporary.newFile("jump.jpg").toPath(),
                 new PanoramaMotion(2_000, 70d, 0d, 0d, 1d)));
         assertTrue(session.accept(temporary.newFile("right.jpg").toPath(),
-                new PanoramaMotion(3_000, 52d, 0d, 0d, 1d)));
+                new PanoramaMotion(3_000, 22.4d, 0d, 0d, 1d)));
         assertFalse(session.accept(temporary.newFile("reverse.jpg").toPath(),
                 new PanoramaMotion(4_000, 0d, 0d, 0d, 1d)));
-        assertEquals(52d, session.sweepDegrees(), 1e-9);
+        assertEquals(22.4d, session.sweepDegrees(), 1e-9);
     }
 }

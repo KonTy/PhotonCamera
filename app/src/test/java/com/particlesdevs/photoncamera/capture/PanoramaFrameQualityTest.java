@@ -66,11 +66,11 @@ public class PanoramaFrameQualityTest {
             assertTrue(session.accept(a, new PanoramaMotion(1_000, 0d, 0d, 0d, 1d)));
             // Shutter-time pose is what is admitted; the phone has since panned 40 degrees while the
             // frame was saved, which is normal sweep motion and must not retry the frame.
-            PanoramaMotion shutterPose = new PanoramaMotion(2_000, 45d, 0d, 0d, 1d);
+            PanoramaMotion shutterPose = new PanoramaMotion(2_000, 22.4d, 0d, 0d, 1d);
             assertEquals("blurred", quality.hint(5d, 40d));
             assertTrue(session.accept(b, shutterPose));
             // Distinct retry path: guidance (not save-time motion) refuses a frame that is too close.
-            assertFalse(session.accept(a, new PanoramaMotion(3_000, 46d, 0d, 0d, 1d)));
+            assertFalse(session.accept(a, new PanoramaMotion(3_000, 23.4d, 0d, 0d, 1d)));
             assertEquals(2, session.frames().size());
         } finally {
             java.nio.file.Files.deleteIfExists(a);

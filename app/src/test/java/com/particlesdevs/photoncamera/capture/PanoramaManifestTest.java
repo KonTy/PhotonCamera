@@ -25,7 +25,7 @@ public class PanoramaManifestTest {
         assertTrue(session.accept(first,
                 new PanoramaMotion(10, 0d, 0d, 0d, 1d)));
         assertTrue(session.accept(second,
-                new PanoramaMotion(20, 52d, 1d, 0d, 1d)));
+                new PanoramaMotion(20, 22.4d, 1d, 0d, 1d)));
         Path output = temporary.getRoot().toPath().resolve("PANORAMA.jpg");
         PanoramaStitcher.Result result = new PanoramaStitcher.Result(
                 output, 4096, 1024, 2);
@@ -57,7 +57,7 @@ public class PanoramaManifestTest {
         assertTrue(session.accept(
                 first, new PanoramaMotion(10, 0d, 0d, 0d, 1d)));
         assertTrue(session.accept(
-                second, new PanoramaMotion(20, 52d, 0d, 0d, 1d)));
+                second, new PanoramaMotion(20, 22.4d, 0d, 0d, 1d)));
         Path output = temporary.getRoot().toPath().resolve("PANORAMA.jpg");
         Path manifest = PanoramaManifest.pathForOutput(output);
         Files.write(manifest, new byte[]{8, 9});
