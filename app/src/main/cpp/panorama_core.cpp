@@ -1395,100 +1395,6 @@ PairFit fitPair(const std::vector<cv::KeyPoint>& ka, const cv::Mat& da, const st
     return fit;
 }
 
-// Keeps only the central strip of each frame: from the bisector with one neighbour to the
-// bisector with the other plus a blend band; the outer frames keep a little more outward.
-cv::Mat stripMask(cv::Size size, double f, const cv::Matx33d* toPrevious, const cv::Matx33d* toNext) {
-    const double cx = size.width / 2.0, band = size.width * 0.16;
-    auto centreX = [&](const cv::Matx33d& toOther) {
-        // Where the neighbour's optical axis falls in this frame.
-        const cv::Vec3d axis = toOther.t() * cv::Vec3d(0, 0, 1);
-        return axis[2] > 0.1 ? cx + f * axis[0] / axis[2] : (axis[0] > 0 ? 1e9 : -1e9);
-    };
-    double left = cx - size.width * 0.45, right = cx + size.width * 0.45;
-    for (const cv::Matx33d* other : {toPrevious, toNext}) {
-        if (other == nullptr) continue;
-        const double x = centreX(*other);
-        if (x > cx) right = std::min(right, (cx + x) / 2.0 + band);
-        else left = std::max(left, (cx + x) / 2.0 - band);
-    }
-    cv::Mat mask(size, CV_8U, cv::Scalar(0));
-    const int x0 = std::max(0, static_cast<int>(left)), x1 = std::min(size.width, static_cast<int>(right));
-    if (x1 > x0) mask(cv::Rect(x0, 0, x1 - x0, size.height)).setTo(255);
-    return mask;
-}
-
-// A single rotation fits distant objects, but a handheld sweep also translates the lens.
-// Measure the residual displacement at textured patches across the common strip. Move
-// both sides halfway, fading to zero away from the seam so corrections cannot accumulate.
-void alignOverlap(cv::UMat& a, cv::UMat& b, const cv::UMat& ma, const cv::UMat& mb,
-                  cv::Point ca, cv::Point cb) {
-    cv::Rect common = cv::Rect(ca, a.size()) & cv::Rect(cb, b.size());
-    if (common.empty()) return;
-    cv::Mat mask = ma.getMat(cv::ACCESS_READ)(common - ca) & mb.getMat(cv::ACCESS_READ)(common - cb);
-    cv::Rect band = cv::boundingRect(mask);
-    if (band.width < 120 || band.height < 160) return;
-    const cv::Rect region = band + common.tl();
-    cv::Mat gray[2];
-    cv::cvtColor(a.getMat(cv::ACCESS_READ)(region - ca), gray[0], cv::COLOR_BGR2GRAY);
-    cv::cvtColor(b.getMat(cv::ACCESS_READ)(region - cb), gray[1], cv::COLOR_BGR2GRAY);
-    constexpr int radius = 24, search = 32, margin = radius + search;
-    std::vector<cv::Point2f> points, offsets;
-    for (int y = margin; y + margin < band.height; y += 48) {
-        for (int x = margin; x + margin < band.width; x += 48) {
-            if (!mask.at<uchar>(band.y + y, band.x + x)) continue;
-            auto match = [&](int from, cv::Point p, cv::Point& shift) {
-                cv::Rect box(p.x - margin, p.y - margin, 2 * margin, 2 * margin);
-                if ((box & cv::Rect({}, band.size())) != box) return false;
-                cv::Mat patch = gray[from](cv::Rect(p.x - radius, p.y - radius, 2 * radius, 2 * radius));
-                cv::Scalar mean, sigma;
-                cv::meanStdDev(patch, mean, sigma);
-                if (sigma[0] < 10) return false;
-                cv::Mat scores;
-                cv::matchTemplate(gray[1 - from](box), patch, scores, cv::TM_CCOEFF_NORMED);
-                double peak;
-                cv::minMaxLoc(scores, nullptr, &peak, nullptr, &shift);
-                shift -= cv::Point(search, search);
-                return peak > 0.82 && cv::norm(shift) < search;
-            };
-            cv::Point p(x, y), delta, back;
-            if (match(0, p, delta) && match(1, p + delta, back) && cv::norm(delta + back) <= 2) {
-                points.emplace_back(p);
-                offsets.emplace_back(delta);
-            }
-        }
-    }
-    if (points.size() < 6) return;
-    cv::Mat grid(band.height / 16 + 1, band.width / 16 + 1, CV_32FC2);
-    for (int y = 0; y < grid.rows; ++y) for (int x = 0; x < grid.cols; ++x) {
-        cv::Point2f pos((x + .5f) * band.width / grid.cols, (y + .5f) * band.height / grid.rows);
-        float weights = .15f;
-        cv::Point2f sum;
-        for (size_t k = 0; k < points.size(); ++k) {
-            auto d = points[k] - pos;
-            float w = std::exp(-d.dot(d) / (2.f * 72 * 72));
-            weights += w;
-            sum += offsets[k] * w;
-        }
-        float edge = std::min({pos.x, pos.y, band.width - pos.x, band.height - pos.y});
-        auto shift = sum * (.5f * std::min(1.f, edge / 80.f) / weights);
-        grid.at<cv::Vec2f>(y, x) = {shift.x, shift.y};
-    }
-    cv::Mat field;
-    cv::resize(grid, field, band.size());
-    auto correct = [&](cv::UMat& image, cv::Point corner, float sign) {
-        cv::Mat map = field * sign;
-        for (int y = 0; y < map.rows; ++y) for (int x = 0; x < map.cols; ++x) {
-            auto& uv = map.at<cv::Vec2f>(y,x);
-            uv += cv::Vec2f(x,y);
-        }
-        cv::Mat part = image.getMat(cv::ACCESS_RW)(region - corner), corrected;
-        cv::remap(part, corrected, map, cv::noArray(), cv::INTER_LINEAR, cv::BORDER_REPLICATE);
-        corrected.copyTo(part, mask(band));
-    };
-    correct(a, ca, -1.f);
-    correct(b, cb, 1.f);
-}
-
 void straightenCylinder(cv::Mat& image, double focal, std::string& note);
 
 cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<double>& yawDegrees,
@@ -1696,13 +1602,6 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
     stamp("adjust");
     if (!(haveTilt && count >= 3 && levelWithGravity(cameras, pitchDegrees, rollDegrees, note)))
         levelPanAxis(cameras, note);
-    // Relative rotations after adjustment, for the strip masks.
-    std::vector<cv::Matx33d> R(count);
-    for (size_t i = 0; i < count; ++i) {
-        cv::Mat r;
-        cameras[i].R.convertTo(r, CV_64F);
-        R[i] = cv::Matx33d(reinterpret_cast<double*>(r.data));
-    }
     // Compose at <= 2000 px.
     const double cs = std::min(1.0, 2000.0 / std::max(images[0].cols, images[0].rows));
     const double toCompose = cs / ms;
@@ -1719,12 +1618,12 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
         K.at<float>(0, 0) = K.at<float>(1, 1) = static_cast<float>(focal);
         K.at<float>(0, 2) = image.cols / 2.f;
         K.at<float>(1, 2) = image.rows / 2.f;
-        const cv::Matx33d previous = i > 0 ? R[i].t() * R[i - 1] : cv::Matx33d::eye();
-        const cv::Matx33d next = i + 1 < count ? R[i].t() * R[i + 1] : cv::Matx33d::eye();
-        // toOther maps this frame's rays into the other's: R_other^T R_this.
-        const cv::Matx33d toPrevious = previous.t(), toNext = next.t();
-        cv::Mat mask = stripMask(image.size(), focal, i > 0 ? &toPrevious : nullptr,
-                                 i + 1 < count ? &toNext : nullptr);
+        // Give the seam finder the whole overlap. Narrow bisector strips forced
+        // cuts through foreground objects; local block offsets also bent text.
+        cv::Mat mask(image.size(), CV_8U, cv::Scalar(255));
+        const int inset = image.cols / 100;
+        mask.colRange(0, inset).setTo(0);
+        mask.colRange(image.cols - inset, image.cols).setTo(0);
         cv::Mat Rf;
         cameras[i].R.convertTo(Rf, CV_32F);
         cv::Mat w, wm;
@@ -1735,12 +1634,6 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
         sizes[i] = w.size();
     }
     stamp("warp");
-    for (size_t i = 1; i < count; ++i) {
-        if (isCancelled()) return {};
-        if (pairs[i].fromImages)
-            alignOverlap(warped[i-1], warped[i], warpedMasks[i-1], warpedMasks[i], corners[i-1], corners[i]);
-    }
-    stamp("parallax");
     BoundedGainCompensator gains;
     // Gains are estimated on quarter-size warps (as stitching_detailed does at seam scale) and
     // applied at full size; full-size estimation cost ~10 s for four frames.
@@ -1786,7 +1679,7 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
     stamp("blend");
     validityOut = resultMask;
     char text[96];
-    std::snprintf(text, sizeof(text), "rotation stitch %d/%zu image pairs, centre strips; ",
+    std::snprintf(text, sizeof(text), "rotation stitch %d/%zu image pairs, full overlap; ",
                   imagePairs, count - 1);
     note += text;
     geometry.method = imagePairs == static_cast<int>(count - 1) ? 0 : 1;
@@ -1807,7 +1700,7 @@ void straightenCylinder(cv::Mat& image, double focal, std::string& note) {
     cv::cvtColor(gray, gray, cv::COLOR_BGR2GRAY);
     cv::GaussianBlur(gray, gray, {5,5}, 1.2);
     cv::Sobel(gray, edges, CV_16S, 0, 1);
-    struct Arc { int left; double slope; std::vector<int> heights; };
+    struct Arc { int left, length; double y, slope, bow; };
     std::vector<Arc> arcs;
     // Follow vertical gradient peaks rather than connected contours: at a stitch
     // boundary the same long edge can jump several pixels. Allow isolated gaps,
@@ -1861,7 +1754,7 @@ void straightenCylinder(cv::Mat& image, double focal, std::string& note) {
             bow += residual;
         }
         if (error / n < 2 + .45 * std::abs(expected) && bow / n / expected > .16)
-            arcs.push_back({x, slope, std::move(heights)});
+            arcs.push_back({x, n, double(y), slope, 1.5 * bow / n});
     }
     if (arcs.empty()) return;
     note += "straightened " + std::to_string(arcs.size()) + " arcs; ";
@@ -1873,22 +1766,21 @@ void straightenCylinder(cv::Mat& image, double focal, std::string& note) {
         double sum = 0, weight = .015;
         for (const auto& a : arcs) {
             int k = static_cast<int>(x) - a.left;
-            int length = static_cast<int>(a.heights.size());
+            int length = a.length;
             if (k < 0 || k >= length) continue;
-            double line = a.heights.front() + a.slope * k;
+            double line = a.y + a.slope * k;
             double dy = (y - line) / (.15 * gray.rows);
             double w = std::exp(-dy * dy) * std::pow(double(length) / gray.rows, 3);
-            int radius = std::min({k, length-1-k, 8});
-            double height = 0;
-            for (int r = -radius; r <= radius; ++r) height += a.heights[k+r];
-            sum += w * (height / (2*radius+1) - line);
+            // Fit only the smooth bow, never reproduce individual pixel steps.
+            double t = 2. * k / (length-1) - 1;
+            sum += w * a.bow * (t*t - 1);
             weight += w;
         }
         double fade = std::min(1., std::min(y, gray.rows-y) / (.16 * gray.rows));
         grid.at<float>(j,i) = static_cast<float>(fade * sum / (weight * scale));
     }
     // Remap in strips to limit scratch space on long sweeps.
-    cv::GaussianBlur(grid, grid, {}, 1.5, 1.0);
+    cv::GaussianBlur(grid, grid, {}, 3.0, 2.0);
     cv::Mat result(image.size(), image.type());
     for (int x = 0; x < image.cols; x += 256) {
         cv::Rect strip(x, 0, std::min(256, image.cols - x), image.rows);
