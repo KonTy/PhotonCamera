@@ -21,6 +21,20 @@ public class TrackBoxView extends View {
     private int state = NONE;
     private String area;
     private final Paint areaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final int TAP_PENDING = 6;
+    private long tapAt;
+    private float tapX, tapY;
+
+    /** Local finder coordinates, available even before this previously GONE view is laid out. */
+    public void beginTap(float x, float y) {
+        model.reset();
+        tapAt = SystemClock.uptimeMillis();
+        tapX = x;
+        tapY = y;
+        state = TAP_PENDING;
+        setVisibility(VISIBLE);
+        invalidate();
+    }
     // Self-measurement for rig runs: per 2 s, vsyncs where the box was drawn vs tracker updates that left it hidden.
     private int drawnFrames, hiddenUpdates, shownUpdates;
     private long statsAtMs;
@@ -87,6 +101,22 @@ public class TrackBoxView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         if (state == NONE) return;
+        if (state == TAP_PENDING) {
+            long elapsed = SystemClock.uptimeMillis() - tapAt;
+            if (elapsed >= 4500) { update(NONE, null); return; }
+            float dp = getResources().getDisplayMetrics().density;
+            float side = Math.min(getWidth(), getHeight()) * .14f;
+            float margin = side / 2 + 2*dp;
+            float x = Math.max(margin, Math.min(getWidth() - margin, tapX));
+            float y = Math.max(margin, Math.min(getHeight() - margin, tapY));
+            for (int pass = 0; pass < 2; pass++) {
+                areaPaint.setStrokeWidth((pass == 0 ? 3.5f : 2f) * dp);
+                areaPaint.setColor(pass == 0 ? 0xFF141414 : (elapsed / 300) % 2 == 0 ? 0xFFFFD54F : 0xFFFF5252);
+                FocusMarks.corners(canvas, areaPaint, x, y, side, side, 14*dp);
+            }
+            postInvalidateDelayed(300 - elapsed % 300);
+            return;
+        }
         if (state == AREA) {
             float dp = getResources().getDisplayMetrics().density;
             int divisor = FocusSettings.divisor(area);

@@ -370,7 +370,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private final com.particlesdevs.photoncamera.control.LumaTracker mObjectTracker =
             new com.particlesdevs.photoncamera.control.LumaTracker();
     private float[] mObjectTap;
-    private boolean mObjectLoop, mObjectHadBox;
+    private volatile boolean mObjectLoop;
+    private boolean mObjectHadBox;
+    private volatile long trackGeneration;
     private int mObjectTicks;
     private float mObjectOffX, mObjectOffY;
     private final com.particlesdevs.photoncamera.control.ObjectFocusGate mObjectGate =
@@ -384,6 +386,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     public void startObjectTrack(float x, float y, View frame) {
         if (mTextureView == null || frame == null) return;
+        long generation = ++trackGeneration;
+        var indicator = mTrackBox;
+        if (indicator != null) indicator.post(() -> {
+            if (generation == trackGeneration && indicator == mTrackBox) indicator.beginTap(x, y);
+        });
         int[] fl = new int[2], sl = new int[2];
         frame.getLocationInWindow(fl);
         mTextureView.getLocationInWindow(sl);
@@ -428,6 +435,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         int[] o = new int[2];
         view.getLocationInWindow(o);
         if (tapMode && mTrackedByService && mTrackBox != null) {
+            long generation = trackGeneration;
             final com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView tb = mTrackBox;
             final int state; final float[] r;
             if (t == null) { state = com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.LOST; r = null; }
@@ -439,7 +447,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         (float) t.box.right * vw + o[0], (float) t.box.bottom * vh + o[1]};
             }
             tb.post(() -> {
-                if (mTrackedByService) tb.update(state, r);
+                if (generation == trackGeneration && mTrackedByService && (r != null || mServiceHadBox)) tb.update(state, r);
             });
         }
         if (!tapMode && personAf && mFaceBox != null) {
@@ -572,13 +580,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     public void stopObjectTrack() {
+        long generation = ++trackGeneration;
         mTrackedByService = false;
         if (mTracking != null) mTracking.release();
         final com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView tb = mTrackBox;
         if (tb != null && mSubjectFocus != null && !mSubjectFocus.active())
-            tb.post(() -> tb.update(com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.NONE, null));
+            tb.post(() -> {
+                if (generation == trackGeneration) tb.update(com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.NONE, null);
+            });
         synchronized (this) { mObjectTracker.reset(); mObjectTap = null; }
-        publishObjectBox(null);
     }
 
     private android.graphics.Bitmap mObjBmp;
@@ -595,6 +605,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         final Handler tickHandler = mBackgroundHandler;
+        final long generation = trackGeneration;
         if (tickHandler == null) {
             synchronized (this) { mObjectLoop = false; }
             return;
@@ -610,6 +621,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final byte[] luma = mObjLuma;
         try {
             android.view.PixelCopy.request(view, bmp, result -> {
+                if (generation != trackGeneration) { scheduleObjectTick(0); return; }
                 float[] box = null;
                 synchronized (CaptureController.this) {
                     if (result == android.view.PixelCopy.SUCCESS && (mObjectTap != null || mObjectTracker.active())) {
@@ -672,10 +684,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void publishObjectBox(float[] r) {
+        final long generation = trackGeneration;
         com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView box = mTrackBox;
         final android.opengl.GLSurfaceView view = mTextureView;
         if (box == null || view == null || mSubjectFocus.active()) return;
         box.post(() -> {
+            if (generation != trackGeneration) return;
             float[] o = null;
             if (r != null) {
                 int[] l = new int[2];
@@ -1372,6 +1386,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void publishTrackBox() {
+        final long generation = trackGeneration;
         com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView box = mTrackBox;
         if (box == null || mTextureView == null || mObjectLoop || mTrackedByService) return;
         SubjectAutoFocus.TrackSnapshot s = mSubjectFocus.snapshot(
@@ -1382,7 +1397,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final boolean drawArea = FocusSettings.divisor(area) > 0 && mPreviewMeteringAF != null
                 && mPreviewMeteringAF.length == focusRegionCount(area);
         box.post(() -> {
-            if (box != mTrackBox || mTextureView == null) return;
+            if (box != mTrackBox || mTextureView == null || generation != trackGeneration || isObjectTracking()) return;
             float[] r = s.rect;
             int state = s.state;
             if (r != null) {
@@ -4943,6 +4958,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 cancelSavedModeRecallLocked(savedModeRecall.ticket, "camera closed/backgrounded");
         }
         cancelPanoramaCapture();
+        if (isObjectTracking()) stopObjectTrack();
         if (mTracking != null) { mTrackedByService = false; mTracking.stop(); }
         cancelHyperlapseRender();
         cancelSuperSteadyRender();

@@ -22,7 +22,9 @@ import java.util.function.Supplier;
 public final class SubjectTrackingService {
     private static final String TAG = "SubjectTracking";
     private static final int MIN_INTERVAL_MS = 66;
-    private static final int TAP_MISS_FRAMES = 15;
+    private static final int TAP_MISS_FRAMES = 4;
+    private static final long TAP_BUDGET_MS = 450;
+    private long tapStarted;
     private static final long INTERP_MS = 33;
     private volatile long lastDetTs;
 
@@ -72,6 +74,7 @@ public final class SubjectTrackingService {
     /** Tap at viewfinder-surface pixels. */
     public synchronized void tap(float viewX, float viewY) {
         pendingTap = new float[]{viewX, viewY};
+        tapStarted = SystemClock.elapsedRealtime();
         tapFrames = 0;
         ensureRunning();
     }
@@ -108,9 +111,11 @@ public final class SubjectTrackingService {
     private void ensureRunning() {
         if (running || detectorFailed) return;
         running = true;
-        thread = new HandlerThread("SubjectTracking");
-        thread.start();
-        handler = new Handler(thread.getLooper());
+        if (handler == null) {
+            thread = new HandlerThread("SubjectTracking");
+            thread.start();
+            handler = new Handler(thread.getLooper());
+        }
         handler.post(this::tick);
     }
 
@@ -176,14 +181,19 @@ public final class SubjectTrackingService {
         tracker.update(dets, ts);
         float[] tap;
         boolean auto;
-        synchronized (this) { tap = pendingTap; auto = autoLock; }
-        if (tap != null) {
-            if (tracker.lockAt(tap[0] / viewW, tap[1] / viewH, ts)) {
-                synchronized (this) { pendingTap = null; }
-            } else if (++tapFrames >= TAP_MISS_FRAMES) {
-                synchronized (this) { pendingTap = null; }
-                if (!tracker.lockNearest(tap[0] / viewW, tap[1] / viewH, ts))
+        synchronized (this) {
+            tap = pendingTap;
+            auto = autoLock;
+            if (tap != null) {
+                if (tracker.lockAt(tap[0] / viewW, tap[1] / viewH, ts)) {
+                    pendingTap = null;
+                } else if (fallbackDue(++tapFrames, SystemClock.elapsedRealtime() - tapStarted)) {
+                    // lockAt already includes a small snap radius. Never jump to an unrelated
+                    // face elsewhere in the frame when the tapped object needs patch tracking.
+                    pendingTap = null;
                     listener.onTapMiss(tap[0], tap[1]);
+                    return;
+                } else return;
             }
         }
         if (auto && !tracker.hasSubject()) tracker.autoLock(ts);
@@ -208,6 +218,10 @@ public final class SubjectTrackingService {
         listener.onFrame(t, faces, viewW, viewH);
         final Handler hh = handler;
         if (hh != null && t != null) hh.postDelayed(() -> interpolate(viewW, viewH, ts), INTERP_MS);
+    }
+
+    static boolean fallbackDue(int misses, long elapsedMs) {
+        return misses >= TAP_MISS_FRAMES || (misses > 0 && elapsedMs >= TAP_BUDGET_MS);
     }
 
     /** Per-frame box propagation between detections (constant velocity). */
