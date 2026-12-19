@@ -135,6 +135,7 @@ import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
 import com.particlesdevs.photoncamera.processing.parameters.ResolutionSolution;
 import com.particlesdevs.photoncamera.processing.parameters.ColorTemperatureConverter;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.settings.FocusSettings;
 import com.particlesdevs.photoncamera.app.LapseRenderService;
 import com.particlesdevs.photoncamera.settings.SensorConfigInjector;
 import com.particlesdevs.photoncamera.settings.annotations.SensorConfig;
@@ -1358,22 +1359,22 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (box == null || mTextureView == null || mObjectLoop || mTrackedByService) return;
         SubjectAutoFocus.TrackSnapshot s = mSubjectFocus.snapshot(
                 mBufferSize == null ? 0 : mBufferSize.getHeight(), mBufferSize == null ? 0 : mBufferSize.getWidth());
-        final float areaFraction = s.state == 0 ? fixedAfAreaFraction(PreferenceKeys.getAfRegionPolicy()) : 0f;
+        final String area = s.state == 0 && mPreviewMeteringAF != null && !PreferenceKeys.isPersonAf()
+                && (mTouchFocus == null || !mTouchFocus.isTouchFocus)
+                ? PreferenceKeys.getAfRegionPolicy() : null;
+        final boolean drawArea = FocusSettings.divisor(area) > 0 && mPreviewMeteringAF != null
+                && mPreviewMeteringAF.length == focusRegionCount(area);
         box.post(() -> {
+            if (box != mTrackBox || mTextureView == null) return;
             float[] r = s.rect;
             int state = s.state;
             if (r != null) {
                 int[] o = new int[2];
                 mTextureView.getLocationInWindow(o);
                 r = new float[]{r[0] + o[0], r[1] + o[1], r[2] + o[0], r[3] + o[1]};
-            } else if (areaFraction > 0f && mTextureView.getWidth() > 0) {
-                int[] o = new int[2];
-                mTextureView.getLocationInWindow(o);
-                float w = mTextureView.getWidth(), h = mTextureView.getHeight();
-                float hw = w * areaFraction / 2f, hh = h * areaFraction / 2f;
-                float cx = o[0] + w / 2f, cy = o[1] + h / 2f;
-                r = new float[]{cx - hw, cy - hh, cx + hw, cy + hh};
-                state = com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.AREA;
+            } else if (drawArea) {
+                box.showArea(area);
+                return;
             }
             box.update(state, r);
         });
@@ -1381,13 +1382,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Fraction of the preview covered by a fixed AF area; mirrors the regions written by applyAfRegionPolicy. 0 = none. */
     static float fixedAfAreaFraction(String policy) {
-        if (policy == null) return 0f;
-        switch (policy) {
-            case "center": return 0.2f;
-            case "spot": return 0.1f;
-            case "wide": return 0.5f;
-            default: return 0f;
-        }
+        int divisor = FocusSettings.divisor(policy);
+        return divisor == 0 ? 0f : 1f / divisor;
     }
 
     public boolean isSubjectFocusActive() {
@@ -5268,6 +5264,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (raw != null && ownsRawStart(raw)) raw.repeating = next;
             recordStartupRequest(CameraRequestTiming.PUBLISHED, next, null, -1);
             if (!deferInitialVideoRepeating(next)) submitVideoRepeating();
+            if (mTrackBox != null) publishTrackBox();
         } catch (IllegalStateException | IllegalArgumentException | NullPointerException e) {
             failInitialVideoBatch();
             failRawStartSubmission(raw, e);
@@ -7646,8 +7643,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         surface = videoMode ? mIdleVideoSurface : mIdlePhotoSurface;
         mBufferSize = videoMode ? mIdleVideoSize : mIdlePhotoSize;
         mTextureView.activateDualPreview(true, videoMode ? 1 : 0);
+        // The camera callback can beat the UI's posted aspect update on a cold video open.
+        Size textureSize = getTextureOutputSize(getSafeDisplay(), videoMode ? CameraMode.VIDEO : CameraMode.PHOTO);
         mIdleBaselineGeneration = mTextureView.beginLivePreviewChange(videoMode ? 1 : 0,
-                mPreviewSize.getHeight(), mPreviewSize.getWidth());
+                textureSize.getHeight(), textureSize.getWidth());
         mIdleBaselineReady = false;
         mLiveTimestampNext = 0;
         java.util.Arrays.fill(mLiveTimestamps, 0);
@@ -8960,8 +8959,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         applyZoom(mPreviewRequestBuilder);
         if (physicalProviderProbeActive()) {
             providerProbe.apply(mPreviewRequestBuilder);
-        } else if (safePreviewWithoutRaw) {
-            applyRawlessProviderAutofocus(mPreviewRequestBuilder);
         } else {
             applyAfRegionPolicy(mPreviewRequestBuilder, true);
         }
@@ -11784,6 +11781,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (awbRegions != null) captureBuilder.set(CaptureRequest.CONTROL_AWB_REGIONS, awbRegions);
             } else {
                 applyAeMeteringRegions(captureBuilder);
+                if (mPreviewMeteringAF != null && FocusSettings.divisor(PreferenceKeys.getAfRegionPolicy()) > 0)
+                    captureBuilder.set(CONTROL_AF_REGIONS, mPreviewMeteringAF);
             }
             VendorTagUtils.builderSessionApply(captureBuilder, true, useMaximumResolutionKey, physicalID);
             applyIszIfActive(captureBuilder, physicalID);
@@ -12610,9 +12609,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     public void reset3Aparams() {
         clearSubjectFocusOwnership();
-        reset3AModes();
+        boolean manual = restoreManualFocus();
+        if (!manual) {
+            mPreviewAFMode = getPreferredAfMode();
+            setAFMode(mPreviewRequestBuilder, mPreviewAFMode);
+        }
         rebuildPreviewBuilder();
-        startPreviewAutoFocus();
+        if (!manual) startPreviewAutoFocus();
+    }
+
+    private boolean restoreManualFocus() {
+        if (safePreviewWithoutRaw || paramController == null || paramController.FOCUS < 0f) return false;
+        mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+        mPreviewRequestBuilder.set(CaptureRequest.LENS_FOCUS_DISTANCE, paramController.FOCUS);
+        return true;
     }
 
     private void reset3AModes() {
@@ -12801,14 +12811,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         synchronized (mVideoLock) {
             if (!canEditCaptureConfiguration())
                 throw new IllegalStateException("Capture configuration has no current idle owner");
+            boolean releaseTap = mTouchFocus != null && mTouchFocus.isTouchFocus;
             if (mTouchFocus != null) mTouchFocus.clearFocusOwnership();
             clearSubjectFocusOwnership();
-            if (safePreviewWithoutRaw) {
-                applyRawlessProviderAutofocus(mPreviewRequestBuilder);
-                rebuildPreviewBuilder();
-                return;
-            }
-            if (selectAuto) {
+            if (releaseTap && !selectAuto) restoreManualFocus();
+            if (selectAuto && !safePreviewWithoutRaw) {
                 if (paramController != null) paramController.selectAutoFocusMode();
                 mPreviewAFMode = getPreferredAfMode();
                 setAFMode(mPreviewRequestBuilder, mPreviewAFMode);
@@ -12838,13 +12845,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void applyAfRegionPolicy(CaptureRequest.Builder builder, boolean reportUnsupported) {
+        String policy = PreferenceKeys.getAfRegionPolicy();
+        boolean person = PreferenceKeys.isPersonAf() || "person".equals(policy);
         if (safePreviewWithoutRaw) {
             applyRawlessProviderAutofocus(builder);
-            return;
+            if (physicalProviderProbeActive()) return;
+        } else {
+            updateFaceDetect(builder, person);
         }
-        String policy = PreferenceKeys.getAfRegionPolicy();
-        updateFaceDetect(builder, "person".equals(policy));
-        if (policy == null || "legacy".equals(policy) || "person".equals(policy)) return;
+        if (policy == null || "legacy".equals(policy) || person) return;
         Integer maximum = mCameraCharacteristics == null ? null
                 : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
         if ("auto".equals(policy)) {
@@ -12892,7 +12901,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         int count = focusRegionCount(policy);
         if (count == 0 || maximum < count || crop == null || crop.isEmpty())
             throw new IllegalArgumentException("AF region policy is not supported on the current crop");
-        int divisor = "spot".equals(policy) ? 10 : "wide".equals(policy) ? 2 : 5;
+        int divisor = FocusSettings.divisor(policy);
         int width = Math.max(1, crop.width() / divisor), height = Math.max(1, crop.height() / divisor);
         MeteringRectangle[] regions = new MeteringRectangle[count];
         for (int i = 0; i < count; i++) {
@@ -12904,8 +12913,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private static int focusRegionCount(String policy) {
-        if ("center".equals(policy) || "spot".equals(policy) || "wide".equals(policy)) return 1;
-        return "regions".equals(policy) ? 3 : 0;
+        if (FocusSettings.divisor(policy) == 0) return 0;
+        return "regions".equals(policy) ? 3 : 1;
     }
 
     /** JPEG sizes the HAL offers in maximum-resolution mode (empty when unsupported). */
@@ -13159,6 +13168,27 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Maximum pixel mode uses its own active-array coordinates, including for a tap override. */
+    static MeteringRectangle[] scaleAfRegions(MeteringRectangle[] regions, Rect from, Rect to) {
+        if (regions == null || from == null || to == null || from.isEmpty() || to.isEmpty()
+                || from.equals(to)) return regions;
+        MeteringRectangle[] scaled = new MeteringRectangle[regions.length];
+        for (int i = 0; i < regions.length; i++) {
+            Rect r = regions[i].getRect();
+            if (!r.intersect(from) || regions[i].getMeteringWeight() == 0) {
+                scaled[i] = new MeteringRectangle(0, 0, 0, 0, 0);
+                continue;
+            }
+            float sx = to.width() / (float) from.width(), sy = to.height() / (float) from.height();
+            scaled[i] = new MeteringRectangle(new Rect(
+                    to.left + Math.round((r.left - from.left) * sx),
+                    to.top + Math.round((r.top - from.top) * sy),
+                    to.left + Math.round((r.right - from.left) * sx),
+                    to.top + Math.round((r.bottom - from.top) * sy)), regions[i].getMeteringWeight());
+        }
+        return scaled;
+    }
+
     /** Single-frame maximum-resolution JPEG. Returns false when the normal path must run. */
     private boolean captureHiResStill() {
         final ImageReader reader = mImageReaderHiRes;
@@ -13178,6 +13208,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, CaptureRequest.SENSOR_EXPOSURE_TIME,
                     CaptureRequest.SENSOR_SENSITIVITY, CaptureRequest.LENS_FOCUS_DISTANCE};
             for (CaptureRequest.Key<?> key : copied) copyKey(b, mPreviewRequestBuilder, key);
+            MeteringRectangle[] af = mPreviewRequestBuilder.get(CONTROL_AF_REGIONS);
+            if (af != null && af.length > 0) {
+                if (!isUltraHdrReader(reader) && Build.VERSION.SDK_INT >= 31) {
+                    af = scaleAfRegions(af,
+                            mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE),
+                            mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE_MAXIMUM_RESOLUTION));
+                }
+                b.set(CONTROL_AF_REGIONS, af);
+            }
             cameraRotation = PhotonCamera.getGravity().getCameraRotation(mSensorOrientation);
             b.set(CaptureRequest.JPEG_ORIENTATION, cameraRotation);
             b.set(CaptureRequest.JPEG_QUALITY, (byte) 95);

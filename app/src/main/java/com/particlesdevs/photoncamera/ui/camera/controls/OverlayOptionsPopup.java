@@ -27,7 +27,7 @@ public final class OverlayOptionsPopup {
 
     /** Shows the options below the overlay row, under the tapped chip (screen rect {@code chip}); tapping an option reports its value and closes. */
     public static OverlayOptionsPopup show(View host, android.graphics.Rect chip, int rowBottom, String title, List<ControlOption> options,
-                                           Consumer<String> onPick, Runnable onDismiss) {
+                                           boolean focusArea, Consumer<String> onPick, Runnable onDismiss) {
         Context c = host.getContext();
         float dp = c.getResources().getDisplayMetrics().density;
         LinearLayout list = new LinearLayout(c);
@@ -42,7 +42,33 @@ public final class OverlayOptionsPopup {
         head.setPadding(pad, 0, pad, Math.round(4 * dp));
         list.addView(head);
         PopupWindow[] self = new PopupWindow[1];
+        android.widget.GridLayout grid = null;
+        if (focusArea) {
+            grid = new android.widget.GridLayout(c);
+            grid.setColumnCount(host.getRootView().getWidth() >= 420 * dp ? 5 : 3);
+            list.addView(grid);
+        }
         for (ControlOption o : options) {
+            if (grid != null) {
+                TextView tile = text(c, o.label, 12, o.current ? 0xFFFFB157 : Color.WHITE);
+                tile.setGravity(Gravity.CENTER);
+                tile.setContentDescription(o.label);
+                tile.setSelected(o.current);
+                tile.setWidth(Math.min(Math.round(87 * dp), (host.getRootView().getWidth() - 2 * pad) / grid.getColumnCount()));
+                tile.setHeight(Math.round(66 * dp));
+                tile.setPadding(0, pad, 0, pad / 2);
+                tile.setCompoundDrawables(null, new FocusAreaIcon(o.value, tile.getCurrentTextColor(), dp), null, null);
+                if (o.current) {
+                    GradientDrawable selected = new GradientDrawable();
+                    selected.setCornerRadius(8 * dp);
+                    selected.setColor(0xFF392C20);
+                    selected.setStroke(Math.round(dp), 0xFFFFB157);
+                    tile.setBackground(selected);
+                }
+                tile.setOnClickListener(v -> { self[0].dismiss(); onPick.accept(o.value); });
+                grid.addView(tile);
+                continue;
+            }
             TextView row = text(c, (o.current ? "\u2713  " : "     ") + o.label, 15,
                     !o.enabled && !o.current ? 0xFF9AA0A6 : o.current ? 0xFFA8C7FA : Color.WHITE);
             row.setMinHeight(Math.round(44 * dp));
@@ -68,6 +94,12 @@ public final class OverlayOptionsPopup {
         scroll.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int screenW = c.getResources().getDisplayMetrics().widthPixels;
+        if (focusArea) {
+            w.setHeight(Math.min(scroll.getMeasuredHeight(), host.getRootView().getHeight() - rowBottom - pad));
+            // Center the grid under its chip.
+            chip = new android.graphics.Rect(chip);
+            chip.left = chip.centerX() - scroll.getMeasuredWidth()/2;
+        }
         int x = Math.max(0, Math.min(chip.left, screenW - scroll.getMeasuredWidth()));
         w.showAtLocation(host, Gravity.TOP | Gravity.START, x, rowBottom + Math.round(4 * dp));
         return new OverlayOptionsPopup(w);

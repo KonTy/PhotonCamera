@@ -316,6 +316,7 @@ public class SubjectFocusControllerTest {
         assertEquals(Arrays.asList("cancel",0,2f,0,"build","submit"),trace);
         verify(focus).cancel(SubjectAutoFocus.Status.OFF,true);
         preferences.verify(PreferenceKeys::getAfRegionPolicy);
+        preferences.verify(PreferenceKeys::isPersonAf);
         // Face-detect ownership asks whether tapped-subject focus owns the statistics mode.
         preferences.verify(PreferenceKeys::isTappedSubjectFocus, atLeastOnce());
         preferences.verifyNoMoreInteractions();
@@ -333,9 +334,19 @@ public class SubjectFocusControllerTest {
         controller.reset3Aparams();
         assertFalse(controller.isSubjectFocusActive());
         assertEquals(2,reads.get());
-        assertEquals(Arrays.asList("cancel",1,0,af,ae,3,0,"build","submit"),trace);
+        // Tap release must not switch manual exposure back to AE.
+        assertEquals(Arrays.asList("cancel",af,ae,3,0,"build","submit"),trace);
         assertTrue(admitted());
         preferences.verify(PreferenceKeys::getAfMode,never());
+    }
+
+    @Test public void tapReleaseRestoresConcertDistanceWithoutChangingExposure() throws Exception {
+        recording(); publish();
+        controller.getParamController().FOCUS = .25f;
+        nextRequest.set(mock(CaptureRequest.class));
+        trace.clear();
+        controller.reset3Aparams();
+        assertEquals(Arrays.asList(0,.25f,0,"build","submit"), trace);
     }
 
     @Test public void activeAndRetiredRealDiagnosticScopesRejectAllProbedBuilderWrites() throws Exception {

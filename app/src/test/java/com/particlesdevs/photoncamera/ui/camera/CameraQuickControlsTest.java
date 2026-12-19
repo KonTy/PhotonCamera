@@ -785,20 +785,21 @@ public class CameraQuickControlsTest {
 
     @Test public void smallAndWideZonesUseExistingPreferencesAndRetainFocusMode() {
         String previousAf = prefs.getString(Key.KEY_AF_MODE.mValue, null);
-        for (String policy : new String[]{"spot", "wide"}) {
+        for (String policy : new String[]{"spot", "spot_m", "spot_l", "zone", "wide"}) {
             binding.captureQuickControls.show();
             tile(CameraQuickSettings.Field.AF_AREA);
             option(policy);
             assertEquals(policy, PreferenceKeys.getAfRegionPolicy());
             assertEquals(previousAf, prefs.getString(Key.KEY_AF_MODE.mValue, null));
         }
-        verify(camera, times(2)).applyFocusConfiguration(false);
+        verify(camera, times(5)).applyFocusConfiguration(false);
         verify(camera, never()).applyFocusConfiguration(true);
         assertTrue(settings.entry(CameraQuickSettings.Field.FOCUS).detail.contains("lens speed"));
         assertTrue(settings.entry(CameraQuickSettings.Field.RESPONSE).detail.contains("not lens motor speed"));
     }
 
     @Test public void zonesWithoutLensRegionSupportRejectBeforePreferenceMutation() {
+        ConflictConfirm.setHandler((message, label, yes) -> { });
         when(CaptureController.mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF))
                 .thenReturn(0);
         Map<String, ?> before = prefs.getAll();
@@ -806,6 +807,19 @@ public class CameraQuickControlsTest {
         assertFalse(settings.select(CameraQuickSettings.Field.AF_AREA, "wide"));
         assertEquals(before, prefs.getAll());
         verify(camera, never()).applyFocusConfiguration(anyBoolean());
+    }
+
+    @Test public void multiOnSingleRegionLensOffersZoneAndWaitsForConfirmation() {
+        when(CaptureController.mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF))
+                .thenReturn(1);
+        java.util.List<Runnable> accepted = new java.util.ArrayList<>();
+        ConflictConfirm.setHandler((message, label, yes) -> accepted.add(yes));
+        String before = PreferenceKeys.getAfRegionPolicy();
+        assertFalse(settings.select(CameraQuickSettings.Field.AF_AREA, "regions"));
+        assertEquals(before, PreferenceKeys.getAfRegionPolicy());
+        accepted.get(0).run();
+        assertEquals("zone", PreferenceKeys.getAfRegionPolicy());
+        verify(camera).applyFocusConfiguration(false);
     }
 
     @Test public void committedModeSurvivesPreferencesRecreationAndStartupDefaults() {
@@ -1204,8 +1218,8 @@ public class CameraQuickControlsTest {
 
     @Test public void actualTwoRowPhotoTilesDispatchFocusAreaFormatAndResolution() {
         binding.captureQuickControls.show();
-        assertEquals(7, ((LinearLayout) binding.captureQuickControls.getChildAt(2)).getChildCount());
-        assertEquals(7, ((LinearLayout) binding.captureQuickControls.getChildAt(3)).getChildCount());
+        assertEquals(8, ((LinearLayout) binding.captureQuickControls.getChildAt(2)).getChildCount());
+        assertEquals(8, ((LinearLayout) binding.captureQuickControls.getChildAt(3)).getChildCount());
         tile(CameraQuickSettings.Field.FOCUS);
         option("1");
         assertEquals(1, PreferenceKeys.getAfMode());
@@ -1464,6 +1478,9 @@ public class CameraQuickControlsTest {
         assertEquals(CameraMode.NIGHT.ordinal(), PreferenceKeys.getCameraModeOrdinal());
         assertEquals(CameraMode.NIGHT, cache.selectedMode);
         Map<String, ?> after = new java.util.HashMap<>(prefs.getAll());
+        // On first recall Night materializes the per-mode resolution and aspect defaults.
+        assertEquals("native", after.remove(Key.KEY_PHOTO_RESOLUTION.mValue));
+        assertEquals("0", after.remove(Key.KEY_WIDE169.mValue));
         before.remove(Key.CAMERA_MODE.mValue);
         after.remove(Key.CAMERA_MODE.mValue);
         assertEquals(before, after);

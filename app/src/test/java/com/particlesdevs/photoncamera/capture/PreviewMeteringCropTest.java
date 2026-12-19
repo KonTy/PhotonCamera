@@ -77,6 +77,26 @@ public class PreviewMeteringCropTest {
         }
     }
 
+    @Test public void highResolutionTapRetainsItsPositionAndWeight() {
+        MeteringRectangle tap = new MeteringRectangle(800, 600, 200, 200, 122);
+        MeteringRectangle scaled = CaptureController.scaleAfRegions(new MeteringRectangle[]{tap},
+                new Rect(0, 0, 4080, 3064), new Rect(0, 0, 16320, 12256))[0];
+        assertEquals(new Rect(3200, 2400, 4000, 3200), scaled.getRect());
+        assertEquals(122, scaled.getMeteringWeight());
+    }
+
+    @Test public void everyFixedAreaUsesTheSameFractionInPreviewAndSensorSpace() {
+        Rect crop = new Rect(480, 360, 2400, 1440);
+        for (String policy : new String[]{"spot", "spot_m", "spot_l", "center", "zone", "wide"}) {
+            Rect area = CaptureController.focusRegions(policy, crop, 1)[0].getRect();
+            float fraction = CaptureController.fixedAfAreaFraction(policy);
+            assertEquals(crop.width() * fraction, area.width(), 1f);
+            assertEquals(crop.height() * fraction, area.height(), 1f);
+            assertEquals(crop.centerX(), area.centerX());
+            assertEquals(crop.centerY(), area.centerY());
+        }
+    }
+
     @Test
     @Config(shadows = SubjectFocusPolicyTest.BuilderShadow.class)
     public void actualZoneApplicationRetainsManualFocusAndNeverWritesExposureOrWhiteBalance() {

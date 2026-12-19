@@ -143,7 +143,7 @@ final class CameraControlsController {
             int rowBottom = Math.max(chip.bottom, rowAt[1] + strip.getHeight());
             View host = fragment.cameraFragmentBinding.getRoot();
             overlay.setSelectedId(d.id);
-            popup = OverlayOptionsPopup.show(host, chip, rowBottom, d.label, options, value -> {
+            popup = OverlayOptionsPopup.show(host, chip, rowBottom, d.label, options, "focus_area".equals(d.id), value -> {
                 b.select(value);
                 refresh();
                 overlay.postDelayed(this::refresh, 200);

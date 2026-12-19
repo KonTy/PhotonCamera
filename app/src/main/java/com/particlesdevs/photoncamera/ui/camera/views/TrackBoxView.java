@@ -9,6 +9,7 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.View;
+import com.particlesdevs.photoncamera.settings.FocusSettings;
 
 /** The single drawer of the track box: redrawn every vsync from a smoothed model, never cleared between tracker updates. */
 public class TrackBoxView extends View {
@@ -18,6 +19,8 @@ public class TrackBoxView extends View {
     private final RectF box = new RectF();
     private final DashPathEffect dash = new DashPathEffect(new float[]{18f, 12f}, 0f);
     private int state = NONE;
+    private String area;
+    private final Paint areaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     // Self-measurement for rig runs: per 2 s, vsyncs where the box was drawn vs tracker updates that left it hidden.
     private int drawnFrames, hiddenUpdates, shownUpdates;
     private long statsAtMs;
@@ -39,13 +42,27 @@ public class TrackBoxView extends View {
     public TrackBoxView(Context c, AttributeSet a) {
         super(c, a);
         paint.setStyle(Paint.Style.STROKE);
+        areaPaint.setStyle(Paint.Style.STROKE);
+        areaPaint.setStrokeCap(Paint.Cap.SQUARE);
         paint.setStrokeWidth(3f * c.getResources().getDisplayMetrics().density);
         setLayerType(LAYER_TYPE_HARDWARE, null);
         setClickable(false);
     }
 
+    /** This view spans the visible finder, unlike the full-screen GL surface behind it. */
+    public void showArea(String policy) {
+        if (FocusSettings.divisor(policy) == 0) { update(NONE, null); return; }
+        if (state == AREA && policy.equals(area)) return;
+        model.reset();
+        state = AREA;
+        area = policy;
+        setVisibility(VISIBLE);
+        invalidate();
+    }
+
     /** Rect is in window coordinates; null rect with LOST/ACQUIRING keeps the last box (held, then faded). UI thread only. */
     public void update(int newState, float[] windowRect) {
+        if (state == AREA && windowRect == null) newState = NONE;
         if (newState == NONE) {
             state = NONE;
             model.reset();
@@ -67,6 +84,20 @@ public class TrackBoxView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         if (state == NONE) return;
+        if (state == AREA) {
+            float dp = getResources().getDisplayMetrics().density;
+            int count = "regions".equals(area) ? 3 : 1;
+            int divisor = FocusSettings.divisor(area);
+            for (int pass = 0; pass < 2; pass++) {
+                areaPaint.setStrokeWidth((pass == 0 ? 2.8f : 1.5f) * dp);
+                areaPaint.setColor(pass == 0 ? 0xFF141414 : 0xFFFFFFFF);
+                for (int i = 1; i <= count; i++) {
+                    FocusMarks.area(canvas, areaPaint, area, getWidth() * i / (count + 1f), getHeight()/2f,
+                            getWidth() / (float) divisor, getHeight() / (float) divisor, 16 * dp);
+                }
+            }
+            return;
+        }
         boolean live = model.step(SystemClock.uptimeMillis());
         if (!live) {
             state = NONE;

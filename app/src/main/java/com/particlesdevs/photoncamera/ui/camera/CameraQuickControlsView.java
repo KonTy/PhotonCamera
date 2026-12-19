@@ -84,8 +84,9 @@ public final class CameraQuickControlsView extends LinearLayout {
                     option.setContentDescription(getContext().getString(R.string.quick_raw_video_desc));
                 }
             }
-            option.setEnabled(choice.enabled);
-            option.setAlpha(choice.enabled ? 1f : 0.5f);
+            boolean selectable = choice.enabled || active.field == CameraQuickSettings.Field.AF_AREA;
+            option.setEnabled(selectable);
+            option.setAlpha(selectable ? 1f : 0.5f);
             option.setChecked(choice.value.equals(active.value));
             CameraQuickSettings.Field field = active.field;
             option.setOnClickListener(v -> {

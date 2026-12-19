@@ -24,6 +24,7 @@ import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
 import com.particlesdevs.photoncamera.manual.ParamController;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.settings.FocusSettings;
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.ui.camera.views.FocusCircleView;
 import com.particlesdevs.photoncamera.util.UserMessages;
@@ -356,7 +357,8 @@ public class TouchFocus {
             return;
         }
         focusCircleView.removeCallbacks(hideFocusCircleRunnable);
-        if (circleParent != null && captureController.trySelectSubjectFocus(sourceX, sourceY, source, isTouchFocus)) {
+        boolean fixedArea = !PreferenceKeys.isPersonAf() && FocusSettings.divisor(PreferenceKeys.getAfRegionPolicy()) > 0;
+        if (!fixedArea && circleParent != null && captureController.trySelectSubjectFocus(sourceX, sourceY, source, isTouchFocus)) {
             captureController.stopObjectTrack();
             subjectFocusOwned = true;
             final float selectedX = circleX, selectedY = circleY;
@@ -370,9 +372,15 @@ public class TouchFocus {
         // A tap is one focus point. Starting object tracking here draws a second box and
         // then moves both the box and the AF region as the tracker hunts.
         captureController.stopObjectTrack();
-        focusCircleView.post(() -> showFocusCircle(fx, fy));
+        float half = regionViewSide(Math.min(viewfinderFrame.getWidth(), viewfinderFrame.getHeight())) / 2f;
+        float x = Math.max(half, Math.min(viewfinderFrame.getWidth() - half, fx));
+        float y = Math.max(half, Math.min(viewfinderFrame.getHeight() - half, fy));
+        focusCircleView.post(() -> showFocusCircle(x, y));
         startFocusSequence(region);
-        focusCircleView.postDelayed(hideFocusCircleRunnable, AUTO_HIDE_DELAY_MS);
+        // The tap replaces the fixed box until ownership is released. In continuous video
+        // the tap remains in effect until tapped again or the AF area is changed.
+        if (!fixedArea || !isTouchFocus)
+            focusCircleView.postDelayed(hideFocusCircleRunnable, AUTO_HIDE_DELAY_MS);
     }
 
     /** Move AF/AE/AWB regions to the tracked object at (x,y) in viewfinder coordinates. */
@@ -433,6 +441,8 @@ public class TouchFocus {
     }
 
     private void showFocusCircle(float fx, float fy) {
+        focusCircleView.animate().cancel();
+        focusCircleView.setAlpha(1f);
         float minEdge = Math.min(viewfinderFrame.getWidth(), viewfinderFrame.getHeight());
         final float base = minEdge > 0f
                 ? circleScaleFor(regionViewSide(minEdge), focusCircleView.getMeasuredWidth()) : 1f;
@@ -459,10 +469,10 @@ public class TouchFocus {
      */
     private boolean isTapInsideFocusCircle(float fx, float fy) {
         if (focusCircleView.getVisibility() != View.VISIBLE) return false;
-        return fx >= focusCircleView.getX()
-                && fx <= focusCircleView.getX() + focusCircleView.getWidth()
-                && fy >= focusCircleView.getY()
-                && fy <= focusCircleView.getY() + focusCircleView.getHeight();
+        float cx = focusCircleView.getX() + focusCircleView.getWidth() / 2f;
+        float cy = focusCircleView.getY() + focusCircleView.getHeight() / 2f;
+        return Math.abs(fx - cx) <= focusCircleView.getWidth() * .4f * focusCircleView.getScaleX()
+                && Math.abs(fy - cy) <= focusCircleView.getHeight() * .4f * focusCircleView.getScaleY();
     }
 
     /**
@@ -636,7 +646,8 @@ public class TouchFocus {
                                 == com.particlesdevs.photoncamera.api.CameraMode.VIDEO;
             } catch (Exception ignored) {
             }
-            int requestedAfMode = videoMode ? currentAfMode
+            int requestedAfMode = videoMode ? (currentAfMode == CameraMetadata.CONTROL_AF_MODE_OFF
+                    ? CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO : currentAfMode)
                     : (touchAfAutoOverride
                         ? CameraMetadata.CONTROL_AF_MODE_AUTO : PreferenceKeys.getAfMode());
             int afMode = supportedMode(characteristics, CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES,
@@ -666,7 +677,8 @@ public class TouchFocus {
             armedRegionsTag = (afRegionsWritten || aeRegionsWritten) ? regions : null;
             builder.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO);
             builder.set(CaptureRequest.CONTROL_AF_MODE, afMode);
-            builder.set(CaptureRequest.CONTROL_AE_MODE, aeMode);
+            if (!Integer.valueOf(CameraMetadata.CONTROL_AE_MODE_OFF).equals(builder.get(CaptureRequest.CONTROL_AE_MODE)))
+                builder.set(CaptureRequest.CONTROL_AE_MODE, aeMode);
 
             if (!lensCanFocus || afMode == CameraMetadata.CONTROL_AF_MODE_OFF) {
                 // Fixed-focus lens: meter on the tapped region but never trigger the lens.
@@ -1017,6 +1029,10 @@ public class TouchFocus {
             hold.disarm();
             seqGeneration++;
             abortSequenceLocked();
+            if (isTouchFocus && focusCircleView != null) {
+                focusCircleView.removeCallbacks(hideFocusCircleRunnable);
+                focusCircleView.post(hideFocusCircleRunnable);
+            }
             isTouchFocus = false;
         }
     }
@@ -1152,26 +1168,18 @@ public class TouchFocus {
     //Thread safe
     //call when focus circle needs to be hidden immediately
     public void resetFocusCircle() {
-        focusCircleView.removeCallbacks(hideFocusCircleRunnable);
-        focusCircleView.post(hideFocusCircleRunnable);
+        if (!isTouchFocus) {
+            focusCircleView.removeCallbacks(hideFocusCircleRunnable);
+            focusCircleView.post(hideFocusCircleRunnable);
+        }
         resetAutoFocus();
     }
 
     //Must be run on UI Thread
     private void hideFocusCircleView() {
         if (focusCircleView.getVisibility() == View.VISIBLE) {
-            focusCircleView.animate().alpha(0f).scaleY(1.8f).scaleX(1.8f)
-                    .setDuration(Motion.durationShort2(focusCircleView.getContext()))
-                    .setInterpolator(Motion.emphasizedDecelerate(focusCircleView.getContext()))
-                    .withEndAction(() -> {
-                        focusCircleView.setVisibility(View.GONE);
-                        focusCircleView.setX((float) viewfinderFrame.getWidth() / 2.f);
-                        focusCircleView.setY((float) viewfinderFrame.getHeight() / 2.f);
-                        focusCircleView.setScaleY(1f);
-                        focusCircleView.setScaleX(1f);
-                        focusCircleView.setAlpha(1f);
-                    })
-                    .start();
+            focusCircleView.animate().cancel();
+            focusCircleView.setVisibility(View.INVISIBLE);
         }
     }
 

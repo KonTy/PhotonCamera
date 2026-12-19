@@ -189,7 +189,7 @@ public final class SavedCameraModePreferences {
             case VIDEO_HDR_TRANSFER:
                 oneOf(value, "hlg", "pq"); break;
             case AF_AREA:
-                oneOf(value, "legacy", "auto", "center", "spot", "small", "wide", "regions"); break;
+                oneOf(value, "legacy", "auto", "center", "spot", "small", "spot_m", "spot_l", "zone", "wide", "regions"); break;
             case RAW_CONTAINER:
                 oneOf(value, PreferenceKeys.CONTAINER_ZIP, PreferenceKeys.CONTAINER_DNG,
                         PreferenceKeys.CONTAINER_MCRAW, PreferenceKeys.CONTAINER_APV); break;

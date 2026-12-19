@@ -23,8 +23,6 @@ public class FocusCircleView extends View {
     private static final int[] STATE_FOCUSED_LOCKED = {R.attr.focused_locked};
     private static final int[] STATE_UNFOCUSED_LOCKED = {R.attr.unfocused_locked};
     private static final int TRACK_LOCKED = 0xFFFFD600;
-    private static final android.graphics.DashPathEffect ACQUIRING_DASH =
-            new android.graphics.DashPathEffect(new float[]{18f, 12f}, 0f);
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private ColorStateList colorStateList;
     private boolean focused_locked;
@@ -50,9 +48,9 @@ public class FocusCircleView extends View {
     protected void onDraw(Canvas canvas) {
         boolean locked = focused_locked;
         paint.setColor(locked ? TRACK_LOCKED : getPaintColor());
-        paint.setPathEffect(locked || unfocused_locked ? null : ACQUIRING_DASH);
+        paint.setStrokeCap(Paint.Cap.SQUARE);
         float half = getWidth() / 2.5f, cx = getWidth() / 2f, cy = getHeight() / 2f;
-        canvas.drawRoundRect(cx - half, cy - half, cx + half, cy + half, half / 5f, half / 5f, paint);
+        FocusMarks.corners(canvas, paint, cx, cy, 2*half, 2*half, half);
     }
 
     private int getPaintColor() {

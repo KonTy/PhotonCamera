@@ -568,7 +568,10 @@ final class CameraControlBindings {
                 case "person": return "Person";
                 case "auto": return "Auto";
                 case "center": return "Center";
-                case "spot": return "Box";
+                case "spot": return "Spot S";
+                case "spot_m": return "Spot M";
+                case "spot_l": return "Spot L";
+                case "zone": return "Zone";
                 case "wide": return "Wide";
                 case "regions": return "Multi";
                 default: return label;
@@ -626,7 +629,7 @@ final class CameraControlBindings {
             if (e == null) return null;
             List<ControlOption> out = new java.util.ArrayList<>();
             for (CameraQuickSettings.Choice c : e.choices) {
-                out.add(new ControlOption(c.value, shortOption(field, c), c.enabled, c.value.equals(e.value)));
+                out.add(new ControlOption(c.value, shortOption(field, c), field == CameraQuickSettings.Field.AF_AREA || c.enabled, c.value.equals(e.value)));
             }
             return out;
         }

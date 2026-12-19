@@ -14,7 +14,22 @@ public final class FocusSettings {
 
     public static String area(String storedArea) {
         if (storedArea == null || storedArea.isEmpty()) return AREA_DEFAULT;
+        if ("small".equals(storedArea)) return "spot";
         return SUBJECT_PERSON.equals(storedArea) ? LEGACY_PERSON_AREA : storedArea;
+    }
+
+    /** Same normalized geometry for the viewfinder and Camera2's visible sensor crop. */
+    public static int divisor(String policy) {
+        if (policy == null) return 0;
+        return switch (policy) {
+            case "wide" -> 2;
+            case "zone" -> 3;
+            case "center", "regions" -> 5;
+            case "spot_l" -> 6;
+            case "spot_m" -> 8;
+            case "spot", "small" -> 10;
+            default -> 0;
+        };
     }
 
     public static String subject(String storedSubject, String storedArea) {

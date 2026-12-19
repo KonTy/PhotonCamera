@@ -9,7 +9,6 @@ import android.view.ScaleGestureDetector;
 import android.widget.ImageView;
 
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualModeConsole;
-import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.capture.CaptureController;
@@ -167,12 +166,7 @@ public class Swipe {
         if (viewfinderRect.contains(event.getX(), event.getY())) {
             float translateX = event.getX() - viewfinderRect.left;
             float translateY = event.getY() - viewfinderRect.top;
-            ManualParamModel model = manualModeConsole.getManualParamModel();
-            if (model.getCurrentFocusValue() != ManualParamModel.FOCUS_AUTO) {
-                // A tap asks the camera to find focus; leftover manual focus (AF off) would swallow it.
-                Log.w(TAG, "tap-to-focus: manual focus " + model.getCurrentFocusValue() + " replaced by AF");
-                model.setCurrentFocusValue(ManualParamModel.FOCUS_AUTO);
-            }
+            // TouchFocus temporarily owns the request. Keep the manual distance for release.
             Log.d(TAG, "tap-to-focus: view=(" + (int) translateX + "," + (int) translateY + ")");
             cameraFragment.getTouchFocus().processTouchToFocus(translateX, translateY,
                     cameraFragment.findViewById(R.id.textureHolder), event.getX(), event.getY());

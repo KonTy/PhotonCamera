@@ -627,12 +627,15 @@ final class CameraQuickSettings {
                 value = FocusSettings.menuValue(PreferenceKeys.getAfRegionPolicy(), PreferenceKeys.getAfSubject());
                 Integer maximum = characteristics() == null ? null
                         : characteristics().get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
-                choices.add(choice("legacy", text(R.string.quick_legacy_area)));
                 choices.add(choice("auto", text(R.string.quick_auto_area)));
-                choices.add(new Choice("center", text(R.string.quick_center_area), maximum != null && maximum >= 1));
-                choices.add(new Choice("spot", text(R.string.quick_spot_area), maximum != null && maximum >= 1));
                 choices.add(new Choice("wide", text(R.string.quick_wide_area), maximum != null && maximum >= 1));
+                choices.add(new Choice("zone", text(R.string.quick_zone_area), maximum != null && maximum >= 1));
+                choices.add(new Choice("center", text(R.string.quick_center_area), maximum != null && maximum >= 1));
                 choices.add(new Choice("regions", text(R.string.quick_multi_area), maximum != null && maximum >= 3));
+                choices.add(new Choice("spot", text(R.string.quick_spot_area), maximum != null && maximum >= 1));
+                choices.add(new Choice("spot_m", text(R.string.quick_spot_medium), maximum != null && maximum >= 1));
+                choices.add(new Choice("spot_l", text(R.string.quick_spot_large), maximum != null && maximum >= 1));
+                choices.add(choice("legacy", text(R.string.quick_legacy_area)));
                 choices.add(new Choice("person", text(R.string.quick_person_eye_area), maximum != null && maximum >= 1
                         && characteristics() != null && SubjectAutoFocus.detectionMode(characteristics()
                         .get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)) != 0));
@@ -883,6 +886,15 @@ final class CameraQuickSettings {
         Entry entry = safeEntry(field);
         Choice selected = null;
         for (Choice choice : entry.choices) if (choice.value.equals(value)) selected = choice;
+        if (field == Field.AF_AREA && selected != null && !selected.enabled) {
+            Integer max = characteristics() == null ? null
+                    : characteristics().get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+            boolean zone = "regions".equals(value) && max != null && max > 0;
+            ConflictConfirm.ask(selected.label + " isn’t supported by this lens. Switch to "
+                    + (zone ? "Zone (one focus region)" : "Auto area") + " instead?",
+                    () -> select(Field.AF_AREA, zone ? "zone" : "auto"));
+            return false;
+        }
         if (selected == null || !selected.enabled) {
             Log.w("CameraQuickSettings", "Rejected unsupported quick setting: " + field);
             PhotonCamera.showToast(R.string.quick_unavailable);
