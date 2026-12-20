@@ -769,6 +769,7 @@ public class CameraFragment extends Fragment {
         textureView.setRoundCorners(PreferenceKeys.isRoundEdgeOn());
         mSwipe.init();
         this.mCameraUIView.refresh(CaptureController.isProcessing);
+        manualModeConsole.getManualParamModel().setDialHaptics(PreferenceKeys.isDialHaptics());
         final boolean lockedAtResume = secureSession;
         if (lockedAtResume) {
             // Never expose pre-lock library content on the gallery button while locked.
@@ -2643,7 +2644,7 @@ public class CameraFragment extends Fragment {
                             + " (Pick the main back camera if it still fails.)",
                     () -> {
                         PreferenceKeys.setSaveRaw(1);
-                        PhotonCamera.showToast("Adjusted: output format set to RAW + JPEG");
+                        com.particlesdevs.photoncamera.util.UserMessages.info("Adjusted: output format set to RAW + JPEG");
                     }));
         }
 

@@ -151,11 +151,12 @@ public final class TickDialView extends View {
             float h = cross * (big ? 0.5f : 0.3f);
             float a = (cross - h) / 2f;
             Paint paint = big ? major : minor;
-            if (vertical) c.drawLine(a, len - p, a + h, len - p, paint);
+            // Both touch axes increase in screen coordinates. Mirror neither one.
+            if (vertical) c.drawLine(a, p, a + h, p, paint);
             else c.drawLine(p, a, p, a + h, paint);
         }
         float m = cross * 0.3f;
-        if (vertical) c.drawLine(m / 2f, len - mid, cross - m / 2f, len - mid, marker);
+        if (vertical) c.drawLine(m / 2f, mid, cross - m / 2f, mid, marker);
         else c.drawLine(mid, m / 2f, mid, cross - m / 2f, marker);
     }
 }

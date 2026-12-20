@@ -865,8 +865,8 @@
                 android:key="pref_dial_haptics"
                 android:defaultValue="true"
                 android:layout="@layout/preference_with_margin"
-                android:title="Haptic feedback on dials"
-                android:summary="A short tick on every notch of the manual control dials"
+                android:title="Vibrate when adjusting camera controls"
+                android:summary="Dial ticks, shutter angle, zoom and focus pulls. Turn off to avoid camera shake."
                 />
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                 android:key="@string/pref_save_heic_key"

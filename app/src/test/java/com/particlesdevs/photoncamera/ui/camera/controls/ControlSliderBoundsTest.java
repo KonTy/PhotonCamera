@@ -18,6 +18,41 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33, application = Application.class)
 public class ControlSliderBoundsTest {
+    @Test public void scaleTravelsWithFingerAndCentreMarkerStaysFixed() {
+        Application app = ApplicationProvider.getApplicationContext();
+        for (boolean vertical : new boolean[]{true, false}) {
+            TickDialView dial = new TickDialView(app);
+            new FrameLayout(app).addView(dial);
+            dial.setVertical(vertical);
+            dial.layout(0, 0, vertical ? 120 : 900, vertical ? 900 : 120);
+            dial.setScale(DialScale.of(0, 1000, 1));
+            dial.setIndex(500);
+            dial.setHapticsEnabled(false);
+            java.util.List<Float> ticks = new java.util.ArrayList<>();
+            android.graphics.Canvas canvas = new android.graphics.Canvas() {
+                @Override public void drawLine(float x, float y, float x2, float y2, android.graphics.Paint paint) {
+                    ticks.add(vertical ? y : x);
+                }
+            };
+            for (int delta : new int[]{5, -5}) {
+                ticks.clear();
+                android.view.MotionEvent event = android.view.MotionEvent.obtain(1, 1, 0, 60, 60, 0);
+                dial.onTouchEvent(event);
+                event.setAction(android.view.MotionEvent.ACTION_MOVE);
+                event.setLocation(vertical ? 60 : 60 + delta, vertical ? 60 + delta : 60);
+                dial.onTouchEvent(event);
+                dial.onDraw(canvas);
+                assertEquals(450f, ticks.remove(ticks.size() - 1), .01f);
+                float closest = ticks.stream().min(java.util.Comparator.comparingDouble(p -> Math.abs(p - 450))).get();
+                assertEquals(450f + delta, closest, .01f);
+                event.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                dial.onTouchEvent(event);
+                event.recycle();
+                dial.setIndex(500);
+            }
+        }
+    }
+
     @Test public void interruptedFlingCannotChangeNewControl() {
         Application app = ApplicationProvider.getApplicationContext();
         FrameLayout host = new FrameLayout(app);
