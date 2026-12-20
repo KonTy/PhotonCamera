@@ -612,11 +612,18 @@ final class CameraQuickSettings {
                 }
                 break;
             case ASPECT:
-                value = video() ? "wide" : rawVideo() ? (PreferenceKeys.isRawVideoCrop169() ? "wide" : "native")
-                        : (PreferenceKeys.isAspect169On() ? "wide" : "native");
-                if (!video()) choices.add(new Choice("native", text(R.string.quick_native), true));
-                choices.add(new Choice("wide", "16:9", true));
-                if (video()) detail = text(R.string.quick_video_native_aspect);
+                if (video()) {
+                    value = videoAspectValue(PreferenceKeys.getVideoResolution());
+                    choices.add(new Choice("full", "Full sensor (4:3)", true));
+                    choices.add(new Choice("wide", "16:9", true));
+                    choices.add(new Choice("scope", "Anamorphic 2.39:1", true));
+                    detail = text(R.string.quick_video_native_aspect);
+                } else {
+                    value = rawVideo() ? (PreferenceKeys.isRawVideoCrop169() ? "wide" : "native")
+                            : (PreferenceKeys.isAspect169On() ? "wide" : "native");
+                    choices.add(new Choice("native", text(R.string.quick_native), true));
+                    choices.add(new Choice("wide", "16:9", true));
+                }
                 break;
             case FOCUS:
                 value = Integer.toString(video() ? PreferenceKeys.getVideoAfMode() : PreferenceKeys.getAfMode());
@@ -1159,7 +1166,15 @@ final class CameraQuickSettings {
                 }
                 break;
             case ASPECT:
-                changes.put(rawVideo() ? Key.KEY_RAWVIDEO_CROP_169 : Key.KEY_WIDE169, "wide".equals(value) ? "1" : "0");
+                if (video()) {
+                    String targetRes = videoResolutionForAspect(value);
+                    if (targetRes != null) {
+                        changes.put(Key.KEY_VIDEO_RESOLUTION, targetRes);
+                        resolveEightK(changes, targetRes);
+                    }
+                } else {
+                    changes.put(rawVideo() ? Key.KEY_RAWVIDEO_CROP_169 : Key.KEY_WIDE169, "wide".equals(value) ? "1" : "0");
+                }
                 break;
             case FOCUS: changes.put(video() ? Key.KEY_VIDEO_AF_MODE : Key.KEY_AF_MODE, value); break;
             case AF_AREA:
@@ -1289,7 +1304,7 @@ final class CameraQuickSettings {
             else if (field == Field.SCREEN_OFF)
                 camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
             else if (field == Field.METERING) camera.applyAeMetering();
-            else if ((field == Field.RESOLUTION && !rawVideo()) || (field == Field.ASPECT && !video())
+            else if ((field == Field.RESOLUTION && !rawVideo()) || field == Field.ASPECT
                     || (field == Field.OUTPUT && changes.containsKey(Key.KEY_PHOTO_RESOLUTION))
                     || (field == Field.OUTPUT && !video() && !rawVideo()
                     && (ULTRA_HDR.equals(value) || ULTRA_HDR.equals(entry.value)))) {
@@ -1676,6 +1691,44 @@ final class CameraQuickSettings {
                 bitrate, hevc, !"sdr8".equals(color),
                 fps > 60 || (PreferenceKeys.isVideoLab() && hevc) || !"sdr8".equals(color));
     }
+    private static String videoAspectValue(String resolution) {
+        if (resolution == null) return "wide";
+        try {
+            Size s = Size.parseSize(resolution);
+            double r = (double) Math.max(s.getWidth(), s.getHeight()) / Math.max(1, Math.min(s.getWidth(), s.getHeight()));
+            if (r < 1.55) return "full";
+            if (r > 2.15) return "scope";
+        } catch (RuntimeException ignored) {}
+        return "wide";
+    }
+
+    private String videoResolutionForAspect(String aspect) {
+        if ("full".equals(aspect)) {
+            return bestAdvertisedVideoSizeForAspect(4.0 / 3.0, "4096x3072");
+        }
+        if ("scope".equals(aspect)) {
+            return bestAdvertisedVideoSizeForAspect(2.39, "3840x1608");
+        }
+        return "3840x2160";
+    }
+
+    private String bestAdvertisedVideoSizeForAspect(double targetRatio, String fallback) {
+        StreamConfigurationMap map = streams();
+        Size[] sizes = map == null ? null : map.getOutputSizes(MediaRecorder.class);
+        Size best = null;
+        if (sizes != null) {
+            for (Size s : sizes) {
+                double r = (double) Math.max(s.getWidth(), s.getHeight()) / Math.max(1, Math.min(s.getWidth(), s.getHeight()));
+                if (Math.abs(r - targetRatio) <= 0.12) {
+                    if (best == null || (long) s.getWidth() * s.getHeight() > (long) best.getWidth() * best.getHeight()) {
+                        best = s;
+                    }
+                }
+            }
+        }
+        return best != null ? best.getWidth() + "x" + best.getHeight() : fallback;
+    }
+
     private static boolean contains(int[] values, int value) {
         if (values != null) for (int available : values) if (available == value) return true;
         return false;

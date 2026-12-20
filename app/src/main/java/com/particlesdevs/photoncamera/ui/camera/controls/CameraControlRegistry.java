@@ -78,7 +78,7 @@ public final class CameraControlRegistry {
 
     /** Overlay chips that open the options popup. */
     private static final java.util.Set<String> PICKERS = java.util.Set.of(
-            "format", "resolution", "aspect", "focus_area", "stabilization", "frames", "timer", "grid", "flash", "fps", "night_preset", "codec", "bitrate", "bit_depth", "aperture", "speed", "stealth");
+            "format", "resolution", "aspect", "focus_area", "stabilization", "frames", "color_profile", "timer", "grid", "flash", "fps", "night_preset", "codec", "bitrate", "bit_depth", "aperture", "speed", "stealth");
     /** Chips with a single on/off meaning that stay one-tap toggles. */
     private static final java.util.Set<String> TOGGLES = java.util.Set.of("quad");
 
