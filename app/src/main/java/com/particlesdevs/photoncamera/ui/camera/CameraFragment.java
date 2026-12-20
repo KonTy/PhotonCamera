@@ -2083,13 +2083,65 @@ public class CameraFragment extends Fragment {
     }
 
     private void launchGalleryInternal(boolean unlockedJustNow) {
+        if (activity == null) return;
+        Intent viewIntent = buildExternalMediaViewIntent();
+        if (viewIntent != null) {
+            try {
+                startActivity(viewIntent);
+                return;
+            } catch (android.content.ActivityNotFoundException ignored) {
+            }
+        }
+        try {
+            Intent galleryApp = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY);
+            galleryApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(galleryApp);
+            return;
+        } catch (android.content.ActivityNotFoundException ignored) {
+        }
         Intent galleryIntent = new Intent(activity, GalleryActivity.class);
-        // Create gallery bundle
         galleryIntent.putExtra("CameraFragment", true);
         if (unlockedJustNow) {
             galleryIntent.putExtra(SecureCameraHelper.EXTRA_UNLOCKED_JUST_NOW, true);
         }
         startActivity(galleryIntent, null);
+    }
+
+    /** Opens the newest DCIM/Camera photo or video via Android's MIME-configured viewer app. */
+    @Nullable
+    private Intent buildExternalMediaViewIntent() {
+        android.content.ContentResolver cr = activity.getContentResolver();
+        android.net.Uri filesUri = android.provider.MediaStore.Files.getContentUri("external");
+        String[] proj = {
+                android.provider.MediaStore.Files.FileColumns._ID,
+                android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE,
+                android.provider.MediaStore.Files.FileColumns.MIME_TYPE
+        };
+        String sel = "(" + android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE + "="
+                + android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
+                + " OR " + android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE + "="
+                + android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO + ")";
+        String sort = android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED + " DESC";
+        try (android.database.Cursor c = cr.query(filesUri, proj, sel, null, sort)) {
+            if (c != null && c.moveToFirst()) {
+                long id = c.getLong(0);
+                int type = c.getInt(1);
+                String mime = c.getString(2);
+                boolean isVideo = type == android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO;
+                android.net.Uri contentUri = android.content.ContentUris.withAppendedId(
+                        isVideo ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                                : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        id);
+                if (mime == null || mime.isEmpty()) mime = isVideo ? "video/*" : "image/*";
+                Intent intent = new Intent(Intent.ACTION_VIEW);
+                intent.setDataAndType(contentUri, mime);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                return intent;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "External gallery query failed", e);
+        }
+        return null;
     }
 
     /**
@@ -2604,9 +2656,14 @@ public class CameraFragment extends Fragment {
             if (PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO) {
                 mCameraUIView.setCaptureProgressBarOpacity(1.0f);
                 mCameraUIView.lockUIForBurst(true);
-                grabQuickThumb();
+                if (textureView != null) {
+                    textureView.post(() -> {
+                        textureView.animate().cancel();
+                        textureView.setAlpha(0.35f);
+                        textureView.animate().alpha(1f).setDuration(140).start();
+                    });
+                }
             }
-            //textureView.post(() -> textureView.setAlpha(0.8f));
         }
 
         private long prevPlayTime = 0;

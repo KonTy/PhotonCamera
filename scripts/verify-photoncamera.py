@@ -89,7 +89,7 @@ def main():
         assert 'Application Not Responding' not in focus, focus
         sh('input keyevent BACK')
         time.sleep(1.5)
-        print('[PASS] Gallery open/back without ANR')
+        print(f'[PASS] Gallery button opened viewer ({focus}) and returned without ANR')
 
         # Assert ZERO PhotonCamera crashes, ANRs, OOMs, red restore errors, or Glide GC stalls
         pid = sh(f'pidof {PKG} || true')
