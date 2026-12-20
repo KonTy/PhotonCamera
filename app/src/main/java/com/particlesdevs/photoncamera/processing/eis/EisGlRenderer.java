@@ -232,6 +232,8 @@ public final class EisGlRenderer {
             return;
         }
         cameraTexture.getTransformMatrix(stm);
+        if (framesOut == 0 && held.isEmpty()) Log.i(TAG, "camera transform=" + java.util.Arrays.toString(stm));
+        sensorTextureTransform(stm);
         long ts = cameraTexture.getTimestamp();
         Integer slot = freeSlots.poll();
         if (slot == null) {
@@ -247,6 +249,19 @@ public final class EisGlRenderer {
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
         held.add(new Held(ts, slot));
         drain();
+    }
+
+    // The camera's SurfaceTexture may already contain the display quarter-turn. The
+    // warp needs unrotated sensor pixels; MediaRecorder applies orientation separately.
+    // Preserve the producer's crop and GL bottom-up -> sensor top-down conversion.
+    static void sensorTextureTransform(float[] m) {
+        float left = m[12] + Math.min(0f, m[0]) + Math.min(0f, m[4]);
+        float bottom = m[13] + Math.max(0f, m[1]) + Math.max(0f, m[5]);
+        m[0] = Math.abs(m[0]) + Math.abs(m[4]);
+        m[5] = -Math.abs(m[1]) - Math.abs(m[5]);
+        m[1] = m[4] = 0f;
+        m[12] = left;
+        m[13] = bottom;
     }
 
     private void drain() {

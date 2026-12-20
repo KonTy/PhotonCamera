@@ -205,7 +205,17 @@ public class EisPlannerTest {
             plans.addAll(planner.takeReady());
         }
         assertTrue(plans.size() > 100);
+        double end = plans.get(plans.size() - 1).correction.log()[2];
+        for (int i = plans.size() - 45; i < plans.size(); i++)
+            assertEquals("stationary tilt must not oscillate at crop limit", end,
+                    plans.get(i).correction.log()[2], Math.toRadians(0.01));
         return plans.get(plans.size() - 1).correction.log()[2];
+    }
+
+    @Test
+    public void horizonUsesNearestUprightAxisInPortraitAndReverseLandscape() {
+        for (double tilt : new double[]{93, -87, 183})
+            assertEquals(-Math.toRadians(3), heldRollCorrection(tilt, true, new WarpModel[1]), 0.001);
     }
 
     @Test

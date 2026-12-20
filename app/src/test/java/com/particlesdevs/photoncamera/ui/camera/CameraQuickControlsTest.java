@@ -593,6 +593,15 @@ public class CameraQuickControlsTest {
         verify(camera).setScreenOffRecordingRequested(false);
     }
 
+    @Test public void rawOnlyPhotoCanRecallWithDormantColorChoice() {
+        mode(CameraMode.PHOTO);
+        set(Key.KEY_SAVE_RAW, "2");
+        assertEquals("jpeg2", settings.entry(CameraQuickSettings.Field.OUTPUT).value);
+        assertFalse(settings.savedModeRestoreProblems(CameraMode.PHOTO).stream()
+                .anyMatch(value -> value.contains(context.getString(R.string.quick_color))));
+        assertEquals(2, PreferenceKeys.isSaveRaw());
+    }
+
     @Test public void savedModeRecallReportsEveryUnavailableVideoSetting() {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_HEVC, "1");

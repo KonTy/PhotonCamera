@@ -441,7 +441,7 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mRecallMode == null) {
             if (restoreOnResume && mSavedUndo == null && mSavedModes != null && camera != null && mQuickModes != null)
                 restorePreviewControls(camera, activeModeIdentity(), 30);
-            restoreSavedUndo(camera);
+            if (mSavedUndo != null) restoreSavedUndo(camera, mSavedUndo, 30);
             if (mQuickModes != null) rebuildModePicker();
             if (mMoreModes != null) mMoreModes.rebuild();
             return;
@@ -534,11 +534,23 @@ public class CameraUIViewImpl implements CameraUIView {
         }
     }
 
-    private void restoreSavedUndo(CaptureController camera) {
-        SavedCameraMode original = mSavedUndo;
-        if (camera == null || original == null
+    private void restoreSavedUndo(CaptureController camera, SavedCameraMode original, int retries) {
+        if (mDestroyed || camera == null || camera != cameraFragment.captureController
+                || mSavedUndo != original || mRecallMode != null) return;
+        // A recording session also delivers onPreviewSessionReady. Never replay old
+        // manual controls over it or carry a failed undo into the next session.
+        if (camera.hasOwnedVideoAttempt()
                 || !original.cameraId().equals(PreferenceKeys.getCameraID())
-                || original.baseMode().ordinal() != PreferenceKeys.getCameraModeOrdinal()) return;
+                || original.baseMode().ordinal() != PreferenceKeys.getCameraModeOrdinal()) {
+            mSavedUndo = null;
+            return;
+        }
+        if (!camera.canEditCaptureConfiguration()) {
+            if (retries > 0) mModePicker.postDelayed(() -> restoreSavedUndo(camera, original, retries - 1), 100);
+            else mSavedUndo = null;
+            return;
+        }
+        mSavedUndo = null;
         long ticket = 0;
         try {
             requireSavedSensor(original);
@@ -546,7 +558,6 @@ public class CameraUIViewImpl implements CameraUIView {
             camera.applySavedModeRecall(ticket, () -> replaySavedManual(camera, original));
             if (!camera.completeSavedModeRecall(ticket))
                 throw new IllegalStateException("Original manual controls lost their session owner");
-            mSavedUndo = null;
             refreshCaptureSettings();
         } catch (IllegalArgumentException | IllegalStateException | ClassCastException
                  | android.hardware.camera2.CameraAccessException error) {
@@ -964,6 +975,7 @@ public class CameraUIViewImpl implements CameraUIView {
 
     @Override
     public void setShutterRecording(boolean recording) {
+        if (recording) mSavedUndo = null;
         long generation = ++mShutterRecordingGeneration;
         mShutterRecording = recording;
         CameraMode mode = PhotonCamera.getSettings().selectedMode;

@@ -7,6 +7,15 @@ import org.junit.Test;
 public class EisMathTest {
     private static final double F = 2760.0;
 
+    @Test public void cameraQuarterTurnDoesNotSwapSensorAxesOrLoseTextureCrop() {
+        float[] m = {0,-1,0,0, -1,0,0,0, 0,0,1,0, 1,1,0,1};
+        EisGlRenderer.sensorTextureTransform(m);
+        assertArrayEquals(new float[]{1,0,0,0, 0,-1,0,0, 0,0,1,0, 0,1,0,1}, m, 1e-6f);
+        float[] cropped = {0,.8f,0,0, .9f,0,0,0, 0,0,1,0, .05f,.1f,0,1};
+        EisGlRenderer.sensorTextureTransform(cropped);
+        assertArrayEquals(new float[]{.9f,0,0,0, 0,-.8f,0,0, 0,0,1,0, .05f,.9f,0,1}, cropped, 1e-6f);
+    }
+
     @Test public void previewMatchesRecordingAtCenterAndTracksMicroJitterOnBothAxes() {
         WarpModel m = model(WarpModel.zoomForCrop(0.15));
         for (double sign : new double[]{-1, 0, 1}) {

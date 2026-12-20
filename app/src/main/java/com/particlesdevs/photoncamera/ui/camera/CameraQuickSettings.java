@@ -288,7 +288,10 @@ final class CameraQuickSettings {
         }
         requireSavedChoice(problems, Field.RESOLUTION);
         if (current != CameraMode.PANORAMA) requireSavedChoice(problems, Field.OUTPUT);
-        requireSavedChoice(problems, Field.COLOR);
+        // A DNG-only still has no developed image. Keep the dormant colour preference
+        // for JPEG without treating its unavailable control as a failed RAW recall.
+        if (video() || rawVideo() || panorama() || PreferenceKeys.isSaveRaw() != 2)
+            requireSavedChoice(problems, Field.COLOR);
         if (current != CameraMode.PANORAMA) requireSavedChoice(problems, Field.FPS);
         if (current == CameraMode.VIDEO) {
             requireSavedChoice(problems, Field.STABILIZATION);
