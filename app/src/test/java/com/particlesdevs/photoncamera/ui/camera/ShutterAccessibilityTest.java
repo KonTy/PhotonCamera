@@ -83,7 +83,12 @@ public class ShutterAccessibilityTest {
                 .when(capture).restartCamera();
         CameraFragmentBinding binding = mock(CameraFragmentBinding.class, RETURNS_DEEP_STUBS);
         fragment.cameraFragmentBinding = binding;
-        recordingInfo = mock(TextView.class);
+        recordingInfo = mock(TextView.class, RETURNS_DEEP_STUBS);
+        var visibility = new java.util.concurrent.atomic.AtomicInteger(View.GONE);
+        when(recordingInfo.getVisibility()).thenAnswer(call -> visibility.get());
+        doAnswer(call -> { visibility.set(call.getArgument(0)); return null; })
+                .when(recordingInfo).setVisibility(anyInt());
+        when(recordingInfo.getResources().getString(anyInt(), any(Object[].class))).thenReturn("recording");
         when(binding.getRoot().findViewById(R.id.video_recording_info)).thenReturn(recordingInfo);
         when(recordingInfo.post(any())).thenAnswer(call -> { posts.add(call.getArgument(0)); return true; });
         when(binding.getRoot().findViewById(R.id.capture_quick_controls)).thenReturn(null);
@@ -142,6 +147,21 @@ public class ShutterAccessibilityTest {
 
     private void flush() { while (!posts.isEmpty()) posts.remove().run(); }
 
+    @Test public void activeRecorderKeepsStopThroughLateDisableAndStaleMode() {
+        capture.mIsRecordingVideo = true;
+        ui.setShutterRecording(true);
+        flush();
+        clearInvocations(shutter);
+        ui.activateShutterButton(false);
+        flush();
+        verify(shutter).setClickable(true);
+        settings.selectedMode = CameraMode.PHOTO;
+        when(shutter.getId()).thenReturn(R.id.shutter_button);
+        new CameraUIController(fragment).onClick(shutter);
+        verify(capture).VideoEnd();
+        verify(capture, never()).VideoStart();
+    }
+
     @Test public void normalRawShutterStopHidesRecordingInfo() {
         settings.selectedMode = CameraMode.RAWVIDEO;
         capture.onUnlimited = true;
@@ -170,7 +190,7 @@ public class ShutterAccessibilityTest {
         ui.updateVideoRecordingInfo(2000, 2000, 2000);
         flush();
 
-        verify(recordingInfo).setVisibility(View.GONE);
+        assertEquals(View.GONE, recordingInfo.getVisibility());
         verify(recordingInfo, never()).setVisibility(View.VISIBLE);
         verify(recordingInfo, never()).setText(any(CharSequence.class));
     }

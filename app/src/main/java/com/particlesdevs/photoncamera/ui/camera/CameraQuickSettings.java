@@ -297,7 +297,9 @@ final class CameraQuickSettings {
                     : characteristics().get(
                             CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
             if (PreferenceKeys.isVideoOisOn() && optical != null
-                    && !contains(optical, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)) {
+                    && !contains(optical, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
+                    && (fragment.captureController == null
+                    || !fragment.captureController.hasConfirmedOpticalStabilization())) {
                 problems.add(text(Field.STABILIZATION.title) + " (optical)");
             }
         }
@@ -1168,6 +1170,11 @@ final class CameraQuickSettings {
                 // neutral toast states the resulting mode (user rule, overrides confirm-on-conflict).
                 changes.put(Key.KEY_EIS_PHOTO, value);
                 int stab = Integer.parseInt(value);
+                // Leaving a tripod preset must not leave the lens parked in Standard.
+                // Gyro-based warping assumes fixed intrinsics and no independent lens motion.
+                if (stab != PreferenceKeys.STABILIZATION_AUTO_FRAME)
+                    changes.put(Key.KEY_VIDEO_OIS, stab == PreferenceKeys.STABILIZATION_STANDARD
+                            && camera.hasConfirmedOpticalStabilization() ? "1" : "0");
                 if (stab == PreferenceKeys.STABILIZATION_SUPER || stab == PreferenceKeys.STABILIZATION_HORIZON)
                     resolveSuperSteady(changes);
                 if (stab == PreferenceKeys.STABILIZATION_AUTO_FRAME) resolveAutoFrame(changes);
@@ -1221,6 +1228,7 @@ final class CameraQuickSettings {
                 && PreferenceKeys.isSuperSteadyEis()
                 && !SuperSteadyResolver.fits(resultingVideoSettings(changes))) {
             changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_STANDARD));
+            changes.put(Key.KEY_VIDEO_OIS, camera.hasConfirmedOpticalStabilization() ? "1" : "0");
             infoNotices.add("Super steady needs 4K30 or lower SDR: steadiness switched to Standard.");
         }
         if (field == Field.STABILIZATION) infoNotices.clear();

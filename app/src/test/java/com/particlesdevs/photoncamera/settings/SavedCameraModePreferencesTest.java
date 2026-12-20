@@ -39,6 +39,18 @@ public class SavedCameraModePreferencesTest {
 
     @After public void close() { application.close(); }
 
+    @Test public void recallAcceptsCameraResolutionIdsAndAllSteadyModes() {
+        for (String id : new String[]{"max:6560x4928", "maxraw:16320x12256", "native@16:9", "4096x3072@16:9"})
+            SavedCameraModePreferences.validate(SavedCameraMode.Setting.PHOTO_RESOLUTION, id);
+        for (String id : new String[]{"max:native", "broken", "max:0x4928", "1x2@garbage"})
+            assertThrows(IllegalArgumentException.class, () ->
+                    SavedCameraModePreferences.validate(SavedCameraMode.Setting.PHOTO_RESOLUTION, id));
+        for (int i = 0; i <= 4; i++)
+            SavedCameraModePreferences.validate(SavedCameraMode.Setting.EIS, Integer.toString(i));
+        assertThrows(IllegalArgumentException.class, () ->
+                SavedCameraModePreferences.validate(SavedCameraMode.Setting.EIS, "5"));
+    }
+
     private Map<String, String> recipe() {
         Map<String, String> values = new LinkedHashMap<>();
         values.put(resolution, "4096x3072");

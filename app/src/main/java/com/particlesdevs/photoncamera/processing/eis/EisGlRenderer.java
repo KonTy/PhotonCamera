@@ -14,6 +14,8 @@ import android.os.HandlerThread;
 import android.util.Log;
 import android.view.Surface;
 
+import com.particlesdevs.photoncamera.processing.encoder.RecorderClock;
+
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
@@ -25,8 +27,7 @@ import java.util.concurrent.TimeUnit;
  * GPU stage between the camera and the encoder surface. Camera frames land in a
  * SurfaceTexture, are copied into a small ring of RGBA textures, and are warped by the
  * {@link EisPlanner} correction once the planner has looked far enough ahead. Output
- * frames keep the original sensor timestamp as their presentation time, so audio sync is
- * unaffected by the look-ahead delay.
+ * frames use the capture instant converted to MediaRecorder's monotonic time base.
  *
  * <p>Everything runs on one private thread; all public methods are thread safe. Nothing is
  * created until {@link #start()} and everything is released by {@link #stop()}.
@@ -68,7 +69,8 @@ public final class EisGlRenderer {
             + "  int i = min(int(f), 15);\n"
             + "  mat3 m = uRows[i] * (1.0 - (f - float(i))) + uRows[i + 1] * (f - float(i));\n"
             + "  vec3 d = vec3((u - uCam.z) / (uCam.x * uZoom), (v - uCam.w) / (uCam.y * uZoom), 1.0);\n"
-            + "  vec3 r = m * d;\n"
+            // Row-major planner data uploaded as GLSL columns: multiply from the left.
+            + "  vec3 r = d * m;\n"
             + "  if (r.z <= 1e-4) { oColor = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
             + "  vec2 s = vec2(uCam.z + uCam.x * r.x / r.z, uCam.w + uCam.y * r.y / r.z);\n"
             + "  oColor = texture(uTex, vec2(s.x / uSize.x, 1.0 - s.y / uSize.y));\n"
@@ -87,6 +89,8 @@ public final class EisGlRenderer {
     private final EisPlanner planner;
     private final WarpModel model;
     private final Surface target;
+    // EisCapture requires SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME for gyro matching.
+    private final long sensorOffsetNs = RecorderClock.sensorOffsetNs(true);
     private final int slots;
     private final HandlerThread thread = new HandlerThread("eis-gl");
     private Handler handler;
@@ -269,12 +273,12 @@ public final class EisGlRenderer {
             double[] c = plan.correction.log();
             maxRowAngle = Math.max(maxRowAngle, Math.sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]));
         }
-        GLES30.glUniformMatrix3fv(rowsUniform, EisPlanner.ROW_KNOTS, true, rows, 0);
+        GLES30.glUniformMatrix3fv(rowsUniform, EisPlanner.ROW_KNOTS, false, rows, 0);
         GLES30.glUniform2f(sizeUniform, model.width, model.height);
         GLES30.glUniform4f(camUniform, (float) model.fx, (float) model.fy, (float) model.cx, (float) model.cy);
         GLES30.glUniform1f(zoomUniform, (float) model.zoom);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
-        EGLExt.eglPresentationTimeANDROID(display, eglSurface, h.timestampNs);
+        EGLExt.eglPresentationTimeANDROID(display, eglSurface, h.timestampNs - sensorOffsetNs);
         if (!EGL14.eglSwapBuffers(display, eglSurface)) {
             Log.e(TAG, "eglSwapBuffers failed");
         } else {

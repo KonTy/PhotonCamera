@@ -14060,8 +14060,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (mPreviewRequestBuilder == null) return;
         if (!isVideoMode() && !mIsRecordingVideo) return;
         try {
+            applyOisMode(mPreviewRequestBuilder, false);
             mPreviewRequestBuilder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                    PreferenceKeys.isEisPhotoOn()
+                    PreferenceKeys.isEisPhotoOn() && !mHighSpeedRecording
                             ? CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
                             : CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
         } catch (Exception e) {
@@ -14989,7 +14990,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             SubjectTrackingService svc = tracking();
             svc.setAutoLock(true);
             attempt.autoFrame = new AutoFrameGlRenderer(encoderSurface, in.size.getWidth(), in.size.getHeight(),
-                    in.orientation, path, () -> {
+                    in.orientation, Integer.valueOf(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
+                            .equals(mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)),
+                    path, () -> {
                         SubjectTracker.Target t = svc.latest();
                         return t != null && t.state == SubjectTracker.LockState.TRACKING
                                 ? new double[]{t.box.cx(), t.box.cy()} : null;
@@ -15879,6 +15882,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.w(TAG, "OPLUS_OIS key not accepted: " + e.getMessage());
             return false;
         }
+    }
+
+    /** Some HALs advertise OFF only even after reporting active OIS on this lens. */
+    public boolean hasConfirmedOpticalStabilization() {
+        return VendorTagUtils.isOisSupported(activity, mCameraCharacteristics, getTunablePhysicalId());
     }
 
     /** Applies the STEADY choice of a still mode to the live preview. */

@@ -613,6 +613,9 @@ public class CameraQuickControlsTest {
         assertTrue(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_stabilization))));
         assertTrue(problems.stream().anyMatch(value -> value.contains("optical")));
+        when(camera.hasConfirmedOpticalStabilization()).thenReturn(true);
+        assertFalse(settings.savedModeRestoreProblems(CameraMode.VIDEO).stream()
+                .anyMatch(value -> value.contains("optical")));
         assertTrue(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_bitrate))));
     }
@@ -1201,7 +1204,10 @@ public class CameraQuickControlsTest {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_EIS_PHOTO, "0");
+        set(Key.KEY_VIDEO_OIS, "0");
+        when(camera.hasConfirmedOpticalStabilization()).thenReturn(true);
         assertTrue(settings.select(CameraQuickSettings.Field.STABILIZATION, "1"));
+        assertTrue(PreferenceKeys.isVideoOisOn());
         assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.eis_standard);
         doAnswer(call -> {
             owner.refreshCaptureSettings();

@@ -954,7 +954,9 @@ public class CameraUIViewImpl implements CameraUIView {
             this.mShutterButton.setActivated(intervalActive || panoramaActive
                     || (status && !retiring && !panoramaOwned && !hyperlapseOwned
                     && !superSteadyOwned));
-            this.mShutterButton.setClickable(intervalActive || panoramaActive
+            // A late controls/preview refresh may gate Start, but must never gate Stop.
+            this.mShutterButton.setClickable((camera != null && camera.mIsRecordingVideo)
+                    || intervalActive || panoramaActive
                     || (status && !retiring && !panoramaOwned && !hyperlapseOwned
                     && !superSteadyOwned));
         });

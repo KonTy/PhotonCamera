@@ -46,6 +46,15 @@ final class CameraUIController implements CameraUIEventsListener,
     @SuppressLint("NonConstantResourceId")
     @Override
     public void onClick(View view) {
+        // The recorder owns Stop even if a mode change or controls refresh is in flight.
+        if (view.getId() == R.id.shutter_button && cameraFragment.captureController != null
+                && cameraFragment.captureController.mIsRecordingVideo) {
+            shutterButton = view;
+            cameraFragment.captureController.VideoEnd();
+            view.setActivated(true);
+            setShutterRecording(false);
+            return;
+        }
         if (view.getId() == R.id.shutter_button
                 && cameraFragment.captureController != null
                 && cameraFragment.captureController.hasPanoramaCapture()) {
@@ -116,15 +125,9 @@ final class CameraUIController implements CameraUIEventsListener,
                         }
                         break;
                     case VIDEO:
-                        if (!cameraFragment.captureController.mIsRecordingVideo) {
-                            boolean accepted = cameraFragment.captureController.VideoStart();
-                            view.setActivated(!accepted);
-                            setShutterRecording(accepted);
-                        } else {
-                            cameraFragment.captureController.VideoEnd();
-                            view.setActivated(true);
-                            setShutterRecording(false);
-                        }
+                        boolean accepted = cameraFragment.captureController.VideoStart();
+                        view.setActivated(!accepted);
+                        setShutterRecording(accepted);
                         break;
                 }
                 break;
