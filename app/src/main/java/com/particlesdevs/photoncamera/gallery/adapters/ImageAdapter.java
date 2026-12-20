@@ -318,6 +318,11 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
                             dngTargets.remove(bindPos, this);
                         }
                     };
+            if (item.getFile().getSize() > MAX_EXIF_BYTES) {
+                com.particlesdevs.photoncamera.util.Log.d(TAG, "Skipping Glide full DNG decode for "
+                        + (item.getFile().getSize() >> 20) + " MB RAW");
+                return;
+            }
             dngTargets.put(bindPos, dngTarget);
             Glide.with(ssiv.getContext())
                     .asBitmap()
@@ -471,6 +476,7 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
                 @Override public void onLoadCleared(@Nullable Drawable placeholder) { dngTargets.remove(pos, this); }
                 @Override public void onLoadFailed(@Nullable Drawable errorDrawable) { dngTargets.remove(pos, this); }
             };
+            if (item.getFile().getSize() > MAX_EXIF_BYTES) return;
             dngTargets.put(pos, preloadTarget);
             Glide.with(ctx)
                     .asBitmap()

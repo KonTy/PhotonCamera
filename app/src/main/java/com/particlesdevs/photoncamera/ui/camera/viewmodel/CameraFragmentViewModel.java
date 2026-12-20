@@ -75,8 +75,22 @@ public class CameraFragmentViewModel extends AndroidViewModel {
         if (lastImageUri == null) {
             ImageFile lastImage = GalleryFileOperations.fetchLatestImage(getApplication().getContentResolver());
             if (lastImage != null) {
+                if (keepsQuickThumb(lastImage.getDisplayName(), lastImage.getSize())) {
+                    com.particlesdevs.photoncamera.util.Log.d("CameraFragmentViewModel",
+                            "Skipping Glide thumb decode for " + (lastImage.getSize() >> 20) + " MB DNG");
+                    return;
+                }
                 lastImageUri = lastImage.getFileUri();
             }
+        } else if ("content".equals(lastImageUri.getScheme())) {
+            try (android.os.ParcelFileDescriptor pfd = getApplication().getContentResolver()
+                    .openFileDescriptor(lastImageUri, "r")) {
+                if (pfd != null && pfd.getStatSize() > MAX_DNG_THUMB_BYTES) {
+                    com.particlesdevs.photoncamera.util.Log.d("CameraFragmentViewModel",
+                            "Skipping Glide thumb decode for " + (pfd.getStatSize() >> 20) + " MB content file");
+                    return;
+                }
+            } catch (Throwable ignored) {}
         }
         if (lastImageUri != null) {
             Glide.with(getApplication())
