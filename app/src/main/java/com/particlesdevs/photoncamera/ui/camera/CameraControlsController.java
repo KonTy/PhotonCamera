@@ -96,7 +96,8 @@ final class CameraControlsController {
         slider.setVisibility(View.GONE);
         layout = root.findViewById(R.id.textureHolder) instanceof CameraLayout
                 ? (CameraLayout) root.findViewById(R.id.textureHolder) : null;
-        if (layout != null) layout.setOutsideDismiss(slider, this::closeSlider);
+        if (layout != null) layout.setOutsideDismiss(slider, this::closeSlider,
+                () -> fragment.captureController != null && fragment.captureController.mIsRecordingVideo);
         r4Host.addView(slider, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         r4.setOnTap(this::onR4Tap);
         r4.setOnAllAuto(() -> {
@@ -288,24 +289,42 @@ final class CameraControlsController {
         pullPopup.setOnDismissListener(() -> pullPopup = null);
         View root = fragment.cameraFragmentBinding.getRoot();
         boolean land = root.getWidth() > root.getHeight();
-        int off = Math.round(16 * root.getResources().getDisplayMetrics().density);
-        pullPopup.showAtLocation(root, land ? android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL
-                : android.view.Gravity.CENTER, land ? off : 0, 0);
+        float dp = root.getResources().getDisplayMetrics().density;
+        if (land) {
+            View bar = root.findViewById(R.id.lens_zoom_bar);
+            int rightMargin = Math.round(165 * dp);
+            if (bar != null && bar.getWidth() > 0 && root.getWidth() > 0) {
+                int[] loc = new int[2], rloc = new int[2];
+                bar.getLocationInWindow(loc);
+                root.getLocationInWindow(rloc);
+                int barLeftFromRight = root.getWidth() - (loc[0] - rloc[0]);
+                if (barLeftFromRight > 0 && barLeftFromRight < root.getWidth() - w) {
+                    rightMargin = barLeftFromRight + Math.round(8 * dp);
+                }
+            }
+            pullPopup.showAtLocation(root, android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL,
+                    rightMargin, 0);
+        } else {
+            pullPopup.showAtLocation(root, android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL,
+                    0, Math.round(160 * dp));
+        }
     }
 
-    /** The zoom pull lives behind a \u22EF at the end of the lens bar. */
+    /** Direct Zoom pull button and R4 collapse toggle at the end of the lens bar. */
     private void installZoomMore(View root) {
         android.widget.LinearLayout bar = root.findViewById(R.id.lens_zoom_bar);
         if (bar == null) return;
-        android.widget.TextView more = new android.widget.TextView(root.getContext());
-        more.setText("\u22EF");
-        more.setTextColor(0xFFFFFFFF);
-        more.setTextSize(20);
-        more.setGravity(android.view.Gravity.CENTER);
-        more.setContentDescription("More: zoom pull, flash, grid");
-        int px = Math.round(44 * root.getResources().getDisplayMetrics().density);
-        more.setOnClickListener(this::showMoreMenu);
-        bar.addView(more, new android.widget.LinearLayout.LayoutParams(px, px));
+        float dp = root.getResources().getDisplayMetrics().density;
+        android.widget.TextView pull = new android.widget.TextView(root.getContext());
+        pull.setText("PULL");
+        pull.setTextColor(0xFFFFFFFF);
+        pull.setTextSize(11);
+        pull.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        pull.setGravity(android.view.Gravity.CENTER);
+        pull.setContentDescription("Zoom pull");
+        int px = Math.round(44 * dp);
+        pull.setOnClickListener(v -> showPull(zoomTarget(), v));
+        bar.addView(pull, new android.widget.LinearLayout.LayoutParams(px, px));
 
         r4Arrow = new android.widget.TextView(root.getContext());
         r4Arrow.setTextSize(22);
@@ -328,54 +347,6 @@ final class CameraControlsController {
             }
         });
         updateR4Arrow();
-    }
-
-    /** Zoom pull plus the rarely used flash and grid toggles; the toggles cycle in place. */
-    private void showMoreMenu(View anchor) {
-        if (popup != null) popup.dismiss();
-        android.content.Context c = anchor.getContext();
-        float dp = c.getResources().getDisplayMetrics().density;
-        android.widget.LinearLayout col = new android.widget.LinearLayout(c);
-        col.setOrientation(android.widget.LinearLayout.VERTICAL);
-        col.setBackgroundColor(0xFF202124);
-        col.setPadding(Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp));
-        android.widget.PopupWindow[] pw = new android.widget.PopupWindow[1];
-        addMoreRow(col, "Zoom pull", () -> { pw[0].dismiss(); showPull(zoomTarget(), anchor); });
-        for (String id : new String[]{"flash", "grid"}) {
-            ControlDescriptor d = CameraControlRegistry.get(id);
-            ControlBinding b = d == null ? null : bindings.get(d.binding);
-            if (b == null) continue;
-            java.util.List<ControlOption> opts = b.options();
-            if (opts == null) continue;
-            for (ControlOption o : opts) {
-                addMoreRow(col, (o.current ? "\u2713 " : "") + d.label + ": " + o.label, () -> {
-                    b.select(o.value);
-                    pw[0].dismiss();
-                });
-            }
-        }
-        android.widget.ScrollView sv = new android.widget.ScrollView(c);
-        sv.addView(col);
-        col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int maxH = Math.round(c.getResources().getDisplayMetrics().heightPixels * 0.85f);
-        pw[0] = new android.widget.PopupWindow(sv, col.getMeasuredWidth(), Math.min(col.getMeasuredHeight(), maxH), true);
-        pw[0].setElevation(16f);
-        pw[0].showAtLocation(anchor.getRootView(), android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL,
-                Math.round(140 * dp), 0);
-    }
-
-    private void addMoreRow(android.widget.LinearLayout col, String text, Runnable run) {
-        android.widget.TextView t = new android.widget.TextView(col.getContext());
-        t.setText(text);
-        t.setTextColor(0xFFFFFFFF);
-        t.setTextSize(16);
-        t.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        float dp = col.getResources().getDisplayMetrics().density;
-        t.setPadding(Math.round(12 * dp), 0, Math.round(12 * dp), 0);
-        t.setMinimumHeight(Math.round(48 * dp));
-        t.setOnClickListener(v -> run.run());
-        col.addView(t);
     }
 
     private boolean r4Collapsed, r4Manual, r4Animating;

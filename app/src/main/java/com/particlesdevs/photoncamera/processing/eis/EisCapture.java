@@ -57,8 +57,11 @@ public final class EisCapture implements SensorEventListener {
         EisCapture capture = new EisCapture(renderer, sm);
         cameraTarget[0] = renderer.start();
         capture.sensorThread.start();
-        sm.registerListener(capture, gyro, SensorManager.SENSOR_DELAY_FASTEST,
-                new Handler(capture.sensorThread.getLooper()));
+        if (!sm.registerListener(capture, gyro, SensorManager.SENSOR_DELAY_FASTEST,
+                new Handler(capture.sensorThread.getLooper()))) {
+            capture.stop();
+            return null;
+        }
         Sensor accel = horizonLock ? sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) : null;
         if (accel != null) {
             sm.registerListener(capture, accel, SensorManager.SENSOR_DELAY_GAME,

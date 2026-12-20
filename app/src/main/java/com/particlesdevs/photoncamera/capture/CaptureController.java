@@ -3293,6 +3293,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Object focus = result.get(CaptureResult.LENS_FOCUS_DISTANCE);
             Rational[] mTemp = result.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT);
             if (exposure != null) mPreviewExposureTime = (long) exposure;
+            if (mTextureView != null && mEisPreviewActive) {
+                Long skew = result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW);
+                mTextureView.eisMidpoint((mPreviewExposureTime + (skew == null ? 0 : skew)) / 2);
+            }
             if (iso != null) mPreviewIso = (int) iso;
             if (focus != null) mFocus = (float) focus;
             publishLiveAutoValues(result);
@@ -4952,6 +4956,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * Closes the current {@link CameraDevice}.
      */
     public void closeCamera() {
+        if (mTextureView != null) mTextureView.configureEis(null, false);
+        mEisPreviewActive = false;
         synchronized (mVideoLock) {
             clearIntervalManualRecovery();
             if (savedModeRecall != null)
@@ -14060,8 +14066,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (mPreviewRequestBuilder == null) return;
         if (!isVideoMode() && !mIsRecordingVideo) return;
         try {
+            applyOisMode(mPreviewRequestBuilder, false);
             mPreviewRequestBuilder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                    PreferenceKeys.isEisPhotoOn()
+                    PreferenceKeys.isEisPhotoOn() && !mHighSpeedRecording
                             ? CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
                             : CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
         } catch (Exception e) {
@@ -14956,7 +14963,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (!PreferenceKeys.isSuperSteadyEis() || activity == null || mCameraCharacteristics == null) {
             return encoderSurface;
         }
-        if (in.qualification || in.lab || in.hdr || in.hyperlapse || in.superSteady
+        boolean labHdr = in.lab && in.labRequest != null
+                && ("hlg10".equals(in.labRequest.color) || "hdr10".equals(in.labRequest.color));
+        if (in.qualification || in.hdr || labHdr || in.hyperlapse || in.superSteady
                 || in.highSpeedFps != null || isSlowMotionInput(in)) {
             showToast("Super steady unavailable for this recording, stabilization off");
             return encoderSurface;
@@ -14989,7 +14998,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             SubjectTrackingService svc = tracking();
             svc.setAutoLock(true);
             attempt.autoFrame = new AutoFrameGlRenderer(encoderSurface, in.size.getWidth(), in.size.getHeight(),
-                    in.orientation, path, () -> {
+                    in.orientation, Integer.valueOf(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
+                            .equals(mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)),
+                    path, () -> {
                         SubjectTracker.Target t = svc.latest();
                         return t != null && t.state == SubjectTracker.LockState.TRACKING
                                 ? new double[]{t.box.cx(), t.box.cy()} : null;
@@ -15817,6 +15828,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      */
     private void applyOisMode(CaptureRequest.Builder builder, boolean isStillCapture) {
         if (builder == null) return;
+        if (!isStillCapture && mTextureView != null) {
+            mEisPreviewActive = isVideoMode() && PreferenceKeys.isSuperSteadyEis()
+                    && (!mIsRecordingVideo || (mVideoAttempt != null && mVideoAttempt.eis != null));
+            mTextureView.configureEis(mEisPreviewActive ? mCameraCharacteristics : null,
+                    mEisPreviewActive && PreferenceKeys.isHorizonLock());
+        }
         try {
             int mode;
             String source;
@@ -15860,6 +15877,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             new CaptureRequest.Key<>(PhotoStabilization.OPLUS_OIS_CONTROL_MODE, Integer.class);
     /** Cleared once the HAL rejects the vendor tag; the key is set without being advertised. */
     private volatile boolean mOplusOisTagUsable = true;
+    private volatile boolean mEisPreviewActive;
 
     /**
      * Mirrors the OIS choice to the OPPO vendor key on every preview and still request. The key is
@@ -15879,6 +15897,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.w(TAG, "OPLUS_OIS key not accepted: " + e.getMessage());
             return false;
         }
+    }
+
+    /** Some HALs advertise OFF only even after reporting active OIS on this lens. */
+    public boolean hasConfirmedOpticalStabilization() {
+        return VendorTagUtils.isOisSupported(activity, mCameraCharacteristics, getTunablePhysicalId());
     }
 
     /** Applies the STEADY choice of a still mode to the live preview. */

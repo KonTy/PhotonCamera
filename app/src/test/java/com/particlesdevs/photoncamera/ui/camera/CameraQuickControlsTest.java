@@ -593,6 +593,15 @@ public class CameraQuickControlsTest {
         verify(camera).setScreenOffRecordingRequested(false);
     }
 
+    @Test public void rawOnlyPhotoCanRecallWithDormantColorChoice() {
+        mode(CameraMode.PHOTO);
+        set(Key.KEY_SAVE_RAW, "2");
+        assertEquals("jpeg2", settings.entry(CameraQuickSettings.Field.OUTPUT).value);
+        assertFalse(settings.savedModeRestoreProblems(CameraMode.PHOTO).stream()
+                .anyMatch(value -> value.contains(context.getString(R.string.quick_color))));
+        assertEquals(2, PreferenceKeys.isSaveRaw());
+    }
+
     @Test public void savedModeRecallReportsEveryUnavailableVideoSetting() {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_HEVC, "1");
@@ -613,6 +622,9 @@ public class CameraQuickControlsTest {
         assertTrue(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_stabilization))));
         assertTrue(problems.stream().anyMatch(value -> value.contains("optical")));
+        when(camera.hasConfirmedOpticalStabilization()).thenReturn(true);
+        assertFalse(settings.savedModeRestoreProblems(CameraMode.VIDEO).stream()
+                .anyMatch(value -> value.contains("optical")));
         assertTrue(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_bitrate))));
     }
@@ -1201,7 +1213,10 @@ public class CameraQuickControlsTest {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_EIS_PHOTO, "0");
+        set(Key.KEY_VIDEO_OIS, "0");
+        when(camera.hasConfirmedOpticalStabilization()).thenReturn(true);
         assertTrue(settings.select(CameraQuickSettings.Field.STABILIZATION, "1"));
+        assertTrue(PreferenceKeys.isVideoOisOn());
         assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.eis_standard);
         doAnswer(call -> {
             owner.refreshCaptureSettings();

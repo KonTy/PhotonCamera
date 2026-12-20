@@ -602,12 +602,12 @@ public class PreferenceKeys {
     }
 
     public static final int STABILIZATION_OFF = 0, STABILIZATION_STANDARD = 1, STABILIZATION_SUPER = 2,
-            STABILIZATION_HORIZON = 3, STABILIZATION_AUTO_FRAME = 4;
+            STABILIZATION_HORIZON = 3, STABILIZATION_AUTO_FRAME = 4, STABILIZATION_OPTICAL = 5;
 
     /** Video stabilisation: 0 off, 1 standard (HAL EIS), 2 super steady (gyro EIS), 3 horizon lock, 4 auto framing. */
     public static int getVideoStabilization() {
         int v = preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_EIS_PHOTO);
-        return Math.max(STABILIZATION_OFF, Math.min(STABILIZATION_AUTO_FRAME, v));
+        return v >= STABILIZATION_OFF && v <= STABILIZATION_OPTICAL ? v : STABILIZATION_OFF;
     }
 
     public static void setVideoStabilization(int value) {

@@ -46,6 +46,15 @@ final class CameraUIController implements CameraUIEventsListener,
     @SuppressLint("NonConstantResourceId")
     @Override
     public void onClick(View view) {
+        // The recorder owns Stop even if a mode change or controls refresh is in flight.
+        if (view.getId() == R.id.shutter_button && cameraFragment.captureController != null
+                && cameraFragment.captureController.mIsRecordingVideo) {
+            shutterButton = view;
+            cameraFragment.captureController.VideoEnd();
+            view.setActivated(true);
+            setShutterRecording(false);
+            return;
+        }
         if (view.getId() == R.id.shutter_button
                 && cameraFragment.captureController != null
                 && cameraFragment.captureController.hasPanoramaCapture()) {
@@ -116,15 +125,9 @@ final class CameraUIController implements CameraUIEventsListener,
                         }
                         break;
                     case VIDEO:
-                        if (!cameraFragment.captureController.mIsRecordingVideo) {
-                            boolean accepted = cameraFragment.captureController.VideoStart();
-                            view.setActivated(!accepted);
-                            setShutterRecording(accepted);
-                        } else {
-                            cameraFragment.captureController.VideoEnd();
-                            view.setActivated(true);
-                            setShutterRecording(false);
-                        }
+                        boolean accepted = cameraFragment.captureController.VideoStart();
+                        view.setActivated(!accepted);
+                        setShutterRecording(accepted);
                         break;
                 }
                 break;
@@ -376,7 +379,8 @@ final class CameraUIController implements CameraUIEventsListener,
     }
 
     private static int stabilizationLabel(int mode) {
-        return mode == PreferenceKeys.STABILIZATION_AUTO_FRAME ? R.string.eis_auto_frame
+        return mode == PreferenceKeys.STABILIZATION_OPTICAL ? R.string.eis_optical
+                : mode == PreferenceKeys.STABILIZATION_AUTO_FRAME ? R.string.eis_auto_frame
                 : mode == PreferenceKeys.STABILIZATION_HORIZON ? R.string.eis_horizon_lock
                 : mode == PreferenceKeys.STABILIZATION_SUPER ? R.string.eis_super_steady
                 : mode == PreferenceKeys.STABILIZATION_STANDARD ? R.string.eis_standard : R.string.off;

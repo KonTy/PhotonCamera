@@ -252,6 +252,7 @@
     <string name="version_title">Version</string>
     <string name="contributors_title">Contributors ↗</string>
     <string name="eis_standard">Standard</string>
+    <string name="eis_optical">OIS only</string>
     <string name="eis_super_steady">Super steady</string>
     <string name="eis_horizon_lock">Horizon lock</string>
     <string name="eis_auto_frame">Auto framing</string>

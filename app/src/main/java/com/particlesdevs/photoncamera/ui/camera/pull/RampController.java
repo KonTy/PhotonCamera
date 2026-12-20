@@ -44,6 +44,8 @@ public final class RampController {
     private float rockerDeflection;
     private long lastNs = -1;
     private float velocity;
+    private float releaseStartVelocity;
+    private float releaseProgress = 1f;
 
     public RampController(Target target, Settings settings, float initial) {
         this.target = target;
@@ -87,7 +89,10 @@ public final class RampController {
         return Math.signum(deflection) * curve.apply(Math.min(t, 1f));
     }
 
-    public void stop() { pulling = false; heldDirection = 0f; rockerDeflection = 0f; velocity = 0f; }
+    public void stop() {
+        pulling = false; heldDirection = 0f; rockerDeflection = 0f;
+        velocity = 0f; releaseStartVelocity = 0f; releaseProgress = 1f;
+    }
 
     public float rate() { return settings.rate > 0 ? settings.rate : target.span() / Math.max(0.05f, settings.fullSpanSeconds); }
 
@@ -105,14 +110,35 @@ public final class RampController {
         float rate = rate();
         float wanted = heldDirection != 0f ? heldDirection * HOLD_SCALE * rate
                 : rockerSpeed(rockerDeflection, settings.deadZone, settings.curve) * rate;
-        float maxStep = rate / Math.max(0.05f, settings.easeSeconds) * dt;
-        float next = velocity + Math.max(-maxStep, Math.min(maxStep, wanted - velocity));
+        float easeSec = Math.max(0.05f, settings.easeSeconds);
+        float next;
+        if (wanted == 0f && Math.abs(velocity) > 0f) {
+            if (releaseProgress >= 1f || Math.signum(releaseStartVelocity) != Math.signum(velocity)) {
+                releaseStartVelocity = velocity;
+                releaseProgress = 0f;
+            }
+            releaseProgress = Math.min(1f, releaseProgress + dt / easeSec);
+            float power = 1f + 2.5f * settings.curve.easeOut;
+            next = releaseProgress >= 1f ? 0f
+                    : releaseStartVelocity * (float) Math.pow(1f - releaseProgress, power);
+        } else {
+            releaseProgress = 1f;
+            releaseStartVelocity = 0f;
+            float maxStep = rate / easeSec * dt;
+            next = velocity + Math.max(-maxStep, Math.min(maxStep, wanted - velocity));
+        }
         float u = target.to(value) + (velocity + next) * 0.5f * dt;
         velocity = next;
         float clamped = target.clamp(target.from(u));
-        if (clamped != target.from(u)) velocity = 0f;
+        if (clamped != target.from(u)) {
+            velocity = 0f;
+            releaseProgress = 1f;
+        }
         value = clamped;
-        if (rockerDeflection == 0f && heldDirection == 0f && Math.abs(velocity) < 1e-4f) velocity = 0f;
+        if (rockerDeflection == 0f && heldDirection == 0f && Math.abs(velocity) < 1e-4f) {
+            velocity = 0f;
+            releaseProgress = 1f;
+        }
         return value;
     }
 }

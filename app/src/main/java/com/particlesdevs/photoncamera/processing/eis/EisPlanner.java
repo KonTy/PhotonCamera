@@ -98,6 +98,7 @@ public final class EisPlanner {
     private double[] upWorld;
     private long lastAccelNs;
     private double rollState;
+    private double uprightAxis = Double.NaN;
     /** Time constant of the gravity low-pass, seconds. */
     static final double GRAVITY_TAU_S = 1.5;
     /** Per-frame easing of the roll correction toward level. */
@@ -136,17 +137,27 @@ public final class EisPlanner {
         lastAccelNs = tNs;
     }
 
-    /** Roll (rad) about the optical axis that makes world "up" vertical in the output frame. */
-    static double levelRoll(Quat stabilized, double[] upWorld) {
-        double[] u = stabilized.conj().rotate(upWorld[0], upWorld[1], upWorld[2]);
-        // Camera y points down, so level means up is along -y.
-        if (u[0] * u[0] + u[1] * u[1] < 0.04) return 0;
-        return Math.atan2(u[0], -u[1]);
-    }
-
     public void onFrame(FrameInfo info) {
         pending.add(info);
         process();
+    }
+
+    /** Zero-lookahead causal plan for direct single-pass GPU warping (e.g. 8K60). */
+    public FramePlan planImmediate(long timestampNs, long exposureNs, long skewNs) {
+        FrameInfo f = new FrameInfo(timestampNs, exposureNs, skewNs);
+        Quat[] rows = new Quat[ROW_KNOTS];
+        for (int k = 0; k < ROW_KNOTS; k++) {
+            long t = rowTimeNs(f, (double) k / (ROW_KNOTS - 1));
+            rows[k] = orientation(gyro.isEmpty() ? t : Math.min(t, gyro.lastTimeNs()));
+        }
+        long mid = rowTimeNs(f, 0.5);
+        Quat center = orientation(gyro.isEmpty() ? mid : Math.min(mid, gyro.lastTimeNs()));
+        Resolved r = new Resolved(f, center, rows);
+        r.up = upWorld;
+        resolved.add(r);
+        emit(nextEmit++);
+        prune();
+        return ready.remove(ready.size() - 1);
     }
 
     /** Plans that became ready since the last call. */
@@ -210,6 +221,9 @@ public final class EisPlanner {
     }
 
     private void prune() {
+        // Preview can be paused while the recording sensor continues delivering samples.
+        if (pending.isEmpty() && !gyro.isEmpty())
+            gyro.pruneBefore(gyro.lastTimeNs() - 2_000_000_000L);
         int keep = (int) Math.ceil(3 * cfg.sigmaSeconds * cfg.fps) + 2;
         int drop = nextEmit - keep;
         if (drop > 0) {
@@ -238,15 +252,25 @@ public final class EisPlanner {
         Quat corr = Quat.exp(avg[0] * k, avg[1] * k, avg[2] * k);
         if (cfg.horizonLock && cur.up != null) {
             Quat level = cur.center.mul(corr);
-            double target = levelRoll(level, cur.up);
-            double want = rollState + ROLL_EASE * (target - rollState);
-            double t = 1.0;
-            for (int i = 0; i < 10; i++) {
-                double[] v = corr.mul(Quat.exp(0, 0, want * t)).log();
-                if (guard.maxScale(v) >= 1.0) break;
-                t *= 0.7;
+            double[] up = level.conj().rotate(cur.up[0], cur.up[1], cur.up[2]);
+            double target = rollState;
+            if (up[0] * up[0] + up[1] * up[1] >= 0.04) {
+                double angle = Math.atan2(up[0], -up[1]);
+                // Anchor portrait and reverse landscape to their own upright direction.
+                if (Double.isNaN(uprightAxis)) uprightAxis = Math.rint(angle / (Math.PI / 2)) * (Math.PI / 2);
+                target += Math.IEEEremainder(angle - uprightAxis - rollState, 2 * Math.PI);
             }
-            rollState = want * t;
+            double want = rollState + ROLL_EASE * (target - rollState);
+            // A 30% step back at the crop limit caused a recurring roll sawtooth.
+            // Find the actual safe angle instead, keeping the gyro correction intact.
+            double lo = 0, hi = 1;
+            if (fitsRoll(corr, want)) lo = 1;
+            else for (int i = 0; i < 14; i++) {
+                double mid = (lo + hi) * 0.5;
+                if (fitsRoll(corr, want * mid)) lo = mid;
+                else hi = mid;
+            }
+            rollState = want * lo;
             corr = corr.mul(Quat.exp(0, 0, rollState));
         }
         Quat stabilized = cur.center.mul(corr);
@@ -256,6 +280,10 @@ public final class EisPlanner {
             for (int i = 0; i < 9; i++) mats[r * 9 + i] = (float) m[i];
         }
         ready.add(new FramePlan(cur.info.timestampNs, corr, mats, util));
+    }
+
+    private boolean fitsRoll(Quat correction, double roll) {
+        return cfg.model.coversOutput(correction.mul(Quat.exp(0, 0, roll)).matrix(), CropGuard.MARGIN);
     }
 
     /** Gaussian-weighted mean, in the tangent space at frame {@code index}, of the camera path. */

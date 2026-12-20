@@ -628,6 +628,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
                             ? secondarySurfaceTransform : latchedSurfaceTransform,
                     0, drawnSurfaceTransform, 0, 16);
             updateOrientation(drawnSurfaceTransform);
+            mView.stabilize(drawnTexture.getTimestamp(), drawnSurfaceTransform);
         }
         if (!imageReady) {
             blackPreviewDraws++;
@@ -715,8 +716,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
             synchronized (this) { livePresentation.presented(liveSelection); }
         }
         if (subjectMappingEnabled && !mSettleTracking) {
-            float[] transform = new float[16];
-            drawnTexture.getTransformMatrix(transform);
+            float[] transform = drawnSurfaceTransform.clone();
             int angle = com.particlesdevs.photoncamera.control.SubjectFrameMapping.rotationOf(drawnRotation);
             var mapping = new com.particlesdevs.photoncamera.control.SubjectFrameMapping(
                     drawnTexture.getTimestamp(), android.os.SystemClock.elapsedRealtimeNanos(),

@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.particlesdevs.photoncamera.capture.PhotoResolutionOptions;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -181,7 +182,7 @@ public final class SavedCameraModePreferences {
         else edit.putString(key, value);
     }
 
-    private static void validate(Setting setting, String value) {
+    static void validate(Setting setting, String value) {
         switch (setting) {
             case GRID: case BRACKET: case AE_METERING:
                 Integer.parseInt(value); break;
@@ -200,7 +201,14 @@ public final class SavedCameraModePreferences {
                 oneOf(value, PreferenceKeys.CONTAINER_ZIP, PreferenceKeys.CONTAINER_DNG,
                         PreferenceKeys.CONTAINER_MCRAW, PreferenceKeys.CONTAINER_APV); break;
             case PHOTO_RESOLUTION:
-                if (!"native".equals(value)) requireSize(value); break;
+                if (PhotoResolutionOptions.NATIVE.equals(value)
+                        || (PhotoResolutionOptions.NATIVE + PhotoResolutionOptions.WIDE_SUFFIX).equals(value)) break;
+                PhotoResolutionOptions.Parsed photo = PhotoResolutionOptions.parse(value);
+                if (photo.width <= 0 || photo.height <= 0 || (photo.maxRes && photo.wide169))
+                    throw new IllegalArgumentException("Invalid saved photo resolution: " + value);
+                break;
+            case EIS:
+                oneOf(value, "0", "1", "2", "3", "4", "5"); break;
             case VIDEO_RESOLUTION:
                 if (!com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport
                         .FORCED_EIGHT_K_OUTPUT.equals(value)) requireSize(value);

@@ -50,6 +50,22 @@ public class EisPlannerTest {
         return plans;
     }
 
+    @Test public void handheldMicroJitterIsSuppressedWithReal4kRingAndPreviewLatency() {
+        Path shake = t -> Quat.exp(0.001 * Math.sin(2 * Math.PI * 8 * t),
+                0.002 * Math.sin(2 * Math.PI * 9 * t), 0.001 * Math.sin(2 * Math.PI * 7 * t));
+        for (int delay : new int[]{0, EisGlRenderer.lookaheadFor(W, H, FPS, 256L << 20)}) {
+            List<EisPlanner.FramePlan> plans = run(shake, config(0.15, delay), 4.0);
+            Quat[] raw = new Quat[80], corrected = new Quat[80];
+            for (int i = 0; i < raw.length; i++) {
+                var plan = plans.get(i + 20);
+                raw[i] = shake.at((plan.timestampNs - 1_000_000_000L + (EXPOSURE_NS + SKEW_NS) / 2) * 1e-9);
+                corrected[i] = raw[i].mul(plan.correction);
+            }
+            double ratio = rmsSecondDifference(raw) / rmsSecondDifference(corrected);
+            assertTrue("delay=" + delay + " reduction=" + ratio, ratio > (delay == 0 ? 4 : 10));
+        }
+    }
+
     private static Path running(final double panDegPerSec) {
         return t -> {
             double pitch = Math.toRadians(1.5) * Math.sin(2 * Math.PI * 2.5 * t);
@@ -189,7 +205,17 @@ public class EisPlannerTest {
             plans.addAll(planner.takeReady());
         }
         assertTrue(plans.size() > 100);
+        double end = plans.get(plans.size() - 1).correction.log()[2];
+        for (int i = plans.size() - 45; i < plans.size(); i++)
+            assertEquals("stationary tilt must not oscillate at crop limit", end,
+                    plans.get(i).correction.log()[2], Math.toRadians(0.01));
         return plans.get(plans.size() - 1).correction.log()[2];
+    }
+
+    @Test
+    public void horizonUsesNearestUprightAxisInPortraitAndReverseLandscape() {
+        for (double tilt : new double[]{93, -87, 183})
+            assertEquals(-Math.toRadians(3), heldRollCorrection(tilt, true, new WarpModel[1]), 0.001);
     }
 
     @Test

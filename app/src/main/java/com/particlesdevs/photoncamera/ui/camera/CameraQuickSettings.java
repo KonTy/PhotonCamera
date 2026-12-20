@@ -288,7 +288,10 @@ final class CameraQuickSettings {
         }
         requireSavedChoice(problems, Field.RESOLUTION);
         if (current != CameraMode.PANORAMA) requireSavedChoice(problems, Field.OUTPUT);
-        requireSavedChoice(problems, Field.COLOR);
+        // A DNG-only still has no developed image. Keep the dormant colour preference
+        // for JPEG without treating its unavailable control as a failed RAW recall.
+        if (video() || rawVideo() || panorama() || PreferenceKeys.isSaveRaw() != 2)
+            requireSavedChoice(problems, Field.COLOR);
         if (current != CameraMode.PANORAMA) requireSavedChoice(problems, Field.FPS);
         if (current == CameraMode.VIDEO) {
             requireSavedChoice(problems, Field.STABILIZATION);
@@ -297,7 +300,9 @@ final class CameraQuickSettings {
                     : characteristics().get(
                             CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
             if (PreferenceKeys.isVideoOisOn() && optical != null
-                    && !contains(optical, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)) {
+                    && !contains(optical, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
+                    && (fragment.captureController == null
+                    || !fragment.captureController.hasConfirmedOpticalStabilization())) {
                 problems.add(text(Field.STABILIZATION.title) + " (optical)");
             }
         }
@@ -708,6 +713,9 @@ final class CameraQuickSettings {
                         && tsSource != null
                         && tsSource == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME));
                 choices.add(new Choice("4", text(R.string.eis_auto_frame), video() && !rawVideo()));
+                choices.add(new Choice("5", text(R.string.eis_optical), video() && !rawVideo()
+                        && fragment.captureController != null
+                        && fragment.captureController.hasConfirmedOpticalStabilization()));
                 if (!video()) choices.add(new Choice("n/a", text(R.string.quick_raw_color), false));
                 break;
             case BITRATE:
@@ -1168,6 +1176,12 @@ final class CameraQuickSettings {
                 // neutral toast states the resulting mode (user rule, overrides confirm-on-conflict).
                 changes.put(Key.KEY_EIS_PHOTO, value);
                 int stab = Integer.parseInt(value);
+                // Leaving a tripod preset must not leave the lens parked in Standard.
+                // Gyro-based warping assumes fixed intrinsics and no independent lens motion.
+                if (stab != PreferenceKeys.STABILIZATION_AUTO_FRAME)
+                    changes.put(Key.KEY_VIDEO_OIS, (stab == PreferenceKeys.STABILIZATION_STANDARD
+                            || stab == PreferenceKeys.STABILIZATION_OPTICAL)
+                            && camera.hasConfirmedOpticalStabilization() ? "1" : "0");
                 if (stab == PreferenceKeys.STABILIZATION_SUPER || stab == PreferenceKeys.STABILIZATION_HORIZON)
                     resolveSuperSteady(changes);
                 if (stab == PreferenceKeys.STABILIZATION_AUTO_FRAME) resolveAutoFrame(changes);
@@ -1221,7 +1235,8 @@ final class CameraQuickSettings {
                 && PreferenceKeys.isSuperSteadyEis()
                 && !SuperSteadyResolver.fits(resultingVideoSettings(changes))) {
             changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_STANDARD));
-            infoNotices.add("Super steady needs 4K30 or lower SDR: steadiness switched to Standard.");
+            changes.put(Key.KEY_VIDEO_OIS, camera.hasConfirmedOpticalStabilization() ? "1" : "0");
+            infoNotices.add("Super steady needs 60 fps or lower SDR: steadiness switched to Standard.");
         }
         if (field == Field.STABILIZATION) infoNotices.clear();
         if (!infoNotices.isEmpty()) {
@@ -1475,26 +1490,25 @@ final class CameraQuickSettings {
         SuperSteadyResolver.Settings now = resultingVideoSettings(changes);
         SuperSteadyResolver.Result r = SuperSteadyResolver.toSuperSteady(now);
         if (r.changes.isEmpty()) return;
-        if (!r.settings.resolution.equals(now.resolution)) {
-            // Leaving 8K restores the pre-8K codec/bitrate; Super steady's own limits are applied after.
-            resolveEightK(changes, r.settings.resolution);
-            changes.put(Key.KEY_VIDEO_RESOLUTION, r.settings.resolution);
-        }
-        changes.put(Key.KEY_VIDEO_HDR, "0");
-        if (now.lab || "1".equals(changes.get(Key.KEY_VIDEO_LAB))) {
-            changes.put(Key.KEY_VIDEO_LAB, "0");
-            changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
-            changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+        if (now.hdr) {
+            changes.put(Key.KEY_VIDEO_HDR, "0");
+            if (now.lab) changes.put(Key.KEY_VIDEO_LAB_COLOR, "sdr10");
             changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
         }
-        if (now.lab || now.fps != r.settings.fps || changes.containsKey(Key.KEY_FPS_PREVIEW)) {
-            int mode;
-            try {
-                mode = VideoModeSupport.modeForFps(r.settings.fps);
-            } catch (IllegalArgumentException e) {
-                mode = VideoModeSupport.modeForFps(SuperSteadyResolver.MAX_FPS);
+        if (now.fps != r.settings.fps) {
+            if (now.lab) {
+                changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(r.settings.fps));
+                changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+                changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+            } else {
+                int mode;
+                try {
+                    mode = VideoModeSupport.modeForFps(r.settings.fps);
+                } catch (IllegalArgumentException e) {
+                    mode = VideoModeSupport.modeForFps(SuperSteadyResolver.MAX_FPS);
+                }
+                changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(mode));
             }
-            changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(mode));
         }
         Log.d("CameraQuickSettings", "Super steady adjusted: " + android.text.TextUtils.join(", ", r.changes));
     }
@@ -1514,6 +1528,8 @@ final class CameraQuickSettings {
                 return "Auto framing on \u00b7 4K window from 8K";
             case PreferenceKeys.STABILIZATION_STANDARD:
                 return SuperSteadyResolver.summary("Standard stabilization", resolution, fps);
+            case PreferenceKeys.STABILIZATION_OPTICAL:
+                return SuperSteadyResolver.summary(text(R.string.eis_optical), resolution, fps);
             default:
                 return "Stabilization off";
         }

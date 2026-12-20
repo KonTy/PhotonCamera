@@ -321,7 +321,10 @@ public class ModePickerAdmissionTest {
         recipePreferenceSingleton = singleton.get(null);
         recipePreferencesInitialized = true;
         SettingsManager manager = mock(SettingsManager.class);
-        when(manager.getContext()).thenReturn(org.robolectric.RuntimeEnvironment.getApplication());
+        Context recipeContext = mock(Context.class);
+        when(recipeContext.getSharedPreferences(anyString(), anyInt()))
+                .thenAnswer(call -> recipePreferences(call.getArgument(0)));
+        when(manager.getContext()).thenReturn(recipeContext);
         when(manager.getDefaultPreferences()).thenReturn(prefs);
         when(manager.getString(anyString(), any(PreferenceKeys.Key.class), nullable(String.class)))
                 .thenAnswer(call -> prefs.getString(((PreferenceKeys.Key) call.getArgument(1)).mValue,

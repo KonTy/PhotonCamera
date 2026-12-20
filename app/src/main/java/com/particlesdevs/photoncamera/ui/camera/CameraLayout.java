@@ -115,10 +115,13 @@ public class CameraLayout extends ConstraintLayout {
     private Runnable dismissAction;
     private boolean swallowingDismissTap;
 
-    /** A tap outside {@code target} while it is visible runs {@code action} and is not delivered to anything else. */
-    public void setOutsideDismiss(View target, Runnable action) {
+    private java.util.function.BooleanSupplier recording;
+
+    /** Outside taps close the slider. Only an active recording's Stop also receives the gesture. */
+    public void setOutsideDismiss(View target, Runnable action, java.util.function.BooleanSupplier recording) {
         dismissTarget = target;
         dismissAction = action;
+        this.recording = recording;
     }
 
     private boolean consumeOutsideTap(MotionEvent event) {
@@ -130,7 +133,10 @@ public class CameraLayout extends ConstraintLayout {
                 boolean inside = dismissTarget.getGlobalVisibleRect(r)
                         && r.contains((int) event.getRawX(), (int) event.getRawY());
                 if (!inside) {
-                    swallowingDismissTap = true;
+                    View stop = recording.getAsBoolean() ? findViewById(R.id.shutter_button) : null;
+                    swallowingDismissTap = !(stop != null && stop.isEnabled() && stop.isClickable()
+                            && stop.getGlobalVisibleRect(r)
+                            && r.contains((int) event.getRawX(), (int) event.getRawY()));
                     dismissAction.run();
                 }
             }

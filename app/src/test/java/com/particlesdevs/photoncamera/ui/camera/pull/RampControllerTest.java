@@ -131,4 +131,28 @@ public class RampControllerTest {
         assertTrue(v > moving && v < moving + 0.5f);
         assertEquals(v, r.tick(3 * S), 1e-6f);
     }
+
+    @Test public void releaseCurveDistinguishesLinearFromCinemaEaseOut() {
+        RampController.Settings lin = new RampController.Settings();
+        lin.rate = 1f;
+        lin.curve = new EasingCurve(0f, EasingCurve.Preset.LINEAR.strength);
+        RampController.Settings cin = new RampController.Settings();
+        cin.rate = 1f;
+        cin.curve = new EasingCurve(0f, EasingCurve.Preset.CINEMA.strength);
+        RampController rLin = new RampController(new RampController.Target(0.6f, 10f, true), lin, 1f);
+        RampController rCin = new RampController(new RampController.Target(0.6f, 10f, true), cin, 1f);
+        rLin.tick(0); rCin.tick(0);
+        run(rLin, 60, 1f, 0.5f);
+        run(rCin, 60, 1f, 0.5f);
+        float startLin = rLin.value(), startCin = rCin.value();
+        rLin.rocker(0f); rCin.rocker(0f);
+        for (int i = 31; i <= 55; i++) {
+            rLin.tick(i * S / 60);
+            rCin.tick(i * S / 60);
+        }
+        assertFalse(rLin.active());
+        assertFalse(rCin.active());
+        // Cinema feathers down earlier so its total coast distance after release is smaller than linear.
+        assertTrue(rCin.value() - startCin < rLin.value() - startLin);
+    }
 }

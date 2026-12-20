@@ -17,11 +17,13 @@ import android.view.Surface;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import com.particlesdevs.photoncamera.processing.encoder.RecorderClock;
+
 /**
  * Camera to encoder stage for Auto Framing. The camera renders full-resolution (8K) frames into a
  * SurfaceTexture; each frame is cropped by the {@link AutoFramePath} window and scaled straight
  * into the smaller encoder surface. There is no frame ring: the path is causal, so no 8K frame is
- * ever copied or held. Presentation times are the sensor timestamps, so audio sync is unchanged.
+ * ever copied or held. Only encoder presentation times are converted to monotonic time.
  */
 public final class AutoFrameGlRenderer {
     /** Supplies the tracked subject centre in upright-normalised coordinates, or null. */
@@ -57,6 +59,7 @@ public final class AutoFrameGlRenderer {
             + "}\n";
 
     private final Surface target;
+    private final long sensorOffsetNs;
     private final int srcW, srcH, rotation;
     private final AutoFramePath path;
     private final SubjectSource subjects;
@@ -75,7 +78,8 @@ public final class AutoFrameGlRenderer {
     private long firstTs, lastTs;
 
     public AutoFrameGlRenderer(Surface encoderSurface, int srcW, int srcH, int rotationDegrees,
-                               AutoFramePath path, SubjectSource subjects) {
+                               boolean realtime, AutoFramePath path, SubjectSource subjects) {
+        sensorOffsetNs = RecorderClock.sensorOffsetNs(realtime);
         this.target = encoderSurface;
         this.srcW = srcW;
         this.srcH = srcH;
@@ -159,7 +163,7 @@ public final class AutoFrameGlRenderer {
         GLES30.glUniform4f(cropU, (float) c.left(), (float) c.top(), (float) c.w, (float) c.h);
         GLES30.glUniform2f(rotU, (float) Math.cos(rad), (float) Math.sin(rad));
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
-        EGLExt.eglPresentationTimeANDROID(display, eglSurface, ts);
+        EGLExt.eglPresentationTimeANDROID(display, eglSurface, ts - sensorOffsetNs);
         if (!EGL14.eglSwapBuffers(display, eglSurface)) {
             Log.e(TAG, "eglSwapBuffers failed");
             return;
