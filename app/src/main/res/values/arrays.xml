@@ -268,14 +268,18 @@
     <string-array name="video_resolution_entries">
         <item>@string/video_res_8k_output</item>
         <item>@string/video_res_8k_forced_output</item>
+        <item>4096×3072 (4:3 Open Gate)</item>
         <item>@string/video_res_4k</item>
+        <item>3840×1608 (2.39:1 Anamorphic)</item>
         <item>@string/video_res_fhd</item>
         <item>@string/video_res_hd</item>
     </string-array>
     <string-array name="video_resolution_entryvalues">
         <item>7680x4320</item>
         <item>7680x4320-forced-50</item>
+        <item>4096x3072</item>
         <item>3840x2160</item>
+        <item>3840x1608</item>
         <item>1920x1080</item>
         <item>1280x720</item>
     </string-array>

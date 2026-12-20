@@ -405,7 +405,19 @@ final class CameraControlBindings {
             switch (kind) {
                 case EV: model.setCurrentEvValue(Math.round(v / evStep())); break;
                 case ISO: model.setCurrentISOValue(Math.round(v)); break;
-                case SHUTTER: model.setCurrentExposureValue(Math.round(v * 1e9)); break;
+                case SHUTTER: {
+                    long ns = Math.round(v * 1e9);
+                    int fps = com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.videoFps();
+                    if (fps > 0) {
+                        float[] r = range();
+                        long minNs = r != null ? Math.round(r[0] * 1e9) : 1000L;
+                        long maxNs = r != null ? Math.round(r[1] * 1e9) : 1_000_000_000L;
+                        ns = com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops
+                                .nearestFpsMultiple(ns, minNs, maxNs, fps);
+                    }
+                    model.setCurrentExposureValue(ns);
+                    break;
+                }
                 case WB: model.setCurrentWbValue(Math.round(v / 50f) * 50); break;
                 case FOCUS: model.setCurrentFocusValue(v); break;
             }

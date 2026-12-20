@@ -40,6 +40,29 @@ public final class ShutterStops {
 
     public static int videoFps() { return videoFps; }
 
+    private static final int[] FPS_MULTIPLIERS = {1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128};
+
+    /** Exact multiples of the video frame rate (1/fps, 1/(2*fps), 1/(3*fps), ...) within [minNs, limit]. */
+    public static List<Long> fpsMultiples(long minNs, long maxNs, int fps) {
+        List<Long> result = new ArrayList<>();
+        if (fps <= 0) return result;
+        long limit = Math.min(maxNs, recip(fps));
+        TreeSet<Long> out = new TreeSet<>();
+        for (int mult : FPS_MULTIPLIERS) {
+            long ns = recip((double) fps * mult);
+            if (ns >= minNs && ns <= limit) out.add(ns);
+        }
+        result.addAll(out);
+        if (result.isEmpty()) result.add(clamp(recip(fps), minNs, maxNs, fps));
+        return result;
+    }
+
+    /** Snaps {@code ns} on a log scale to the nearest exact multiple of {@code fps}. */
+    public static long nearestFpsMultiple(long ns, long minNs, long maxNs, int fps) {
+        if (fps <= 0) return clamp(ns, minNs, maxNs, 0);
+        return nearest(clamp(ns, minNs, maxNs, fps), fpsMultiples(minNs, maxNs, fps));
+    }
+
     /** Ascending exposure times in ns within [min, max], never longer than 1/fps when fps > 0. */
     public static List<Long> stops(long minNs, long maxNs, int fps) {
         long limit = fps > 0 ? Math.min(maxNs, recip(fps)) : maxNs;
@@ -47,8 +70,10 @@ public final class ShutterStops {
         for (int d : DENOMINATORS) out.add(recip(d));
         for (int d : VIDEO_DENOMINATORS) out.add(recip(d));
         for (double s : LONG_SECONDS) out.add(Math.round(s * SEC_NS));
-        if (fps > 0) out.add(recip(fps));
-        if (fps > 0) out.add(angleToNs(180, fps));
+        if (fps > 0) {
+            for (int mult : FPS_MULTIPLIERS) out.add(recip((double) fps * mult));
+            out.add(angleToNs(180, fps));
+        }
         List<Long> result = new ArrayList<>();
         for (long v : out) if (v >= minNs && v <= limit) result.add(v);
         if (result.isEmpty() || result.get(0) > minNs) result.add(0, Math.min(minNs, limit));

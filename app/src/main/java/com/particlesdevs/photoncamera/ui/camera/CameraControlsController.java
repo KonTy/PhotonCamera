@@ -30,6 +30,9 @@ final class CameraControlsController {
     private final Map<BindingKey, ControlBinding> bindings;
     private FrameLayout r4Host;
     private final ControlStripView r4, overlay, pinned;
+    private final android.widget.TextView batteryBadge;
+    private final android.content.BroadcastReceiver batteryReceiver;
+    private final android.content.Context appContext;
     private final ControlSliderView slider;
     private final Observer observer = (o, arg) -> refresh();
     private final Runnable allAuto;
@@ -64,10 +67,31 @@ final class CameraControlsController {
         r4Host.addView(r4,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         pinned = new ControlStripView(root.getContext(), true);
+        float density = root.getResources().getDisplayMetrics().density;
+        appContext = root.getContext().getApplicationContext();
+        batteryBadge = new android.widget.TextView(root.getContext());
+        batteryBadge.setTextColor(0xFFFFFFFF);
+        batteryBadge.setTextSize(12);
+        batteryBadge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        batteryBadge.setGravity(android.view.Gravity.CENTER);
+        batteryBadge.setPadding(Math.round(6 * density), 0, Math.round(4 * density), 0);
+        batteryBadge.setContentDescription("Battery");
+        batteryReceiver = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context ctx, android.content.Intent intent) {
+                updateBattery(intent);
+            }
+        };
+        android.content.Intent sticky = appContext.registerReceiver(batteryReceiver,
+                new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        if (sticky != null) updateBattery(sticky);
+
         android.widget.LinearLayout overlayRow = new android.widget.LinearLayout(root.getContext());
+        overlayRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
         overlayRow.addView(overlay, new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        overlayRow.addView(batteryBadge, new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         overlayRow.addView(pinned, new android.widget.LinearLayout.LayoutParams(
-                Math.round(112 * root.getResources().getDisplayMetrics().density), ViewGroup.LayoutParams.WRAP_CONTENT));
+                Math.round(112 * density), ViewGroup.LayoutParams.WRAP_CONTENT));
         FrameLayout overlayHost = root.findViewById(R.id.controls_overlay_host);
         overlayHost.addView(overlayRow,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -455,8 +479,28 @@ final class CameraControlsController {
         r4.postDelayed(() -> { if (!destroyed) refreshStrips(); }, 800);
     }
 
+    private void updateBattery(android.content.Intent intent) {
+        if (destroyed || intent == null) return;
+        int level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+        int scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+        if (level < 0 || scale <= 0) return;
+        int pct = Math.round(100f * level / scale);
+        int status = intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+        boolean charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                || status == android.os.BatteryManager.BATTERY_STATUS_FULL;
+        String text = (charging ? "\u26A1" : "") + pct + "%";
+        int color = pct <= 10 ? 0xFFFF453A : pct <= 20 ? 0xFFFFD60A : 0xFFFFFFFF;
+        batteryBadge.post(() -> {
+            if (destroyed) return;
+            batteryBadge.setText(text);
+            batteryBadge.setTextColor(color);
+            batteryBadge.setContentDescription("Battery " + pct + " percent" + (charging ? ", charging" : ""));
+        });
+    }
+
     void destroy() {
         destroyed = true;
+        try { appContext.unregisterReceiver(batteryReceiver); } catch (IllegalArgumentException ignored) {}
         if (pullPopup != null) pullPopup.dismiss();
         if (com.particlesdevs.photoncamera.capture.CaptureController.liveValuesListener == liveListener)
             com.particlesdevs.photoncamera.capture.CaptureController.liveValuesListener = null;

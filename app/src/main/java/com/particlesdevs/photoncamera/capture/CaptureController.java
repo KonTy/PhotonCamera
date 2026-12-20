@@ -6310,6 +6310,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (previewBlackout != null && mTextureView != null && !req.zoomDriven)
             previewBlackout.begin();
         prepareProviderRecoveryForCamera(req.cameraId);
+        mHiResFailedFor = null;
         PreferenceKeys.setCameraID(req.cameraId);
         zoomDrivenLensSwitch = req.zoomDriven;
         armOrCancelIszTransition();
@@ -11685,6 +11686,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (intervalTicket == 0 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
                 && (PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes
                 || ultraHdrWanted())) {
+            if (mHiResSaver != null || mHiResRawShot != null || mHiResBracket != null || mHiResBracketBusy) {
+                showToast("Saving previous photo\u2026");
+                return;
+            }
             if (mImageReaderHiRes == null || !hiResWanted() || !captureHiResStill()) {
                 cameraEventsListener.onProcessingError(ultraHdrWanted()
                         ? "Ultra HDR capture is unavailable on this route"
