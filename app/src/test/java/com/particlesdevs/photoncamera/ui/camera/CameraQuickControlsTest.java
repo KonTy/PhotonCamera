@@ -1210,6 +1210,7 @@ public class CameraQuickControlsTest {
         assertLegacySelection(R.id.ae_metering_std_entry_layout, R.id.ae_metering_std_spot_button, R.string.ae_metering_spot);
         assertEquals(View.GONE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
         assertEquals(View.GONE, sharedBar.findViewById(R.id.eis_entry_layout).getVisibility());
+        assertPresentationDidNotReconfigureCapture();
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_EIS_PHOTO, "0");
@@ -1221,12 +1222,13 @@ public class CameraQuickControlsTest {
         doAnswer(call -> {
             owner.refreshCaptureSettings();
             throw new IllegalStateException("synthetic EIS application failure");
-        }).when(camera).applyVideoStabilization();
+        }).when(camera).restartCamera();
         Map<String, ?> before = prefs.getAll();
         assertFalse(settings.select(CameraQuickSettings.Field.STABILIZATION, "0"));
         assertEquals(before, prefs.getAll());
         assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.eis_standard);
-        assertPresentationDidNotReconfigureCapture();
+        verify(camera, times(2)).restartCamera();
+        verify(owner, never()).initModeState(any());
     }
 
     @Test public void actualTwoRowPhotoTilesDispatchFocusAreaFormatAndResolution() {

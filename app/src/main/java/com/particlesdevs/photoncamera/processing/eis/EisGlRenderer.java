@@ -75,12 +75,13 @@ public final class EisGlRenderer {
             + "}\n";
 
     // Direct single-pass OES warp used when lookahead == 0 (above 4K, e.g. 8K60):
-    // skips the RGBA8 ring buffer and copy pass so GPU memory and bandwidth stay bounded.
+    // skips the RGBA8 ring buffer and copy pass and uses axis-aligned uTexScale/uTexOffset.
     private static final String DIRECT_WARP_FRAGMENT = "#version 300 es\n"
             + "#extension GL_OES_EGL_image_external_essl3 : require\n"
             + "precision highp float;\n"
             + "uniform samplerExternalOES uTex;\n"
-            + "uniform mat4 uStm;\n"
+            + "uniform vec2 uTexScale;\n"
+            + "uniform vec2 uTexOffset;\n"
             + "uniform mat3 uRows[17];\n"
             + "uniform vec2 uSize;\n"
             + "uniform vec4 uCam;\n" // fx, fy, cx, cy
@@ -96,9 +97,19 @@ public final class EisGlRenderer {
             + "  vec3 r = d * m;\n"
             + "  if (r.z <= 1e-4) { oColor = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
             + "  vec2 s = vec2(uCam.z + uCam.x * r.x / r.z, uCam.w + uCam.y * r.y / r.z);\n"
-            + "  vec2 tc = (uStm * vec4(s.x / uSize.x, 1.0 - s.y / uSize.y, 0.0, 1.0)).xy;\n"
+            + "  vec2 tc = vec2(s.x / uSize.x, 1.0 - s.y / uSize.y) * uTexScale + uTexOffset;\n"
             + "  oColor = texture(uTex, tc);\n"
             + "}\n";
+
+    private static final float[] IDENTITY_ROWS = buildIdentityRows();
+
+    private static float[] buildIdentityRows() {
+        float[] rows = new float[EisPlanner.ROW_KNOTS * 9];
+        for (int i = 0; i < EisPlanner.ROW_KNOTS; i++) {
+            rows[i * 9] = rows[i * 9 + 4] = rows[i * 9 + 8] = 1f;
+        }
+        return rows;
+    }
 
     private static final class Held {
         final long timestampNs;
@@ -130,7 +141,18 @@ public final class EisGlRenderer {
     private int[] ringTextures;
     private int[] ringFbos;
     private int copyProgram, warpProgram, fbo;
-    private int stmUniform, rowsUniform, sizeUniform, camUniform, zoomUniform;
+    private int stmUniform, texScaleUniform, texOffsetUniform, rowsUniform, sizeUniform, camUniform, zoomUniform;
+
+    // Lock-free single-producer/single-consumer gyro ring buffer: sensor thread writes primitives
+    // with zero per-sample allocations or Handler messages; GL thread drains once per frame.
+    private static final int GYRO_RING = 256;
+    private static final int GYRO_MASK = GYRO_RING - 1;
+    private final long[] gyroT = new long[GYRO_RING];
+    private final double[] gyroX = new double[GYRO_RING];
+    private final double[] gyroY = new double[GYRO_RING];
+    private final double[] gyroZ = new double[GYRO_RING];
+    private final java.util.concurrent.atomic.AtomicInteger gyroWrite = new java.util.concurrent.atomic.AtomicInteger();
+    private int gyroRead;
 
     private final ArrayDeque<Held> held = new ArrayDeque<>();
     private final ArrayDeque<Integer> freeSlots = new ArrayDeque<>();
@@ -139,10 +161,10 @@ public final class EisGlRenderer {
     private int reusedPlans;
     private final float[] stm = new float[16];
     private volatile boolean stopped;
-    private int framesOut;
+    private volatile boolean abortFlush;
+    private volatile int framesOut;
     private int framesWarped;
     private double maxRowAngle;
-    private int gyroSinceDrain;
 
     /** Look-ahead frames that fit a memory budget of RGBA8 frames; 0 selects direct single-pass OES warp above 4K. */
     public static int lookaheadFor(int width, int height, double fps, long budgetBytes) {
@@ -189,14 +211,26 @@ public final class EisGlRenderer {
     }
 
     public void onGyro(long tNs, double wx, double wy, double wz) {
-        post(() -> {
-            planner.onGyroDevice(tNs, wx, wy, wz);
-            if (!direct && ++gyroSinceDrain >= 16) {
-                gyroSinceDrain = 0;
-                collect(planner.takeReady());
-                drain();
-            }
-        });
+        if (stopped) return;
+        int w = gyroWrite.get();
+        int idx = w & GYRO_MASK;
+        gyroT[idx] = tNs;
+        gyroX[idx] = wx;
+        gyroY[idx] = wy;
+        gyroZ[idx] = wz;
+        gyroWrite.lazySet(w + 1);
+    }
+
+    private void drainGyro() {
+        int w = gyroWrite.get();
+        int count = w - gyroRead;
+        if (count <= 0) return;
+        if (count > GYRO_RING) gyroRead = w - GYRO_RING;
+        while (gyroRead != w) {
+            int idx = gyroRead & GYRO_MASK;
+            planner.onGyroDevice(gyroT[idx], gyroX[idx], gyroY[idx], gyroZ[idx]);
+            gyroRead++;
+        }
     }
 
     public void onAccel(long tNs, double ax, double ay, double az) {
@@ -208,6 +242,7 @@ public final class EisGlRenderer {
             lastExposureNs = exposureNs;
             lastSkewNs = skewNs;
             if (direct) return;
+            drainGyro();
             planner.onFrame(new EisPlanner.FrameInfo(timestampNs, exposureNs, skewNs));
             collect(planner.takeReady());
             drain();
@@ -229,8 +264,9 @@ public final class EisGlRenderer {
         CountDownLatch done = new CountDownLatch(1);
         handler.post(() -> {
             try {
+                drainGyro();
                 collect(planner.flush());
-                while (!held.isEmpty()) emitOldest();
+                while (!held.isEmpty() && !abortFlush) emitOldest();
                 Log.i(TAG, "final frames=" + framesOut + " warped=" + framesWarped
                         + " reused=" + reusedPlans + " maxCorrectionDeg=" + Math.toDegrees(maxRowAngle));
             } catch (Throwable t) {
@@ -240,8 +276,12 @@ public final class EisGlRenderer {
             done.countDown();
         });
         try {
-            done.await(3, TimeUnit.SECONDS);
+            if (!done.await(3, TimeUnit.SECONDS)) {
+                abortFlush = true;
+                Log.w(TAG, "EIS flush timed out; aborting remaining swaps");
+            }
         } catch (InterruptedException e) {
+            abortFlush = true;
             Thread.currentThread().interrupt();
         }
         thread.quitSafely();
@@ -269,6 +309,7 @@ public final class EisGlRenderer {
         sensorTextureTransform(stm);
         long ts = cameraTexture.getTimestamp();
         if (direct) {
+            drainGyro();
             EisPlanner.FramePlan plan = planner.planImmediate(ts, lastExposureNs, lastSkewNs);
             drawWarpFrame(ts, plan, true);
             return;
@@ -341,37 +382,28 @@ public final class EisGlRenderer {
             GLES30.glUseProgram(warpProgram);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexture);
-            GLES30.glUniformMatrix4fv(stmUniform, 1, false, stm, 0);
+            GLES30.glUniform2f(texScaleUniform, stm[0], stm[5]);
+            GLES30.glUniform2f(texOffsetUniform, stm[12], stm[13]);
         }
-        float[] rows = plan != null ? plan.rowMatrices : identityRows();
-        if (plan != null) {
-            framesWarped++;
-            double[] c = plan.correction.log();
-            maxRowAngle = Math.max(maxRowAngle, Math.sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]));
-        }
+        float[] rows = plan != null ? plan.rowMatrices : IDENTITY_ROWS;
+        if (plan != null) framesWarped++;
         GLES30.glUniformMatrix3fv(rowsUniform, EisPlanner.ROW_KNOTS, false, rows, 0);
-        GLES30.glUniform2f(sizeUniform, model.width, model.height);
-        GLES30.glUniform4f(camUniform, (float) model.fx, (float) model.fy, (float) model.cx, (float) model.cy);
-        GLES30.glUniform1f(zoomUniform, (float) model.zoom);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
         EGLExt.eglPresentationTimeANDROID(display, eglSurface, timestampNs - sensorOffsetNs);
         if (!EGL14.eglSwapBuffers(display, eglSurface)) {
             Log.e(TAG, "eglSwapBuffers failed");
         } else {
-            framesOut++;
-            if (framesOut % 60 == 0) {
-                Log.i(TAG, "frames=" + framesOut + " warped=" + framesWarped
+            int out = framesOut + 1;
+            framesOut = out;
+            if (out % 60 == 0) {
+                if (plan != null) {
+                    double[] c = plan.correction.log();
+                    maxRowAngle = Math.max(maxRowAngle, Math.sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]));
+                }
+                Log.i(TAG, "frames=" + out + " warped=" + framesWarped
                         + " maxCorrectionDeg=" + Math.toDegrees(maxRowAngle));
             }
         }
-    }
-
-    private static float[] identityRows() {
-        float[] rows = new float[EisPlanner.ROW_KNOTS * 9];
-        for (int i = 0; i < EisPlanner.ROW_KNOTS; i++) {
-            rows[i * 9] = rows[i * 9 + 4] = rows[i * 9 + 8] = 1f;
-        }
-        return rows;
     }
 
     private void initGl() {
@@ -402,7 +434,8 @@ public final class EisGlRenderer {
         }
         if (direct) {
             warpProgram = program(VERTEX, DIRECT_WARP_FRAGMENT);
-            stmUniform = GLES30.glGetUniformLocation(warpProgram, "uStm");
+            texScaleUniform = GLES30.glGetUniformLocation(warpProgram, "uTexScale");
+            texOffsetUniform = GLES30.glGetUniformLocation(warpProgram, "uTexOffset");
         } else {
             copyProgram = program(VERTEX, COPY_FRAGMENT);
             warpProgram = program(VERTEX, WARP_FRAGMENT);
@@ -414,6 +447,9 @@ public final class EisGlRenderer {
         zoomUniform = GLES30.glGetUniformLocation(warpProgram, "uZoom");
         GLES30.glUseProgram(warpProgram);
         GLES30.glUniform1i(GLES30.glGetUniformLocation(warpProgram, "uTex"), 0);
+        GLES30.glUniform2f(sizeUniform, model.width, model.height);
+        GLES30.glUniform4f(camUniform, (float) model.fx, (float) model.fy, (float) model.cx, (float) model.cy);
+        GLES30.glUniform1f(zoomUniform, (float) model.zoom);
         if (!direct) {
             GLES30.glUseProgram(copyProgram);
             GLES30.glUniform1i(GLES30.glGetUniformLocation(copyProgram, "uTex"), 0);
@@ -454,7 +490,7 @@ public final class EisGlRenderer {
 
         cameraTexture = new SurfaceTexture(oesTexture);
         cameraTexture.setDefaultBufferSize(model.width, model.height);
-        cameraTexture.setOnFrameAvailableListener(t -> post(this::onCameraFrame), handler);
+        cameraTexture.setOnFrameAvailableListener(t -> onCameraFrame(), handler);
         inputSurface = new Surface(cameraTexture);
     }
 
@@ -474,7 +510,6 @@ public final class EisGlRenderer {
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
                 if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface);
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context);
-                EGL14.eglTerminate(display);
             }
         } catch (RuntimeException e) {
             Log.e(TAG, "EIS GL release failed", e);
@@ -482,7 +517,6 @@ public final class EisGlRenderer {
         display = EGL14.EGL_NO_DISPLAY;
         held.clear();
         plans.clear();
-        target.release();
     }
 
     private static int program(String vertex, String fragment) {

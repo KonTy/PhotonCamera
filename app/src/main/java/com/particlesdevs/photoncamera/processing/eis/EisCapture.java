@@ -25,7 +25,7 @@ public final class EisCapture implements SensorEventListener {
     private final EisGlRenderer renderer;
     private final SensorManager sensors;
     private final HandlerThread sensorThread = new HandlerThread("eis-gyro");
-    private boolean listening;
+    private volatile boolean listening;
 
     private EisCapture(EisGlRenderer renderer, SensorManager sensors) {
         this.renderer = renderer;

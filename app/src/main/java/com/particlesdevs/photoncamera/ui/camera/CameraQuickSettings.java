@@ -1262,6 +1262,7 @@ final class CameraQuickSettings {
         }
         SharedPreferences prefs = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
         Map<String, ?> before = prefs.getAll();
+        boolean eisBefore = PreferenceKeys.isEisPhotoOn();
         SharedPreferences.Editor edit = prefs.edit();
         for (Map.Entry<Key, String> change : changes.entrySet()) edit.putString(change.getKey().mValue, change.getValue());
         edit.apply();
@@ -1277,7 +1278,8 @@ final class CameraQuickSettings {
                 camera.restartCamera();
             }
             else if (field == Field.FPS && !(video() && PreferenceKeys.isVideoLab())) camera.applyFpsRange();
-            else if (field == Field.STABILIZATION && (changes.containsKey(Key.KEY_VIDEO_RESOLUTION)
+            else if (field == Field.STABILIZATION && (eisBefore != PreferenceKeys.isEisPhotoOn()
+                    || changes.containsKey(Key.KEY_VIDEO_RESOLUTION)
                     || changes.containsKey(Key.KEY_FPS_PREVIEW) || changes.containsKey(Key.KEY_VIDEO_LAB)
                     || changes.containsKey(Key.KEY_VIDEO_HDR) || changes.containsKey(Key.KEY_VIDEO_APV))) {
                 camera.beginPreviewModeChange();

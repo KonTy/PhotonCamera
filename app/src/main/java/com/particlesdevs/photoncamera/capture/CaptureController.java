@@ -3197,8 +3197,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
         private void processCompleted(CameraCaptureSession session, CaptureRequest request,
                                       TotalCaptureResult result) {
+            final Long resultExposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+            final Long resultTimestamp = result.get(CaptureResult.SENSOR_TIMESTAMP);
+            final Long resultSkew = result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW);
             com.particlesdevs.photoncamera.circularbarlib.control.models.ShutterModel
-                    .reportActual(result.get(CaptureResult.SENSOR_EXPOSURE_TIME));
+                    .reportActual(resultExposure);
             VideoAttempt recording = mVideoAttempt;
             if (recording != null && !recording.input.qualification) {
                 synchronized (mVideoLock) {
@@ -3208,15 +3211,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         attempt.cadence.completed(attempt.started, attempt.closing,
                                 repeating != null && repeating == result.getSequenceId(),
                                 requestedVideoFps(attempt.input), result.getFrameNumber(),
-                                result.get(CaptureResult.SENSOR_TIMESTAMP),
+                                resultTimestamp,
                                 result.get(CaptureResult.SENSOR_FRAME_DURATION));
                         EisCapture eis = attempt.eis;
-                        if (eis != null && attempt.started && !attempt.closing) {
-                            Long eisTs = result.get(CaptureResult.SENSOR_TIMESTAMP);
-                            if (eisTs != null) {
-                                eis.onFrame(eisTs, result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
-                                        result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW));
-                            }
+                        if (eis != null && attempt.started && !attempt.closing && resultTimestamp != null) {
+                            eis.onFrame(resultTimestamp, resultExposure, resultSkew);
                         }
                         if (attempt.input.hyperlapse && !(attempt.input.hike && mHikeGyro != null) && attempt.started) {
                             var gyro = PhotonCamera.getGyro();
@@ -7709,8 +7708,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         video ? CameraDevice.TEMPLATE_RECORD : CameraDevice.TEMPLATE_PREVIEW);
                 request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, getSelectedFpsRange());
                 if (video) request.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                        PreferenceKeys.isEisPhotoOn() ? CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
-                                : CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+                        videoStabilizationRequestMode());
                 desired.setSessionParameters(request.build());
                 if (!(setup == null ? mCameraDevice.isSessionConfigurationSupported(desired)
                         : setup.isSessionConfigurationSupported(desired))) return false;
@@ -8390,9 +8388,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             try {
                 builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, videoFpsRange);
                 builder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                        PreferenceKeys.isEisPhotoOn()
-                                ? CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
-                                : CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+                        videoStabilizationRequestMode());
                 applied++;
                 Log.d(TAG, "buildSessionParams: fps range=" + videoFpsRange);
             } catch (Exception e) {
@@ -8996,9 +8992,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             // previous session left behind.
             // The vendor HFR pipeline cannot acquire its EIS node at 120/240 fps.
             mPreviewRequestBuilder.set(CONTROL_VIDEO_STABILIZATION_MODE,
-                    PreferenceKeys.isEisPhotoOn() && !mHighSpeedRecording
-                            ? CONTROL_VIDEO_STABILIZATION_MODE_ON
-                            : CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+                    videoStabilizationRequestMode());
         }
         mInitialMeteringAE = mPreviewRequestBuilder.get(CONTROL_AE_REGIONS);
         mPreviewMeteringAE = mInitialMeteringAE;
@@ -14057,20 +14051,39 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         rebuildPreviewBuilder();
     }
 
+    private int videoStabilizationRequestMode() {
+        if (PreferenceKeys.isEisPhotoOn() && !mHighSpeedRecording) {
+            return preferredVideoStabilizationMode();
+        }
+        return CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF;
+    }
+
     /**
-     * Applies the EIS toggle to a record-template (VIDEO mode) request live:
-     * re-asserts VIDEO_STABILIZATION ON/OFF and resubmits the repeating
-     * request, so no session rebuild is needed.
+     * Prefers PREVIEW_STABILIZATION (API 33+, mode 2) when advertised by the HAL so both
+     * the live preview and the recorded stream are stabilized by CamX; falls back to ON (1).
      */
+    private int preferredVideoStabilizationMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mCameraCharacteristics != null) {
+            int[] modes = mCameraCharacteristics.get(
+                    CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES);
+            if (modes != null) {
+                for (int m : modes) {
+                    if (m == CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION) {
+                        return CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION;
+                    }
+                }
+            }
+        }
+        return CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON;
+    }
+
     public void applyVideoStabilization() {
         if (mPreviewRequestBuilder == null) return;
         if (!isVideoMode() && !mIsRecordingVideo) return;
         try {
             applyOisMode(mPreviewRequestBuilder, false);
             mPreviewRequestBuilder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                    PreferenceKeys.isEisPhotoOn() && !mHighSpeedRecording
-                            ? CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
-                            : CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+                    videoStabilizationRequestMode());
         } catch (Exception e) {
             Log.w(TAG, "applyVideoStabilization failed", e);
             return;

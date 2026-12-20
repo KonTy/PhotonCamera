@@ -89,22 +89,28 @@ public final class RampController {
         return Math.signum(deflection) * curve.apply(Math.min(t, 1f));
     }
 
+    public void jumpTo(float v) {
+        value = target.clamp(v);
+        stop();
+    }
+
     public void stop() {
         pulling = false; heldDirection = 0f; rockerDeflection = 0f;
         velocity = 0f; releaseStartVelocity = 0f; releaseProgress = 1f;
+        lastNs = -1;
     }
 
     public float rate() { return settings.rate > 0 ? settings.rate : target.span() / Math.max(0.05f, settings.fullSpanSeconds); }
 
     /** Advances to {@code nowNs} and returns the value to put on the next request; speed is accel-limited, never positional. */
     public float tick(long nowNs) {
-        float dt = lastNs < 0 ? 0f : Math.min(MAX_DT, (nowNs - lastNs) / 1e9f);
+        float dt = lastNs < 0 ? 0f : Math.max(0f, Math.min(MAX_DT, (nowNs - lastNs) / 1e9f));
         lastNs = nowNs;
         if (pulling) {
-            float t = Math.min(1f, (nowNs - pullStartNs) / (float) pullDurationNs);
+            float t = Math.max(0f, Math.min(1f, (nowNs - pullStartNs) / (float) pullDurationNs));
             float u0 = target.to(pullFrom), u1 = target.to(pullTo);
             value = target.clamp(target.from(u0 + (u1 - u0) * settings.curve.apply(t)));
-            if (t >= 1f) { value = pullTo; pulling = false; }
+            if (t >= 1f) { value = pullTo; pulling = false; lastNs = -1; }
             return value;
         }
         float rate = rate();
@@ -138,6 +144,7 @@ public final class RampController {
         if (rockerDeflection == 0f && heldDirection == 0f && Math.abs(velocity) < 1e-4f) {
             velocity = 0f;
             releaseProgress = 1f;
+            lastNs = -1;
         }
         return value;
     }

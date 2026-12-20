@@ -77,11 +77,21 @@ public class ExifDialogViewModel extends AndroidViewModel {
      * @param imageFile the image imageFile whose exif data is to be read
      */
     public void updateModel(ContentResolver contentResolver, MediaFile imageFile) {
-        if (contentResolver == null || imageFile == null) return;
+        if (contentResolver == null || imageFile == null || exifExecutor.isShutdown()) return;
         final long gen = exifGeneration.incrementAndGet();
         exifExecutor.execute(() -> {
             ExifInterface exifInterface = openExifSeekable(contentResolver, imageFile.getFileUri());
-            if (exifInterface == null || gen != exifGeneration.get()) return;
+            if (gen != exifGeneration.get()) return;
+            if (exifInterface == null) {
+                histoHandler.post(() -> {
+                    if (gen != exifGeneration.get()) return;
+                    exifDialogModel.setTitle(imageFile.getAbsolutePath());
+                    exifDialogModel.setFile_size(android.text.format.Formatter.formatFileSize(getApplication(), imageFile.getSize()));
+                    exifDialogModel.setMiniText(imageFile.getDisplayName());
+                    exifDialogModel.notifyChange();
+                });
+                return;
+            }
             String attr_make = exifInterface.getAttribute(ExifInterface.TAG_MAKE);
             String attr_model = exifInterface.getAttribute(ExifInterface.TAG_MODEL);
             String attr_exp = exifInterface.getAttribute(ExifInterface.TAG_EXPOSURE_TIME);
@@ -93,14 +103,14 @@ public class ExifDialogViewModel extends AndroidViewModel {
             String attr_date = exifInterface.getAttribute(ExifInterface.TAG_DATETIME);
 
             // Fallback for files without EXIF dimensions (HEIC with stripped
-            // EXIF, foreign files): decode bounds only, no pixel allocation.
+            // EXIF, foreign files): seekable FD bounds decode only, no full-file buffer.
             if (attr_width == null || attr_length == null) {
-                try (InputStream boundsStream = contentResolver.openInputStream(imageFile.getFileUri())) {
-                    if (boundsStream != null) {
+                try (ParcelFileDescriptor pfd = contentResolver.openFileDescriptor(imageFile.getFileUri(), "r")) {
+                    if (pfd != null) {
                         android.graphics.BitmapFactory.Options opts =
                                 new android.graphics.BitmapFactory.Options();
                         opts.inJustDecodeBounds = true;
-                        android.graphics.BitmapFactory.decodeStream(boundsStream, null, opts);
+                        android.graphics.BitmapFactory.decodeFileDescriptor(pfd.getFileDescriptor(), null, opts);
                         if (opts.outWidth > 0 && opts.outHeight > 0) {
                             attr_width = String.valueOf(opts.outWidth);
                             attr_length = String.valueOf(opts.outHeight);
@@ -177,7 +187,10 @@ public class ExifDialogViewModel extends AndroidViewModel {
                 @Override
                 public void onResourceReady(@NonNull Bitmap resource, @Nullable Transition<? super Bitmap> transition) {
                     if (histoTarget != this) return; // superseded by a newer image, drop the stale result
-                    exifDialogModel.setHistogramModel(histogram.analyze(resource));
+                    final CustomTarget<Bitmap> owner = this;
+                    histogram.analyzeAsync(resource, model -> histoHandler.post(() -> {
+                        if (histoTarget == owner) exifDialogModel.setHistogramModel(model);
+                    }));
                 }
 
                 @Override
@@ -219,11 +232,14 @@ public class ExifDialogViewModel extends AndroidViewModel {
     }
 
     private String getDateText(String savedDate) {
+        if (savedDate == null || savedDate.isEmpty()) return "";
         @SuppressLint("SimpleDateFormat")
-        SimpleDateFormat displayedDateFormat = new SimpleDateFormat("EEEE, dd MMM, yyyy \u2022 HH:mm:ss");
+        SimpleDateFormat exifFormat = new SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US);
+        @SuppressLint("SimpleDateFormat")
+        SimpleDateFormat displayedDateFormat = new SimpleDateFormat("EEEE, dd MMM, yyyy \u2022 HH:mm:ss", Locale.getDefault());
         Date photoDate;
         try {
-            photoDate = ParseExif.sFormatter.parse(savedDate); //parsing with the same formatter with which it was saved
+            photoDate = exifFormat.parse(savedDate);
         } catch (Exception ignored) {
             return "";
         }
@@ -238,6 +254,10 @@ public class ExifDialogViewModel extends AndroidViewModel {
             histoRunnable = null;
         }
         cancelHistogramRequest();
+        if (histogram != null) {
+            histogram.release();
+            histogram = null;
+        }
         exifGeneration.incrementAndGet();
         exifExecutor.shutdownNow();
     }
