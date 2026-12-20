@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config;
 import java.util.ArrayList;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 33)
+@Config(sdk = 33, application = Application.class)
 public class OutsideDismissTest {
     private static MotionEvent ev(int action, float x, float y) {
         long t = SystemClock.uptimeMillis();
@@ -38,13 +38,16 @@ public class OutsideDismissTest {
         app.setTheme(com.particlesdevs.photoncamera.R.style.Theme_MaterialComponents_DayNight_NoActionBar);
         CameraLayout layout = new CameraLayout(app);
         View shutter = new View(app);
+        shutter.setId(com.particlesdevs.photoncamera.R.id.shutter_button);
+        shutter.setClickable(true);
+        boolean[] recording = {false};
         int[] reached = {0};
         shutter.setOnTouchListener((v, e) -> { reached[0]++; return true; });
         ControlSliderView slider = new ControlSliderView(app);
         layout.addView(shutter, new FrameLayout.LayoutParams(1000, 1000));
         layout.addView(slider, new FrameLayout.LayoutParams(400, 200));
         int[] closed = {0};
-        layout.setOutsideDismiss(slider, () -> { closed[0]++; slider.setVisibility(View.GONE); });
+        layout.setOutsideDismiss(slider, () -> { closed[0]++; slider.setVisibility(View.GONE); }, () -> recording[0]);
         layout.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY));
         layout.layout(0, 0, 1000, 1000);
@@ -57,6 +60,11 @@ public class OutsideDismissTest {
         tap(layout, 800, 800);
         assertEquals(1, closed[0]);
         assertEquals(2, reached[0]);
+        recording[0] = true;
+        slider.setVisibility(View.VISIBLE);
+        tap(layout, 800, 800);
+        assertEquals(2, closed[0]);
+        assertEquals(4, reached[0]);
     }
 
     @Test public void autoHitTargetIsAtLeast48dp() {

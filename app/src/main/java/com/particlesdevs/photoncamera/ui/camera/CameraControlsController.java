@@ -96,7 +96,8 @@ final class CameraControlsController {
         slider.setVisibility(View.GONE);
         layout = root.findViewById(R.id.textureHolder) instanceof CameraLayout
                 ? (CameraLayout) root.findViewById(R.id.textureHolder) : null;
-        if (layout != null) layout.setOutsideDismiss(slider, this::closeSlider);
+        if (layout != null) layout.setOutsideDismiss(slider, this::closeSlider,
+                () -> fragment.captureController != null && fragment.captureController.mIsRecordingVideo);
         r4Host.addView(slider, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         r4.setOnTap(this::onR4Tap);
         r4.setOnAllAuto(() -> {
