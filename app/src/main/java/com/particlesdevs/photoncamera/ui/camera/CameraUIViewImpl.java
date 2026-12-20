@@ -340,12 +340,20 @@ public class CameraUIViewImpl implements CameraUIView {
                 mModePicker.beginExternalSelection(workingCopy == null ? "saved:" + id : id);
                 mRecallTicket = camera.beginSavedModeRecall(mode.cameraId(), mode.baseMode());
                 mRecallMode = mode;
-                mSavedModePreferences.preserve(values);
+                if (workingCopy != null) {
+                    // Built-in mode switches (Photo <-> Video <-> Night) stage all preferences
+                    // upfront so the camera restarts ONCE instead of twice.
+                    mSavedModePreferences.stage(values);
+                    mRecallRebinding = true;
+                } else {
+                    mSavedModePreferences.preserve(values);
+                }
                 mRecallRouting = true;
                 camera.beginSavedModePreviewCover();
                 PreferenceKeys.setCameraID(mode.cameraId());
                 PreferenceKeys.setCameraModeOrdinal(mode.baseMode().ordinal());
                 PhotonCamera.getSettings().loadCache();
+                if (workingCopy != null && mQuickSettings != null) mQuickSettings.settleBestSpec();
                 mModePicker.setEnabled(false);
                 camera.restartCamera();
                 return true;
@@ -418,7 +426,7 @@ public class CameraUIViewImpl implements CameraUIView {
         if (!restoreOnResume || mDestroyed || mRecallMode != null || camera != cameraFragment.captureController
                 || !identity.equals(activeModeIdentity()) || camera.hasOwnedVideoAttempt()) return;
         if (!camera.canEditCaptureConfiguration()) {
-            if (retries > 0) mModePicker.postDelayed(() -> restorePreviewControls(camera, identity, retries-1), 100);
+            if (retries > 0) mModePicker.postDelayed(() -> restorePreviewControls(camera, identity, retries-1), 16);
             return;
         }
         restoreOnResume = false;
@@ -458,7 +466,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 cancelSavedRecall();
                 reportSavedModeRestoreError("The camera preview did not settle");
             } else {
-                mModePicker.postDelayed(() -> continueSavedRecall(ticket, deadline), 100);
+                mModePicker.postDelayed(() -> continueSavedRecall(ticket, deadline), 16);
             }
             return;
         }
@@ -556,7 +564,7 @@ public class CameraUIViewImpl implements CameraUIView {
         if (!camera.canEditCaptureConfiguration()) {
             if (retries > 0) {
                 mSavedUndoRetry = () -> restoreSavedUndo(camera, original, retries - 1);
-                mModePicker.postDelayed(mSavedUndoRetry, 100);
+                mModePicker.postDelayed(mSavedUndoRetry, 16);
             } else mSavedUndo = null;
             return;
         }
