@@ -74,8 +74,8 @@ public final class AutoFrameGlRenderer {
     private int oesTexture, program, stmU, cropU, rotU;
     private final float[] stm = new float[16];
     private volatile boolean stopped;
-    private int framesOut;
-    private long firstTs, lastTs;
+    private volatile int framesOut;
+    private volatile long firstTs, lastTs;
 
     public AutoFrameGlRenderer(Surface encoderSurface, int srcW, int srcH, int rotationDegrees,
                                boolean realtime, AutoFramePath path, SubjectSource subjects) {
@@ -219,10 +219,7 @@ public final class AutoFrameGlRenderer {
 
         cameraTexture = new SurfaceTexture(oesTexture);
         cameraTexture.setDefaultBufferSize(srcW, srcH);
-        cameraTexture.setOnFrameAvailableListener(t -> {
-            Handler h = handler;
-            if (h != null && !stopped) h.post(this::onCameraFrame);
-        }, handler);
+        cameraTexture.setOnFrameAvailableListener(t -> onCameraFrame(), handler);
         inputSurface = new Surface(cameraTexture);
     }
 
@@ -239,13 +236,11 @@ public final class AutoFrameGlRenderer {
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
                 if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface);
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context);
-                EGL14.eglTerminate(display);
             }
         } catch (RuntimeException e) {
             Log.e(TAG, "AutoFrame GL release failed", e);
         }
         display = EGL14.EGL_NO_DISPLAY;
-        target.release();
     }
 
     private static int program(String vertex, String fragment) {

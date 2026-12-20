@@ -155,4 +155,15 @@ public class RampControllerTest {
         // Cinema feathers down earlier so its total coast distance after release is smaller than linear.
         assertTrue(rCin.value() - startCin < rLin.value() - startLin);
     }
+
+    @Test public void jumpToStartsPullFromMarkAAndClampsNegativeDt() {
+        RampController r = focus(8f);
+        r.jumpTo(2f);
+        assertEquals(2f, r.value(), 1e-6f);
+        r.pullTo(6f, 10 * S);
+        // Simulate vsync timestamp slightly earlier than System.nanoTime()
+        assertEquals(2f, r.tick(10 * S - 5_000_000L), 1e-6f);
+        assertEquals(6f, r.tick(14 * S), 1e-4f);
+        assertFalse(r.active());
+    }
 }

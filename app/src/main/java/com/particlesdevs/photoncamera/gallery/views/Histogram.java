@@ -43,45 +43,54 @@ public class Histogram extends View {
             glHistogram = new GLHistogram(256);
         });
     }
-    public HistogramModel analyze(Bitmap bitmap) {
-        int size = 256;
-        int[][][] colorsMap = new int[1][4][size];
-
-        //colorsMap = HistogramRs.getHistogram(bitmap);
-        AtomicBoolean compute = new AtomicBoolean(false);
+    public void analyzeAsync(Bitmap bitmap, java.util.function.Consumer<HistogramModel> onResult) {
+        if (histogramExecutor.isShutdown() || bitmap == null || bitmap.isRecycled()) {
+            if (onResult != null) onResult.accept(null);
+            return;
+        }
         histogramExecutor.execute(() -> {
-            GLImage glImage = new GLImage(bitmap);
-            glHistogram.Ac = false;
-            colorsMap[0] = glHistogram.Compute(glImage);
-            glImage.close();
-            compute.set(true);
-        });
-        while (!compute.get()) {
+            HistogramModel result = null;
+            GLImage glImage = null;
             try {
-                Thread.sleep(10);
-            } catch (InterruptedException e) {
-                Log.d("Histogram", "Thread interrupted:"+Log.getStackTraceString(e));
+                if (glHistogram == null) glHistogram = new GLHistogram(256);
+                glImage = new GLImage(bitmap);
+                glHistogram.Ac = false;
+                int[][] colors = glHistogram.Compute(glImage);
+                int size = 256;
+                for (int i = 0; i < size; i++) {
+                    colors[0][i] = (int) Math.sqrt(colors[0][i]);
+                    colors[1][i] = (int) Math.sqrt(colors[1][i]);
+                    colors[2][i] = (int) Math.sqrt(colors[2][i]);
+                }
+                int maxY = 0;
+                for (int i = 1; i < size - 1; i++) {
+                    int m = Math.max(colors[0][i], Math.max(colors[1][i], colors[2][i]));
+                    maxY = Math.max(maxY, m);
+                }
+                int m0 = Math.max(colors[0][0], Math.max(colors[1][0], colors[2][0]));
+                int ms = Math.max(colors[0][size - 1], Math.max(colors[1][size - 1], colors[2][size - 1]));
+                if (maxY < Math.max(m0, ms)) maxY = (maxY + Math.max(m0, ms)) / 2;
+                result = new HistogramModel(size, colors, Math.max(1, maxY));
+            } catch (Throwable t) {
+                Log.w("Histogram", "Histogram compute failed: " + t.getMessage());
+            } finally {
+                if (glImage != null) {
+                    try { glImage.close(); } catch (Throwable ignored) {}
+                }
+                if (onResult != null) onResult.accept(result);
             }
-        }
-        // Convert to sqrt space
-        for (int i = 0; i < size; i++) {
-            colorsMap[0][0][i] = (int) Math.sqrt(colorsMap[0][0][i]);
-            colorsMap[0][1][i] = (int) Math.sqrt(colorsMap[0][1][i]);
-            colorsMap[0][2][i] = (int) Math.sqrt(colorsMap[0][2][i]);
-        }
-        //Find max
-        int maxY = 0;
-        for (int i = 1; i < size-1; i++) {
-            int m = Math.max(colorsMap[0][0][i], Math.max(colorsMap[0][1][i], colorsMap[0][2][i]));
-            maxY = Math.max(maxY, m);
-        }
-        int m0 = Math.max(colorsMap[0][0][0], Math.max(colorsMap[0][1][0], colorsMap[0][2][0]));
-        int ms = Math.max(colorsMap[0][0][size-1], Math.max(colorsMap[0][1][size-1], colorsMap[0][2][size-1]));
-        if (maxY < Math.max(m0,ms)) {
-            maxY = (maxY + Math.max(m0,ms))/2;
-        }
+        });
+    }
 
-        return new HistogramModel(size, colorsMap[0], maxY);
+    public void release() {
+        if (histogramExecutor.isShutdown()) return;
+        histogramExecutor.execute(() -> {
+            if (glHistogram != null) {
+                try { glHistogram.close(); } catch (Throwable ignored) {}
+                glHistogram = null;
+            }
+        });
+        histogramExecutor.shutdown();
     }
 
     public void setHistogramLoadingListener(HistogramLoadingListener histogramLoadingListener) {

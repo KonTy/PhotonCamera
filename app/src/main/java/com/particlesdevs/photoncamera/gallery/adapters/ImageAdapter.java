@@ -297,31 +297,12 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
             CustomTarget<Bitmap> dngTarget = new CustomTarget<Bitmap>(reqW, reqH) {
                         @Override
                         public void onResourceReady(@NonNull Bitmap bitmap, Transition<? super Bitmap> transition) {
-                            Bitmap out = bitmap;
-                            // Always apply EXIF and cache even if view was recycled – ensures dngBitmapCache
-                            // is populated for subsequent swipes (fixes rapid swipe never loads again).
-                            try {
-                                int orientation = readExifOrientation(ssiv.getContext().getContentResolver(), dngUri);
-                                int rotation = 0;
-                                if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90) rotation = 90;
-                                else if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180) rotation = 180;
-                                else if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270) rotation = 270;
-                                boolean needRotate = false;
-                                if ((rotation == 90 || rotation == 270) && out.getWidth() > out.getHeight()) needRotate = true;
-                                if (needRotate) {
-                                    android.graphics.Matrix m = new android.graphics.Matrix();
-                                    m.postRotate(rotation);
-                                    Bitmap rotated = Bitmap.createBitmap(out, 0, 0, out.getWidth(), out.getHeight(), m, true);
-                                    if (rotated != out) out = rotated;
-                                }
-                            } catch (Exception ignored) {}
-                            // Cache unconditionally – even if tag mismatched (view recycled during decode),
-                            // next onBind will hit cache and show instantly.
-                            if (out != null && !out.isRecycled()) dngBitmapCache.put(bindPos, out);
+                            // Rotation already ran off the main thread in DngExifRotate; only cache and bind here.
+                            if (bitmap != null && !bitmap.isRecycled()) dngBitmapCache.put(bindPos, bitmap);
                             dngTargets.remove(bindPos, this);
                             Object tag2 = ssiv.getTag();
                             if (!(tag2 instanceof Integer) || (Integer) tag2 != bindPos) return;
-                            ssiv.setImage(ImageSource.cachedBitmap(out));
+                            ssiv.setImage(ImageSource.cachedBitmap(bitmap));
                         }
 
                         @Override
@@ -344,6 +325,7 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
                     .apply(new RequestOptions()
                             .signature(new ObjectKey(dngName + dngModified))
                             .override(reqW, reqH)
+                            .transform(new DngExifRotate(ssiv.getContext().getApplicationContext(), dngUri))
                             .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                             .skipMemoryCache(false)
                             .format(DecodeFormat.PREFER_ARGB_8888))
@@ -473,32 +455,15 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
             CustomTarget<Bitmap> preloadTarget = new CustomTarget<Bitmap>(pw, ph) {
                 @Override
                 public void onResourceReady(@NonNull Bitmap bitmap, Transition<? super Bitmap> transition) {
-                    Bitmap out = bitmap;
-                    try {
-                        int orientation = readExifOrientation(ctx.getContentResolver(), uri);
-                        int rotation = 0;
-                        if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90) rotation = 90;
-                        else if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180) rotation = 180;
-                        else if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270) rotation = 270;
-                        boolean needRotate = false;
-                        if ((rotation == 90 || rotation == 270) && out.getWidth() > out.getHeight()) needRotate = true;
-                        if (needRotate) {
-                            android.graphics.Matrix m = new android.graphics.Matrix();
-                            m.postRotate(rotation);
-                            Bitmap rotated = Bitmap.createBitmap(out, 0, 0, out.getWidth(), out.getHeight(), m, true);
-                            if (rotated != out) out = rotated;
-                        }
-                    } catch (Exception ignored) {}
-                    dngBitmapCache.put(pos, out);
+                    dngBitmapCache.put(pos, bitmap);
                     dngTargets.remove(pos, this);
                     CustomSSIV v = activeViews.get(pos);
                     if (v != null) {
                         Object tag = v.getTag();
                         if (tag instanceof Integer && (Integer) tag == pos) {
-                            Bitmap finalOut = out;
                             v.post(() -> {
                                 Object t2 = v.getTag();
-                                if (t2 instanceof Integer && (Integer) t2 == pos) v.setImage(ImageSource.cachedBitmap(finalOut));
+                                if (t2 instanceof Integer && (Integer) t2 == pos) v.setImage(ImageSource.cachedBitmap(bitmap));
                             });
                         }
                     }
@@ -513,6 +478,7 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
                     .apply(new RequestOptions()
                             .signature(new ObjectKey(name + mod))
                             .override(pw, ph)
+                            .transform(new DngExifRotate(ctx.getApplicationContext(), uri))
                             .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                             .format(DecodeFormat.PREFER_ARGB_8888))
                     .into(preloadTarget);
@@ -610,9 +576,6 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
         try (android.os.ParcelFileDescriptor pfd = cr.openFileDescriptor(uri, "r")) {
             if (pfd != null) return new androidx.exifinterface.media.ExifInterface(pfd.getFileDescriptor());
         } catch (Exception ignored) {}
-        try (InputStream is = cr.openInputStream(uri)) {
-            if (is != null) return new androidx.exifinterface.media.ExifInterface(is);
-        } catch (Exception ignored) {}
         return null;
     }
 
@@ -621,6 +584,40 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
         return exif == null ? androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL
                 : exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
                         androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL);
+    }
+
+    /** Applies DNG EXIF orientation on Glide's background decode thread instead of the main thread. */
+    private static final class DngExifRotate extends com.bumptech.glide.load.resource.bitmap.BitmapTransformation {
+        private final Context appContext;
+        private final Uri uri;
+
+        DngExifRotate(Context appContext, Uri uri) {
+            this.appContext = appContext;
+            this.uri = uri;
+        }
+
+        @Override
+        protected Bitmap transform(@NonNull com.bumptech.glide.load.engine.bitmap_recycle.BitmapPool pool,
+                                   @NonNull Bitmap toTransform, int outWidth, int outHeight) {
+            int orientation = readExifOrientation(appContext.getContentResolver(), uri);
+            int rotation = orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 ? 90
+                    : orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 ? 180
+                    : orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 ? 270 : 0;
+            if ((rotation == 90 || rotation == 270) && toTransform.getWidth() > toTransform.getHeight()) {
+                android.graphics.Matrix m = new android.graphics.Matrix();
+                m.postRotate(rotation);
+                return Bitmap.createBitmap(toTransform, 0, 0, toTransform.getWidth(), toTransform.getHeight(), m, true);
+            }
+            return toTransform;
+        }
+
+        @Override public void updateDiskCacheKey(@NonNull java.security.MessageDigest md) {
+            md.update(("DngExifRotate:" + uri).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        @Override public boolean equals(Object o) {
+            return o instanceof DngExifRotate && uri.equals(((DngExifRotate) o).uri);
+        }
+        @Override public int hashCode() { return uri.hashCode(); }
     }
 
     @Nullable

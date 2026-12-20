@@ -27,6 +27,8 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
     private final PullTarget target;
     private final RampController ramp;
     private final RampController.Settings settings;
+    private final String titlePrefix;
+    private String lastReadoutText;
     private final TextView readout;
     private final TextView markA, markB;
     private float a = Float.NaN, b = Float.NaN;
@@ -36,6 +38,7 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         super(c);
         this.target = target;
         this.settings = settings;
+        this.titlePrefix = target.name().toUpperCase(java.util.Locale.ROOT) + "  ";
         if (settings.rate == 0f) settings.rate = target.defaultRate();
         PullSettings.load(c, target.name(), settings);
         ramp = new RampController(new RampController.Target(target.min(), target.max(), target.log()), settings, target.get());
@@ -49,7 +52,8 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
 
         LinearLayout top = new LinearLayout(c);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        readout = text(target.name().toUpperCase() + "  " + target.format(target.get()), 16, true);
+        lastReadoutText = titlePrefix + target.format(target.get());
+        readout = text(lastReadoutText, 16, true);
         top.addView(readout, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         top.addView(button("\u2699", v -> SettingsDialog.show(c, target.name(), settings)));
         top.addView(button("\u2715", v -> { stop(); onClose.run(); }));
@@ -155,8 +159,23 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         return t;
     }
 
-    private void pull() { if (!Float.isNaN(a) && !Float.isNaN(b)) { ramp.pullTo(a, now()); ramp.tick(now()); ramp.pullTo(b, now()); start(); } }
-    private void pullBack() { if (!Float.isNaN(a) && !Float.isNaN(b)) { ramp.pullTo(b, now()); ramp.tick(now()); ramp.pullTo(a, now()); start(); } }
+    private void pull() {
+        if (!Float.isNaN(a) && !Float.isNaN(b)) {
+            ramp.jumpTo(a);
+            target.set(a);
+            ramp.pullTo(b, now());
+            start();
+        }
+    }
+
+    private void pullBack() {
+        if (!Float.isNaN(a) && !Float.isNaN(b)) {
+            ramp.jumpTo(b);
+            target.set(b);
+            ramp.pullTo(a, now());
+            start();
+        }
+    }
 
     private static long now() { return System.nanoTime(); }
 
@@ -175,7 +194,11 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
     @Override public void doFrame(long frameTimeNanos) {
         float v = ramp.tick(frameTimeNanos);
         target.set(v);
-        readout.setText(target.name().toUpperCase() + "  " + target.format(v));
+        String nextText = titlePrefix + target.format(v);
+        if (!nextText.equals(lastReadoutText)) {
+            lastReadoutText = nextText;
+            readout.setText(nextText);
+        }
         if (ramp.active()) Choreographer.getInstance().postFrameCallback(this);
         else running = false;
     }

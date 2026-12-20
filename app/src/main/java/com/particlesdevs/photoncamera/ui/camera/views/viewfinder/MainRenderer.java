@@ -524,7 +524,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         }
     }
 
-    private synchronized DrawSubmission drawFrameLocked() {
+    private DrawSubmission drawFrameLocked() {
         if (!mGLInit)
             return null;
         // Always start from the window framebuffer: a skipped pass must never
@@ -628,8 +628,8 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
                             ? secondarySurfaceTransform : latchedSurfaceTransform,
                     0, drawnSurfaceTransform, 0, 16);
             updateOrientation(drawnSurfaceTransform);
-            mView.stabilize(drawnTexture.getTimestamp(), drawnSurfaceTransform);
         }
+        mView.stabilize(drawnTexture.getTimestamp(), drawnSurfaceTransform);
         if (!imageReady) {
             blackPreviewDraws++;
             subjectFrameMapping = null;

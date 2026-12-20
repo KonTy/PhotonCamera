@@ -534,7 +534,15 @@ public class CameraUIViewImpl implements CameraUIView {
         }
     }
 
+    private Runnable mSavedUndoRetry;
+
+    private void cancelSavedUndoRetry() {
+        if (mSavedUndoRetry != null && mModePicker != null) mModePicker.removeCallbacks(mSavedUndoRetry);
+        mSavedUndoRetry = null;
+    }
+
     private void restoreSavedUndo(CaptureController camera, SavedCameraMode original, int retries) {
+        cancelSavedUndoRetry();
         if (mDestroyed || camera == null || camera != cameraFragment.captureController
                 || mSavedUndo != original || mRecallMode != null) return;
         // A recording session also delivers onPreviewSessionReady. Never replay old
@@ -546,8 +554,10 @@ public class CameraUIViewImpl implements CameraUIView {
             return;
         }
         if (!camera.canEditCaptureConfiguration()) {
-            if (retries > 0) mModePicker.postDelayed(() -> restoreSavedUndo(camera, original, retries - 1), 100);
-            else mSavedUndo = null;
+            if (retries > 0) {
+                mSavedUndoRetry = () -> restoreSavedUndo(camera, original, retries - 1);
+                mModePicker.postDelayed(mSavedUndoRetry, 100);
+            } else mSavedUndo = null;
             return;
         }
         mSavedUndo = null;
@@ -1465,6 +1475,7 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mHoldPoll != null) mShutterButton.removeCallbacks(mHoldPoll);
         mHoldPoll = null;
         cancelSavedRecall();
+        cancelSavedUndoRetry();
         if (mAutoParams != null && mAutoObserver != null) mAutoParams.deleteObserver(mAutoObserver);
         if (mControls != null) mControls.destroy();
         closeQuickControls();

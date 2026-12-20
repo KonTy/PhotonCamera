@@ -124,19 +124,26 @@ public class CameraLayout extends ConstraintLayout {
         this.recording = recording;
     }
 
+    private final Rect dismissRect = new Rect();
+    private final int[] dismissLoc = new int[2];
+
+    private boolean hitInScreen(View v, float rawX, float rawY) {
+        if (v == null || v.getVisibility() != VISIBLE || v.getWidth() <= 0 || v.getHeight() <= 0) return false;
+        v.getLocationOnScreen(dismissLoc);
+        dismissRect.set(dismissLoc[0], dismissLoc[1], dismissLoc[0] + v.getWidth(), dismissLoc[1] + v.getHeight());
+        return dismissRect.contains((int) rawX, (int) rawY);
+    }
+
     private boolean consumeOutsideTap(MotionEvent event) {
         int a = event.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             swallowingDismissTap = false;
             if (dismissTarget != null && dismissAction != null && dismissTarget.getVisibility() == VISIBLE) {
-                Rect r = new Rect();
-                boolean inside = dismissTarget.getGlobalVisibleRect(r)
-                        && r.contains((int) event.getRawX(), (int) event.getRawY());
+                boolean inside = hitInScreen(dismissTarget, event.getRawX(), event.getRawY());
                 if (!inside) {
-                    View stop = recording.getAsBoolean() ? findViewById(R.id.shutter_button) : null;
+                    View stop = recording != null && recording.getAsBoolean() ? findViewById(R.id.shutter_button) : null;
                     swallowingDismissTap = !(stop != null && stop.isEnabled() && stop.isClickable()
-                            && stop.getGlobalVisibleRect(r)
-                            && r.contains((int) event.getRawX(), (int) event.getRawY()));
+                            && hitInScreen(stop, event.getRawX(), event.getRawY()));
                     dismissAction.run();
                 }
             }

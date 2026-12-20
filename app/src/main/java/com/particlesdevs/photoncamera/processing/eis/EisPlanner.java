@@ -139,6 +139,15 @@ public final class EisPlanner {
 
     public void onFrame(FrameInfo info) {
         pending.add(info);
+        int maxPending = Math.max(16, 4 * cfg.lookaheadFrames);
+        while (pending.size() > maxPending) {
+            FrameInfo f = pending.remove(0);
+            Quat[] rows = new Quat[ROW_KNOTS];
+            java.util.Arrays.fill(rows, lastKnown);
+            Resolved r = new Resolved(f, lastKnown, rows);
+            r.up = upWorld;
+            resolved.add(r);
+        }
         process();
     }
 
