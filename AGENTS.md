@@ -7,6 +7,9 @@
    - Avoid redundant camera closes/reopens, artificial sleeps, coarse polling loops, per-frame heap allocations on GL/sensor/Camera2 hot paths, and long locks across `mVideoLock` or `MainRenderer`.
    - Keep code modular with clean ownership of EGL/GL resources, `Surface`s, `FileDescriptor`s, `HandlerThread`s, `ExecutorService`s, and `SensorEventListener`s so nothing leaks or stalls.
 2. **Always run post-deploy verification.** After installing a build on the test phone, run `scripts/verify-photoncamera.py` to verify mode switches, STEADY cycling, gallery open/back, real switch latency, and zero crashes, ANRs, OOMs, or blocking GC allocation stalls.
+   - For capture, framing or manual-control changes run `python scripts/verify-photoncamera.py --matrix` on the idle PMA110 in landscape with the 1× lens. This writes test media, exercises the adjustment wheels, returns them to Auto, and leaves the clips on the phone. Use `--case photo`, `--case video`, `--case raw` or `--case framing` to rerun an individual failing path.
+   - Run `--case stress --rounds 2` to cycle AF/STEADY, stop a real recording with ISO open, and check repeated Photo/Video recall. `--case edges` checks Settings navigation, Focus Pull and two-way wheel gestures. Start on the main lens with ordinary Video and Photo in the landscape mode rail. The handset needs to be unlocked for Settings. These are test-phone actions that change camera preferences.
+   - Check finder bounds **and** actual files (DNG dimensions and strip length; MP4 size, cadence, A/V timing and decode). A changed label or a successful camera restart is not a capture test. UIAutomator observation times include XML dump overhead; use camera timestamps for latency claims. Report any skipped or unverified combinations.
 
 ## Hard UI rules (all camera modes)
 

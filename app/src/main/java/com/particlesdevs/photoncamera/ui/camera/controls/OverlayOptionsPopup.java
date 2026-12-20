@@ -70,11 +70,10 @@ public final class OverlayOptionsPopup {
                 continue;
             }
             TextView row = text(c, (o.current ? "\u2713  " : "     ") + o.label, 15,
-                    !o.enabled && !o.current ? 0xFF9AA0A6 : o.current ? 0xFFA8C7FA : Color.WHITE);
+                    o.current ? 0xFFA8C7FA : Color.WHITE);
             row.setMinHeight(Math.round(44 * dp));
             row.setPadding(pad, 0, pad * 2, 0);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setEnabled(o.enabled || o.current);
             row.setContentDescription(o.label);
             row.setOnClickListener(v -> {
                 self[0].dismiss();

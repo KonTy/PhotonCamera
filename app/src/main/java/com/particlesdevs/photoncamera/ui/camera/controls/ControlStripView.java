@@ -122,6 +122,23 @@ public final class ControlStripView extends FrameLayout {
         return d.adjustable() ? d.formatter.format(b.current()) : "\u2013";
     }
 
+    /** Preserve touch targets between DOWN and UP while the sensor publishes auto values. */
+    public void updateValues() {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            if (!(row.getChildAt(i) instanceof LinearLayout cell)
+                    || !(cell.getTag() instanceof ControlDescriptor d) || !d.adjustable()) continue;
+            ControlBinding b = bindings.get(d.binding);
+            boolean manual = d.autoCapable && !b.isAuto();
+            String state = manual ? ", manual" : d.autoCapable ? ", auto" : "";
+            if (!cell.getContentDescription().toString().endsWith(state)) { render(); return; }
+            String value = valueText(d, b);
+            if (cell.getChildAt(0) instanceof TextView text && !value.contentEquals(text.getText())) {
+                text.setText(value);
+                cell.setContentDescription(d.label + " " + value + state);
+            }
+        }
+    }
+
     public void render() {
         if (vertical && !chips && getHeight() > 0) {
             int count = onAllAuto != null ? 1 : 0;
@@ -139,10 +156,12 @@ public final class ControlStripView extends FrameLayout {
             boolean manual = d.autoCapable && !b.isAuto();
             anyManual |= manual;
             String value = valueText(d, b);
-            row.addView(item(value, d.label, iconFor(d, b, manual), manual, d.id.equals(selectedId), b.stateDescription() != null ? ", " + b.stateDescription() : manual ? ", manual" : d.autoCapable ? ", auto" : "", v -> {
+            View cell = item(value, d.label, iconFor(d, b, manual), manual, d.id.equals(selectedId), b.stateDescription() != null ? ", " + b.stateDescription() : manual ? ", manual" : d.autoCapable ? ", auto" : "", v -> {
                 lastTapped = v;
                 if (onTap != null) onTap.accept(d);
-            }));
+            });
+            cell.setTag(d);
+            row.addView(cell);
         }
         if (onManualChanged != null) onManualChanged.accept(anyManual);
         if (onAllAuto != null) row.addView(item("AUTO", "ALL AUTO", autoIcon(), false, false, "", v -> onAllAuto.run()));

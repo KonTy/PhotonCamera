@@ -50,7 +50,20 @@ public final class TickDialView extends View {
 
     public void setOnIndexChanged(IntConsumer l) { onIndex = l; }
 
-    public void setScale(DialScale s) { scale = s; }
+    public void setScale(DialScale s) { cancelMotion(); scale = s; }
+
+    /** A fling belongs only to the binding that started it. */
+    void cancelMotion() {
+        scroller.forceFinished(true);
+        dragging = false;
+        if (velocity != null) velocity.recycle();
+        velocity = null;
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        cancelMotion();
+        super.onDetachedFromWindow();
+    }
 
     /** Moves to a stop without notifying (used to mirror state from the binding). */
     public void setIndex(int index) {
@@ -82,23 +95,30 @@ public final class TickDialView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 getParent().requestDisallowInterceptTouchEvent(true);
-                scroller.forceFinished(true);
+                cancelMotion();
                 dragging = true;
                 lastTouch = pos;
                 velocity = VelocityTracker.obtain();
+                velocity.addMovement(e);
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (!dragging) return false;
                 velocity.addMovement(e);
                 // Content follows the finger: dragging toward the start raises the value.
                 moveTo(offset - (pos - lastTouch));
                 lastTouch = pos;
                 return true;
-            case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                cancelMotion();
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (!dragging) return false;
                 dragging = false;
+                velocity.addMovement(e);
                 velocity.computeCurrentVelocity(1000);
                 float v = vertical ? velocity.getYVelocity() : velocity.getXVelocity();
                 velocity.recycle();
+                velocity = null;
                 scroller.fling(Math.round(offset), 0, Math.round(-v), 0, 0,
                         Math.round((scale.size() - 1) * tick), 0, 0);
                 // Land on the stop the fling would end on.

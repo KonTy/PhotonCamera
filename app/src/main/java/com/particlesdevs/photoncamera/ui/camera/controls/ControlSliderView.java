@@ -30,6 +30,7 @@ public final class ControlSliderView extends LinearLayout {
         bg.setCornerRadius(dp(20));
         bg.setColor(0xFF1C1C1E);
         setBackground(bg);
+        dial = new TickDialView(context);
         auto = new TextView(context);
         auto.setText("A");
         auto.setGravity(Gravity.CENTER);
@@ -38,6 +39,7 @@ public final class ControlSliderView extends LinearLayout {
         auto.setContentDescription("Auto");
         auto.setOnClickListener(v -> {
             if (binding == null) return;
+            dial.cancelMotion();
             binding.setAuto();
             refresh();
             if (onChanged != null) onChanged.run();
@@ -54,12 +56,12 @@ public final class ControlSliderView extends LinearLayout {
         value.setTextColor(0xFFFFD54F);
         value.setTextSize(12);
         value.setGravity(Gravity.CENTER);
-        dial = new TickDialView(context);
         dial.setOnIndexChanged(i -> {
             if (binding == null) return;
             float v = scale.value(i);
             binding.apply(v);
-            value.setText(label(descriptor.formatter.format(v), false));
+            // Show the value the binding actually accepted (e.g. an FPS-snapped shutter).
+            value.setText(label(descriptor.formatter.format(binding.current()), false));
             refreshAutoLook();
             if (onChanged != null) onChanged.run();
         });
@@ -80,7 +82,8 @@ public final class ControlSliderView extends LinearLayout {
         removeAllViews();
         setOrientation(VERTICAL);
         dial.setVertical(vertical);
-        value.setTextSize(18);
+        value.setMaxLines(2);
+        value.setAutoSizeTextTypeUniformWithConfiguration(9, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         int box = dp(48);
         // Value on top, A at the bottom, so the thumb on the dial never hides the readout.
         addView(value, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -107,6 +110,12 @@ public final class ControlSliderView extends LinearLayout {
 
     public void setOnClose(Runnable onClose) { this.onClose = onClose; }
 
+    public void dismiss() {
+        dial.cancelMotion();
+        binding = null;
+        setVisibility(GONE);
+    }
+
     public void setOnChanged(Runnable onChanged) { this.onChanged = onChanged; }
 
     public void show(ControlDescriptor descriptor, ControlBinding binding) {
@@ -116,7 +125,9 @@ public final class ControlSliderView extends LinearLayout {
         float min = r != null ? r[0] : descriptor.min;
         float max = r != null ? r[1] : descriptor.max;
         boolean smooth = "focus".equals(descriptor.id);
-        scale = DialScale.of(min, max, smooth ? (max - min) / SMOOTH_STOPS : descriptor.step);
+        int fps = com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.videoFps();
+        scale = "shutter".equals(descriptor.id) && fps > 0 ? DialScale.videoShutter(min, max, fps)
+                : DialScale.of(min, max, smooth ? (max - min) / SMOOTH_STOPS : descriptor.step);
         dial.setScale(scale);
         dial.setHapticsEnabled(!smooth && com.particlesdevs.photoncamera.settings.PreferenceKeys.isDialHaptics());
         pull.setVisibility(smooth && onPull != null ? VISIBLE : GONE);

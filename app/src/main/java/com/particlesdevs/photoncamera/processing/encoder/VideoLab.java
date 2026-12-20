@@ -63,6 +63,8 @@ public final class VideoLab {
                 case VideoCodecSupport.EIGHT_K_OUTPUT:
                 case VideoCodecSupport.FORCED_EIGHT_K_OUTPUT: size = new Size(7680, 4320); break;
                 case "3840x2160": size = new Size(3840, 2160); break;
+                case "4096x3072": case "4080x3064": case "3840x1608": case "2580x1080":
+                    size = Size.parseSize(resolution); break;
                 case "1920x1080": size = new Size(1920, 1080); break;
                 case "1280x720": size = new Size(1280, 720); break;
                 default: throw new IllegalArgumentException("Invalid Video Lab resolution");

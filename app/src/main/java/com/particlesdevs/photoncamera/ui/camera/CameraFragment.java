@@ -818,6 +818,7 @@ public class CameraFragment extends Fragment {
 
     @Override
     public void onPause() {
+        galleryRequest++;
         DiagnosticWriteScope.submitRetiring(Runnable::run, this::pauseOwnedCamera);
     }
 
@@ -2082,9 +2083,23 @@ public class CameraFragment extends Fragment {
         launchGalleryInternal(false);
     }
 
+    private int galleryRequest;
+
     private void launchGalleryInternal(boolean unlockedJustNow) {
-        if (activity == null) return;
-        Intent viewIntent = buildExternalMediaViewIntent();
+        if (activity == null || processExecutorService.isShutdown()) return;
+        var host = activity;
+        int request = ++galleryRequest;
+        processExecutorService.execute(() -> {
+            Intent viewIntent = buildExternalMediaViewIntent(host.getContentResolver());
+            host.runOnUiThread(() -> {
+                if (activity != host || !isResumed() || request != galleryRequest
+                        || host.getSystemService(android.app.KeyguardManager.class).isDeviceLocked()) return;
+                openViewer(viewIntent, unlockedJustNow);
+            });
+        });
+    }
+
+    private void openViewer(Intent viewIntent, boolean unlockedJustNow) {
         if (viewIntent != null) {
             try {
                 startActivity(viewIntent);
@@ -2109,8 +2124,7 @@ public class CameraFragment extends Fragment {
 
     /** Opens the newest DCIM/Camera photo or video via Android's MIME-configured viewer app. */
     @Nullable
-    private Intent buildExternalMediaViewIntent() {
-        android.content.ContentResolver cr = activity.getContentResolver();
+    private static Intent buildExternalMediaViewIntent(android.content.ContentResolver cr) {
         android.net.Uri filesUri = android.provider.MediaStore.Files.getContentUri("external");
         String[] proj = {
                 android.provider.MediaStore.Files.FileColumns._ID,
@@ -2121,7 +2135,9 @@ public class CameraFragment extends Fragment {
                 + android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
                 + " OR " + android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE + "="
                 + android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO + ")";
-        String sort = android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED + " DESC";
+        if (android.os.Build.VERSION.SDK_INT >= 29) sel += " AND relative_path='DCIM/Camera/' AND is_pending=0";
+        else sel += " AND _data LIKE '%/DCIM/Camera/%'";
+        String sort = android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED + " DESC, _id DESC";
         try (android.database.Cursor c = cr.query(filesUri, proj, sel, null, sort)) {
             if (c != null && c.moveToFirst()) {
                 long id = c.getLong(0);
@@ -2826,7 +2842,8 @@ public class CameraFragment extends Fragment {
                 try {
                     com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.setVideoFps(
                             captureController.isVideoMode()
-                                    ? com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode())
+                                    ? (PreferenceKeys.isVideoLab() ? Integer.parseInt(PreferenceKeys.getVideoLabFps())
+                                    : com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode()))
                                     : 0);
                     if (!preserveIntervalManual) manualModeConsole.init(activity, characteristics);
                 } finally {

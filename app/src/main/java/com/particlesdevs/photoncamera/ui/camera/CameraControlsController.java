@@ -34,7 +34,7 @@ final class CameraControlsController {
     private final android.content.BroadcastReceiver batteryReceiver;
     private final android.content.Context appContext;
     private final ControlSliderView slider;
-    private final Observer observer = (o, arg) -> refresh();
+    private final Observer observer = (o, arg) -> renderLive();
     private final Runnable allAuto;
     private Mode mode = Mode.PHOTO;
     /** The capture mode the camera actually runs; the chip strips re-sync to it on every refresh. */
@@ -131,7 +131,7 @@ final class CameraControlsController {
         });
         overlay.setOnTap(d -> chipTap(d, overlay));
         pinned.setOnTap(d -> chipTap(d, pinned));
-        slider.setOnChanged(this::refreshStrips);
+        // A manual adjustment updates the dial itself; don't rebuild the hidden strip and menus.
         slider.setOnPull(() -> showPull(focusTarget(), r4Host));
         installZoomMore(root);
         model.addObserver(observer);
@@ -172,7 +172,6 @@ final class CameraControlsController {
             popup = OverlayOptionsPopup.show(host, chip, rowBottom, d.label, options, "focus_area".equals(d.id), value -> {
                 b.select(value);
                 refresh();
-                overlay.postDelayed(this::refresh, 200);
             }, () -> {
                 popup = null;
                 overlay.setSelectedId(null);
@@ -181,7 +180,6 @@ final class CameraControlsController {
         }
         if (b != null) b.activate();
         refresh();
-        overlay.postDelayed(this::refresh, 200);
     }
 
     static Mode toMode(CameraMode m) {
@@ -280,7 +278,7 @@ final class CameraControlsController {
                 return model.getCurrentFocusValue() == ManualParamModel.FOCUS_AUTO
                         ? Math.max(0f, Math.min(max, com.particlesdevs.photoncamera.capture.CaptureController.liveFocusDiopter)) : cur;
             }
-            @Override public void set(float v) { model.setCurrentFocusValue(v); refreshStrips(); }
+            @Override public void set(float v) { model.setCurrentFocusValue(v); slider.refresh(); }
             @Override public String format(float v) { return v < 0.02f ? "\u221E" : String.format(java.util.Locale.US, "%.2f m", 1f / v); }
         };
     }
@@ -433,20 +431,19 @@ final class CameraControlsController {
     private void closeSlider() {
         boolean was = openId != null;
         openId = null;
-        slider.setVisibility(View.GONE);
+        slider.dismiss();
         r4.setVisibility(View.VISIBLE);
         r4.setSelectedId(null);
         if (was && onAdjusterChanged != null) onAdjusterChanged.run();
     }
 
-    private void refreshStrips() {
-        r4.render();
-        overlay.render();
-        pinned.render();
-    }
-
+    private final java.util.concurrent.atomic.AtomicBoolean renderQueued = new java.util.concurrent.atomic.AtomicBoolean();
     private void renderLive() {
-        r4.post(() -> { if (!destroyed) r4.render(); });
+        if (!renderQueued.compareAndSet(false, true)) return;
+        r4.postOnAnimation(() -> {
+            renderQueued.set(false);
+            if (!destroyed && openId == null && !r4Collapsed) r4.updateValues();
+        });
     }
 
     /** R4 cells: the main list, or the overflow list (led by the same "more" cell) while it is open. */
@@ -462,9 +459,12 @@ final class CameraControlsController {
         return out;
     }
 
+    private final java.util.concurrent.atomic.AtomicBoolean refreshQueued = new java.util.concurrent.atomic.AtomicBoolean();
     void refresh() {
         if (destroyed) return;
+        if (!refreshQueued.compareAndSet(false, true)) return;
         r4.post(() -> {
+            refreshQueued.set(false);
             if (destroyed) return;
             syncMode();
             r4.bind(r4Items(), bindings);
@@ -475,8 +475,6 @@ final class CameraControlsController {
                             && com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLabSlowMotion()), bindings);
             pinned.bind(ControlLayoutConfig.resolve(Slot.PINNED, mode, orientation), bindings);
         });
-        // Cold start restores the saved mode before every chip's source is ready; render once more so no chip shows a stale value.
-        r4.postDelayed(() -> { if (!destroyed) refreshStrips(); }, 800);
     }
 
     private void updateBattery(android.content.Intent intent) {

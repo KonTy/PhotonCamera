@@ -11,6 +11,14 @@ public final class DialScale {
 
     private DialScale(float[] values) { this.values = values; }
 
+    static DialScale videoShutter(float min, float max, int fps) {
+        List<Long> stops = com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops
+                .fpsMultiples(Math.round(min * 1e9), Math.round(max * 1e9), fps);
+        float[] seconds = new float[stops.size()];
+        for (int i = 0; i < seconds.length; i++) seconds[i] = stops.get(i) / 1e9f;
+        return new DialScale(seconds);
+    }
+
     public static DialScale of(float min, float max, float step) {
         List<Float> out = new ArrayList<>();
         if (max <= min) {

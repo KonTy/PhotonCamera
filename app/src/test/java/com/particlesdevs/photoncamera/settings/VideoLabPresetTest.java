@@ -49,6 +49,9 @@ public class VideoLabPresetTest {
         stored.remove(PreferenceKeys.Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION.name());
         SettingsManager manager = mock(SettingsManager.class);
         SharedPreferences prefs = mock(SharedPreferences.class);
+        android.content.Context context = mock(android.content.Context.class);
+        when(manager.getContext()).thenReturn(context);
+        when(context.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs);
         editor = mock(SharedPreferences.Editor.class, RETURNS_SELF);
         when(manager.getDefaultPreferences()).thenReturn(prefs);
         when(prefs.edit()).thenReturn(editor);
