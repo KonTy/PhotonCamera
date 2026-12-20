@@ -17,9 +17,7 @@ import android.view.Surface;
 import com.particlesdevs.photoncamera.processing.encoder.RecorderClock;
 
 import java.util.ArrayDeque;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -108,7 +106,9 @@ public final class EisGlRenderer {
 
     private final ArrayDeque<Held> held = new ArrayDeque<>();
     private final ArrayDeque<Integer> freeSlots = new ArrayDeque<>();
-    private final Map<Long, EisPlanner.FramePlan> plans = new HashMap<>();
+    private final java.util.NavigableMap<Long, EisPlanner.FramePlan> plans = new java.util.TreeMap<>();
+    private EisPlanner.FramePlan lastPlan;
+    private int reusedPlans;
     private final float[] stm = new float[16];
     private volatile boolean stopped;
     private int framesOut;
@@ -197,7 +197,9 @@ public final class EisGlRenderer {
         handler.post(() -> {
             try {
                 collect(planner.flush());
-                drain();
+                while (!held.isEmpty()) emitOldest();
+                Log.i(TAG, "final frames=" + framesOut + " warped=" + framesWarped
+                        + " reused=" + reusedPlans + " maxCorrectionDeg=" + Math.toDegrees(maxRowAngle));
             } catch (Throwable t) {
                 Log.e(TAG, "EIS flush failed", t);
             }
@@ -219,6 +221,7 @@ public final class EisGlRenderer {
 
     private void collect(List<EisPlanner.FramePlan> ready) {
         for (EisPlanner.FramePlan p : ready) plans.put(p.timestampNs, p);
+        while (plans.size() > 2 * slots) plans.pollFirstEntry();
     }
 
     private void onCameraFrame() {
@@ -232,12 +235,8 @@ public final class EisGlRenderer {
         long ts = cameraTexture.getTimestamp();
         Integer slot = freeSlots.poll();
         if (slot == null) {
-            // Planner could not keep up; the oldest frame goes out uncorrected.
-            Held oldest = held.poll();
-            if (oldest == null) return;
-            plans.remove(oldest.timestampNs);
-            drawWarp(oldest, null);
-            slot = oldest.slot;
+            if (held.isEmpty()) return;
+            slot = emitOldest();
         }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, ringFbos[slot]);
         GLES30.glViewport(0, 0, model.width, model.height);
@@ -253,12 +252,24 @@ public final class EisGlRenderer {
     private void drain() {
         while (!held.isEmpty()) {
             Held h = held.peek();
-            EisPlanner.FramePlan plan = plans.remove(h.timestampNs);
-            if (plan == null) return;
-            held.poll();
-            drawWarp(h, plan);
-            freeSlots.add(h.slot);
+            // Plans arrive in timestamp order. A missing result must not block all later frames.
+            if (plans.isEmpty() || plans.lastKey() < h.timestampNs) return;
+            freeSlots.add(emitOldest());
         }
+    }
+
+    private int emitOldest() {
+        Held h = held.remove();
+        EisPlanner.FramePlan plan = plans.get(h.timestampNs);
+        plans.headMap(h.timestampNs, true).clear();
+        if (plan != null) lastPlan = plan;
+        else if (lastPlan != null && h.timestampNs - lastPlan.timestampNs < 100_000_000L) {
+            // Avoid snapping back to the uncorrected optical centre for a single late result.
+            plan = lastPlan;
+            reusedPlans++;
+        }
+        drawWarp(h, plan);
+        return h.slot;
     }
 
     private void drawWarp(Held h, EisPlanner.FramePlan plan) {

@@ -45,10 +45,10 @@ public class SavedCameraModePreferencesTest {
         for (String id : new String[]{"max:native", "broken", "max:0x4928", "1x2@garbage"})
             assertThrows(IllegalArgumentException.class, () ->
                     SavedCameraModePreferences.validate(SavedCameraMode.Setting.PHOTO_RESOLUTION, id));
-        for (int i = 0; i <= 4; i++)
+        for (int i = 0; i <= PreferenceKeys.STABILIZATION_OPTICAL; i++)
             SavedCameraModePreferences.validate(SavedCameraMode.Setting.EIS, Integer.toString(i));
         assertThrows(IllegalArgumentException.class, () ->
-                SavedCameraModePreferences.validate(SavedCameraMode.Setting.EIS, "5"));
+                SavedCameraModePreferences.validate(SavedCameraMode.Setting.EIS, "6"));
     }
 
     private Map<String, String> recipe() {

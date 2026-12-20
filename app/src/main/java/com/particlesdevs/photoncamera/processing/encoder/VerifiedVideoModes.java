@@ -47,6 +47,10 @@ public final class VerifiedVideoModes {
                 && ("hlg10".equals(color) || "hdr10".equals(color));
         boolean testedColor = "sdr8".equals(color) || "sdr10".equals(color)
                 || "hlg10".equals(color) || "hdr10".equals(color);
+        // PMA110 main camera, measured 4K30 HEVC Main + AAC at the 130 Mbps setting.
+        // Without this exception, returning from Photo rejects the working 8K -> gyro preset.
+        if ("2".equals(cameraId) && "3840x2160".equals(resolution) && fps == 30
+                && "sdr8".equals(color) && bitrate == 130_000_000) return true;
         if (rear && ("1280x720".equals(resolution) || "1920x1080".equals(resolution)
                 || "3840x2160".equals(resolution)) && testedColor
                 && (fps == 25 || fps == 50)) return true;

@@ -379,7 +379,8 @@ final class CameraUIController implements CameraUIEventsListener,
     }
 
     private static int stabilizationLabel(int mode) {
-        return mode == PreferenceKeys.STABILIZATION_AUTO_FRAME ? R.string.eis_auto_frame
+        return mode == PreferenceKeys.STABILIZATION_OPTICAL ? R.string.eis_optical
+                : mode == PreferenceKeys.STABILIZATION_AUTO_FRAME ? R.string.eis_auto_frame
                 : mode == PreferenceKeys.STABILIZATION_HORIZON ? R.string.eis_horizon_lock
                 : mode == PreferenceKeys.STABILIZATION_SUPER ? R.string.eis_super_steady
                 : mode == PreferenceKeys.STABILIZATION_STANDARD ? R.string.eis_standard : R.string.off;

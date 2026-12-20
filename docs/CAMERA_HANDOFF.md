@@ -79,7 +79,9 @@
 
 ## 27595: user resolution is never overwritten by modes; frozen-frame cover
 
-- Super steady / Hyperlapse no longer write `KEY_VIDEO_RESOLUTION` (neither `CaptureModeOverrides.stage` nor the STEADY menu `resolveSuperSteady`); `CaptureController.effectiveVideoResolution()` supplies the override for preview sizing, and the recording spec already did. Leaving the mode keeps the user's 8K.
+- The **Video → STEADY** menu differs from the standalone Hike/run recipe. Super steady and Horizon lock move the current video configuration to at most 4K30 SDR. OIS only uses the lens without HAL EIS, Standard requests the lens and HAL EIS where supported, and Off parks OPPO OIS. Test native modes before switching to gyro modes if comparing at 8K60.
+- PMA110 can advertise only OFF for optical stabilization. Check actual capture results for `android.lens.opticalStabilizationMode` and `com.oplus.ois.control.mode` (0 normal, 1 parked). A successful request is not an optical bench measurement. Compare identical handheld shots of a fixed, detailed subject at the same focal length, exposure and frame rate.
+- Gyro modes leave independent lens motion off. The finder uses a causal centre-row approximation; the encoder uses delayed per-row GPU correction. Preserve sensor timestamps for gyro matching, then convert REALTIME to MONOTONIC only when presenting to MediaRecorder. Test after device sleep: compare audio/video start times and durations, and inspect `EisGl` final warped/reused counts. Auto framing needs the same clock conversion.
 - `CaptureModeOverrides` stores the values it staged (`capture_mode_staged_v1`); `recover()` restores only keys that still equal the staged value, so user edits made inside the mode survive a crash.
 - `PreviewBlackout` now freezes a 96px PixelCopy of the last GL frame, scales it up (soft) and dims it instead of showing black; black remains the fallback if the copy fails. Timeouts and `PreviewFrameWatchdog` unchanged.
 

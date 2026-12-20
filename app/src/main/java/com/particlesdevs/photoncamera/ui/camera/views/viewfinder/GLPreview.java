@@ -25,6 +25,25 @@ public class GLPreview extends GLSurfaceView {
     }
 
     MainRenderer mRenderer;
+    private volatile com.particlesdevs.photoncamera.processing.eis.EisPreview eisPreview;
+
+    public synchronized void configureEis(android.hardware.camera2.CameraCharacteristics camera, boolean horizon) {
+        if (eisPreview != null && eisPreview.matches(camera, horizon)) return;
+        if (eisPreview != null) eisPreview.stop();
+        eisPreview = null;
+        if (camera != null) eisPreview = com.particlesdevs.photoncamera.processing.eis.EisPreview
+                .start(getContext(), camera, horizon);
+    }
+
+    public void eisMidpoint(long ns) {
+        var preview = eisPreview;
+        if (preview != null) preview.midpointNs = ns;
+    }
+
+    void stabilize(long timestamp, float[] transform) {
+        var preview = eisPreview;
+        if (preview != null) preview.apply(timestamp, transform);
+    }
     public Point cameraSize;
     private TextureView.SurfaceTextureListener surfaceTextureListener;
     private Handler handler;
@@ -150,6 +169,7 @@ public class GLPreview extends GLSurfaceView {
 
     @Override
     public void onPause() {
+        configureEis(null, false);
         fireOnSurfaceTextureDestroyed(getSurfaceTexture());
         retireLivePreview();
         queueEvent(() -> {

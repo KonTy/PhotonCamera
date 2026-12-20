@@ -210,6 +210,9 @@ public final class EisPlanner {
     }
 
     private void prune() {
+        // Preview can be paused while the recording sensor continues delivering samples.
+        if (pending.isEmpty() && !gyro.isEmpty())
+            gyro.pruneBefore(gyro.lastTimeNs() - 2_000_000_000L);
         int keep = (int) Math.ceil(3 * cfg.sigmaSeconds * cfg.fps) + 2;
         int drop = nextEmit - keep;
         if (drop > 0) {

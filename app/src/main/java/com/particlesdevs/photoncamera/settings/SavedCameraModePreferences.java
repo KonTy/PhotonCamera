@@ -208,7 +208,7 @@ public final class SavedCameraModePreferences {
                     throw new IllegalArgumentException("Invalid saved photo resolution: " + value);
                 break;
             case EIS:
-                oneOf(value, "0", "1", "2", "3", "4"); break;
+                oneOf(value, "0", "1", "2", "3", "4", "5"); break;
             case VIDEO_RESOLUTION:
                 if (!com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport
                         .FORCED_EIGHT_K_OUTPUT.equals(value)) requireSize(value);

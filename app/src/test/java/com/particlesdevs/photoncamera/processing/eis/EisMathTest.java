@@ -7,6 +7,21 @@ import org.junit.Test;
 public class EisMathTest {
     private static final double F = 2760.0;
 
+    @Test public void previewMatchesRecordingAtCenterAndTracksMicroJitterOnBothAxes() {
+        WarpModel m = model(WarpModel.zoomForCrop(0.15));
+        for (double sign : new double[]{-1, 0, 1}) {
+            double[] r = Quat.exp(0.002 * sign, -0.003 * sign, 0.01 * sign).matrix();
+            float[] a = new float[16];
+            m.previewTransform(r, a);
+            for (double u : new double[]{0.35, 0.5, 0.65}) {
+                double v = 1.0 - u;
+                double[] actual = m.outputToSource(r, u * m.width, v * m.height);
+                assertEquals(actual[0], (u * a[0] + v * a[4] + a[12]) * m.width, 0.6);
+                assertEquals(actual[1], (u * a[1] + v * a[5] + a[13]) * m.height, 0.6);
+            }
+        }
+    }
+
     private static WarpModel model(double zoom) {
         return new WarpModel(3840, 2160, F, F, 1920, 1080, zoom);
     }

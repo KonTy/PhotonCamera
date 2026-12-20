@@ -3293,6 +3293,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Object focus = result.get(CaptureResult.LENS_FOCUS_DISTANCE);
             Rational[] mTemp = result.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT);
             if (exposure != null) mPreviewExposureTime = (long) exposure;
+            if (mTextureView != null && mEisPreviewActive) {
+                Long skew = result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW);
+                mTextureView.eisMidpoint((mPreviewExposureTime + (skew == null ? 0 : skew)) / 2);
+            }
             if (iso != null) mPreviewIso = (int) iso;
             if (focus != null) mFocus = (float) focus;
             publishLiveAutoValues(result);
@@ -4952,6 +4956,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * Closes the current {@link CameraDevice}.
      */
     public void closeCamera() {
+        if (mTextureView != null) mTextureView.configureEis(null, false);
+        mEisPreviewActive = false;
         synchronized (mVideoLock) {
             clearIntervalManualRecovery();
             if (savedModeRecall != null)
@@ -15820,6 +15826,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      */
     private void applyOisMode(CaptureRequest.Builder builder, boolean isStillCapture) {
         if (builder == null) return;
+        if (!isStillCapture && mTextureView != null) {
+            mEisPreviewActive = isVideoMode() && PreferenceKeys.isSuperSteadyEis()
+                    && (!mIsRecordingVideo || (mVideoAttempt != null && mVideoAttempt.eis != null));
+            mTextureView.configureEis(mEisPreviewActive ? mCameraCharacteristics : null,
+                    mEisPreviewActive && PreferenceKeys.isHorizonLock());
+        }
         try {
             int mode;
             String source;
@@ -15863,6 +15875,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             new CaptureRequest.Key<>(PhotoStabilization.OPLUS_OIS_CONTROL_MODE, Integer.class);
     /** Cleared once the HAL rejects the vendor tag; the key is set without being advertised. */
     private volatile boolean mOplusOisTagUsable = true;
+    private volatile boolean mEisPreviewActive;
 
     /**
      * Mirrors the OIS choice to the OPPO vendor key on every preview and still request. The key is

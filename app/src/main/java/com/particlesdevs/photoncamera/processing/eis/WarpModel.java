@@ -40,6 +40,17 @@ public final class WarpModel {
         return new double[]{cx + fx * rx / rz, cy + fy * ry / rz};
     }
 
+    /** Affine approximation at the principal point, in column-major GL texture coordinates. */
+    public void previewTransform(double[] r, float[] m) {
+        double z = r[8], scale = 1 / (zoom * z * z);
+        m[0] = (float) ((r[0] * z - r[2] * r[6]) * scale);
+        m[1] = (float) ((r[3] * z - r[5] * r[6]) * scale * fy / fx * width / height);
+        m[4] = (float) ((r[1] * z - r[2] * r[7]) * scale * fx / fy * height / width);
+        m[5] = (float) ((r[4] * z - r[5] * r[7]) * scale);
+        m[12] = (float) ((cx + fx * r[2] / z) / width - m[0] * cx / width - m[4] * cy / height);
+        m[13] = (float) ((cy + fy * r[5] / z) / height - m[1] * cx / width - m[5] * cy / height);
+    }
+
     /**
      * Source pixel to output pixel for the same rotation; used by tests to follow a
      * scene feature through the warp.

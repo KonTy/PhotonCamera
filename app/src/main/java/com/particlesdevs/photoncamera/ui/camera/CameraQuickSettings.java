@@ -710,6 +710,9 @@ final class CameraQuickSettings {
                         && tsSource != null
                         && tsSource == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME));
                 choices.add(new Choice("4", text(R.string.eis_auto_frame), video() && !rawVideo()));
+                choices.add(new Choice("5", text(R.string.eis_optical), video() && !rawVideo()
+                        && fragment.captureController != null
+                        && fragment.captureController.hasConfirmedOpticalStabilization()));
                 if (!video()) choices.add(new Choice("n/a", text(R.string.quick_raw_color), false));
                 break;
             case BITRATE:
@@ -1173,7 +1176,8 @@ final class CameraQuickSettings {
                 // Leaving a tripod preset must not leave the lens parked in Standard.
                 // Gyro-based warping assumes fixed intrinsics and no independent lens motion.
                 if (stab != PreferenceKeys.STABILIZATION_AUTO_FRAME)
-                    changes.put(Key.KEY_VIDEO_OIS, stab == PreferenceKeys.STABILIZATION_STANDARD
+                    changes.put(Key.KEY_VIDEO_OIS, (stab == PreferenceKeys.STABILIZATION_STANDARD
+                            || stab == PreferenceKeys.STABILIZATION_OPTICAL)
                             && camera.hasConfirmedOpticalStabilization() ? "1" : "0");
                 if (stab == PreferenceKeys.STABILIZATION_SUPER || stab == PreferenceKeys.STABILIZATION_HORIZON)
                     resolveSuperSteady(changes);
@@ -1522,6 +1526,8 @@ final class CameraQuickSettings {
                 return "Auto framing on \u00b7 4K window from 8K";
             case PreferenceKeys.STABILIZATION_STANDARD:
                 return SuperSteadyResolver.summary("Standard stabilization", resolution, fps);
+            case PreferenceKeys.STABILIZATION_OPTICAL:
+                return SuperSteadyResolver.summary(text(R.string.eis_optical), resolution, fps);
             default:
                 return "Stabilization off";
         }
