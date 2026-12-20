@@ -1308,13 +1308,13 @@ final class CameraQuickSettings {
                         + "\nSwitch them?", () -> {
                     confirmedConflict = true;
                     try { applied[0] = select(f, v); } finally { confirmedConflict = false; }
-                    if (applied[0]) PhotonCamera.showToast("Adjusted:\n- " + body);
+                    if (applied[0]) com.particlesdevs.photoncamera.util.UserMessages.info("Adjusted: " + body);
                 });
                 return applied[0];
             }
         }
         if (!notices.isEmpty()) {
-            PhotonCamera.showToast(android.text.TextUtils.join("\n", notices));
+            com.particlesdevs.photoncamera.util.UserMessages.info(android.text.TextUtils.join("\n", notices));
             notices.clear();
         }
         SharedPreferences prefs = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
@@ -1452,7 +1452,7 @@ final class CameraQuickSettings {
                 () -> {
                     applyVideoCombo(camera, target, lab);
                     if (!result.changes.isEmpty())
-                        PhotonCamera.showToast((lab ? "Lab: " : "Adjusted: ")
+                        com.particlesdevs.photoncamera.util.UserMessages.info((lab ? "Lab: " : "Adjusted: ")
                                 + android.text.TextUtils.join(", ", result.changes));
                 });
         return false;
@@ -1640,7 +1640,7 @@ final class CameraQuickSettings {
                 EightKResolver.Settings back = EightKResolver.restore(saved, now, entered);
                 if (!back.equals(now)) {
                     putSettings(changes, back);
-                    PhotonCamera.showToast("Restored previous video settings");
+                    com.particlesdevs.photoncamera.util.UserMessages.info("Restored previous video settings");
                 }
             }
             p.edit().remove(EIGHT_K_SAVED).remove(EIGHT_K_ENTERED).apply();

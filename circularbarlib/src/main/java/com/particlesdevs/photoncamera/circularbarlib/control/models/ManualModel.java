@@ -116,13 +116,12 @@ public abstract class ManualModel<T extends Comparable<? super T>> implements Kn
     @Override
     public void onSelectedKnobItemChanged(KnobView knobView, KnobItemInfo knobItemInfo, final KnobItemInfo knobItemInfo2) {
         Log.d(ManualModel.class.getSimpleName(), "onSelectedKnobItemChanged");
-        vibrator.vibrate(tick);
-        //vibrator.cancel();
+        if (manualParamModel.dialHapticsEnabled() && vibrator != null) vibrator.vibrate(tick);
         applySelection(knobItemInfo, knobItemInfo2);
     }
 
     public void resetModel() {
-        vibrator.vibrate(tick);
+        if (manualParamModel.dialHapticsEnabled() && vibrator != null) vibrator.vibrate(tick);
         resetModelSilently();
     }
 

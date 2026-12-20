@@ -130,6 +130,7 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
     @Override
     public void onDestroy() {
         onPause();
+        if (expoTimeModel instanceof ShutterModel) ((ShutterModel) expoTimeModel).retire();
         removeParamObservers();
         viewObserver = null;
         if (sInstance == this) {

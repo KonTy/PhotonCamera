@@ -6341,7 +6341,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return;
             }
             closeCameraResourcesLocked();
-            stopBackgroundThread();
+            // Ordinary switches already invalidate the old session via openToken.
+            // Keep its callback looper alive for Camera2's asynchronous onClosed.
+            if (mRawCallbackOwner != null || RawCaptureOwner.busy() || DiagnosticWriteScope.blocksSetup()) {
+                stopBackgroundThread();
+            } else {
+                synchronized (this) { mObjectLoop = false; }
+            }
             lastCameraCloseMs = SystemClock.elapsedRealtime();
             cameraEventsListener.onCameraRestarted();
         } catch (Exception e) {

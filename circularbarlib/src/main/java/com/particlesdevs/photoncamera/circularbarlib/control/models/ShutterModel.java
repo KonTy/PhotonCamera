@@ -86,7 +86,7 @@ public class ShutterModel extends ManualModel<Long> {
     public void onSelectedKnobItemChanged(KnobItemInfo knobItemInfo) {
         currentInfo = knobItemInfo;
         int fps = ShutterStops.videoFps();
-        if (fps > 0 && knobItemInfo.value > 0 && ShutterStops.is180((long) knobItemInfo.value, fps)) {
+        if (manualParamModel.dialHapticsEnabled() && fps > 0 && knobItemInfo.value > 0 && ShutterStops.is180((long) knobItemInfo.value, fps)) {
             android.view.View v = hapticView;
             if (v != null) v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
         }
@@ -95,6 +95,13 @@ public class ShutterModel extends ManualModel<Long> {
 
     /** Applies a free (off-stop) exposure exactly as entered, clamped to sensor range and frame duration. */
     public void markActive() { active = this; }
+
+    public void retire() {
+        if (active == this) {
+            active = null;
+            hapticView = null;
+        }
+    }
 
     public long applyExact(long ns) {
         int fps = ShutterStops.videoFps();
@@ -123,8 +130,14 @@ public class ShutterModel extends ManualModel<Long> {
         if (Math.abs(actualNs - req) * 50 < req) return;
         String text = ShutterStops.label(actualNs, ShutterStops.videoFps());
         if (text.equals(m.lastShown)) return;
-        m.lastShown = text;
-        m.fireValueChangedEvent(text);
+        android.view.View host = hapticView;
+        if (host == null) return;
+        host.post(() -> {
+            if (active != m || host != hapticView || !host.isAttachedToWindow()
+                    || (long) m.manualParamModel.getCurrentExposureValue() != req) return;
+            m.lastShown = text;
+            m.fireValueChangedEvent(text);
+        });
     }
 
     private int findPreferredIntervalCount(int totalCount) {

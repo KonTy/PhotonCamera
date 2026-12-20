@@ -214,7 +214,10 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         private float deflection;
         private boolean atEnd;
 
-        Rocker(Context c) { super(c); }
+        Rocker(Context c) {
+            super(c);
+            setHapticFeedbackEnabled(com.particlesdevs.photoncamera.settings.PreferenceKeys.isDialHaptics());
+        }
 
         @SuppressLint("ClickableViewAccessibility")
         @Override public boolean onTouchEvent(MotionEvent e) {

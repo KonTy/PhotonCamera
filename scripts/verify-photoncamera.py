@@ -16,6 +16,13 @@ from fractions import Fraction
 PKG = "com.particlesdevs.photoncamera"
 SERIAL = "3B164H00N0900000"
 ADB = ["adb", "-s", SERIAL]
+ERRORS = re.compile(
+    r"FATAL EXCEPTION|OutOfMemoryError|CalledFromWrongThreadException|"
+    r"Cannot restore saved mode|Saved settings unavailable|Waiting for a blocking GC Alloc|"
+    r"ImageSavingError|unavailable on this route|onConfigureFailed|Preview watchdog timeout|"
+    r"W PhotonUserMsg\s*:",
+    re.IGNORECASE,
+)
 
 
 def adb(*args):
@@ -72,13 +79,13 @@ def switch_mode(y, expected, previous):
         )
     )
     log = sh(
-        f'logcat -d -v epoch -T "{start}" -s CameraUIView:D CaptureController:D | '
-        'grep -E "MODE_PICKER guard|Rendered preview frame|Preview watchdog timeout" || true'
+        f'logcat -d -v epoch -T "{start}" -s HorizontalTimePicker:D CameraUIView:D CaptureController:D | '
+        'grep -E "MODE_PICKER guard|input=TOUCH|Rendered preview frame|Preview watchdog timeout" || true'
     )
     times = [
         float(line.split()[0])
         for line in log.splitlines()
-        if "MODE_PICKER guard" in line
+        if "MODE_PICKER guard" in line or "input=TOUCH" in line
     ]
     frames = [
         float(line.split()[0])
@@ -104,7 +111,7 @@ def wait_for(predicate, timeout=6.0):
         if predicate(u):
             return (time.monotonic() - t0) * 1000.0, u
         time.sleep(0.15)
-    raise AssertionError(f"Timed out waiting for UI condition after {timeout}s")
+    raise AssertionError(f"Timed out after {timeout}s; last screen: {list(u)}")
 
 
 def hit(u, key, wait=0.5):
@@ -337,9 +344,17 @@ def settings_roundtrip(u):
     return u
 
 
-def wheel_edges(u):
+def vibration_events():
+    dump = sh('dumpsys vibrator_manager')
+    assert 'Vibrat' in dump, 'No vibrator diagnostics available'
+    return {line.strip() for line in dump.splitlines() if PKG in line and 'duration:' in line}
+
+
+def wheel_edges(u, silent=False):
     """Fling in both directions; reset immediately so late scroll callbacks cannot reclaim the dial."""
     u = settings_roundtrip(u)
+    if silent:
+        baseline = vibration_events()
     for name in ("ISO", "SHUTTER", "FOCUS"):
         hit(u, chip(u, name))
         slider = ui()
@@ -362,6 +377,10 @@ def wheel_edges(u):
         u = ui()
         assert "auto" in chip(u, name), chip(u, name)
         print("[PASS] Bidirectional", chip(u, name))
+    if silent:
+        events = vibration_events() - baseline
+        assert not events, events
+        print('[PASS] No PhotonCamera vibration events during dial gestures')
     return u
 
 
@@ -456,9 +475,11 @@ def main():
     )
     parser.add_argument(
         "--case",
-        choices=["photo", "video", "framing", "raw", "stress", "edges"],
+        choices=["photo", "video", "framing", "raw", "stress", "edges", "first"],
         help="Run a single matrix case from its starting mode",
     )
+    parser.add_argument(
+        '--silent',action='store_true',help='With --case edges, assert no dial vibrations (turn off dial haptics first)')
     parser.add_argument(
         "--rounds",
         type=int,
@@ -469,10 +490,11 @@ def main():
     args = parser.parse_args()
     with open("/tmp/oppo-device.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        verify(args)
+        with tempfile.TemporaryFile() as trace:
+            verify(args, trace)
 
 
-def verify(args):
+def verify(args, trace):
     if not __debug__:
         raise RuntimeError("Cannot verify with Python assertions disabled")
     assert sh("getprop ro.product.model") == "PMA110"
@@ -493,6 +515,26 @@ def verify(args):
                 f"cmd media.camera watch start -m android.sensor.exposureTime,android.control.aePriorityMode,android.control.afMode -c {PKG}"
             )
         )
+    # Keep diagnostics across logcat ring wrap and process restarts. Only retain on failure.
+    logger = sp.Popen(
+        ADB
+        + [
+            "logcat",
+            "-v",
+            "threadtime",
+            "-T",
+            "1",
+            "PhotonUserMsg:V",
+            "CameraUIView:V",
+            "CaptureController:D",
+            "AndroidRuntime:E",
+            "ViewRootImpl:E",
+            "ActivityManager:E",
+            "vs.photoncamera:W",
+            "*:S",
+        ],
+        stdout=trace,
+    )
     try:
         sh("input keyevent KEYCODE_WAKEUP; sleep 0.5; wm dismiss-keyguard")
         # Keyguard dismissal is asynchronous. Launching too soon creates a secure
@@ -515,6 +557,20 @@ def verify(args):
         )
         if args.case:
             photo = args.case in ("photo", "raw")
+            if args.case == "first":
+                if "Take photo" in u:
+                    u = switch_mode(804, "Record video", "Still")
+                for _ in range(args.rounds):
+                    u = switch_mode(1080, "Take photo", "Video")
+                    u = switch_mode(804, "Record video", "Photo")
+                    clip(u, adjust_iso=True)
+                    sh("input keyevent HOME")
+                    time.sleep(1)
+                    sh(f"am start -W -n {PKG}/.ui.camera.CameraActivity")
+                    _, u = wait_for(lambda d: "Record video" in d)
+                assert original_pid == sh(f"pidof {PKG}")
+                check_logs(start, original_pid)
+                return
             if photo != ("Take photo" in u):
                 tap(3085, 1080 if photo else 804, 1.5)
                 u = ui()
@@ -526,8 +582,8 @@ def verify(args):
             elif args.case == "stress":
                 stress(u, args.rounds, original_pid)
             elif args.case == "edges":
-                wheel_edges(u)
-                wheel_edges(switch_mode(1080, "Take photo", "Video"))
+                wheel_edges(u,args.silent)
+                wheel_edges(switch_mode(1080, "Take photo", "Video"),args.silent)
                 switch_mode(804, "Record video", "Photo")
             else:
                 controls(u)
@@ -587,9 +643,31 @@ def verify(args):
         )
         check_logs(start, pid)
     finally:
+        import sys
+
+        failed = sys.exc_info()[0] is not None
+        if logger.poll() is not None:
+            print("Unexpected end of device log stream:", logger.returncode)
+        logger.terminate()
+        logger.wait(timeout=5)
+        trace.seek(0)
+        lines = trace.read().decode(errors="replace").splitlines()
+        pid = locals().get("original_pid", "")
+        evidence = [l for l in lines if (pid and f" {pid} " in l) or PKG in l]
+        errors = [l for l in evidence if ERRORS.search(l) or f"ANR in {PKG}" in l]
+        if not evidence:
+            errors.append("No camera events in continuous log")
+        if failed or errors:
+            dest = pathlib.Path(tempfile.mkdtemp(prefix="photon-failure-"))
+            (dest / "camera.log").write_text("\n".join(evidence))
+            if PKG in sh("dumpsys window | grep mCurrentFocus || true"):
+                (dest / "screen.png").write_bytes(adb("exec-out", "screencap", "-p"))
+            print("Failure evidence:", dest, errors[:5])
         if watch:
             sh("cmd media.camera watch stop")
         sh("input keyevent KEYCODE_HOME; input keyevent KEYCODE_SLEEP")
+        if not failed and errors:
+            raise AssertionError(errors[:5])
 
 
 def check_logs(start, pid):

@@ -29,6 +29,11 @@ public class ManualParamModel extends Observable {
     public ManualParamModel() {
     }
 
+    private boolean dialHaptics = true;
+
+    public void setDialHaptics(boolean enabled) { dialHaptics = enabled; }
+    public boolean dialHapticsEnabled() { return dialHaptics; }
+
     public double getCurrentFocusValue() {
         return currentFocusValue;
     }

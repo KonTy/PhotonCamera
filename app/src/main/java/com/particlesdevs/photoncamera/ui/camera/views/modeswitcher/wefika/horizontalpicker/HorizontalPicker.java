@@ -771,7 +771,9 @@ public class HorizontalPicker extends View {
                                 lastTickItem = tappedItem;
                                 vibration.Tick();
                             }
-                            requestSelection(tappedItem, "TOUCH", true);
+                            // A direct tap has a known destination. Don't hold the camera
+                            // request until the 250 ms scroll animation finishes.
+                            requestSelection(tappedItem, "TOUCH", false);
                         }
 
                     } else if (scrollingX) {

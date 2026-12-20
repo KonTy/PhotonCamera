@@ -490,7 +490,9 @@ public class ModePickerAdmissionTest {
         touch(421);
         fling.finishOnCompute = true;
         picker.computeScroll();
-        assertFalse(adjust.finished);
+        // Direct taps dispatch immediately, without scheduling an 800 ms adjustment.
+        assertTrue(adjust.finished);
+        assertTrue(fling.finished);
         flush();
         assertEquals(1, picker.getSelectedItem());
         assertEquals(5, saved.get());
