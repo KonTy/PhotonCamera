@@ -43,9 +43,8 @@ public class CameraFragmentViewModel extends AndroidViewModel {
     }
     private final QuickThumbGate quickGate = new QuickThumbGate();
 
-    /** Preview-derived stand-in shown right after the shutter; ignored once the saved image's thumb is requested. */
+    /** Preview-derived stand-in disabled: prioritize speed and stability over the gallery button thumbnail. */
     public void showQuickThumb(Bitmap preview) {
-        if (preview != null && quickGate.allowed()) cameraFragmentModel.setBitmap(preview);
     }
 
     /** Marks a new shot: the next quick thumb is valid until its final thumb is requested. */
@@ -60,55 +59,12 @@ public class CameraFragmentViewModel extends AndroidViewModel {
         return path != null && path.toLowerCase(java.util.Locale.US).endsWith(".dng") && bytes > MAX_DNG_THUMB_BYTES;
     }
 
+    /**
+     * Disabled: the gallery button stays a static icon so launching, unlocking, or switching modes
+     * never performs MediaStore queries or Glide bitmap decodes on the camera screen.
+     */
     public void updateGalleryThumb(@Nullable Uri uri) {
-        if (uri != null && "file".equals(uri.getScheme()) && uri.getPath() != null) {
-            long bytes = new java.io.File(uri.getPath()).length();
-            if (keepsQuickThumb(uri.getPath(), bytes)) {
-                com.particlesdevs.photoncamera.util.Log.d("CameraFragmentViewModel",
-                        "Keeping quick thumb for " + (bytes >> 20) + " MB DNG");
-                quickGate.finalRequested();
-                return;
-            }
-        }
         quickGate.finalRequested();
-        Uri lastImageUri = uri;
-        if (lastImageUri == null) {
-            ImageFile lastImage = GalleryFileOperations.fetchLatestImage(getApplication().getContentResolver());
-            if (lastImage != null) {
-                if (keepsQuickThumb(lastImage.getDisplayName(), lastImage.getSize())) {
-                    com.particlesdevs.photoncamera.util.Log.d("CameraFragmentViewModel",
-                            "Skipping Glide thumb decode for " + (lastImage.getSize() >> 20) + " MB DNG");
-                    return;
-                }
-                lastImageUri = lastImage.getFileUri();
-            }
-        } else if ("content".equals(lastImageUri.getScheme())) {
-            try (android.os.ParcelFileDescriptor pfd = getApplication().getContentResolver()
-                    .openFileDescriptor(lastImageUri, "r")) {
-                if (pfd != null && pfd.getStatSize() > MAX_DNG_THUMB_BYTES) {
-                    com.particlesdevs.photoncamera.util.Log.d("CameraFragmentViewModel",
-                            "Skipping Glide thumb decode for " + (pfd.getStatSize() >> 20) + " MB content file");
-                    return;
-                }
-            } catch (Throwable ignored) {}
-        }
-        if (lastImageUri != null) {
-            Glide.with(getApplication())
-                    .asBitmap()
-                    .load(lastImageUri)
-                    .override(200)
-                    .into(new CustomTarget<Bitmap>() {
-                        @Override
-                        public void onResourceReady(@NonNull Bitmap resource, @Nullable Transition<? super Bitmap> transition) {
-                            cameraFragmentModel.setBitmap(resource);
-                        }
-
-                        @Override
-                        public void onLoadCleared(@Nullable Drawable placeholder) {
-
-                        }
-                    });
-        }
     }
 
     /**

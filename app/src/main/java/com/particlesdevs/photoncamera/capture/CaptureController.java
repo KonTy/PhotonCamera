@@ -6410,13 +6410,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     /**
-     * Opens the queued target after the settle delay. The delay doubles as a
-     * debounce window: a target queued meanwhile supersedes this open, so a
-     * fast sweep across several lenses ends with a single device open.
+     * Opens the queued target after a minimal settle delay. Zoom-driven sweeps keep
+     * a short debounce window; explicit mode switches reopen immediately for fast response.
      */
     private void postDelayedOpen(final int token, final LensSwitchScheduler.Request req) {
         long elapsed = SystemClock.elapsedRealtime() - lastCameraCloseMs;
-        long delay = Math.max(0L, LENS_SWITCH_SETTLE_MS - elapsed);
+        long settleMs = req.zoomDriven ? 120L : 20L;
+        long delay = Math.max(0L, settleMs - elapsed);
         if (delay > 0) {
             Log.d(TAG, "postDelayedOpen(" + req.cameraId + "): settling for " + delay + "ms");
         }
