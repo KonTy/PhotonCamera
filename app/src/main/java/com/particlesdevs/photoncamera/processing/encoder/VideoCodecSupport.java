@@ -42,6 +42,8 @@ public final class VideoCodecSupport {
     /** Clamps an unsupported stored resolution (e.g. 10240x5760) to 8K instead of letting the encoder hang. */
     public static String clampVideoResolution(String resolution) {
         if (resolution == null || FORCED_EIGHT_K_OUTPUT.equals(resolution)) return resolution;
+        // The original scope picker saved the larger 21:9 sibling by mistake.
+        if ("3840x1644".equals(resolution)) return "3840x1608";
         try {
             String[] wh = resolution.trim().split("x");
             int w = Integer.parseInt(wh[0].trim()), h = Integer.parseInt(wh[1].trim());

@@ -16,8 +16,38 @@ import org.robolectric.annotation.Config;
 
 /** The adjuster is a child of the R4 host that fills it, so it always occupies the R4 bounds. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 33)
+@Config(sdk = 33, application = Application.class)
 public class ControlSliderBoundsTest {
+    @Test public void interruptedFlingCannotChangeNewControl() {
+        Application app = ApplicationProvider.getApplicationContext();
+        FrameLayout host = new FrameLayout(app);
+        TickDialView dial = new TickDialView(app);
+        host.addView(dial);
+        dial.setScale(DialScale.of(0, 100, 1));
+        dial.setIndex(10);
+        dial.onTouchEvent(android.view.MotionEvent.obtain(1,1,0,500,10,0));
+        dial.onTouchEvent(android.view.MotionEvent.obtain(1,31,2,300,10,0));
+        dial.onTouchEvent(android.view.MotionEvent.obtain(1,41,1,150,10,0));
+        dial.setScale(DialScale.of(0, 5, 1));
+        dial.setIndex(2);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(300));
+        dial.computeScroll();
+        assertEquals(2,dial.index());
+    }
+
+    @Test public void videoShutterDialHasOneDistinctNotchPerSpeed() {
+        for (int fps : new int[]{24,25,30,50,60}) {
+            DialScale scale = DialScale.videoShutter(.00001f,1f,fps);
+            int previous = Integer.MAX_VALUE;
+            for (int i=0; i<scale.size(); i++) {
+                int denominator = Math.round(1f/scale.value(i));
+                org.junit.Assert.assertTrue(denominator < previous);
+                assertEquals(0, denominator % fps);
+                previous = denominator;
+            }
+            assertEquals(fps,previous);
+        }
+    }
     private void check(boolean vertical, int w, int h) {
         Application app = ApplicationProvider.getApplicationContext();
         app.setTheme(com.particlesdevs.photoncamera.R.style.Theme_MaterialComponents_DayNight_NoActionBar);

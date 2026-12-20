@@ -96,6 +96,19 @@ public final class PhotoResolutionOptions {
         return parse(optionId).wide169;
     }
 
+    /** Match the existing sensor readout, or the largest offered crop for a max-only still. */
+    public static Option forAspect(List<Option> options, String current, boolean wide) {
+        Parsed source = parse(current);
+        Option largest = null;
+        for (Option option : options) {
+            if (option.wide169 != wide || option.maxRes) continue;
+            if (!source.maxRes && source.sizeId.equals(parse(option.id).sizeId)) return option;
+            if (largest == null || (long) option.width * option.height > (long) largest.width * largest.height)
+                largest = option;
+        }
+        return largest;
+    }
+
     /** Height of a centre 16:9 crop of a frame of the given width, kept even. */
     public static int wideHeight(int width) {
         return (width * 9 / 16) & ~1;

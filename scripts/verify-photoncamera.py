@@ -1,35 +1,101 @@
 #!/usr/bin/env python3
 """Post-deploy on-device smoke & latency verification for PhotonCamera on PMA110."""
-import fcntl, pathlib, re, subprocess as sp, sys, time, xml.etree.ElementTree as ET
 
-PKG = 'com.particlesdevs.photoncamera'
-SERIAL = '3B164H00N0900000'
-ADB = ['adb', '-s', SERIAL]
+import argparse
+import fcntl
+import json
+import pathlib
+import re
+import struct
+import subprocess as sp
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from fractions import Fraction
+
+PKG = "com.particlesdevs.photoncamera"
+SERIAL = "3B164H00N0900000"
+ADB = ["adb", "-s", SERIAL]
+
 
 def adb(*args):
     return sp.check_output(ADB + list(args), timeout=45, stdin=sp.DEVNULL)
 
+
 def sh(cmd):
-    return adb('shell', cmd).decode(errors='replace').strip()
+    return adb("shell", cmd).decode(errors="replace").strip()
+
 
 def ui():
-    xml = sh('uiautomator dump /data/local/tmp/verify-ui.xml >/dev/null && cat /data/local/tmp/verify-ui.xml')
+    # uiautomator can return success without writing a file when the preview is busy.
+    for _ in range(3):
+        xml = sh(
+            "f=$(mktemp /data/local/tmp/photon-ui.XXXXXX) || exit 1; "
+            'uiautomator dump "$f" >/dev/null; cat "$f"; rm -f "$f"'
+        )
+        if "<hierarchy " in xml and "</hierarchy>" in xml:
+            xml = xml[
+                xml.index("<hierarchy ") : xml.index("</hierarchy>")
+                + len("</hierarchy>")
+            ]
+            break
+    else:
+        raise AssertionError("UI dump failed: " + xml[:120])
     return {
-        (n.get('content-desc') or n.get('resource-id', '').split('/')[-1]):
-        list(map(int, re.findall(r'\d+', n.get('bounds', ''))))
-        for n in ET.fromstring(xml).iter('node') if n.get('package') == PKG
+        (
+            n.get("content-desc")
+            or n.get("resource-id", "").split("/")[-1]
+            or n.get("text")
+            or ""
+        ): list(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+        for n in ET.fromstring(xml).iter("node")
+        if n.get("package") == PKG
     }
 
+
 def tap(x, y, wait=0.8):
-    sh(f'input tap {x} {y}')
+    sh(f"input tap {x} {y}")
     time.sleep(wait)
 
-def pick(prefix, wait=0.8):
-    u = ui()
-    b = next((v for k, v in u.items() if k.startswith(prefix)), None)
-    if not b:
-        raise RuntimeError(f'Missing UI control {prefix!r}; visible={sorted(u)}')
-    tap((b[0] + b[2]) // 2, (b[1] + b[3]) // 2, wait)
+
+def switch_mode(y, expected, previous):
+    # Use device timestamps, not the time to serialize the accessibility tree.
+    start = sh('date +"%m-%d %H:%M:%S.%3N"')
+    tap(3085, y, 0.2)
+    _, u = wait_for(
+        lambda d: (
+            expected in d
+            and (
+                expected != "Take photo"
+                or any(k.startswith("NIGHT ") for k in d) == (y == 1350)
+            )
+        )
+    )
+    log = sh(
+        f'logcat -d -v epoch -T "{start}" -s CameraUIView:D CaptureController:D | '
+        'grep -E "MODE_PICKER guard|Rendered preview frame|Preview watchdog timeout" || true'
+    )
+    times = [
+        float(line.split()[0])
+        for line in log.splitlines()
+        if "MODE_PICKER guard" in line
+    ]
+    frames = [
+        float(line.split()[0])
+        for line in log.splitlines()
+        if "Rendered preview frame" in line
+    ]
+    label = {804: "Video", 1080: "Photo", 1350: "Night"}[y]
+    if times and frames:
+        ms = round((frames[-1] - times[0]) * 1000)
+        print(f"{previous} → {label}: {ms} ms from mode request to rendered preview")
+        assert 0 <= ms <= 2000, (previous, label, ms, log)
+    else:
+        raise AssertionError(
+            f"{previous} → {label}: no rendered preview timing samples: {log}"
+        )
+    return u
+
 
 def wait_for(predicate, timeout=6.0):
     t0 = time.monotonic()
@@ -38,68 +104,505 @@ def wait_for(predicate, timeout=6.0):
         if predicate(u):
             return (time.monotonic() - t0) * 1000.0, u
         time.sleep(0.15)
-    raise AssertionError(f'Timed out waiting for UI condition after {timeout}s')
+    raise AssertionError(f"Timed out waiting for UI condition after {timeout}s")
+
+
+def hit(u, key, wait=0.5):
+    x, y, r, b = u[key]
+    tap((x + r) // 2, (y + b) // 2, wait)
+
+
+def chip(u, name):
+    key = next((k for k in u if k and k.startswith(name + " ")), None)
+    if key is None:
+        raise AssertionError(f"{name} missing: {list(u)}")
+    return key
+
+
+def choose(u, name, label):
+    hit(u, chip(u, name))
+    menu = ui()
+    assert "viewfinder_frame" not in menu, f"{name} tap did not open a picker"
+    key = (
+        label
+        if label in menu
+        else next((k for k in menu if k and k.startswith(label)), None)
+    )
+    if not key:
+        raise AssertionError(f"{label} not in {name}: {list(menu)}")
+    hit(menu, key, 1.2)
+    u = ui()
+    if "button1" in u:
+        print("Confirming camera setting:", list(u)[:8])
+        hit(u, "button1", 1.4)
+        u = ui()
+    assert label in chip(u, name), (name, label, list(u))
+    return u
+
+
+def photo_aspect(u):
+    if "RES 200 MP" not in u:
+        u = choose(u, "RES", "200 MP")
+    u = choose(u, "ASPECT", "16:9")
+    assert "RES 200 MP" not in u and "FORMAT RAW" in u, list(u)
+    x, y, r, b = u["viewfinder_frame"]
+    assert abs((r - x) / (b - y) - 16 / 9) < 0.01
+    print("Photo wide:", chip(u, "RES"), chip(u, "FORMAT"), r - x, b - y)
+    u = choose(u, "ASPECT", "Native")
+    x, y, r, b = u["viewfinder_frame"]
+    assert abs((r - x) / (b - y) - 4 / 3) < 0.01
+    print("Photo native:", chip(u, "RES"), chip(u, "FORMAT"), r - x, b - y)
+    return choose(u, "RES", "200 MP")
+
+
+def raw_shot(u):
+    assert "RES 200 MP" in u and "FORMAT RAW" in u, list(u)
+
+    def files():
+        return set(sh("ls /sdcard/DCIM/Camera/*.dng 2>/dev/null || true").splitlines())
+
+    before = files()
+    hit(u, "Take photo")
+    deadline = time.monotonic() + 35
+    while time.monotonic() < deadline:
+        new = sorted(files() - before)
+        if new:
+            path = new[-1]
+            assert re.fullmatch(r"/sdcard/DCIM/Camera/[\w.-]+\.dng", path)
+            size = int(sh("stat -c %s " + path))
+            if size >= 16320 * 12256 * 2:
+                header = adb("exec-out", "head -c 8 " + path)
+                if header[:4] == b"II*\0":
+                    offset = struct.unpack_from("<I", header, 4)[0]
+                    if 6 <= size - offset <= 65536:
+                        data = adb("exec-out", f"tail -c {size - offset} " + path)
+                        count = struct.unpack_from("<H", data)[0]
+                        tags = {
+                            tag: value
+                            for tag, _, _, value in struct.iter_unpack(
+                                "<HHII", data[2 : 2 + count * 12]
+                            )
+                        }
+                        assert (tags[256], tags[257]) == (16320, 12256), tags
+                        assert (
+                            tags[273] + tags[279] <= size
+                            and tags[279] == 16320 * 12256 * 2
+                        )
+                        print(
+                            "[PASS] 200 MP DNG dimensions and complete RAW strip", size
+                        )
+                        return
+        time.sleep(0.5)
+    raise AssertionError("No complete 200 MP DNG after shutter")
+
+
+def clip(u, adjust_iso=False):
+    before = set(sh("ls /sdcard/DCIM/Camera/*.mp4 2>/dev/null || true").splitlines())
+    hit(u, "Record video", 3 if adjust_iso else 5)
+    if adjust_iso:
+        # The first Stop tap must work even with a moving dial open.
+        hit(u, chip(u, "ISO"))
+        l, t, r, b = u["controls_r4_host"]
+        x = (l + r) // 2
+        sh(f"input swipe {x} {t + (b - t) * 6 // 10} {x} {t + (b - t) * 4 // 10} 350")
+    new = (
+        set(sh("ls /sdcard/DCIM/Camera/*.mp4 2>/dev/null || true").splitlines())
+        - before
+    )
+    assert len(new) == 1, new
+    hit(u, "Record video", 3)
+    stopped = ui()
+    assert "Record video" in stopped, "Stop failed"
+    if adjust_iso:
+        assert "manual" in chip(stopped, "ISO"), list(stopped)
+        print("Stopped with", chip(stopped, "ISO"))
+        hit(stopped, chip(stopped, "ALL AUTO"))
+        assert "auto" in chip(ui(), "ISO")
+    with tempfile.TemporaryDirectory() as directory:
+        path = str(pathlib.Path(directory) / "clip.mp4")
+        adb("pull", new.pop(), path)
+        streams = json.loads(
+            sp.check_output(
+                ["ffprobe", "-v", "error", "-show_streams", "-of", "json", path]
+            )
+        )["streams"]
+        (v,) = [x for x in streams if x["codec_type"] == "video"]
+        (a,) = [x for x in streams if x["codec_type"] == "audio"]
+        size = f"{v['width']}x{v['height']}"
+        rate = float(Fraction(v["avg_frame_rate"]))
+        print(
+            "Encoded",
+            size,
+            round(rate, 2),
+            "fps",
+            v["codec_name"],
+            v["profile"],
+            "audio",
+            a["codec_name"],
+        )
+        assert size in chip(u, "RES"), (size, chip(u, "RES"))
+        assert abs(float(v["start_time"]) - float(a["start_time"])) < 0.15
+        assert (
+            abs(float(v["duration"]) - float(a["duration"])) < 0.35
+            and float(v["duration"]) > 2
+        )
+        assert abs(rate - int(chip(u, "FPS").split()[1])) < 1.5, rate
+        sp.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-xerror",
+                "-i",
+                path,
+                "-fps_mode",
+                "passthrough",
+                "-enc_time_base:v",
+                "demux",
+                "-f",
+                "null",
+                "-",
+            ],
+            check=True,
+        )
+
+
+def framing(u):
+    if "STEADY Off" not in u:
+        u = choose(u, "STEADY", "Off")
+    u = choose(u, "RES", "7680x4320")
+    if "FPS 60 fps" not in u:
+        u = choose(u, "FPS", "60")
+    for label, ratio in [
+        ("16:9", 16 / 9),
+        ("Full frame", 4 / 3),
+        ("Scope", 2.39),
+        ("16:9", 16 / 9),
+    ]:
+        u = choose(u, "ASPECT", label)
+        x, y, r, b = u["viewfinder_frame"]
+        actual = (r - x) / (b - y)
+        print(
+            chip(u, "ASPECT"),
+            chip(u, "RES"),
+            chip(u, "FPS"),
+            "finder",
+            round(actual, 4),
+        )
+        assert abs(actual - ratio) < 0.012, (actual, ratio)
+        clip(u)
+    return u
+
+
+def stress(u, iterations, pid):
+    """Exercise repeatable transitions, not just picker visibility. Start in ordinary Video."""
+    for iteration in range(iterations):
+        print("Stress round", iteration + 1)
+        for name, values in [
+            ("AF AREA", ("Zone", "Spot", "Wide", "Auto")),
+            ("STEADY", ("Off", "Standard", "Horizon lock", "Super steady", "Off")),
+        ]:
+            for label in values:
+                u = choose(u, name, label)
+                print(chip(u, name))
+        clip(u, adjust_iso=True)
+        video = [chip(u, x) for x in ("RES", "FPS", "STEADY", "AF AREA")]
+        u = switch_mode(1080, "Take photo", "Video")
+        photo = [chip(u, x) for x in ("RES", "FORMAT")]
+        for label in ("Center", "Spot", "Wide"):
+            u = choose(u, "AF AREA", label)
+        for _ in range(3):
+            u = switch_mode(804, "Record video", "Photo")
+            assert all(k in u for k in video), (video, list(u))
+            u = switch_mode(1080, "Take photo", "Video")
+            assert all(k in u for k in photo + ["AF AREA Wide"]), (photo, list(u))
+            assert sh(f"pidof {PKG}") == pid
+        u = switch_mode(804, "Record video", "Photo")
+    return choose(u, "STEADY", "Standard")
+
+
+def settings_roundtrip(u):
+    expected = "Take photo" if "Take photo" in u else "Record video"
+    hit(u, chip(u, "SETTINGS"), 1)
+    focus = sh("dumpsys window | grep mCurrentFocus")
+    assert "SettingsActivity" in focus, focus
+    sh("input keyevent BACK")
+    # Video starts in the Shooting sub-screen, one level below the settings root.
+    if expected == "Record video":
+        time.sleep(0.6)
+        if "SettingsActivity" in sh("dumpsys window | grep mCurrentFocus"):
+            sh("input keyevent BACK")
+    _, u = wait_for(lambda d: expected in d)
+    print("[PASS] Settings →", expected)
+    return u
+
+
+def wheel_edges(u):
+    """Fling in both directions; reset immediately so late scroll callbacks cannot reclaim the dial."""
+    u = settings_roundtrip(u)
+    for name in ("ISO", "SHUTTER", "FOCUS"):
+        hit(u, chip(u, name))
+        slider = ui()
+        l, t, r, b = slider["controls_r4_host"]
+        x = (l + r) // 2
+        assert slider["Auto"][1] > t
+        if name == "FOCUS":
+            hit(slider, "Pull")
+            pull = ui()
+            assert "Ease in curve" in pull and "Ease out curve" in pull, list(pull)
+            sh("input keyevent BACK")
+            slider = ui()
+        y1 = t + (b - t) * 4 // 10
+        y2 = t + (b - t) * 6 // 10
+        for start, end in [(y1, y2), (y2, y1)]:
+            sh(f"input swipe {x} {start} {x} {end} 125")
+            time.sleep(0.3)
+        hit(slider, "Auto")
+        tap(1500, 750)
+        u = ui()
+        assert "auto" in chip(u, name), chip(u, name)
+        print("[PASS] Bidirectional", chip(u, name))
+    return u
+
+
+def controls(u):
+    # Open and dismiss each available picker; an inert chip must fail the test.
+    for name in (
+        "TIMER",
+        "FRAMES",
+        "FORMAT",
+        "RES",
+        "ASPECT",
+        "AF AREA",
+        "STEADY",
+        "COLOR",
+        "FPS",
+        "CODEC",
+        "BIT DEPTH",
+        "BITRATE",
+        "SOR",
+    ):
+        if not any(k and k.startswith(name + " ") for k in u):
+            continue
+        hit(u, chip(u, name))
+        popup = ui()
+        assert popup and "viewfinder_frame" not in popup, (name, list(popup))
+        print(name, "options:", list(popup)[:16])
+        sh("input keyevent BACK")
+        u = ui()
+    for name in ("EV", "ISO", "SHUTTER", "FOCUS", "WB"):
+        if name == "WB":
+            hit(u, chip(u, "MORE"))
+            u = ui()
+            for option in ("GRID", "FLASH"):
+                hit(u, chip(u, option))
+                menu = ui()
+                assert menu and "viewfinder_frame" not in menu, option
+                print(option, "options:", list(menu))
+                sh("input keyevent BACK")
+                u = ui()
+        hit(u, chip(u, name))
+        slider = ui()
+        assert "Auto" in slider, (name, list(slider))
+        l, t, r, b = slider["controls_r4_host"]
+        x = (l + r) // 2
+        assert slider["Auto"][1] >= t, ("dial did not open", name, list(slider))
+        sh(f"input swipe {x} {t + (b - t) * 6 // 10} {x} {t + (b - t) * 4 // 10} 350")
+        tap(1500, 750)
+        u = ui()
+        print(chip(u, name))
+        assert "manual" in chip(u, name), name
+        if name == "SHUTTER" and "Record video" in u:
+            denominator = int(chip(u, name).split("1/")[1].split(",")[0])
+            assert denominator % int(chip(u, "FPS").split()[1]) == 0, denominator
+            watch = sh("cmd media.camera watch dump")
+            results = re.findall(r"RES:android.sensor.exposureTime:\s*\[(\d+)", watch)
+            assert results, "No Camera2 exposure result"
+            actual = int(results[-1])
+            print("Actual exposure ns:", actual)
+            assert abs(actual * denominator / 1e9 - 1) < 0.03, (denominator, actual)
+        hit(u, chip(u, name))
+        slider = ui()
+        assert slider["Auto"][1] >= t, (name, list(slider))
+        hit(slider, "Auto")
+        u = ui()
+        if not any(k.startswith(name + " ") for k in u):
+            tap(1500, 750)
+            u = ui()
+        print("Reset:", chip(u, name))
+        assert "auto" in chip(u, name), (name, chip(u, name))
+        if name == "FOCUS":
+            modes = re.findall(
+                r"RES:android.control.afMode:\s*\[(\w+)",
+                sh("cmd media.camera watch dump"),
+            )
+            assert modes and modes[-1] != "OFF", modes[-5:]
+            print("Actual focus mode:", modes[-1])
+    hit(u, chip(u, "MORE"))
+    u = ui()
+    hit(u, "Zoom pull")
+    pull = ui()
+    assert "Ease in curve" in pull and "Ease out curve" in pull, list(pull)
+    sh("input keyevent BACK")
+    return ui()
+
 
 def main():
-    lock = open('/tmp/oppo-device.lock', 'a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    assert sh('getprop ro.product.model') == 'PMA110'
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--matrix",
+        action="store_true",
+        help="Capture RAW and aspect test clips and exercise manual controls (leaves wheels auto)",
+    )
+    parser.add_argument(
+        "--case",
+        choices=["photo", "video", "framing", "raw", "stress", "edges"],
+        help="Run a single matrix case from its starting mode",
+    )
+    parser.add_argument(
+        "--rounds",
+        type=int,
+        default=1,
+        choices=range(1, 11),
+        help="Repeat the stress case, recording one clip per round",
+    )
+    args = parser.parse_args()
+    with open("/tmp/oppo-device.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        verify(args)
+
+
+def verify(args):
+    if not __debug__:
+        raise RuntimeError("Cannot verify with Python assertions disabled")
+    assert sh("getprop ro.product.model") == "PMA110"
+    for _ in range(12):
+        if "Active Camera Clients:\n[]" in sh(
+            'dumpsys media.camera | grep -A1 "Active Camera Clients"'
+        ):
+            break
+        time.sleep(0.25)
+    else:
+        raise RuntimeError("Handset camera still in use")
+    assert not sh('dumpsys audio | grep -Ei "source:.*active:true" || true')
     start = sh('date +"%m-%d %H:%M:%S.000"')
+    watch = args.matrix or args.case in ("photo", "video")
+    if watch:
+        print(
+            sh(
+                f"cmd media.camera watch start -m android.sensor.exposureTime,android.control.aePriorityMode,android.control.afMode -c {PKG}"
+            )
+        )
     try:
-        sh('input keyevent KEYCODE_WAKEUP; sleep 0.5; wm dismiss-keyguard')
+        sh("input keyevent KEYCODE_WAKEUP; sleep 0.5; wm dismiss-keyguard")
+        # Keyguard dismissal is asynchronous. Launching too soon creates a secure
+        # camera session in which the Settings button correctly requires unlock.
+        for _ in range(20):
+            if "showing=true" not in sh(
+                "dumpsys window policy | grep 'showing=' || true"
+            ):
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("Unlock the test handset before running the UI suite")
         t0 = time.monotonic()
-        sh(f'am start -W -n {PKG}/.ui.camera.CameraActivity')
-        ms, u = wait_for(lambda d: 'Take photo' in d or 'Record video' in d, 8.0)
-        print(f'[PASS] Launch ready in {ms:.0f} ms')
+        sh(f"am start -W -n {PKG}/.ui.camera.CameraActivity")
+        _, u = wait_for(lambda d: "Take photo" in d or "Record video" in d, 8.0)
+        original_pid = sh(f"pidof {PKG}")
+        assert u["textureHolder"][2:] == [3168, 1440], "Use landscape on PMA110"
+        print(
+            f"[PASS] Launch observed (including UI dump) in {(time.monotonic() - t0) * 1000:.0f} ms"
+        )
+        if args.case:
+            photo = args.case in ("photo", "raw")
+            if photo != ("Take photo" in u):
+                tap(3085, 1080 if photo else 804, 1.5)
+                u = ui()
+            assert ("Take photo" if photo else "Record video") in u, list(u)
+            if args.case == "framing":
+                framing(u)
+            elif args.case == "raw":
+                raw_shot(photo_aspect(u))
+            elif args.case == "stress":
+                stress(u, args.rounds, original_pid)
+            elif args.case == "edges":
+                wheel_edges(u)
+                wheel_edges(switch_mode(1080, "Take photo", "Video"))
+                switch_mode(804, "Record video", "Photo")
+            else:
+                controls(u)
+            assert original_pid == sh(f"pidof {PKG}")
+            check_logs(start, original_pid)
+            return
 
         # Measure Video <-> Photo <-> Night mode switch latency
-        if 'Take photo' in u:
-            tap(3085, 804, 0.2)
-            ms, u = wait_for(lambda d: 'Record video' in d)
-            print(f'[PASS] Photo -> Video in {ms:.0f} ms')
+        if "Take photo" in u:
+            u = switch_mode(804, "Record video", "Still")
 
-        tap(3085, 1080, 0.2)
-        ms, u = wait_for(lambda d: 'Take photo' in d)
-        print(f'[PASS] Video -> Photo (200 MP RAW) in {ms:.0f} ms')
+        u = switch_mode(1080, "Take photo", "Video")
+        print("[PASS] Video -> Photo", chip(u, "RES"), chip(u, "FORMAT"))
+        if args.matrix:
+            u = controls(u)
+            raw_shot(photo_aspect(u))
 
-        tap(3085, 804, 0.2)
-        ms, u = wait_for(lambda d: 'Record video' in d)
-        print(f'[PASS] Photo -> Video in {ms:.0f} ms')
-
-        tap(3085, 1350, 0.2)
-        ms, u = wait_for(lambda d: 'Take photo' in d and any(k.startswith('NIGHT ') for k in d))
-        print(f'[PASS] Video -> Night in {ms:.0f} ms')
-
-        tap(3085, 804, 0.2)
-        ms, u = wait_for(lambda d: 'Record video' in d)
-        print(f'[PASS] Night -> Video in {ms:.0f} ms')
+        u = switch_mode(804, "Record video", "Photo")
+        u = switch_mode(1350, "Take photo", "Video")
+        u = switch_mode(804, "Record video", "Night")
+        if args.matrix:
+            u = framing(u)
+            u = controls(u)
 
         # Flip all STEADY stages on 1x
         tap(2538, 725, 1.5)
-        for mode in ('Off', 'OIS only', 'Standard', 'Super steady', 'Horizon lock', 'Standard'):
-            pick('STEADY ', 0.4)
-            pick(mode, 1.5)
-        print('[PASS] All 5 STEADY modes cycled cleanly')
+        for mode in (
+            "Off",
+            "OIS only",
+            "Standard",
+            "Super steady",
+            "Horizon lock",
+            "Standard",
+        ):
+            u = choose(ui(), "STEADY", mode)
+        print("[PASS] All 5 STEADY modes cycled cleanly")
 
         # Open gallery preview and return
         u = ui()
-        gb = u['gallery_image_button']
+        gb = u["gallery_image_button"]
         tap((gb[0] + gb[2]) // 2, (gb[1] + gb[3]) // 2, 2.5)
-        focus = sh('dumpsys window | grep mCurrentFocus')
-        assert 'Application Not Responding' not in focus, focus
-        sh('input keyevent BACK')
+        focus = sh("dumpsys window | grep mCurrentFocus")
+        assert (
+            "Application Not Responding" not in focus
+            and "CameraActivity" not in focus
+            and "Window{" in focus
+        ), focus
+        sh("input keyevent BACK")
         time.sleep(1.5)
-        print(f'[PASS] Gallery button opened viewer ({focus}) and returned without ANR')
+        assert "CameraActivity" in sh("dumpsys window | grep mCurrentFocus")
+        print(f"[PASS] Gallery button opened viewer ({focus}) and returned without ANR")
 
         # Assert ZERO PhotonCamera crashes, ANRs, OOMs, red restore errors, or Glide GC stalls
-        pid = sh(f'pidof {PKG} || true')
-        assert pid.isdigit(), 'PhotonCamera process died!'
-        log = sh(f'logcat -d -T "{start}" --pid={pid} | grep -iE "FATAL EXCEPTION|OutOfMemoryError|Cannot restore saved mode|Saved settings unavailable|glide-source-th|Waiting for a blocking GC Alloc" || true')
-        if log:
-            raise AssertionError(f'Forbidden PhotonCamera log entries:\n{log}')
-        print(f'[PASS] Zero crashes, zero OOMs, zero blocking GC Alloc stalls, zero Glide DNG decodes (pid={pid})')
+        pid = sh(f"pidof {PKG} || true")
+        assert pid.isdigit() and pid == original_pid, (
+            "PhotonCamera process died or restarted!"
+        )
+        check_logs(start, pid)
     finally:
-        sh('input keyevent KEYCODE_HOME; input keyevent KEYCODE_SLEEP')
+        if watch:
+            sh("cmd media.camera watch stop")
+        sh("input keyevent KEYCODE_HOME; input keyevent KEYCODE_SLEEP")
 
-if __name__ == '__main__':
+
+def check_logs(start, pid):
+    assert not sh(
+        f'logcat -d -T "{start}" -s ActivityManager:E | grep "ANR in {PKG}" || true'
+    )
+    log = sh(
+        f'logcat -d -T "{start}" --pid={pid} | grep -iE "FATAL EXCEPTION|OutOfMemoryError|Cannot restore saved mode|Saved settings unavailable|glide-source-th|Waiting for a blocking GC Alloc|ImageSavingError|unavailable on this route|onConfigureFailed" || true'
+    )
+    if log:
+        raise AssertionError(f"Forbidden PhotonCamera log entries:\n{log}")
+    print(f"[PASS] No app errors detected in retained log (pid={pid})")
+
+
+if __name__ == "__main__":
     main()

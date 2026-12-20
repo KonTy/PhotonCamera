@@ -41,6 +41,11 @@ public final class EightKResolver {
 
     /** Clamps a saved fps mode to the measured 8K maximum of the codec (see {@link VideoCapabilityMatrix}). */
     public static int capFpsMode(String resolution, int fpsMode, boolean apv) {
+        if (fpsMode > 0 && fpsMode < VideoModeSupport.modeCount()) {
+            int requested = VideoModeSupport.fpsForMode(fpsMode);
+            int capped = VideoCapabilityMatrix.framingFps(resolution, requested);
+            if (requested != capped) return VideoModeSupport.modeForFps(capped);
+        }
         if (fpsMode <= 0 || !VideoCodecSupport.isEightKOutput(resolution)) return fpsMode;
         int max = VideoCapabilityMatrix.maxFps(true, apv ? VideoCapabilityMatrix.Codec.APV : VideoCapabilityMatrix.Codec.HEVC);
         int fps = VideoModeSupport.fpsForMode(fpsMode);

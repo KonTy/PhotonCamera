@@ -10,6 +10,16 @@ import java.util.List;
 import org.junit.Test;
 
 public class PhotoResolutionOptionsTest {
+    @Test public void aspectSwitchCannotLeaveMaximumRawBehindAWideLabel() {
+        var choices = PhotoResolutionOptions.build(BINNED, MAX, new int[][]{{16320,12256}}, 4080,3064);
+        var wide = PhotoResolutionOptions.forAspect(choices,"maxraw:16320x12256",true);
+        assertTrue(wide.wide169);
+        assertFalse(wide.maxRes);
+        assertEquals(4080,wide.width);
+        assertEquals(2294,wide.height);
+        assertEquals("native",PhotoResolutionOptions.forAspect(choices,wide.id,false).id);
+        assertEquals("2040x1532",PhotoResolutionOptions.forAspect(choices,"2040x1532@16:9",false).id);
+    }
     @Test public void showsFullResolutionRawSeparatelyWithoutMakingItTheDefault() {
         var choices = PhotoResolutionOptions.build(new int[][]{{4080, 3060}},
                 new int[][]{{8160, 6128}}, new int[][]{{16320, 12256}}, 4080, 3060);

@@ -17,6 +17,13 @@ public final class VideoCapabilityMatrix {
 
     private VideoCapabilityMatrix() {}
 
+    /** Full-height streams on PMA110 have a 33,333,333 ns minimum frame period. */
+    public static int framingFps(String size, int requested) {
+        if ("4080x3064".equals(size) || "4096x3072".equals(size)) return Math.min(30, requested);
+        if ("3840x1608".equals(size) || "2580x1080".equals(size)) return Math.min(60, requested);
+        return requested;
+    }
+
     public static final class Result {
         public final Codec codec;
         public final int fpsMode;

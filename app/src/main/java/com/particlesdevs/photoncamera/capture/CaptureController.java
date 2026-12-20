@@ -53,6 +53,7 @@ import android.hardware.camera2.params.RggbChannelVector;
 import android.media.CamcorderProfile;
 import android.media.ImageReader;
 import android.media.MediaRecorder;
+import com.particlesdevs.photoncamera.processing.encoder.VideoFraming;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -6925,6 +6926,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
     private Size getAspect(CameraMode targetMode){
         Size aspectRatio;
+        if (targetMode == CameraMode.VIDEO && !VideoCodecSupport.isEightKOutput(effectiveVideoResolution())) {
+            Size size = Size.parseSize(effectiveVideoResolution());
+            return new Size(size.getHeight(), size.getWidth());
+        }
         if (targetMode == CameraMode.VIDEO || targetMode == CameraMode.RAWVIDEO || PhotonCamera.getSettings().aspect169) {
             aspectRatio = new Size(9, 16);
         } else {
@@ -6996,10 +7001,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
 
         if (targetMode == CameraMode.VIDEO) {
-            // VIDEO: frame what is recorded. Prefer the supported 16:9 preview
-            // buffer closest in area to the chosen recording size, so the
-            // finder FOV matches the recorded FOV.
-            Size matched = matchVideoPreviewSize(allSizes, aspectRatio);
+            Size matched = matchVideoPreviewSize(allSizes);
             if (matched != null) return matched;
         }
 
@@ -7026,18 +7028,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /**
      * Max preview-buffer area for video recording. The finder keeps the
-     * recording's 16:9 field of view but never needs recording resolution:
+     * recording's field of view but rarely needs recording resolution:
      * capping at 1080p removes roughly 3/4 of the preview pixel load on 4K
      * recordings (encoder + HAL + GPU), which is where frame drops come from.
      */
     private static final long VIDEO_PREVIEW_MAX_AREA = 1920L * 1080L;
 
-    /**
-     * Picks the SurfaceTexture preview size closest in area to the currently
-     * selected video recording size (exact 16:9 only), capped at
-     * {@link #VIDEO_PREVIEW_MAX_AREA}. Returns null when nothing suitable
-     * exists (caller falls back).
-     */
     /** Modes such as Super steady and Hyperlapse override the resolution without touching the user's pref. */
     static String effectiveVideoResolution() {
         if (PreferenceKeys.isHyperlapse()) return PreferenceKeys.getLapseResolution();
@@ -7046,7 +7042,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         return PreferenceKeys.getVideoResolution();
     }
 
-    private Size matchVideoPreviewSize(Size[] allSizes, Size aspectRatio) {
+    private Size matchVideoPreviewSize(Size[] allSizes) {
         try {
             int idInt = parseVideoCameraId();
             String videoResolution = effectiveVideoResolution();
@@ -7056,26 +7052,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (targetArea <= 0) return null;
             long cap = Math.min(VIDEO_PREVIEW_MAX_AREA,
                     Math.max((long) ResolutionSolution.previewRes, targetArea));
-            Size best = null;
-            long bestScore = Long.MAX_VALUE;
-            for (Size size : allSizes) {
-                if (size == null) continue;
-                int sizeShort = Math.min(size.getHeight(), size.getWidth());
-                int sizeLong = Math.max(size.getHeight(), size.getWidth());
-                if (sizeLong % aspectRatio.getHeight() != 0
-                        || sizeShort != aspectRatio.getWidth() * sizeLong / aspectRatio.getHeight()) {
-                    continue;
-                }
-                long area = (long) sizeShort * (long) sizeLong;
-                if (area > cap) continue;
-                long score = Math.abs(area - targetArea);
-                // Prefer at-or-below the recording area on ties (downscale, not upscale).
-                if (area > targetArea) score += 1;
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = new Size(sizeShort, sizeLong);
-                }
-            }
+            Size best = VideoFraming.preview(allSizes, videoSize, cap);
             if (best != null) {
                 Log.d(TAG, "video preview matched to recording "
                         + videoSize.getWidth() + "x" + videoSize.getHeight()
@@ -7359,7 +7336,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mAutomaticRawSize = target;
             target = selectedPhotoOutputSize(target, map.getOutputSizes(mTargetFormat));
         }
-        Size aspect = getAspect(PhotonCamera.getSettings().selectedMode);
+        // The still reader is not the video finder; do not synthesize unsupported YUV sizes.
+        Size aspect = outputMode == CameraMode.VIDEO ? new Size(9, 16) : getAspect(outputMode);
         if(preview.getWidth() > preview.getHeight())
             preview = new Size(preview.getWidth(),preview.getWidth()*aspect.getWidth()/aspect.getHeight());
         else {
@@ -14052,6 +14030,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     public void applyFpsRange() {
         if (mPreviewRequestBuilder == null) return;
         PhotonCamera.getSettings().fpsMode = PreferenceKeys.getFpsMode();
+        com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.setVideoFps(
+                isVideoMode() ? VideoModeSupport.fpsForMode(PhotonCamera.getSettings().fpsMode) : 0);
         mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, getSelectedFpsRange());
         rebuildPreviewBuilder();
     }

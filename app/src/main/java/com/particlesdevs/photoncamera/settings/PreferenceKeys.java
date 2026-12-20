@@ -458,7 +458,8 @@ public class PreferenceKeys {
         return getBool(PreferenceKeys.Key.KEY_ENERGY_SAVING);
     }
     public static boolean isAspect169On(){
-        return getBool(Key.KEY_WIDE169);
+        if (!getBool(Key.KEY_WIDE169)) return false;
+        return !com.particlesdevs.photoncamera.capture.PhotoResolutionOptions.parse(getPhotoResolution()).maxRes;
     }
 
     public static boolean isBinningOn(){
@@ -1008,7 +1009,11 @@ public class PreferenceKeys {
     }
 
     public static String getVideoLabFps() {
-        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
+        String fps = preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
+        try {
+            return Integer.toString(com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix
+                    .framingFps(getVideoResolution(), Integer.parseInt(fps)));
+        } catch (NumberFormatException invalid) { return "30"; }
     }
 
     public static void setVideoLabColor(String color) {
