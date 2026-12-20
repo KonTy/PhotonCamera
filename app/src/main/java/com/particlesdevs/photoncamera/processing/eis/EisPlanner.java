@@ -142,6 +142,24 @@ public final class EisPlanner {
         process();
     }
 
+    /** Zero-lookahead causal plan for direct single-pass GPU warping (e.g. 8K60). */
+    public FramePlan planImmediate(long timestampNs, long exposureNs, long skewNs) {
+        FrameInfo f = new FrameInfo(timestampNs, exposureNs, skewNs);
+        Quat[] rows = new Quat[ROW_KNOTS];
+        for (int k = 0; k < ROW_KNOTS; k++) {
+            long t = rowTimeNs(f, (double) k / (ROW_KNOTS - 1));
+            rows[k] = orientation(gyro.isEmpty() ? t : Math.min(t, gyro.lastTimeNs()));
+        }
+        long mid = rowTimeNs(f, 0.5);
+        Quat center = orientation(gyro.isEmpty() ? mid : Math.min(mid, gyro.lastTimeNs()));
+        Resolved r = new Resolved(f, center, rows);
+        r.up = upWorld;
+        resolved.add(r);
+        emit(nextEmit++);
+        prune();
+        return ready.remove(ready.size() - 1);
+    }
+
     /** Plans that became ready since the last call. */
     public List<FramePlan> takeReady() {
         List<FramePlan> out = new ArrayList<>(ready);

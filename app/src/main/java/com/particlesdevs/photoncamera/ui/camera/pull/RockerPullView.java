@@ -11,7 +11,11 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 /**
@@ -70,6 +74,53 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         marks.addView(button("PULL A\u2192B", v -> pull()));
         marks.addView(button("PULL B\u2192A", v -> pullBack()));
         addView(marks);
+
+        LinearLayout curves = new LinearLayout(c);
+        curves.setGravity(Gravity.CENTER_VERTICAL);
+        curves.setPadding(dp(4), dp(4), dp(4), 0);
+        curves.addView(text("In", 12, true));
+        curves.addView(curveDropdown(c, true), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        curves.addView(text("Out", 12, true));
+        curves.addView(curveDropdown(c, false), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        addView(curves);
+    }
+
+    private Spinner curveDropdown(Context c, boolean easeIn) {
+        Spinner sp = new Spinner(c, Spinner.MODE_DROPDOWN);
+        String[] labels = EasingCurve.Preset.labels();
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(c, android.R.layout.simple_spinner_item, labels) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                tv.setTextColor(Color.WHITE);
+                tv.setTextSize(13);
+                tv.setPadding(dp(6), dp(6), dp(6), dp(6));
+                return tv;
+            }
+            @Override public View getDropDownView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getDropDownView(position, convertView, parent);
+                tv.setTextColor(Color.WHITE);
+                tv.setBackgroundColor(0xFF202124);
+                tv.setTextSize(14);
+                tv.setPadding(dp(12), dp(10), dp(12), dp(10));
+                return tv;
+            }
+        };
+        sp.setAdapter(adapter);
+        sp.setContentDescription(easeIn ? "Ease in curve" : "Ease out curve");
+        EasingCurve.Preset current = EasingCurve.Preset.nearest(
+                easeIn ? settings.curve.easeIn : settings.curve.easeOut);
+        sp.setSelection(current.ordinal(), false);
+        sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                float strength = EasingCurve.Preset.values()[pos].strength;
+                settings.curve = easeIn
+                        ? new EasingCurve(strength, settings.curve.easeOut)
+                        : new EasingCurve(settings.curve.easeIn, strength);
+                PullSettings.save(c, target.name(), settings);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        return sp;
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }

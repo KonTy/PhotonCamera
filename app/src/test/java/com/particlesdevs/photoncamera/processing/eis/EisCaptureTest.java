@@ -27,8 +27,10 @@ public class EisCaptureTest {
 
     @Test
     public void lookaheadRespectsMemoryBudget() {
+        int eightK = EisGlRenderer.lookaheadFor(7680, 4320, 60, 256L << 20);
         int fourK = EisGlRenderer.lookaheadFor(3840, 2160, 30, 256L << 20);
         int hd = EisGlRenderer.lookaheadFor(1920, 1080, 30, 256L << 20);
+        assertEquals(0, eightK);
         assertTrue(fourK >= 2 && fourK <= 9);
         assertTrue(hd >= fourK);
     }

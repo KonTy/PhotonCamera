@@ -4,12 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Pure resolver for "Super steady" video: the gyro stabiliser needs crop headroom and a
- * bounded GPU/memory budget, so selecting it moves resolution/fps/colour to the nearest
- * supported combination instead of disabling options. Mirrors {@code EightKResolver}.
+ * Pure resolver for "Super steady" and "Horizon lock" video: keeps the user's chosen
+ * resolution and frame rate (up to 60 fps) by cropping 15% inside the frame on the GPU
+ * instead of forcing a switch down to 4K30. Only HDR (10-bit HLG/PQ) and HFR (>60 fps)
+ * are adjusted.
  */
 public final class SuperSteadyResolver {
-    public static final int MAX_WIDTH = 3840, MAX_HEIGHT = 2160, MAX_FPS = 30;
+    public static final int MAX_FPS = 60;
 
     private SuperSteadyResolver() {}
 
@@ -50,26 +51,18 @@ public final class SuperSteadyResolver {
     /** True when Super steady can run with these video settings. */
     public static boolean fits(Settings s) {
         int[] size = parse(s.resolution);
-        return size != null && (long) size[0] * size[1] <= (long) MAX_WIDTH * MAX_HEIGHT
-                && s.fps <= MAX_FPS && !s.hdr && !s.lab;
+        return size != null && s.fps <= MAX_FPS && !s.hdr;
     }
 
     public static Result toSuperSteady(Settings in) {
         List<String> changes = new ArrayList<>();
-        String resolution = in.resolution;
-        int[] size = parse(in.resolution);
-        if (size == null || (long) size[0] * size[1] > (long) MAX_WIDTH * MAX_HEIGHT) {
-            resolution = MAX_WIDTH + "x" + MAX_HEIGHT;
-            changes.add("resolution " + in.resolution + "\u21924K");
-        }
         int fps = in.fps;
         if (fps > MAX_FPS) {
             fps = MAX_FPS;
-            changes.add("fps " + in.fps + "\u219230");
+            changes.add("fps " + in.fps + "\u2192" + MAX_FPS);
         }
         if (in.hdr) changes.add("HDR\u2192SDR");
-        if (in.lab) changes.add("Lab off");
-        return new Result(new Settings(resolution, fps, false, false), changes);
+        return new Result(new Settings(in.resolution, fps, false, in.lab), changes);
     }
 
     /** Short label of a video size: 8K, 4K, 1080p, 720p, else WxH. */

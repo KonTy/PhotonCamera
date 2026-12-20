@@ -14963,7 +14963,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (!PreferenceKeys.isSuperSteadyEis() || activity == null || mCameraCharacteristics == null) {
             return encoderSurface;
         }
-        if (in.qualification || in.lab || in.hdr || in.hyperlapse || in.superSteady
+        boolean labHdr = in.lab && in.labRequest != null
+                && ("hlg10".equals(in.labRequest.color) || "hdr10".equals(in.labRequest.color));
+        if (in.qualification || in.hdr || labHdr || in.hyperlapse || in.superSteady
                 || in.highSpeedFps != null || isSlowMotionInput(in)) {
             showToast("Super steady unavailable for this recording, stabilization off");
             return encoderSurface;

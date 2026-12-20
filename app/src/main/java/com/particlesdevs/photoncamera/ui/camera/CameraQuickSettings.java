@@ -1236,7 +1236,7 @@ final class CameraQuickSettings {
                 && !SuperSteadyResolver.fits(resultingVideoSettings(changes))) {
             changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_STANDARD));
             changes.put(Key.KEY_VIDEO_OIS, camera.hasConfirmedOpticalStabilization() ? "1" : "0");
-            infoNotices.add("Super steady needs 4K30 or lower SDR: steadiness switched to Standard.");
+            infoNotices.add("Super steady needs 60 fps or lower SDR: steadiness switched to Standard.");
         }
         if (field == Field.STABILIZATION) infoNotices.clear();
         if (!infoNotices.isEmpty()) {
@@ -1490,26 +1490,25 @@ final class CameraQuickSettings {
         SuperSteadyResolver.Settings now = resultingVideoSettings(changes);
         SuperSteadyResolver.Result r = SuperSteadyResolver.toSuperSteady(now);
         if (r.changes.isEmpty()) return;
-        if (!r.settings.resolution.equals(now.resolution)) {
-            // Leaving 8K restores the pre-8K codec/bitrate; Super steady's own limits are applied after.
-            resolveEightK(changes, r.settings.resolution);
-            changes.put(Key.KEY_VIDEO_RESOLUTION, r.settings.resolution);
-        }
-        changes.put(Key.KEY_VIDEO_HDR, "0");
-        if (now.lab || "1".equals(changes.get(Key.KEY_VIDEO_LAB))) {
-            changes.put(Key.KEY_VIDEO_LAB, "0");
-            changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
-            changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+        if (now.hdr) {
+            changes.put(Key.KEY_VIDEO_HDR, "0");
+            if (now.lab) changes.put(Key.KEY_VIDEO_LAB_COLOR, "sdr10");
             changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
         }
-        if (now.lab || now.fps != r.settings.fps || changes.containsKey(Key.KEY_FPS_PREVIEW)) {
-            int mode;
-            try {
-                mode = VideoModeSupport.modeForFps(r.settings.fps);
-            } catch (IllegalArgumentException e) {
-                mode = VideoModeSupport.modeForFps(SuperSteadyResolver.MAX_FPS);
+        if (now.fps != r.settings.fps) {
+            if (now.lab) {
+                changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(r.settings.fps));
+                changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+                changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+            } else {
+                int mode;
+                try {
+                    mode = VideoModeSupport.modeForFps(r.settings.fps);
+                } catch (IllegalArgumentException e) {
+                    mode = VideoModeSupport.modeForFps(SuperSteadyResolver.MAX_FPS);
+                }
+                changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(mode));
             }
-            changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(mode));
         }
         Log.d("CameraQuickSettings", "Super steady adjusted: " + android.text.TextUtils.join(", ", r.changes));
     }

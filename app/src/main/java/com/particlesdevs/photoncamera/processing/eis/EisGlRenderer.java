@@ -74,6 +74,32 @@ public final class EisGlRenderer {
             + "  oColor = texture(uTex, vec2(s.x / uSize.x, 1.0 - s.y / uSize.y));\n"
             + "}\n";
 
+    // Direct single-pass OES warp used when lookahead == 0 (above 4K, e.g. 8K60):
+    // skips the RGBA8 ring buffer and copy pass so GPU memory and bandwidth stay bounded.
+    private static final String DIRECT_WARP_FRAGMENT = "#version 300 es\n"
+            + "#extension GL_OES_EGL_image_external_essl3 : require\n"
+            + "precision highp float;\n"
+            + "uniform samplerExternalOES uTex;\n"
+            + "uniform mat4 uStm;\n"
+            + "uniform mat3 uRows[17];\n"
+            + "uniform vec2 uSize;\n"
+            + "uniform vec4 uCam;\n" // fx, fy, cx, cy
+            + "uniform float uZoom;\n"
+            + "out vec4 oColor;\n"
+            + "void main() {\n"
+            + "  float u = gl_FragCoord.x;\n"
+            + "  float v = uSize.y - gl_FragCoord.y;\n"
+            + "  float f = clamp(v / uSize.y, 0.0, 1.0) * 16.0;\n"
+            + "  int i = min(int(f), 15);\n"
+            + "  mat3 m = uRows[i] * (1.0 - (f - float(i))) + uRows[i + 1] * (f - float(i));\n"
+            + "  vec3 d = vec3((u - uCam.z) / (uCam.x * uZoom), (v - uCam.w) / (uCam.y * uZoom), 1.0);\n"
+            + "  vec3 r = d * m;\n"
+            + "  if (r.z <= 1e-4) { oColor = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
+            + "  vec2 s = vec2(uCam.z + uCam.x * r.x / r.z, uCam.w + uCam.y * r.y / r.z);\n"
+            + "  vec2 tc = (uStm * vec4(s.x / uSize.x, 1.0 - s.y / uSize.y, 0.0, 1.0)).xy;\n"
+            + "  oColor = texture(uTex, tc);\n"
+            + "}\n";
+
     private static final class Held {
         final long timestampNs;
         final int slot;
@@ -90,6 +116,8 @@ public final class EisGlRenderer {
     // EisCapture requires SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME for gyro matching.
     private final long sensorOffsetNs = RecorderClock.sensorOffsetNs(true);
     private final int slots;
+    private final boolean direct;
+    private long lastExposureNs, lastSkewNs;
     private final HandlerThread thread = new HandlerThread("eis-gl");
     private Handler handler;
 
@@ -116,8 +144,9 @@ public final class EisGlRenderer {
     private double maxRowAngle;
     private int gyroSinceDrain;
 
-    /** Look-ahead frames that fit a memory budget of RGBA8 frames. */
+    /** Look-ahead frames that fit a memory budget of RGBA8 frames; 0 selects direct single-pass OES warp above 4K. */
     public static int lookaheadFor(int width, int height, double fps, long budgetBytes) {
+        if ((long) width * height > 3840L * 2160L) return 0;
         long perFrame = (long) width * height * 4L;
         int slots = (int) Math.max(4, Math.min(24, budgetBytes / Math.max(1, perFrame)));
         int wanted = (int) Math.round(0.3 * fps);
@@ -128,7 +157,8 @@ public final class EisGlRenderer {
         this.planner = new EisPlanner(cfg);
         this.model = cfg.model;
         this.target = encoderSurface;
-        this.slots = cfg.lookaheadFrames + 3;
+        this.direct = cfg.lookaheadFrames == 0;
+        this.slots = direct ? 0 : cfg.lookaheadFrames + 3;
     }
 
     /** Creates the GL thread and returns the Surface the camera must render to. */
@@ -161,7 +191,7 @@ public final class EisGlRenderer {
     public void onGyro(long tNs, double wx, double wy, double wz) {
         post(() -> {
             planner.onGyroDevice(tNs, wx, wy, wz);
-            if (++gyroSinceDrain >= 16) {
+            if (!direct && ++gyroSinceDrain >= 16) {
                 gyroSinceDrain = 0;
                 collect(planner.takeReady());
                 drain();
@@ -175,6 +205,9 @@ public final class EisGlRenderer {
 
     public void onFrameMeta(long timestampNs, long exposureNs, long skewNs) {
         post(() -> {
+            lastExposureNs = exposureNs;
+            lastSkewNs = skewNs;
+            if (direct) return;
             planner.onFrame(new EisPlanner.FrameInfo(timestampNs, exposureNs, skewNs));
             collect(planner.takeReady());
             drain();
@@ -235,6 +268,11 @@ public final class EisGlRenderer {
         if (framesOut == 0 && held.isEmpty()) Log.i(TAG, "camera transform=" + java.util.Arrays.toString(stm));
         sensorTextureTransform(stm);
         long ts = cameraTexture.getTimestamp();
+        if (direct) {
+            EisPlanner.FramePlan plan = planner.planImmediate(ts, lastExposureNs, lastSkewNs);
+            drawWarpFrame(ts, plan, true);
+            return;
+        }
         Integer slot = freeSlots.poll();
         if (slot == null) {
             if (held.isEmpty()) return;
@@ -293,6 +331,18 @@ public final class EisGlRenderer {
         GLES30.glUseProgram(warpProgram);
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ringTextures[h.slot]);
+        drawWarpFrame(h.timestampNs, plan, false);
+    }
+
+    private void drawWarpFrame(long timestampNs, EisPlanner.FramePlan plan, boolean directOes) {
+        if (directOes) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            GLES30.glViewport(0, 0, model.width, model.height);
+            GLES30.glUseProgram(warpProgram);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexture);
+            GLES30.glUniformMatrix4fv(stmUniform, 1, false, stm, 0);
+        }
         float[] rows = plan != null ? plan.rowMatrices : identityRows();
         if (plan != null) {
             framesWarped++;
@@ -304,7 +354,7 @@ public final class EisGlRenderer {
         GLES30.glUniform4f(camUniform, (float) model.fx, (float) model.fy, (float) model.cx, (float) model.cy);
         GLES30.glUniform1f(zoomUniform, (float) model.zoom);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
-        EGLExt.eglPresentationTimeANDROID(display, eglSurface, h.timestampNs - sensorOffsetNs);
+        EGLExt.eglPresentationTimeANDROID(display, eglSurface, timestampNs - sensorOffsetNs);
         if (!EGL14.eglSwapBuffers(display, eglSurface)) {
             Log.e(TAG, "eglSwapBuffers failed");
         } else {
@@ -350,17 +400,24 @@ public final class EisGlRenderer {
                 || !EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) {
             throw new IllegalStateException("EGL context/surface setup failed");
         }
-        copyProgram = program(VERTEX, COPY_FRAGMENT);
-        warpProgram = program(VERTEX, WARP_FRAGMENT);
-        stmUniform = GLES30.glGetUniformLocation(copyProgram, "uStm");
+        if (direct) {
+            warpProgram = program(VERTEX, DIRECT_WARP_FRAGMENT);
+            stmUniform = GLES30.glGetUniformLocation(warpProgram, "uStm");
+        } else {
+            copyProgram = program(VERTEX, COPY_FRAGMENT);
+            warpProgram = program(VERTEX, WARP_FRAGMENT);
+            stmUniform = GLES30.glGetUniformLocation(copyProgram, "uStm");
+        }
         rowsUniform = GLES30.glGetUniformLocation(warpProgram, "uRows");
         sizeUniform = GLES30.glGetUniformLocation(warpProgram, "uSize");
         camUniform = GLES30.glGetUniformLocation(warpProgram, "uCam");
         zoomUniform = GLES30.glGetUniformLocation(warpProgram, "uZoom");
         GLES30.glUseProgram(warpProgram);
         GLES30.glUniform1i(GLES30.glGetUniformLocation(warpProgram, "uTex"), 0);
-        GLES30.glUseProgram(copyProgram);
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(copyProgram, "uTex"), 0);
+        if (!direct) {
+            GLES30.glUseProgram(copyProgram);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(copyProgram, "uTex"), 0);
+        }
 
         int[] tex = new int[1];
         GLES30.glGenTextures(1, tex, 0);
@@ -371,27 +428,29 @@ public final class EisGlRenderer {
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
 
-        ringTextures = new int[slots];
-        ringFbos = new int[slots];
-        GLES30.glGenTextures(slots, ringTextures, 0);
-        GLES30.glGenFramebuffers(slots, ringFbos, 0);
-        for (int i = 0; i < slots; i++) {
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ringTextures[i]);
-            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, model.width, model.height, 0,
-                    GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null);
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, ringFbos[i]);
-            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
-                    GLES30.GL_TEXTURE_2D, ringTextures[i], 0);
-            if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
-                throw new IllegalStateException("EIS ring framebuffer incomplete");
+        if (!direct) {
+            ringTextures = new int[slots];
+            ringFbos = new int[slots];
+            GLES30.glGenTextures(slots, ringTextures, 0);
+            GLES30.glGenFramebuffers(slots, ringFbos, 0);
+            for (int i = 0; i < slots; i++) {
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ringTextures[i]);
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, model.width, model.height, 0,
+                        GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, ringFbos[i]);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                        GLES30.GL_TEXTURE_2D, ringTextures[i], 0);
+                if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                    throw new IllegalStateException("EIS ring framebuffer incomplete");
+                }
+                freeSlots.add(i);
             }
-            freeSlots.add(i);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         }
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
 
         cameraTexture = new SurfaceTexture(oesTexture);
         cameraTexture.setDefaultBufferSize(model.width, model.height);
@@ -410,8 +469,8 @@ public final class EisGlRenderer {
                 if (ringFbos != null) GLES30.glDeleteFramebuffers(ringFbos.length, ringFbos, 0);
                 if (ringTextures != null) GLES30.glDeleteTextures(ringTextures.length, ringTextures, 0);
                 GLES30.glDeleteTextures(1, new int[]{oesTexture}, 0);
-                GLES30.glDeleteProgram(copyProgram);
-                GLES30.glDeleteProgram(warpProgram);
+                if (copyProgram != 0) GLES30.glDeleteProgram(copyProgram);
+                if (warpProgram != 0) GLES30.glDeleteProgram(warpProgram);
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
                 if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface);
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context);
