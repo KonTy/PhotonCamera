@@ -301,14 +301,7 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
                             // Always apply EXIF and cache even if view was recycled – ensures dngBitmapCache
                             // is populated for subsequent swipes (fixes rapid swipe never loads again).
                             try {
-                                int orientation = 1;
-                                try (InputStream is = ssiv.getContext().getContentResolver().openInputStream(dngUri)) {
-                                    if (is != null) {
-                                        androidx.exifinterface.media.ExifInterface exif = new androidx.exifinterface.media.ExifInterface(is);
-                                        orientation = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
-                                                androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL);
-                                    }
-                                } catch (Exception ignored) {}
+                                int orientation = readExifOrientation(ssiv.getContext().getContentResolver(), dngUri);
                                 int rotation = 0;
                                 if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90) rotation = 90;
                                 else if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180) rotation = 180;
@@ -481,23 +474,19 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
                 @Override
                 public void onResourceReady(@NonNull Bitmap bitmap, Transition<? super Bitmap> transition) {
                     Bitmap out = bitmap;
-                    try (InputStream is = ctx.getContentResolver().openInputStream(uri)) {
-                        if (is != null) {
-                            androidx.exifinterface.media.ExifInterface exif = new androidx.exifinterface.media.ExifInterface(is);
-                            int orientation = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
-                                    androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL);
-                            int rotation = 0;
-                            if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90) rotation = 90;
-                            else if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180) rotation = 180;
-                            else if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270) rotation = 270;
-                            boolean needRotate = false;
-                            if ((rotation == 90 || rotation == 270) && out.getWidth() > out.getHeight()) needRotate = true;
-                            if (needRotate) {
-                                android.graphics.Matrix m = new android.graphics.Matrix();
-                                m.postRotate(rotation);
-                                Bitmap rotated = Bitmap.createBitmap(out, 0, 0, out.getWidth(), out.getHeight(), m, true);
-                                if (rotated != out) out = rotated;
-                            }
+                    try {
+                        int orientation = readExifOrientation(ctx.getContentResolver(), uri);
+                        int rotation = 0;
+                        if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90) rotation = 90;
+                        else if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180) rotation = 180;
+                        else if (orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270) rotation = 270;
+                        boolean needRotate = false;
+                        if ((rotation == 90 || rotation == 270) && out.getWidth() > out.getHeight()) needRotate = true;
+                        if (needRotate) {
+                            android.graphics.Matrix m = new android.graphics.Matrix();
+                            m.postRotate(rotation);
+                            Bitmap rotated = Bitmap.createBitmap(out, 0, 0, out.getWidth(), out.getHeight(), m, true);
+                            if (rotated != out) out = rotated;
                         }
                     } catch (Exception ignored) {}
                     dngBitmapCache.put(pos, out);
@@ -602,23 +591,36 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
                 if (holder[0] != null && holder[0].x > 0 && holder[0].y > 0) return holder[0];
             } catch (Exception ignored) {}
         }
-        // Last resort: ExifInterface width/height (works for many DNGs via embedded thumbnail EXIF)
-        try (InputStream is2 = cr.openInputStream(uri)) {
-            if (is2 != null) {
-                androidx.exifinterface.media.ExifInterface exif = new androidx.exifinterface.media.ExifInterface(is2);
-                int w = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_WIDTH, 0);
-                int h = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_LENGTH, 0);
-                if (w <= 0 || h <= 0) {
-                    // Try pixel dimensions
-                    w = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_PIXEL_X_DIMENSION, 0);
-                    h = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_PIXEL_Y_DIMENSION, 0);
-                }
-                // For DNG, also check orientation – if 90/270, dimensions may be swapped vs stored; return stored
-                if (w > 0 && h > 0) return new Point(w, h);
-                // Fallback: try to get default image width via MediaStore columns if available is not sufficient
+        // Last resort: seekable ExifInterface width/height (never buffer a 400 MB DNG via InputStream).
+        androidx.exifinterface.media.ExifInterface exif = openExifSeekable(cr, uri);
+        if (exif != null) {
+            int w = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_WIDTH, 0);
+            int h = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_LENGTH, 0);
+            if (w <= 0 || h <= 0) {
+                w = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_PIXEL_X_DIMENSION, 0);
+                h = exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_PIXEL_Y_DIMENSION, 0);
             }
+            if (w > 0 && h > 0) return new Point(w, h);
+        }
+        return null;
+    }
+
+    @Nullable
+    private static androidx.exifinterface.media.ExifInterface openExifSeekable(ContentResolver cr, Uri uri) {
+        try (android.os.ParcelFileDescriptor pfd = cr.openFileDescriptor(uri, "r")) {
+            if (pfd != null) return new androidx.exifinterface.media.ExifInterface(pfd.getFileDescriptor());
+        } catch (Exception ignored) {}
+        try (InputStream is = cr.openInputStream(uri)) {
+            if (is != null) return new androidx.exifinterface.media.ExifInterface(is);
         } catch (Exception ignored) {}
         return null;
+    }
+
+    private static int readExifOrientation(ContentResolver cr, Uri uri) {
+        androidx.exifinterface.media.ExifInterface exif = openExifSeekable(cr, uri);
+        return exif == null ? androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL
+                : exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
+                        androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL);
     }
 
     @Nullable

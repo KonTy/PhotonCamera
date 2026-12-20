@@ -8,6 +8,7 @@ import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.util.AttributeSet;
 import android.util.Rational;
 
@@ -36,6 +37,9 @@ import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The View Model class which updates the {@link ExifDialogModel}
@@ -53,6 +57,8 @@ public class ExifDialogViewModel extends AndroidViewModel {
     // One compute helper for the ViewModel's lifetime: each request used to
     // build a new Histogram, leaking a worker thread + EGL context per open.
     private Histogram histogram;
+    private final ExecutorService exifExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicLong exifGeneration = new AtomicLong();
 
     public ExifDialogViewModel(Application application) {
         super(application);
@@ -64,81 +70,94 @@ public class ExifDialogViewModel extends AndroidViewModel {
     }
 
     /**
-     * Updates the ExifDialogModel using exif attributes stored in the Image File
+     * Updates the ExifDialogModel using exif attributes stored in the Image File.
+     * Runs off the main thread using a seekable FileDescriptor so large 200 MP DNGs
+     * never buffer the whole file into heap or block UI input.
      *
      * @param imageFile the image imageFile whose exif data is to be read
      */
     public void updateModel(ContentResolver contentResolver, MediaFile imageFile) {
-        ExifInterface exifInterface;
-        InputStream inputStream;
-        try {
-            inputStream = contentResolver.openInputStream(imageFile.getFileUri());
-            exifInterface = new ExifInterface(inputStream);
-        } catch (IOException e) {
-            e.printStackTrace();
-            return;
-        }
-        String attr_make = exifInterface.getAttribute(ExifInterface.TAG_MAKE);
-        String attr_model = exifInterface.getAttribute(ExifInterface.TAG_MODEL);
-        String attr_exp = exifInterface.getAttribute(ExifInterface.TAG_EXPOSURE_TIME);
-        String attr_width = exifInterface.getAttribute(ExifInterface.TAG_IMAGE_WIDTH);
-        String attr_length = exifInterface.getAttribute(ExifInterface.TAG_IMAGE_LENGTH);        String attr_iso = exifInterface.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY);
-        String attr_fnum = exifInterface.getAttribute(ExifInterface.TAG_F_NUMBER);
-        String attr_focal = exifInterface.getAttribute(ExifInterface.TAG_FOCAL_LENGTH);
-        String attr_date = exifInterface.getAttribute(ExifInterface.TAG_DATETIME);
-//        String attr_35mmfocal = exifInterface.getAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM);
-//        Log.d("attr_35mmfocal", "fetched attr_35mmfocal = " + attr_35mmfocal);
+        if (contentResolver == null || imageFile == null) return;
+        final long gen = exifGeneration.incrementAndGet();
+        exifExecutor.execute(() -> {
+            ExifInterface exifInterface = openExifSeekable(contentResolver, imageFile.getFileUri());
+            if (exifInterface == null || gen != exifGeneration.get()) return;
+            String attr_make = exifInterface.getAttribute(ExifInterface.TAG_MAKE);
+            String attr_model = exifInterface.getAttribute(ExifInterface.TAG_MODEL);
+            String attr_exp = exifInterface.getAttribute(ExifInterface.TAG_EXPOSURE_TIME);
+            String attr_width = exifInterface.getAttribute(ExifInterface.TAG_IMAGE_WIDTH);
+            String attr_length = exifInterface.getAttribute(ExifInterface.TAG_IMAGE_LENGTH);
+            String attr_iso = exifInterface.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY);
+            String attr_fnum = exifInterface.getAttribute(ExifInterface.TAG_F_NUMBER);
+            String attr_focal = exifInterface.getAttribute(ExifInterface.TAG_FOCAL_LENGTH);
+            String attr_date = exifInterface.getAttribute(ExifInterface.TAG_DATETIME);
 
-        // Fallback for files without EXIF dimensions (HEIC with stripped
-        // EXIF, foreign files): decode bounds only, no pixel allocation.
-        if (attr_width == null || attr_length == null) {
-            try (InputStream boundsStream = contentResolver.openInputStream(imageFile.getFileUri())) {
-                if (boundsStream != null) {
-                    android.graphics.BitmapFactory.Options opts =
-                            new android.graphics.BitmapFactory.Options();
-                    opts.inJustDecodeBounds = true;
-                    android.graphics.BitmapFactory.decodeStream(boundsStream, null, opts);
-                    if (opts.outWidth > 0 && opts.outHeight > 0) {
-                        attr_width = String.valueOf(opts.outWidth);
-                        attr_length = String.valueOf(opts.outHeight);
+            // Fallback for files without EXIF dimensions (HEIC with stripped
+            // EXIF, foreign files): decode bounds only, no pixel allocation.
+            if (attr_width == null || attr_length == null) {
+                try (InputStream boundsStream = contentResolver.openInputStream(imageFile.getFileUri())) {
+                    if (boundsStream != null) {
+                        android.graphics.BitmapFactory.Options opts =
+                                new android.graphics.BitmapFactory.Options();
+                        opts.inJustDecodeBounds = true;
+                        android.graphics.BitmapFactory.decodeStream(boundsStream, null, opts);
+                        if (opts.outWidth > 0 && opts.outHeight > 0) {
+                            attr_width = String.valueOf(opts.outWidth);
+                            attr_length = String.valueOf(opts.outHeight);
+                        }
                     }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
             }
-        }
 
-        String exposure = (Utilities.formatExposureTime(Double.parseDouble(attr_exp == null ? "NaN" : attr_exp)));
-        String resolution_mp = (String.format(Locale.US, "%.1f",
-                Double.parseDouble((attr_width == null ? "NaN" : attr_width))
-                        * Double.parseDouble((attr_length == null ? "NaN" : attr_length)) / 1E6) + " MP");
-        String disp_exp = exposure + "s";
-        String disp_fnum = "\u0192/" + attr_fnum;
-        String disp_focal = Rational.parseRational(attr_focal == null ? "NaN" : attr_focal).doubleValue() + "mm";
-        String disp_iso = "ISO" + attr_iso;
+            final String finalWidth = attr_width;
+            final String finalLength = attr_length;
+            String exposure = (Utilities.formatExposureTime(Double.parseDouble(attr_exp == null ? "NaN" : attr_exp)));
+            String resolution_mp = (String.format(Locale.US, "%.1f",
+                    Double.parseDouble((finalWidth == null ? "NaN" : finalWidth))
+                            * Double.parseDouble((finalLength == null ? "NaN" : finalLength)) / 1E6) + " MP");
+            String disp_exp = exposure + "s";
+            String disp_fnum = "\u0192/" + attr_fnum;
+            String disp_focal = Rational.parseRational(attr_focal == null ? "NaN" : attr_focal).doubleValue() + "mm";
+            String disp_iso = "ISO" + attr_iso;
+            String dateText = getDateText(attr_date);
+            String fileSizeText = android.text.format.Formatter.formatFileSize(getApplication(), imageFile.getSize());
 
-        exifDialogModel.setTitle(imageFile.getAbsolutePath());
-        exifDialogModel.setRes(attr_length + "x" + attr_width);
-        exifDialogModel.setDevice(attr_make + " " + attr_model);
-        exifDialogModel.setDate(getDateText(attr_date));
-        exifDialogModel.setExposure(disp_exp);
-        exifDialogModel.setIso(disp_iso);
-        exifDialogModel.setFnum(disp_fnum);
-        exifDialogModel.setFocal(disp_focal);
-        exifDialogModel.setFile_size((FileUtils.byteCountToDisplaySize((int) imageFile.getSize())));
-        exifDialogModel.setRes_mp(resolution_mp);
-        exifDialogModel.setMiniText(
-                imageFile.getDisplayName() + "\n" +
-                        disp_exp + " | " +
-                        disp_iso + " | " +
-                        disp_fnum + " | " +
-                        disp_focal + " | " +
-                        resolution_mp);
-        exifDialogModel.notifyChange(); //important
-        try {
-            inputStream.close();
-        } catch (IOException e) {
-            e.printStackTrace();
+            histoHandler.post(() -> {
+                if (gen != exifGeneration.get()) return;
+                exifDialogModel.setTitle(imageFile.getAbsolutePath());
+                exifDialogModel.setRes(finalLength + "x" + finalWidth);
+                exifDialogModel.setDevice(attr_make + " " + attr_model);
+                exifDialogModel.setDate(dateText);
+                exifDialogModel.setExposure(disp_exp);
+                exifDialogModel.setIso(disp_iso);
+                exifDialogModel.setFnum(disp_fnum);
+                exifDialogModel.setFocal(disp_focal);
+                exifDialogModel.setFile_size(fileSizeText);
+                exifDialogModel.setRes_mp(resolution_mp);
+                exifDialogModel.setMiniText(
+                        imageFile.getDisplayName() + "\n" +
+                                disp_exp + " | " +
+                                disp_iso + " | " +
+                                disp_fnum + " | " +
+                                disp_focal + " | " +
+                                resolution_mp);
+                exifDialogModel.notifyChange();
+            });
+        });
+    }
+
+    @Nullable
+    private static ExifInterface openExifSeekable(ContentResolver cr, android.net.Uri uri) {
+        try (ParcelFileDescriptor pfd = cr.openFileDescriptor(uri, "r")) {
+            if (pfd != null) return new ExifInterface(pfd.getFileDescriptor());
+        } catch (IOException | RuntimeException ignored) {
         }
+        try (InputStream is = cr.openInputStream(uri)) {
+            if (is != null) return new ExifInterface(is);
+        } catch (IOException | RuntimeException ignored) {
+        }
+        return null;
     }
 
     /**
@@ -219,5 +238,7 @@ public class ExifDialogViewModel extends AndroidViewModel {
             histoRunnable = null;
         }
         cancelHistogramRequest();
+        exifGeneration.incrementAndGet();
+        exifExecutor.shutdownNow();
     }
 }
