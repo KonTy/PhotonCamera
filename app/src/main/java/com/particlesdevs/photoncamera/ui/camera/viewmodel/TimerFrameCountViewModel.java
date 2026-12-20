@@ -21,10 +21,18 @@ public class TimerFrameCountViewModel extends ViewModel {
                 return;
             }
             FrameCntTime frameCntTime = (FrameCntTime) msg.obj;
-            timerFrameCountModel.setFrameCount(String.valueOf(Math.abs(frameCntTime.maxframe - frameCntTime.frame)));
+            if (frameCntTime.maxframe > 1) {
+                int done = Math.min(frameCntTime.frame, frameCntTime.maxframe);
+                timerFrameCountModel.setFrameCount(done + "/" + frameCntTime.maxframe);
+            } else {
+                timerFrameCountModel.setFrameCount("");
+            }
             if (frameCntTime.time * frameCntTime.maxframe > 4.0 || frameCntTime.maxframe == 0) {
-                frameCntTime.time = Math.abs(frameCntTime.time * frameCntTime.maxframe - frameCntTime.time * frameCntTime.frame);
-                timerFrameCountModel.setTimerCount(((int) (frameCntTime.time / 60) + ":" + ((int) (frameCntTime.time) % 60)));
+                double remaining = Math.abs(frameCntTime.time * frameCntTime.maxframe - frameCntTime.time * frameCntTime.frame);
+                int totalSec = (int) Math.ceil(remaining);
+                timerFrameCountModel.setTimerCount(String.format(java.util.Locale.US, "%d:%02d", totalSec / 60, totalSec % 60));
+            } else {
+                timerFrameCountModel.setTimerCount("");
             }
         }
     };
