@@ -76,18 +76,22 @@ public class ExifDialogViewModel extends AndroidViewModel {
      *
      * @param imageFile the image imageFile whose exif data is to be read
      */
+    private static final long MAX_EXIF_BYTES = 64L * 1024 * 1024;
+
     public void updateModel(ContentResolver contentResolver, MediaFile imageFile) {
         if (contentResolver == null || imageFile == null || exifExecutor.isShutdown()) return;
         final long gen = exifGeneration.incrementAndGet();
         exifExecutor.execute(() -> {
-            ExifInterface exifInterface = openExifSeekable(contentResolver, imageFile.getFileUri());
+            ExifInterface exifInterface = imageFile.getSize() > MAX_EXIF_BYTES
+                    ? null : openExifSeekable(contentResolver, imageFile.getFileUri());
             if (gen != exifGeneration.get()) return;
             if (exifInterface == null) {
+                String sizeText = android.text.format.Formatter.formatFileSize(getApplication(), imageFile.getSize());
                 histoHandler.post(() -> {
                     if (gen != exifGeneration.get()) return;
                     exifDialogModel.setTitle(imageFile.getAbsolutePath());
-                    exifDialogModel.setFile_size(android.text.format.Formatter.formatFileSize(getApplication(), imageFile.getSize()));
-                    exifDialogModel.setMiniText(imageFile.getDisplayName());
+                    exifDialogModel.setFile_size(sizeText);
+                    exifDialogModel.setMiniText(imageFile.getDisplayName() + "\n" + sizeText);
                     exifDialogModel.notifyChange();
                 });
                 return;
@@ -160,12 +164,10 @@ public class ExifDialogViewModel extends AndroidViewModel {
     @Nullable
     private static ExifInterface openExifSeekable(ContentResolver cr, android.net.Uri uri) {
         try (ParcelFileDescriptor pfd = cr.openFileDescriptor(uri, "r")) {
-            if (pfd != null) return new ExifInterface(pfd.getFileDescriptor());
-        } catch (IOException | RuntimeException ignored) {
-        }
-        try (InputStream is = cr.openInputStream(uri)) {
-            if (is != null) return new ExifInterface(is);
-        } catch (IOException | RuntimeException ignored) {
+            if (pfd != null && pfd.getStatSize() > 0 && pfd.getStatSize() <= MAX_EXIF_BYTES) {
+                return new ExifInterface(pfd.getFileDescriptor());
+            }
+        } catch (Throwable ignored) {
         }
         return null;
     }

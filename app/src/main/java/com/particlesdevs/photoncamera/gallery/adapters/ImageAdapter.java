@@ -571,11 +571,15 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
         return null;
     }
 
+    private static final long MAX_EXIF_BYTES = 64L * 1024 * 1024;
+
     @Nullable
     private static androidx.exifinterface.media.ExifInterface openExifSeekable(ContentResolver cr, Uri uri) {
         try (android.os.ParcelFileDescriptor pfd = cr.openFileDescriptor(uri, "r")) {
-            if (pfd != null) return new androidx.exifinterface.media.ExifInterface(pfd.getFileDescriptor());
-        } catch (Exception ignored) {}
+            if (pfd != null && pfd.getStatSize() > 0 && pfd.getStatSize() <= MAX_EXIF_BYTES) {
+                return new androidx.exifinterface.media.ExifInterface(pfd.getFileDescriptor());
+            }
+        } catch (Throwable ignored) {}
         return null;
     }
 
