@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "models": ["PMA110", "CPH2841"],
+  "boardsWithBrokenHighSpeed": ["canoe"],
+  "brokenHighSpeed": true,
+  "allowUnlistedEightK": true,
+  "frameLimits": {"4080x3064":30, "4096x3072":30, "3840x1608":60, "2580x1080":60},
+  "firmware": "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys",
+  "evidence": [
+    {"result":"supported","camera":["2"],"size":["3840x2160"],"fps":[30],"codec":"hevc","color":["sdr8"],"route":"preview","mbps":[130]},
+    {"result":"supported","camera":["2","3","4","5"],"size":["1280x720","1920x1080","3840x2160"],"fps":[25,50],"codec":"hevc","color":["sdr8","sdr10","hlg10","hdr10"],"route":"preview","mbps":"*"},
+    {"result":"supported","camera":["2","3","4","5"],"size":["3840x2160"],"fps":[60],"codec":"hevc","color":["sdr8","sdr10","hlg10","hdr10"],"route":"preview","mbps":"*"},
+    {"result":"supported","camera":["2","3","4","5"],"size":["7680x4320"],"fps":[30,50,60],"codec":"hevc","color":["sdr10"],"route":"preview","mbps":"*"},
+    {"result":"supported","camera":["2","3","5"],"size":["7680x4320"],"fps":[60],"codec":"hevc","color":["sdr8"],"route":"preview","mbps":"*"},
+    {"result":"supported","camera":["2","3","4","5"],"size":["7680x4320"],"fps":[25,30,50],"codec":"hevc","color":["sdr8"],"route":"preview","mbps":"*"},
+    {"result":"supported","camera":["2","3","4","5"],"size":["7680x4320"],"fps":[30],"codec":"hevc","color":["hlg10","hdr10"],"route":"recordOnly","mbps":"*"},
+    {"result":"supported","camera":["3","5"],"size":["7680x4320"],"fps":[50],"codec":"hevc","color":["hlg10","hdr10"],"route":"recordOnly","mbps":[50]},
+    {"result":"failed","camera":["4"],"size":["7680x4320"],"fps":[60],"codec":"hevc","color":["sdr8","sdr10"],"route":"preview","mbps":[50]},
+    {"result":"failed","camera":["4"],"size":["7680x4320"],"fps":[30,60],"codec":"hevc","color":["sdr10"],"route":"preview","mbps":[200]},
+    {"result":"failed","camera":["4"],"size":["7680x4320"],"fps":[30],"codec":"hevc","color":["hlg10","hdr10"],"route":"recordOnly","mbps":[200]},
+    {"result":"failed","camera":["3"],"size":["7680x4320"],"fps":[30],"codec":"hevc","color":["hdr10"],"route":"recordOnly","mbps":[200]},
+    {"result":"failed","camera":["4"],"size":["7680x4320"],"fps":[30],"codec":"hevc","color":["hdr10"],"route":"recordOnly","mbps":[15]},
+    {"result":"failed","camera":["2","4"],"size":["7680x4320"],"fps":[50],"codec":"hevc","color":["sdr8","sdr10"],"route":"preview","mbps":[50]},
+    {"result":"failed","camera":["2","4"],"size":["7680x4320"],"fps":[50],"codec":"hevc","color":["hlg10","hdr10"],"route":"recordOnly","mbps":[50]},
+    {"result":"failed","camera":["2","3","4","5"],"size":["7680x4320"],"fps":[60],"codec":"hevc","color":["hlg10","hdr10"],"route":"recordOnly","mbps":[50]}
+  ]
+}

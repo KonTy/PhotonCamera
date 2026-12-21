@@ -10,7 +10,8 @@ import java.util.List;
  */
 public final class EightKResolver {
     public static final int FPS_MODE_30 = 2;
-    public static final int MIN_MBPS = 30, MAX_MBPS = 200;
+    private static final VideoProfile PROFILE = VideoProfile.current();
+    public static final int MIN_MBPS = PROFILE.minMbps(), MAX_MBPS = PROFILE.maxMbps();
 
     private EightKResolver() {}
 
@@ -47,10 +48,8 @@ public final class EightKResolver {
             if (requested != capped) return VideoModeSupport.modeForFps(capped);
         }
         if (fpsMode <= 0 || !VideoCodecSupport.isEightKOutput(resolution)) return fpsMode;
-        int max = VideoCapabilityMatrix.maxFps(true, apv ? VideoCapabilityMatrix.Codec.APV : VideoCapabilityMatrix.Codec.HEVC);
         int fps = VideoModeSupport.fpsForMode(fpsMode);
-        if (fps > max) return VideoModeSupport.modeForFps(max);
-        return VideoCodecSupport.isEightKFpsMode(fpsMode) ? fpsMode : FPS_MODE_30;
+        return VideoModeSupport.modeForFps(PROFILE.eightKRate(fps, apv));
     }
 
     public static Result toEightK(Settings in, String[] fpsLabels) { return toEightK(in, fpsLabels, false); }
@@ -59,12 +58,13 @@ public final class EightKResolver {
         List<String> ch = new ArrayList<>();
         boolean hevc = true;
         boolean hdr = false;
-        int fpsMode = in.fpsMode > 0 && capFpsMode("7680x4320", in.fpsMode, apv) == in.fpsMode ? in.fpsMode : FPS_MODE_30;
+        int fpsMode = in.fpsMode > 0 ? capFpsMode(VideoCodecSupport.EIGHT_K_OUTPUT, in.fpsMode, apv)
+                : VideoModeSupport.modeForFps(PROFILE.defaultFps());
         int session = 0;
         int mbps = Math.max(MIN_MBPS, Math.min(MAX_MBPS, in.mbps <= 0 ? MAX_MBPS : in.mbps));
         if (!in.hevc && !apv) ch.add("codec H.264\u2192HEVC");
         if (in.hdr) ch.add("HDR\u2192SDR");
-        if (in.fpsMode != fpsMode && in.fpsMode > 0) ch.add("fps " + label(fpsLabels, in.fpsMode) + "\u219230");
+        if (in.fpsMode != fpsMode && in.fpsMode > 0) ch.add("fps " + label(fpsLabels, in.fpsMode) + "→" + VideoModeSupport.fpsForMode(fpsMode));
         if (in.mbps != mbps && in.mbps > 0) ch.add("bitrate " + in.mbps + "\u2192" + mbps + " Mbit/s");
         return new Result(new Settings(hevc, hdr, fpsMode, session, mbps), ch);
     }

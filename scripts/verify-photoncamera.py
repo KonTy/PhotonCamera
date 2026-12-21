@@ -12,6 +12,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 from fractions import Fraction
+from itertools import pairwise
 
 PKG = "com.particlesdevs.photoncamera"
 SERIAL = "3B164H00N0900000"
@@ -203,9 +204,13 @@ def raw_shot(u):
     raise AssertionError("No complete 200 MP DNG after shutter")
 
 
-def clip(u, adjust_iso=False):
+def clip(u, adjust_iso=False, concert=False):
     before = set(sh("ls /sdcard/DCIM/Camera/*.mp4 2>/dev/null || true").splitlines())
     hit(u, "Record video", 3 if adjust_iso else 5)
+    if concert:
+        time.sleep(15)
+        watch = sh("cmd media.camera watch dump")
+        active = sh('dumpsys media.camera | grep -A2 "Active Camera Clients"')
     if adjust_iso:
         # The first Stop tap must work even with a moving dial open.
         hit(u, chip(u, "ISO"))
@@ -220,6 +225,27 @@ def clip(u, adjust_iso=False):
     hit(u, "Record video", 3)
     stopped = ui()
     assert "Record video" in stopped, "Stop failed"
+    if concert:
+        assert "Camera ID: 4," in active and PKG in active, active
+        # CameraService reports changes, not one sample per frame. Exclude preview
+        # by matching the recorder's first sensor timestamp to its Camera2 results.
+        log = sh(
+            "logcat -d --pid=$(pidof "
+            + PKG
+            + ") -s CaptureController:W | grep VIDEO_LAB_CADENCE | tail -1"
+        )
+        first = int(re.search(r"first_sensor_timestamp_ns=(\d+)", log)[1])
+        exposures = [
+            int(t)
+            for stamp, t in re.findall(
+                rf"4:{re.escape(PKG)}\s+f\d+:(\d+)ns:\s+RES:android.sensor.exposureTime:\s*\[(\d+)",
+                watch,
+            )
+            if int(stamp) >= first
+        ]
+        assert exposures, "No recording exposure observations"
+        print("Recording exposure ns:", exposures[-5:])
+        assert all(abs(t * 120 / 1e9 - 1) < 0.015 for t in exposures), exposures[-5:]
     if adjust_iso:
         assert "manual" in chip(stopped, "ISO"), list(stopped)
         print("Stopped with", chip(stopped, "ISO"))
@@ -254,6 +280,37 @@ def clip(u, adjust_iso=False):
             and float(v["duration"]) > 2
         )
         assert abs(rate - int(chip(u, "FPS").split()[1])) < 1.5, rate
+        if concert:
+            assert v["profile"] == "Main 10" and float(v["duration"]) >= 18
+            pts = sorted(
+                map(
+                    float,
+                    sp.check_output(
+                        [
+                            "ffprobe",
+                            "-v",
+                            "error",
+                            "-select_streams",
+                            "v:0",
+                            "-show_entries",
+                            "packet=pts_time",
+                            "-of",
+                            "csv=p=0",
+                            path,
+                        ],
+                        text=True,
+                    ).split(),
+                )
+            )
+            gaps = [b - a for a, b in pairwise(pts)]
+            print(
+                "Concert clip seconds",
+                v["duration"],
+                "gaps >25ms",
+                sum(g > 0.025 for g in gaps),
+                "max ms",
+                round(max(gaps) * 1000, 2),
+            )
         sp.run(
             [
                 "ffmpeg",
@@ -297,6 +354,11 @@ def framing(u):
             round(actual, 4),
         )
         assert abs(actual - ratio) < 0.012, (actual, ratio)
+        if label == "16:9":
+            assert "RES 7680x4320" in u and "FPS 60 fps" in u, (
+                chip(u, "RES"),
+                chip(u, "FPS"),
+            )
         clip(u)
     return u
 
@@ -430,7 +492,12 @@ def controls(u):
         l, t, r, b = slider["controls_r4_host"]
         x = (l + r) // 2
         assert slider["Auto"][1] >= t, ("dial did not open", name, list(slider))
-        sh(f"input swipe {x} {t + (b - t) * 6 // 10} {x} {t + (b - t) * 4 // 10} 350")
+        start, end = t + (b - t) * 6 // 10, t + (b - t) * 4 // 10
+        if name == "SHUTTER" and "Record video" in u:
+            # In low light Auto can already be at the longest permitted exposure.
+            # Drag toward shorter exposures rather than further into the end stop.
+            start, end = end, start
+        sh(f"input swipe {x} {start} {x} {end} 350")
         tap(1500, 750)
         u = ui()
         print(chip(u, name))
@@ -527,6 +594,44 @@ def gallery_aspect_replay(pid, rounds):
         switch_mode(804, "Record video", "Photo")
 
 
+def concert_check(u):
+    """PMA110, landscape, built-in Video with Concert Tripod pinned two slots above it."""
+    assert "Record video" in u
+    if "Camera ID: 4," not in sh(
+        'dumpsys media.camera | grep -A2 "Active Camera Clients"'
+    ):
+        hit(u, "3x", 2)
+        u = ui()
+    assert "Camera ID: 4," in sh(
+        'dumpsys media.camera | grep -A2 "Active Camera Clients"'
+    )
+    if "SHUTTER 1/120, manual" in u and "BITRATE 130 Mbit/s" in u:
+        tap(3086, 1080, 2)
+        assert "Record video" in ui()
+    start = sh('date +"%m-%d %H:%M:%S.%3N"')
+    tap(3086, 262, 3)
+    u = ui()
+    print(
+        "Concert 3x:",
+        [chip(u, k) for k in ("RES", "FPS", "BITRATE", "SHUTTER", "FOCUS", "ISO")],
+    )
+    assert "targetMode=saved:" in sh(
+        f'logcat -d -T "{start}" -s HorizontalTimePicker:D'
+    )
+    assert "Camera ID: 4," in sh(
+        'dumpsys media.camera | grep -A2 "Active Camera Clients"'
+    )
+    assert {
+        "RES 7680x4320",
+        "FPS 60 fps",
+        "BITRATE 130 Mbit/s",
+        "SHUTTER 1/120, manual",
+        "STEADY Off",
+    } <= u.keys()
+    assert "auto" in chip(u, "ISO")
+    clip(u, concert=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -545,6 +650,7 @@ def main():
             "edges",
             "first",
             "gallery",
+            "concert",
         ],
         help="Run a single matrix case from its starting mode",
     )
@@ -581,7 +687,7 @@ def verify(args, trace):
         raise RuntimeError("Handset camera still in use")
     assert not sh('dumpsys audio | grep -Ei "source:.*active:true" || true')
     start = sh('date +"%m-%d %H:%M:%S.000"')
-    watch = args.matrix or args.case in ("photo", "video")
+    watch = args.matrix or args.case in ("photo", "video", "concert")
     if watch:
         print(
             sh(
@@ -630,6 +736,11 @@ def verify(args, trace):
         )
         if args.case:
             photo = args.case in ("photo", "raw")
+            if args.case == "concert":
+                concert_check(u)
+                assert original_pid == sh(f"pidof {PKG}")
+                check_logs(start, original_pid)
+                return
             if args.case == "gallery":
                 gallery_aspect_replay(original_pid, args.rounds)
                 assert original_pid == sh(f"pidof {PKG}")

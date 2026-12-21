@@ -26,6 +26,9 @@ public class ProbeGateTest {
         assertEquals("hfr-120", ProbeGate.capabilityId("1920x1080", 120, "avc", false));
         assertEquals("hdr-hlg", ProbeGate.capabilityId("3840x2160", 30, "hevc", true));
         assertNull(ProbeGate.capabilityId("1920x1080", 30, "hevc", false));
+        assertNull(ProbeGate.capabilityId("7680x5760", 60, "hevc", false));
+        assertNull(ProbeGate.capabilityId("4080x3064", 60, "hevc", false));
+        assertNull(ProbeGate.capabilityId("7680x4320", 50, "hevc", false));
     }
 
     @Test public void onlyFailedUnstableOrDisabledBlock() {

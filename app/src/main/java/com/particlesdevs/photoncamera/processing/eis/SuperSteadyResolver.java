@@ -10,7 +10,7 @@ import java.util.List;
  * are adjusted.
  */
 public final class SuperSteadyResolver {
-    public static final int MAX_FPS = 60;
+    public static final int MAX_FPS = com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current().steadyMax();
 
     private SuperSteadyResolver() {}
 

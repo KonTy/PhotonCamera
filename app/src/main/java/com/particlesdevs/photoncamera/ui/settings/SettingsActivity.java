@@ -38,6 +38,8 @@ import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.transition.MaterialSharedAxis;
 import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.processing.encoder.VideoProfile;
+import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.app.CameraReadyMode;
@@ -613,6 +615,18 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         private void bindLabChoice(String key, String current, boolean visible, boolean fps) {
             androidx.preference.ListPreference field = findPreference(key);
             if (field == null) return;
+            VideoProfile profile = VideoProfile.current();
+            java.util.List<Integer> steps = fps ? profile.labRates() : profile.labBitrates();
+            String[] values = new String[steps.size() + 1];
+            String[] labels = new String[values.length];
+            for (int i = 0; i < steps.size(); i++) {
+                values[i] = steps.get(i).toString();
+                labels[i] = values[i] + (fps ? " fps requested" : " Mbit/s requested");
+            }
+            values[steps.size()] = "custom";
+            labels[steps.size()] = mContext.getString(fps ? R.string.video_custom_fps : R.string.video_custom_bitrate);
+            field.setEntries(labels);
+            field.setEntryValues(values);
             field.setVisible(visible);
             field.setValue(field.findIndexOfValue(current) >= 0 ? current : "custom");
             field.setSummary(current + (fps ? " fps requested" : " Mbit/s requested"));
@@ -741,6 +755,18 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 androidx.preference.ListPreference resolution = findPreference(
                         mContext.getString(R.string.pref_video_resolution_key));
                 if (resolution != null) {
+                    VideoProfile profile = VideoProfile.current();
+                    java.util.List<String> sizes = new java.util.ArrayList<>(profile.sizes());
+                    int index = sizes.indexOf(VideoCodecSupport.EIGHT_K_OUTPUT);
+                    if (index >= 0) sizes.add(index + 1, VideoCodecSupport.FORCED_EIGHT_K_OUTPUT);
+                    for (String size : profile.labSizes()) if (!sizes.contains(size)) sizes.add(size);
+                    String[] labels = sizes.toArray(new String[0]);
+                    if (index >= 0) {
+                        labels[index] = mContext.getString(R.string.video_res_8k_output);
+                        labels[index + 1] = mContext.getString(R.string.video_res_8k_forced_output);
+                    }
+                    resolution.setEntries(labels);
+                    resolution.setEntryValues(sizes.toArray(new String[0]));
                     resolution.setValue(PreferenceKeys.getVideoResolution());
                     resolution.setSummaryProvider(
                             new Preference.SummaryProvider<androidx.preference.ListPreference>() {

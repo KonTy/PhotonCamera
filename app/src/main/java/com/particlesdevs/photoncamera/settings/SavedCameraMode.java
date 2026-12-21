@@ -37,6 +37,19 @@ public record SavedCameraMode(String id, String name, CameraMode baseMode, Strin
         }
     }
 
+    /** A video recipe can travel between compatible lenses, but native zoom, focus and
+     * spot-WB calibration belong to the original sensor. Never modify the stored preset. */
+    public SavedCameraMode videoOnLens(String lens, double nativeZoom) {
+        if (baseMode != CameraMode.VIDEO || cameraId.equals(lens)) return this;
+        EnumMap<Setting, String> values = new EnumMap<>(Setting.class);
+        values.putAll(settings);
+        boolean spot = "1".equals(values.get(Setting.SPOT_WB));
+        if (spot) values.put(Setting.SPOT_WB, "0");
+        Manual adapted = new Manual(manual.iso, manual.exposureNs, manual.ev, -1,
+                spot ? 0 : manual.whiteBalanceKelvin);
+        return new SavedCameraMode(id, name, baseMode, lens, nativeZoom, adapted, values, pinned);
+    }
+
     public SavedCameraMode {
         Objects.requireNonNull(id, "id");
         if (!UUID.fromString(id).toString().equals(id))

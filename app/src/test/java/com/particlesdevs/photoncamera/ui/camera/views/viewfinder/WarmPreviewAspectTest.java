@@ -89,6 +89,7 @@ public class WarmPreviewAspectTest {
         app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(
                 call -> RuntimeEnvironment.getApplication().getString(call.getArgument(0)));
         preferences = mockStatic(PreferenceKeys.class);
+        preferences.when(PreferenceKeys::getVideoResolution).thenReturn("1920x1080");
         readers = mockStatic(ImageReader.class);
         apiFix = mockStatic(Camera2ApiAutoFix.class);
         gl = mockStatic(GLES20.class);

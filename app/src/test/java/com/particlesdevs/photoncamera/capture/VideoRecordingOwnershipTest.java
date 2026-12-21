@@ -62,6 +62,8 @@ public class VideoRecordingOwnershipTest {
 
     @Before public void setUp() throws Exception {
         app = mockStatic(PhotonCamera.class);
+        android.content.Context appContext = mock(android.content.Context.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+        app.when(PhotonCamera::getAppContext).thenReturn(appContext);
         preferences = mockStatic(PreferenceKeys.class);
         app.when(() -> PhotonCamera.getInstance(any())).thenReturn(mock(PhotonCamera.class));
         Settings settings = mock(Settings.class);

@@ -30,6 +30,21 @@ public class SavedCameraModeStoreTest {
         store = new SavedCameraModeStore(preferences);
     }
 
+    @Test public void compatibleVideoLensKeepsExposureWithoutOverwritingTheRecipe() {
+        SavedCameraMode original = store.save("Tripod", CameraMode.VIDEO, "2", 1,
+                new SavedCameraMode.Manual(0, 8403361, 0, .25, 0),
+                Map.of(SavedCameraMode.Setting.VIDEO_RESOLUTION, "7680x4320"));
+        SavedCameraMode tele = original.videoOnLens("4", 3);
+        assertEquals("4", tele.cameraId());
+        assertEquals(3, tele.zoom(), 0);
+        assertEquals(-1, tele.manual().focusDiopters(), 0);
+        assertEquals(0, tele.manual().iso(), 0);
+        assertEquals(8333333, SavedCameraModeManualRestore.videoExposure((long)tele.manual().exposureNs(), 60));
+        assertEquals(10000000, SavedCameraModeManualRestore.videoExposure(10000000, 60));
+        assertEquals(0, SavedCameraModeManualRestore.videoExposure(0, 60));
+        assertEquals(original, store.find(original.id()));
+    }
+
     @Test public void restartRetainsManualInfinityAndAutoChoicesWithoutChangingActiveSettings() {
         preferences.edit().putString("active-camera", "3").putBoolean("existing-setting", true).commit();
         Map<SavedCameraMode.Setting, String> settings = new EnumMap<>(SavedCameraMode.Setting.class);

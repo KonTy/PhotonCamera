@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "sizes": ["7680x4320", "4096x3072", "3840x2160", "3840x1608", "1920x1080", "1280x720"],
+  "labSizes": ["4080x3064", "2580x1080"],
+  "labExtraRates": [500],
+  "labExtraBitrates": [160,250,300,400,500,600,800],
+  "wideFallback": "3840x2160",
+  "rates": [240,120,100,90,60,50,30,25,24],
+  "regularMax": 60,
+  "steadyMax": 60,
+  "probes": [
+    {"id":"video-4k60","label":"4K60 HEVC","size":"3840x2160","fps":60,"codec":"hevc","hdr":false},
+    {"id":"video-8k30","label":"8K30 HEVC","size":"7680x4320","fps":30,"codec":"hevc","hdr":false},
+    {"id":"video-8k60","label":"8K60 HEVC","size":"7680x4320","fps":60,"codec":"hevc","hdr":false},
+    {"id":"apv-4k30","label":"APV 4K30","size":"3840x2160","fps":30,"codec":"apv","hdr":false},
+    {"id":"apv-8k30","label":"APV 8K30","size":"7680x4320","fps":30,"codec":"apv","hdr":false},
+    {"id":"hfr-120","label":"High speed 120","size":"highSpeed","fps":120,"codec":"avc","hdr":false},
+    {"id":"hfr-240","label":"High speed 240","size":"highSpeed","fps":240,"codec":"avc","hdr":false},
+    {"id":"hdr-hlg","label":"HDR HLG 4K30","size":"3840x2160","fps":30,"codec":"hevc","hdr":true}
+  ],
+  "colors": ["hdr10","hlg10","sdr10","sdr8"],
+  "codecs": ["hevc","avc"],
+  "bitrates": [200,150,130,100,50,30,15],
+  "highSpeedMbps": 50,
+  "apvMax": 30,
+  "eightK": {"hevc":[24,25,30,60], "apv":[24,25,30], "minMbps":30, "maxMbps":200, "defaultFps":30},
+  "frameLimits": {},
+  "allowUnlistedEightK": false,
+  "brokenHighSpeed": false
+}

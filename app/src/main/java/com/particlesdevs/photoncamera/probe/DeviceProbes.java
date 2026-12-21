@@ -40,6 +40,7 @@ import androidx.core.content.ContextCompat;
 import com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard;
 import com.particlesdevs.photoncamera.processing.encoder.ApvRecorder;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions;
+import com.particlesdevs.photoncamera.processing.encoder.VideoProfile;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 
 import java.util.ArrayList;
@@ -124,14 +125,17 @@ public final class DeviceProbes {
         Arrays.sort(ids);
         for (String id : ids) out.add(new LensProbe(m, id));
         out.add(new RawProbe(m, ids));
-        out.add(new VideoProbe(m, ids, "video-4k60", "4K60 HEVC", VideoCodecOptions.HEVC, 3840, 2160, 60, false, false));
-        out.add(new VideoProbe(m, ids, "video-8k30", "8K30 HEVC", VideoCodecOptions.HEVC, 7680, 4320, 30, false, false));
-        out.add(new VideoProbe(m, ids, "video-8k60", "8K60 HEVC", VideoCodecOptions.HEVC, 7680, 4320, 60, false, false));
-        out.add(new VideoProbe(m, ids, "apv-4k30", "APV 4K30", VideoCodecOptions.APV, 3840, 2160, 30, false, false));
-        out.add(new VideoProbe(m, ids, "apv-8k30", "APV 8K30", VideoCodecOptions.APV, 7680, 4320, 30, false, false));
-        out.add(new VideoProbe(m, ids, "hfr-120", "High speed 120", VideoCodecOptions.AVC, 0, 0, 120, false, true));
-        out.add(new VideoProbe(m, ids, "hfr-240", "High speed 240", VideoCodecOptions.AVC, 0, 0, 240, false, true));
-        out.add(new VideoProbe(m, ids, "hdr-hlg", "HDR HLG 4K30", VideoCodecOptions.HEVC, 3840, 2160, 30, true, false));
+        for (VideoProfile.Probe probe : VideoProfile.current().probes()) {
+            Size size = probe.highSpeed() ? new Size(0, 0) : Size.parseSize(probe.size());
+            String mime = switch (probe.codec()) {
+                case "apv" -> VideoCodecOptions.APV;
+                case "avc" -> VideoCodecOptions.AVC;
+                case "hevc" -> VideoCodecOptions.HEVC;
+                default -> throw new IllegalArgumentException(probe.codec());
+            };
+            out.add(new VideoProbe(m, ids, probe.id(), probe.label(), mime, size.getWidth(), size.getHeight(),
+                    probe.fps(), probe.hdr(), probe.highSpeed()));
+        }
         return out;
     }
 

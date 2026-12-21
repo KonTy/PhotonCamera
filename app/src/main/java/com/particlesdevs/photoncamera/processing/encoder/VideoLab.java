@@ -59,16 +59,13 @@ public final class VideoLab {
             if (!hevc && !slowMotion) {
                 throw new IllegalArgumentException("Video Lab requires explicitly selected HEVC");
             }
-            switch (resolution) {
-                case VideoCodecSupport.EIGHT_K_OUTPUT:
-                case VideoCodecSupport.FORCED_EIGHT_K_OUTPUT: size = new Size(7680, 4320); break;
-                case "3840x2160": size = new Size(3840, 2160); break;
-                case "4096x3072": case "4080x3064": case "3840x1608": case "2580x1080":
-                    size = Size.parseSize(resolution); break;
-                case "1920x1080": size = new Size(1920, 1080); break;
-                case "1280x720": size = new Size(1280, 720); break;
-                default: throw new IllegalArgumentException("Invalid Video Lab resolution");
-            }
+            String output = VideoCodecSupport.isEightKOutput(resolution) ? VideoCodecSupport.EIGHT_K_OUTPUT : resolution;
+            VideoProfile policy = VideoProfile.current();
+            if (output == null || (!policy.sizes().contains(output) && !policy.labSizes().contains(output)))
+                throw new IllegalArgumentException("Invalid Video Lab resolution");
+            int separator = output.indexOf('x');
+            size = new Size(Integer.parseInt(output.substring(0, separator)),
+                    Integer.parseInt(output.substring(separator + 1)));
             this.fps = Integer.parseInt(fps);
             if (this.fps < 1 || this.fps > 1000) {
                 throw new IllegalArgumentException("Video Lab requested FPS must be 1-1000");

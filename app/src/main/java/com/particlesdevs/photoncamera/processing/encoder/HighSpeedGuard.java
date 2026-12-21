@@ -10,9 +10,6 @@ import androidx.annotation.Nullable;
  * the self-built image, which spoofs the stock fingerprint). No production path may open one there.
  */
 public final class HighSpeedGuard {
-    static final String CPH2841_FINGERPRINT =
-            "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/"
-                    + "B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys";
     public static final String REASON =
             "unsupported on this firmware: high-speed sessions crash the camera provider";
 
@@ -21,11 +18,11 @@ public final class HighSpeedGuard {
     private HighSpeedGuard() {}
 
     public static boolean blocked() {
-        return !debugOverride && blocked(Build.FINGERPRINT);
+        return !debugOverride && (blocked(Build.FINGERPRINT) || VideoModeSupport.halHfrBroken());
     }
 
     static boolean blocked(@Nullable String fingerprint) {
-        return CPH2841_FINGERPRINT.equals(fingerprint);
+        return GeneratedVideoProfiles.brokenFirmware(fingerprint);
     }
 
     /** Debug-only: lets the gated DEBUG_PROBE broadcast run the HFR probes. */
@@ -35,7 +32,8 @@ public final class HighSpeedGuard {
 
     /** FPS mode (3 = 60 fps) a saved selection falls back to, or -1 when it needs no clamp. */
     public static int clampedFpsMode(boolean blocked, int savedFps) {
-        return blocked && savedFps > 60 ? 3 : -1;
+        int max = VideoProfile.current().regularMax();
+        return blocked && savedFps > max ? VideoModeSupport.modeForFps(max) : -1;
     }
 
     /** True when a saved slow-motion selection must be switched off. */
