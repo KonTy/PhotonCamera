@@ -345,9 +345,13 @@ def settings_roundtrip(u):
 
 
 def vibration_events():
-    dump = sh('dumpsys vibrator_manager')
-    assert 'Vibrat' in dump, 'No vibrator diagnostics available'
-    return {line.strip() for line in dump.splitlines() if PKG in line and 'duration:' in line}
+    dump = sh("dumpsys vibrator_manager")
+    assert "Vibrat" in dump, "No vibrator diagnostics available"
+    return {
+        line.strip()
+        for line in dump.splitlines()
+        if PKG in line and "duration:" in line
+    }
 
 
 def wheel_edges(u, silent=False):
@@ -380,7 +384,7 @@ def wheel_edges(u, silent=False):
     if silent:
         events = vibration_events() - baseline
         assert not events, events
-        print('[PASS] No PhotonCamera vibration events during dial gestures')
+        print("[PASS] No PhotonCamera vibration events during dial gestures")
     return u
 
 
@@ -466,6 +470,63 @@ def controls(u):
     return ui()
 
 
+def gallery_aspect_replay(pid, rounds):
+    """Exercise delayed memory pressure from large RAW filmstrip thumbnails."""
+    players = sh(
+        "cmd package query-activities --brief -a android.intent.action.VIEW "
+        "-d content://media/external/video/media/1 -t video/mp4"
+    )
+    assert PKG not in players and "0 activities" not in players, players
+    rows = sh(
+        "content query --uri content://media/external/images/media --projection _id:_size "
+        '--where "_display_name LIKE \'%.dng\' AND _size>67108864" --sort "_id DESC"'
+    )
+    raw = re.search(r"_id=(\d+)", rows)
+    assert raw, "This regression requires a saved large DNG"
+    uri = "content://media/external/images/media/" + raw.group(1)
+    for i in range(rounds):
+        opened = sh('date +"%m-%d %H:%M:%S.%3N"')
+        sh(
+            f"am start -W -n {PKG}/.gallery.ui.GalleryActivity -a android.intent.action.VIEW "
+            f"-d {uri} -t image/x-adobe-dng"
+        )
+        time.sleep(3)
+        assert "GalleryActivity" in sh("dumpsys window | grep mCurrentFocus")
+        assert "Skipping Glide full DNG decode" in sh(
+            f'logcat -d -T "{opened}" --pid={pid} -s ImageAdapter:D'
+        ), "Large RAW page was not exercised"
+        sh("input keyevent BACK")
+        returned = time.monotonic()
+        _, u = wait_for(lambda d: "Record video" in d or "Take photo" in d)
+        if "Record video" in u:
+            switch_mode(1080, "Take photo", "Video")
+        u = switch_mode(804, "Record video", "Photo")
+        for label, ratio in [("Full frame", 4 / 3), ("16:9", 16 / 9)]:
+            start = sh('date +"%m-%d %H:%M:%S.%3N"')
+            u = choose(u, "ASPECT", label)
+            x, y, r, b = u["viewfinder_frame"]
+            assert abs((r - x) / (b - y) - ratio) < 0.012
+            log = sh(
+                f'logcat -d -v epoch -T "{start}" --pid={pid} -s CaptureController:D'
+            )
+            begin = [
+                float(l.split()[0]) for l in log.splitlines() if "BLACKOUT_TAP" in l
+            ]
+            end = [
+                float(l.split()[0])
+                for l in log.splitlines()
+                if "Rendered preview frame" in l
+            ]
+            assert begin and end, "No preview restart timing: " + label
+            ms = round((end[-1] - begin[0]) * 1000)
+            print("Round", i + 1, label, chip(u, "RES"), "preview ms", ms)
+            assert 0 < ms < 2000, (label, ms)
+    # The original stall began ~28s after Back; exercise the camera past that point.
+    while time.monotonic() - returned < 35:
+        switch_mode(1080, "Take photo", "Video")
+        switch_mode(804, "Record video", "Photo")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -475,11 +536,23 @@ def main():
     )
     parser.add_argument(
         "--case",
-        choices=["photo", "video", "framing", "raw", "stress", "edges", "first"],
+        choices=[
+            "photo",
+            "video",
+            "framing",
+            "raw",
+            "stress",
+            "edges",
+            "first",
+            "gallery",
+        ],
         help="Run a single matrix case from its starting mode",
     )
     parser.add_argument(
-        '--silent',action='store_true',help='With --case edges, assert no dial vibrations (turn off dial haptics first)')
+        "--silent",
+        action="store_true",
+        help="With --case edges, assert no dial vibrations (turn off dial haptics first)",
+    )
     parser.add_argument(
         "--rounds",
         type=int,
@@ -530,8 +603,8 @@ def verify(args, trace):
             "AndroidRuntime:E",
             "ViewRootImpl:E",
             "ActivityManager:E",
-            "vs.photoncamera:W",
-            "*:S",
+            "vs.photoncamera:I",
+            "*:E",
         ],
         stdout=trace,
     )
@@ -557,6 +630,11 @@ def verify(args, trace):
         )
         if args.case:
             photo = args.case in ("photo", "raw")
+            if args.case == "gallery":
+                gallery_aspect_replay(original_pid, args.rounds)
+                assert original_pid == sh(f"pidof {PKG}")
+                check_logs(start, original_pid)
+                return
             if args.case == "first":
                 if "Take photo" in u:
                     u = switch_mode(804, "Record video", "Still")
@@ -582,8 +660,8 @@ def verify(args, trace):
             elif args.case == "stress":
                 stress(u, args.rounds, original_pid)
             elif args.case == "edges":
-                wheel_edges(u,args.silent)
-                wheel_edges(switch_mode(1080, "Take photo", "Video"),args.silent)
+                wheel_edges(u, args.silent)
+                wheel_edges(switch_mode(1080, "Take photo", "Video"), args.silent)
                 switch_mode(804, "Record video", "Photo")
             else:
                 controls(u)
@@ -653,7 +731,19 @@ def verify(args, trace):
         trace.seek(0)
         lines = trace.read().decode(errors="replace").splitlines()
         pid = locals().get("original_pid", "")
-        evidence = [l for l in lines if (pid and f" {pid} " in l) or PKG in l]
+        evidence = [
+            l
+            for l in lines
+            if (pid and f" {pid} " in l)
+            or PKG in l
+            or ("FuseDaemon" in l and "OutOfMemoryError" in l)
+        ]
+        if args.case == "gallery":
+            errors_from_glide = [
+                l for l in evidence if "osvelte_pgalloc" in l and "glide-source-th" in l
+            ]
+            if errors_from_glide:
+                print("Glide allocation diagnostics:", errors_from_glide[-1])
         errors = [l for l in evidence if ERRORS.search(l) or f"ANR in {PKG}" in l]
         if not evidence:
             errors.append("No camera events in continuous log")

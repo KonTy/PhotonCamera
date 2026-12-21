@@ -58,6 +58,12 @@ public class CustomBinding {
     @BindingAdapter("loadImage")
     public static void loadImage(ImageView imageView, GalleryItem galleryItem) {
         if (galleryItem != null && galleryItem.getFile() != null && galleryItem.getFile().getFileUri() != null) {
+            if (galleryItem.getFile().skipRawDecode()) {
+                // Also cancel any request from the previous occupant of this recycled cell.
+                clearImage(imageView);
+                imageView.setImageResource(com.particlesdevs.photoncamera.R.drawable.ic_raw);
+                return;
+            }
             Glide.with(imageView)
                     .asBitmap()
                     .load(galleryItem.getFile().getFileUri())

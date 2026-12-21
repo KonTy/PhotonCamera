@@ -73,11 +73,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="video/*" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
+            <!-- Hyperlapse is a Share destination, not a video player. -->
         </activity>
         <activity
             android:name="com.particlesdevs.photoncamera.ui.settings.SettingsActivity"
@@ -147,13 +143,6 @@
                 <data android:scheme="content" />
                 <data android:mimeType="image/*" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="com.android.camera.action.REVIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="file" />
-                <data android:scheme="content" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
             
             <!-- PICK intent - For selecting images/videos -->
             <intent-filter>
@@ -167,7 +156,7 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
             
-            <!-- VIEW intent - View specific images/videos from other apps -->
+            <!-- The image pager cannot play movies. Leave video VIEW to real players. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -175,14 +164,6 @@
                 <data android:scheme="file" />
                 <data android:scheme="content" />
                 <data android:mimeType="image/*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="file" />
-                <data android:scheme="content" />
-                <data android:mimeType="video/*" />
             </intent-filter>
             
             <!-- GET_CONTENT intent - Select content from gallery -->
