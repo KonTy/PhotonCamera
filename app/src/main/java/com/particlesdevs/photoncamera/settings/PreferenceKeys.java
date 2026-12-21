@@ -1009,6 +1009,10 @@ public class PreferenceKeys {
     }
 
     public static String getVideoLabFps() {
+        if (isVideoApv() && !isVideoLabSlowMotion()) {
+            int rate = com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(getFpsMode());
+            if (rate > 0) return Integer.toString(rate);
+        }
         String fps = preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
         try {
             return Integer.toString(com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix

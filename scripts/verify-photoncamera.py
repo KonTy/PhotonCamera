@@ -21,13 +21,15 @@ ERRORS = re.compile(
     r"FATAL EXCEPTION|OutOfMemoryError|CalledFromWrongThreadException|"
     r"Cannot restore saved mode|Saved settings unavailable|Waiting for a blocking GC Alloc|"
     r"ImageSavingError|unavailable on this route|onConfigureFailed|Preview watchdog timeout|"
-    r"W PhotonUserMsg\s*:",
+    r"W PhotonUserMsg\s*:|MP4_TIMELINE_ERROR|APV finalization failed|audio pump failed|video drain failed",
     re.IGNORECASE,
 )
 
 
 def adb(*args):
-    return sp.check_output(ADB + list(args), timeout=45, stdin=sp.DEVNULL)
+    return sp.check_output(
+        ADB + list(args), timeout=600 if args[0] == "pull" else 45, stdin=sp.DEVNULL
+    )
 
 
 def sh(cmd):
@@ -204,9 +206,14 @@ def raw_shot(u):
     raise AssertionError("No complete 200 MP DNG after shutter")
 
 
-def clip(u, adjust_iso=False, concert=False):
+def clip(u, adjust_iso=False, concert=False, integrity=False, zoom=False, seconds=5):
     before = set(sh("ls /sdcard/DCIM/Camera/*.mp4 2>/dev/null || true").splitlines())
-    hit(u, "Record video", 3 if adjust_iso else 5)
+    start = sh('date +"%m-%d %H:%M:%S.%3N"')
+    hit(u, "Record video", 3 if adjust_iso else seconds)
+    if zoom:
+        hit(u, "3x", 1.5)
+        hit(u, "1x", 1.5)
+        zoom_watch = sh("cmd media.camera watch dump")
     if concert:
         time.sleep(15)
         watch = sh("cmd media.camera watch dump")
@@ -225,6 +232,27 @@ def clip(u, adjust_iso=False, concert=False):
     hit(u, "Record video", 3)
     stopped = ui()
     assert "Record video" in stopped, "Stop failed"
+    assert not any("Finalizing video" in key for key in stopped), (
+        "Stale finalization status"
+    )
+    if integrity:
+        log = sh(
+            f'logcat -d -T "{start}" --pid=$(pidof {PKG}) -s CaptureController:I ApvRecorder:D'
+        )
+        assert "MP4_TIMELINE_OK " + pathlib.Path(next(iter(new))).name in log, log[
+            -1500:
+        ]
+        if "APV" in chip(u, "CODEC"):
+            assert "timestampCorrections=0 failure=null" in log, log[-1500:]
+    if zoom:
+        values = [
+            float(x)
+            for x in re.findall(
+                r"RES:android.control.zoomRatio:\s*\[([\d.]+)", zoom_watch
+            )
+        ]
+        print("Camera2 recording zoom ratios:", values[-10:])
+        assert values and max(values) > 2.5 and values[-1] < 1.1, zoom_watch[-1500:]
     if concert:
         assert "Camera ID: 4," in active and PKG in active, active
         # CameraService reports changes, not one sample per frame. Exclude preview
@@ -274,6 +302,67 @@ def clip(u, adjust_iso=False, concert=False):
             a["codec_name"],
         )
         assert size in chip(u, "RES"), (size, chip(u, "RES"))
+        if integrity:
+            assert float(v["duration"]) > seconds - 1.5, v["duration"]
+            print(
+                "Video/audio start",
+                v["start_time"],
+                a["start_time"],
+                "seconds",
+                v["duration"],
+                a["duration"],
+            )
+            assert a["codec_name"] == "aac" and int(a["nb_frames"]) > 1
+            assert max(abs(float(t["start_time"])) for t in (v, a)) < 0.25
+            # A valid AAC track can contain only silence if the OS mutes the mic.
+            # This is a lab signal check, not a claim about perceptual A/V sync.
+            levels = sp.run(
+                [
+                    "ffmpeg",
+                    "-nostats",
+                    "-hide_banner",
+                    "-xerror",
+                    "-i",
+                    path,
+                    "-map",
+                    "0:a:0",
+                    "-af",
+                    "volumedetect",
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stderr
+            peak = re.search(r"max_volume: ([-.0-9]+) dB", levels)
+            assert peak and float(peak[1]) > -90, levels[-600:]
+            print("Audio peak dBFS", peak[1])
+            if "APV" in chip(u, "CODEC"):
+                assert v["codec_name"] == "apv" and v["pix_fmt"] == "yuv422p10le"
+                for stream in ("v:0", "a:0"):
+                    pts = list(
+                        map(
+                            float,
+                            sp.check_output(
+                                [
+                                    "ffprobe",
+                                    "-v",
+                                    "error",
+                                    "-select_streams",
+                                    stream,
+                                    "-show_entries",
+                                    "packet=pts_time",
+                                    "-of",
+                                    "csv=p=0",
+                                    path,
+                                ],
+                                text=True,
+                            ).split(),
+                        )
+                    )
+                    assert len(pts) > 1 and all(b > a for a, b in pairwise(pts)), stream
         assert abs(float(v["start_time"]) - float(a["start_time"])) < 0.15
         assert (
             abs(float(v["duration"]) - float(a["duration"])) < 0.35
@@ -451,6 +540,9 @@ def wheel_edges(u, silent=False):
 
 
 def controls(u):
+    if "Open control bar" in u:
+        hit(u, "Open control bar")
+        u = ui()
     # Open and dismiss each available picker; an inert chip must fail the test.
     for name in (
         "TIMER",
@@ -496,8 +588,11 @@ def controls(u):
         if name == "SHUTTER" and "Record video" in u:
             # In low light Auto can already be at the longest permitted exposure.
             # Drag toward shorter exposures rather than further into the end stop.
-            start, end = end, start
+            start, end = end, end + 40  # one 12dp notch on the PMA110
+            sh("cmd media.camera watch clear")
         sh(f"input swipe {x} {start} {x} {end} 350")
+        if name == "SHUTTER":
+            time.sleep(0.3)  # let the 220ms dial animation finish before closing it
         tap(1500, 750)
         u = ui()
         print(chip(u, name))
@@ -506,11 +601,47 @@ def controls(u):
             denominator = int(chip(u, name).split("1/")[1].split(",")[0])
             assert denominator % int(chip(u, "FPS").split()[1]) == 0, denominator
             watch = sh("cmd media.camera watch dump")
-            results = re.findall(r"RES:android.sensor.exposureTime:\s*\[(\d+)", watch)
-            assert results, "No Camera2 exposure result"
-            actual = int(results[-1])
-            print("Actual exposure ns:", actual)
-            assert abs(actual * denominator / 1e9 - 1) < 0.03, (denominator, actual)
+            changes = re.findall(
+                r"f(\d+):\d+ns:\s+(REQ|RES):android.sensor.exposureTime:\s*\[(\d+)",
+                watch,
+            )
+            requests = [(int(n), int(t)) for n, k, t in changes if k == "REQ"]
+            assert requests, watch[-1500:]
+            frame, requested = requests[-1]
+            assert abs(requested * denominator / 1e9 - 1) < 0.03, (
+                denominator,
+                requested,
+            )
+            results = [
+                (int(n), int(t))
+                for n, k, t in changes
+                if k == "RES" and int(n) >= frame
+            ]
+            assert results, watch[-1500:]
+            # The HAL may transiently alternate with the previous exposure. Check
+            # the settled value over a second, not one arbitrarily timed change.
+            time.sleep(1)
+            later = sh("cmd media.camera watch dump")
+            changes = re.findall(
+                r"f(\d+):(\d+)ns:\s+RES:android.sensor.exposureTime:\s*\[(\d+)", later
+            )
+            current = [(int(n), int(t)) for n, _, t in changes if int(n) >= frame]
+            assert current, later[-1500:]
+            bad = sum(
+                b - a
+                for (a, t), (b, _) in pairwise(current)
+                if abs(t * denominator / 1e9 - 1) >= 0.03
+            )
+            print(
+                "Camera2 shutter ns:",
+                requested,
+                "changes",
+                current[-5:],
+                "mismatched frame intervals",
+                bad,
+            )
+            assert abs(current[-1][1] * denominator / 1e9 - 1) < 0.03, current[-5:]
+            assert bad <= max(2, (current[-1][0] - frame) // 10), current[-10:]
         hit(u, chip(u, name))
         slider = ui()
         assert slider["Auto"][1] >= t, (name, list(slider))
@@ -632,6 +763,36 @@ def concert_check(u):
     clip(u, concert=True)
 
 
+def recording_integrity(u, rounds, seconds):
+    """Start from built-in Video, exercise the actual APV muxer then return to HEVC."""
+    assert "Record video" in u
+    if "STEADY Off" not in u:
+        u = choose(u, "STEADY", "Off")
+    if "RES 7680x4320" not in u:
+        u = choose(u, "RES", "7680x4320")
+    if "APV" not in chip(u, "CODEC"):
+        u = choose(u, "CODEC", "APV")
+    assert "FPS 30 fps" in u, list(u)
+    for i in range(rounds):
+        clip(u, integrity=True, seconds=seconds if i == 0 else 5)
+        u = ui()
+    u = choose(u, "CODEC", "H.265 10-bit")
+    clip(u, integrity=True)
+
+
+def zoom_recording(u):
+    assert "Record video" in u and "1x" in u and "3x" in u
+    assert "Camera ID: 2," in sh(
+        'dumpsys media.camera | grep -A2 "Active Camera Clients"'
+    )
+    if "RES 3840x2160" not in u:
+        u = choose(u, "RES", "3840x2160")
+    if "FPS 60 fps" not in u:
+        u = choose(u, "FPS", "60")
+    assert "RES 3840x2160" in u and "FPS 60 fps" in u
+    clip(u, integrity=True, zoom=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -651,6 +812,8 @@ def main():
             "first",
             "gallery",
             "concert",
+            "integrity",
+            "zoom",
         ],
         help="Run a single matrix case from its starting mode",
     )
@@ -666,7 +829,15 @@ def main():
         choices=range(1, 11),
         help="Repeat the stress case, recording one clip per round",
     )
+    parser.add_argument(
+        "--seconds",
+        type=int,
+        default=5,
+        help="First APV integrity recording duration (5–300 seconds)",
+    )
     args = parser.parse_args()
+    if not 5 <= args.seconds <= 300:
+        parser.error("--seconds must be between 5 and 300")
     with open("/tmp/oppo-device.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with tempfile.TemporaryFile() as trace:
@@ -687,11 +858,11 @@ def verify(args, trace):
         raise RuntimeError("Handset camera still in use")
     assert not sh('dumpsys audio | grep -Ei "source:.*active:true" || true')
     start = sh('date +"%m-%d %H:%M:%S.000"')
-    watch = args.matrix or args.case in ("photo", "video", "concert")
+    watch = args.matrix or args.case in ("photo", "video", "concert", "zoom")
     if watch:
         print(
             sh(
-                f"cmd media.camera watch start -m android.sensor.exposureTime,android.control.aePriorityMode,android.control.afMode -c {PKG}"
+                f"cmd media.camera watch start -m android.sensor.exposureTime,android.control.aePriorityMode,android.control.afMode,android.control.zoomRatio -c {PKG}"
             )
         )
     # Keep diagnostics across logcat ring wrap and process restarts. Only retain on failure.
@@ -706,6 +877,7 @@ def verify(args, trace):
             "PhotonUserMsg:V",
             "CameraUIView:V",
             "CaptureController:D",
+            "ApvRecorder:D",
             "AndroidRuntime:E",
             "ViewRootImpl:E",
             "ActivityManager:E",
@@ -736,6 +908,16 @@ def verify(args, trace):
         )
         if args.case:
             photo = args.case in ("photo", "raw")
+            if args.case == "integrity":
+                recording_integrity(u, args.rounds, args.seconds)
+                assert original_pid == sh(f"pidof {PKG}")
+                check_logs(start, original_pid)
+                return
+            if args.case == "zoom":
+                zoom_recording(u)
+                assert original_pid == sh(f"pidof {PKG}")
+                check_logs(start, original_pid)
+                return
             if args.case == "concert":
                 concert_check(u)
                 assert original_pid == sh(f"pidof {PKG}")

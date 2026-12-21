@@ -51,7 +51,7 @@ final class CameraControlBindings {
             @Override public void activate() { fragment.launchSettings(); }
         });
         map.put(BindingKey.NIGHT_PRESET, new NightPreset());
-        map.put(BindingKey.CODEC, new Codec());
+        map.put(BindingKey.CODEC, new Codec(fragment));
         map.put(BindingKey.BITRATE, new Bitrate());
         map.put(BindingKey.SPEED, new HyperlapseSpeed());
         map.put(BindingKey.SCREEN_OFF, new ScreenOff());
@@ -192,6 +192,18 @@ final class CameraControlBindings {
 
     /** Codec picker listing only encoders the device reports; 10-bit also needs a 10-bit camera output. */
     private static final class Codec extends VideoPref {
+        private final CameraFragment fragment;
+        Codec(CameraFragment fragment) { this.fragment = fragment; }
+
+        private void confirmCodec(String value, int mode) {
+            CaptureController camera = fragment.captureController;
+            if (camera == null || !camera.canEditCaptureConfiguration()) return;
+            PreferenceKeys.setFpsMode(mode);
+            if (!apply(value)) return;
+            com.particlesdevs.photoncamera.app.PhotonCamera.getSettings().loadCache();
+            camera.applyFpsRange();
+            if (fragment.getCameraUIView() instanceof CameraUIViewImpl ui) ui.refreshCaptureSettings();
+        }
         private final java.util.List<com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.Encoder> encoders =
                 com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.fromSystem();
         @Override public List<ControlOption> options() {
@@ -206,19 +218,32 @@ final class CameraControlBindings {
             return out;
         }
         @Override public boolean select(String value) {
+            if ("apv".equals(value)) {
+                var profile = com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current();
+                int requested = PreferenceKeys.isVideoLab() ? Integer.parseInt(PreferenceKeys.getVideoLabFps())
+                        : com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode());
+                String size = PreferenceKeys.getVideoResolution();
+                int rate = requested == 0 ? profile.defaultFps() : requested;
+                int target = com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isEightKOutput(size)
+                        ? profile.eightKRate(rate, true) : Math.min(profile.framingFps(size, rate), profile.apvMax());
+                if (requested != target) {
+                    ConflictConfirm.ask("APV 4:2:2 at " + size + " uses " + target + " fps and Auto bitrate. Switch?",
+                            () -> confirmCodec(value, com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.modeForFps(target)));
+                    return false;
+                }
+                PreferenceKeys.setFpsMode(com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.modeForFps(target));
+                return apply(value);
+            }
             if (!com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab()
                     && com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isEightKOutput(
                             com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoResolution())) {
                 int mode = com.particlesdevs.photoncamera.settings.PreferenceKeys.getFpsMode();
                 var r = com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.resolve(true,
-                        value.equals("apv") ? com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.Codec.APV
-                                : com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.Codec.HEVC,
+                        com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.Codec.HEVC,
                         mode, com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.Changed.CODEC);
                 if (r.fpsMode != mode) {
                     ConflictConfirm.ask("This option is only supported with other settings:\n- "
-                            + String.join("\n- ", r.notices) + "\nSwitch them?", () -> {
-                        if (apply(value)) com.particlesdevs.photoncamera.settings.PreferenceKeys.setFpsMode(r.fpsMode);
-                    });
+                            + String.join("\n- ", r.notices) + "\nSwitch them?", () -> confirmCodec(value, r.fpsMode));
                     return false;
                 }
             }

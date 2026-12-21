@@ -15,10 +15,31 @@ public final class UserMessages {
     private static long lastShownMs = Long.MIN_VALUE;
     private static Toast current;
     private static java.lang.ref.WeakReference<NoticeBanner> banner;
+    private static Object finalizing;
+    private static final String FINALIZING = "Finalizing video, keep the app open…";
 
     /** The foreground camera activity registers its banner; without one messages fall back to Toasts. */
     public static void setBanner(NoticeBanner b) {
         banner = b == null ? null : new java.lang.ref.WeakReference<>(b);
+        if (b != null && finalizing != null) b.progress(FINALIZING, true);
+    }
+
+    /** A fast stop should never flash a warning. Completion removes only this take's notice. */
+    public static void videoFinalizing(Object ticket, boolean active) {
+        Handler main = new Handler(Looper.getMainLooper());
+        main.post(() -> {
+            if (active) {
+                finalizing = ticket;
+                main.postDelayed(() -> {
+                    NoticeBanner b = banner == null ? null : banner.get();
+                    if (b != null && finalizing == ticket) b.progress(FINALIZING, true);
+                }, 300);
+            } else if (finalizing == ticket) {
+                finalizing = null;
+                NoticeBanner b = banner == null ? null : banner.get();
+                if (b != null) b.progress(FINALIZING, false);
+            }
+        });
     }
 
     private UserMessages() {}
