@@ -1,5 +1,6 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
+apply from: 'video-profiles.gradle'
 //apply plugin: "io.github.wurensen.android-aspectjx"
 Properties versionProps = new Properties()
 def unsignedVerificationValue = providers.gradleProperty('cameraUnsignedVerification').getOrElse('false')

@@ -3,6 +3,7 @@ package com.particlesdevs.photoncamera.probe;
 import android.content.Context;
 import android.content.SharedPreferences;
 import androidx.preference.PreferenceManager;
+import com.particlesdevs.photoncamera.processing.encoder.VideoProfile;
 
 import java.util.List;
 import java.util.Map;
@@ -19,18 +20,10 @@ public final class ProbeGate {
 
     /** Capability id of a video combination, or null when no probe covers it. */
     public static String capabilityId(String resolution, int fps, String codec, boolean hdr) {
-        int w = 0;
-        if (resolution != null) {
-            int x = resolution.indexOf('x');
-            try { w = Integer.parseInt(x > 0 ? resolution.substring(0, x) : resolution); }
-            catch (NumberFormatException ignored) { }
+        for (VideoProfile.Probe probe : VideoProfile.current().probes()) {
+            if (fps == probe.fps() && hdr == probe.hdr() && probe.codec().equals(codec)
+                    && (probe.highSpeed() || probe.size().equals(resolution))) return probe.id();
         }
-        boolean apv = "apv".equals(codec);
-        if (w >= 7680) return apv ? "apv-8k30" : fps > 30 ? "video-8k60" : "video-8k30";
-        if (fps >= 240) return "hfr-240";
-        if (fps >= 120) return "hfr-120";
-        if (hdr) return "hdr-hlg";
-        if (w >= 3840) return apv ? "apv-4k30" : fps == 60 ? "video-4k60" : null;
         return null;
     }
 
@@ -49,12 +42,24 @@ public final class ProbeGate {
         });
     }
 
-    /** True when the stored probe results for this exact device build rule the combination out. */
+    private record Snapshot(String raw, Map<String, ProbeSuite.Result> results, List<String> disabled) {}
+    private static volatile Snapshot cached;
+
+    /** Re-read only the preference string on picker refresh. Never re-query CameraManager per candidate. */
     public static boolean blockedNow(Context c, String resolution, int fps, String codec, boolean hdr) {
         String id = capabilityId(resolution, fps, codec, hdr);
         if (id == null) return false;
-        String fp = DeviceProbes.fingerprint(c);
-        ProbeSuite.Store s = store(c);
-        return blocked(s.load(fp), s.loadDisabled(fp), id);
+        String raw = PreferenceManager.getDefaultSharedPreferences(c.getApplicationContext()).getString(PREF_KEY, null);
+        if (raw == null) return false;
+        Snapshot snapshot = cached;
+        if (snapshot == null || !raw.equals(snapshot.raw)) {
+            String fp = DeviceProbes.fingerprint(c);
+            ProbeSuite.Store s = new ProbeSuite.Store(new ProbeSuite.Store.Backing() {
+                public String read() { return raw; }
+                public void write(String value) { throw new UnsupportedOperationException(); }
+            });
+            cached = snapshot = new Snapshot(raw, s.load(fp), s.loadDisabled(fp));
+        }
+        return blocked(snapshot.results, snapshot.disabled, id);
     }
 }

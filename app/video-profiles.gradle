@@ -1,0 +1,87 @@
+import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
+
+// Compile the signed catalogue once. No file access, JSON parser or reflection on camera startup.
+def profiles = fileTree('video-profiles') { include '*.json' }
+def output = layout.buildDirectory.dir('generated/videoProfiles')
+android.sourceSets.main.java.srcDir(output)
+def generateProfiles = tasks.register('generateVideoProfiles') {
+    inputs.files(profiles)
+    outputs.dir(output)
+    doLast {
+        def files = profiles.files.sort { it.name }
+        def base = new JsonSlurper().parse(files.find { it.name == 'default.json' })
+        def entries = files.collect { new JsonSlurper().parse(it) }
+        def models = [] as Set, firmware = [] as Set, boards = [] as Set
+        def lines = ['package com.particlesdevs.photoncamera.processing.encoder;',
+                     'import java.util.List;', 'import java.util.Map;', 'final class GeneratedVideoProfiles {']
+        def quote = { v -> JsonOutput.toJson(v) }
+        def list = { items -> 'List.of(' + items.collect(quote).join(',') + ')' }
+        def modelTests = [], firmwareTests = [], highSpeedTests = []
+        entries.eachWithIndex { entry, i ->
+            def p = base + entry
+            def isDefault = files[i].name == 'default.json'
+            def name = isDefault ? 'defaults' : "device$i"
+            assert entry.schema == 1 && !(entry.keySet() - base.keySet() - ['models','firmware','boardsWithBrokenHighSpeed','evidence'])
+            if (!isDefault) {
+                assert entry.models && entry.models.every { it instanceof String && it && models.add(it.toLowerCase(Locale.ROOT)) }
+                entry.models.each { modelTests << "if (${quote(it)}.equalsIgnoreCase(model)) return ${name}();" }
+                if (p.brokenHighSpeed) entry.models.each { highSpeedTests << "if (${quote(it)}.equalsIgnoreCase(model)) return true;" }
+                (entry.boardsWithBrokenHighSpeed ?: []).each { assert it instanceof String && boards.add(it) }
+                if (entry.firmware) {
+                    assert entry.firmware instanceof String && firmware.add(entry.firmware)
+                    if (p.brokenHighSpeed) firmwareTests << "if (${quote(entry.firmware)}.equals(fingerprint)) return true;"
+                }
+            }
+            def sizes = p.sizes + p.labSizes
+            assert p.sizes && sizes.every { it ==~ /[1-9][0-9]*x[1-9][0-9]*/ && it.split('x').every { n -> n.toInteger() <= 8192 } }
+            assert p.wideFallback in p.sizes && p.frameLimits.every { k,v -> k in sizes && v in p.rates }
+            assert p.colors && p.colors.every { it in ['sdr8','sdr10','hlg10','hdr10'] }
+            assert p.codecs && p.codecs.every { it in ['hevc','avc'] }
+            assert p.rates && p.rates.every { it instanceof Integer && it > 0 } && p.regularMax in p.rates && p.apvMax in p.rates
+            assert p.steadyMax in p.rates && p.steadyMax <= p.regularMax
+            assert p.rates == p.rates.toSorted().reverse() && p.bitrates == p.bitrates.toSorted().reverse()
+            assert p.labExtraRates.every { it instanceof Integer && it in 1..1000 }
+            assert p.labExtraBitrates.every { it instanceof Integer && it in 1..2147 }
+            def labRates = (p.rates + p.labExtraRates).unique().sort()
+            def labBitrates = (p.bitrates + p.labExtraBitrates).unique().sort()
+            def ids = [] as Set
+            def probes = p.probes.collect { q ->
+                assert q.id && ids.add(q.id) && q.label && q.fps in p.rates && q.hdr instanceof Boolean
+                assert q.codec in ['avc','apv','hevc'] && (q.size in sizes || q.size == 'highSpeed')
+                assert q.size != 'highSpeed' || (q.codec == 'avc' && !q.hdr)
+                "new VideoProfile.Probe(${quote(q.id)},${quote(q.label)},${quote(q.size)},${q.fps},${quote(q.codec)},${q.hdr})"
+            }
+            assert p.bitrates && (p.bitrates + [p.highSpeedMbps]).every { it instanceof Integer && it in 1..2147 }
+            assert p.brokenHighSpeed instanceof Boolean && p.allowUnlistedEightK instanceof Boolean
+            def k = p.eightK
+            assert k.minMbps in 1..2147 && k.maxMbps in k.minMbps..2147
+            assert [k.hevc,k.apv].every { rates -> k.defaultFps in rates && rates.every { it in p.rates && it <= p.regularMax } }
+            def limits = p.frameLimits.collect { size, fps -> "Map.entry(${quote(size)},$fps)" }.join(',')
+            lines << "private static VideoProfile ${name}() {"
+            lines << "return new VideoProfile(${list(p.sizes)},${list(p.labSizes)},${quote(p.wideFallback)},${list(p.rates)},${p.regularMax},${list(p.colors)},${list(p.codecs)},${list(p.bitrates)},${p.highSpeedMbps},${p.apvMax},${list(k.hevc)},${list(k.apv)},${k.minMbps},${k.maxMbps},${k.defaultFps},Map.ofEntries($limits),${p.allowUnlistedEightK},${p.brokenHighSpeed},${quote(p.firmware)},List.of("
+            def rules = []
+            (entry.evidence ?: []).each { r ->
+                assert entry.firmware && r.keySet() == ['result','camera','size','fps','codec','color','route','mbps'] as Set
+                assert r.result in ['supported','failed'] && r.route in ['preview','recordOnly'] && r.codec in p.codecs
+                assert r.camera && r.camera.every { it instanceof String && it }
+                assert r.size && r.size.every { it in sizes } && r.fps && r.fps.every { it in p.rates }
+                assert r.color && r.color.every { it in p.colors }
+                assert r.mbps == '*' || (r.mbps && r.mbps.every { it instanceof Integer && it in 1..2147 })
+                def bps = r.mbps == '*' ? [] : r.mbps.collect { it * 1000000 }
+                rules << "new VideoProfile.Rule(${r.result == 'failed'},${list(r.camera)},${list(r.size)},${list(r.fps)},${quote(r.codec)},${list(r.color)},${r.route == 'recordOnly'},${list(bps)})"
+            }
+            lines << rules.join(',\n') << "),${p.steadyMax},List.of(" << probes.join(',\n') << "),${list(labRates)},${list(labBitrates)});}"
+        }
+        lines << 'static VideoProfile forModel(String model) {' << modelTests.join('\n') << 'return defaults();}'
+        lines << 'static boolean brokenFirmware(String fingerprint) {' << firmwareTests.join('\n') << 'return false;}'
+        lines << 'static boolean brokenModel(String model) {' << highSpeedTests.join('\n') << 'return false;}'
+        lines << 'static boolean brokenBoard(String board) {'
+        boards.each { lines << "if (${quote(it)}.equalsIgnoreCase(board)) return true;" }
+        lines << 'return false;}}'
+        def target = new File(output.get().asFile, 'com/particlesdevs/photoncamera/processing/encoder/GeneratedVideoProfiles.java')
+        target.parentFile.mkdirs()
+        target.setText(lines.join('\n'), 'UTF-8')
+    }
+}
+tasks.named('preBuild').configure { dependsOn(generateProfiles) }

@@ -156,8 +156,6 @@
                     android:title="@string/video_resolution"
                     app:useSimpleSummaryProvider="true"
                     android:icon="@drawable/ic_saturation"
-                    android:entries="@array/video_resolution_entries"
-                    android:entryValues="@array/video_resolution_entryvalues"
                     android:defaultValue="@string/pref_video_resolution_default"/>
             <com.particlesdevs.photoncamera.ui.settings.custompreferences.UniversalSeekBarPreference
                     android:layout="@layout/preference_seekbar"
@@ -193,8 +191,7 @@
                     android:persistent="false"
                     android:defaultValue="custom"
                     android:title="@string/video_lab_bitrate_common"
-                    android:entries="@array/video_lab_bitrate_entries"
-                    android:entryValues="@array/video_lab_bitrate_values"/>
+                    />
             <EditTextPreference
                     android:key="@string/pref_video_lab_bitrate_key"
                     android:defaultValue="50"
@@ -210,8 +207,7 @@
                     android:persistent="false"
                     android:defaultValue="custom"
                     android:title="@string/video_lab_fps_common"
-                    android:entries="@array/video_lab_fps_entries"
-                    android:entryValues="@array/video_lab_fps_values"/>
+                    />
             <ListPreference
                     android:key="@string/pref_video_lab_color_key"
                     android:defaultValue="sdr8"

@@ -7,6 +7,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
+import com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops;
+import com.particlesdevs.photoncamera.api.CameraMode;
 import static com.particlesdevs.photoncamera.settings.SavedCameraMode.Setting;
 
 public final class SavedCameraModeManualRestore {
@@ -65,7 +67,8 @@ public final class SavedCameraModeManualRestore {
         SavedCameraMode.Manual values = mode.manual();
         camera.applyFocusConfiguration(false);
         manual.setCurrentISOValue(values.iso());
-        manual.setCurrentExposureValue(values.exposureNs());
+        manual.setCurrentExposureValue(mode.baseMode() == CameraMode.VIDEO
+                ? videoExposure((long) values.exposureNs(), ShutterStops.videoFps()) : values.exposureNs());
         manual.setCurrentEvValue(values.ev());
         manual.setCurrentFocusValue(values.focusDiopters());
         // An identical Kelvin recall must not be mistaken for a previous spot's slider echo.
@@ -75,6 +78,13 @@ public final class SavedCameraModeManualRestore {
             parameters.setSpotWB((int) values.whiteBalanceKelvin(), tint, gains, transform);
         }
         camera.applyVideoStabilization();
+    }
+
+    /** Older continuous dials stored near-misses (e.g. 1/119). Preserve distinct anti-flicker stops. */
+    static long videoExposure(long ns, int fps) {
+        if (ns <= 0 || fps <= 0) return ns;
+        long halfFrame = ShutterStops.shutter180(fps);
+        return Math.abs(ns - halfFrame) <= halfFrame / 80 ? halfFrame : ns;
     }
 
     private static JsonArray array(String value, int length) {

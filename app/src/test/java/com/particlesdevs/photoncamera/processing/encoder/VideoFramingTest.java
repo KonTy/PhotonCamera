@@ -15,6 +15,7 @@ public class VideoFramingTest {
             new Size(3840,1608), new Size(2580,1080), new Size(1920,1080), new Size(1440,1080)};
 
     @Test public void mainLensUsesRealSizesAndDoesNotConfuseCinemaWith21by9() {
+        assertEquals(new Size(7680,5760), VideoFraming.largest(new Size[]{sizes[0], new Size(7680,5760)}, "full"));
         assertEquals(new Size(4080,3064), VideoFraming.largest(sizes, "full"));
         assertEquals(new Size(3840,1608), VideoFraming.largest(sizes, "scope"));
         assertNull(VideoFraming.largest(new Size[]{new Size(3840,1644)}, "scope"));

@@ -307,12 +307,26 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     private String recallPresetId;
+    private String appliedPresetLens;
+
+    private SavedCameraMode onSelectedLens(SavedCameraMode preset) {
+        if (preset == null || preset.baseMode() != CameraMode.VIDEO) return preset;
+        String id = PreferenceKeys.getCameraID();
+        var lenses = cameraFragment.mCameraLensDataMap;
+        if (lenses == null || id == null || id.equals(preset.cameraId())) return preset;
+        var from = lenses.get(preset.cameraId());
+        var to = lenses.get(id);
+        if (from == null || to == null || from.getFacing() != to.getFacing()
+                || to.getFacing() != android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+                || !Float.isFinite(to.getZoomFactor()) || to.getZoomFactor() <= 0) return preset;
+        return preset.videoOnLens(id, to.getZoomFactor());
+    }
 
     private boolean recallMode(String id, SavedCameraMode workingCopy) {
         if (!allowModeManagement()) return false;
         CaptureController camera = cameraFragment.captureController;
         try {
-            SavedCameraMode mode = workingCopy == null ? mSavedModes.find(id) : workingCopy;
+            SavedCameraMode mode = workingCopy == null ? onSelectedLens(mSavedModes.find(id)) : workingCopy;
             recallPresetId = workingCopy == null ? id : null;
             java.util.Map<String, String> values = SavedCameraModePreferences.prepare(mode);
             new SavedCameraModeManualRestore(mode);
@@ -431,12 +445,13 @@ public class CameraUIViewImpl implements CameraUIView {
         }
         restoreOnResume = false;
         try {
-            SavedCameraMode previous = identity.startsWith("saved:") ? mSavedModes.find(mSelectedSavedMode)
+            SavedCameraMode previous = identity.startsWith("saved:") ? onSelectedLens(mSavedModes.find(mSelectedSavedMode))
                     : mSavedModes.remembered(identity, PreferenceKeys.getCameraID());
             if (previous == null || previous.baseMode() != sessionMode()
                     || !previous.cameraId().equals(PreferenceKeys.getCameraID())) return;
             requireSavedSensor(previous);
             replaySavedManual(camera, previous);
+            if (identity.startsWith("saved:")) appliedPresetLens = previous.cameraId();
             refreshCaptureSettings();
         } catch (IllegalArgumentException | IllegalStateException | android.hardware.camera2.CameraAccessException error) {
             Log.w(TAG, "Could not restore preview controls", error);
@@ -447,6 +462,9 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mDestroyed) return;
         CaptureController camera = cameraFragment.captureController;
         if (mRecallMode == null) {
+            if (mSelectedSavedMode != null && camera != null && !camera.hasOwnedVideoAttempt()
+                    && !java.util.Objects.equals(appliedPresetLens, PreferenceKeys.getCameraID()))
+                restoreOnResume = true;
             if (restoreOnResume && mSavedUndo == null && mSavedModes != null && camera != null && mQuickModes != null)
                 restorePreviewControls(camera, activeModeIdentity(), 30);
             if (mSavedUndo != null) restoreSavedUndo(camera, mSavedUndo, 30);
@@ -501,6 +519,7 @@ public class CameraUIViewImpl implements CameraUIView {
             }
             mRecallCaptureModeCheckpoint = null;
             mSelectedSavedMode = recallPresetId;
+            appliedPresetLens = recallPresetId == null ? null : mode.cameraId();
             restoreOnResume = false;
             mSavedModes.selectedPreset(mSelectedSavedMode);
             camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
@@ -744,7 +763,7 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mSelectedSavedMode != null) {
             for (SavedCameraMode mode : savedModes()) {
                 if (mode.id().equals(mSelectedSavedMode) && mode.baseMode() == sessionMode()
-                        && mode.cameraId().equals(PreferenceKeys.getCameraID()))
+                        && onSelectedLens(mode).cameraId().equals(PreferenceKeys.getCameraID()))
                     return "saved:" + mode.id();
             }
             mSelectedSavedMode = null;

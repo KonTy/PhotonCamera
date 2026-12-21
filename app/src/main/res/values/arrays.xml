@@ -1,42 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string-array name="video_lab_fps_entries">
-        <item>24 fps requested</item>
-        <item>30 fps requested</item>
-        <item>50 fps requested</item>
-        <item>60 fps requested</item>
-        <item>90 fps requested</item>
-        <item>100 fps requested</item>
-        <item>120 fps requested</item>
-        <item>240 fps requested</item>
-        <item>500 fps requested</item>
-        <item>Custom (use editable FPS)</item>
-    </string-array>
-    <string-array name="video_lab_fps_values">
-        <item>24</item>
-        <item>30</item>
-        <item>50</item>
-        <item>60</item>
-        <item>90</item>
-        <item>100</item>
-        <item>120</item>
-        <item>240</item>
-        <item>500</item>
-        <item>custom</item>
-    </string-array>
-    <string-array name="video_lab_bitrate_entries">
-        <item>50 Mbit/s requested</item><item>100 Mbit/s requested</item>
-        <item>130 Mbit/s requested</item><item>160 Mbit/s requested</item>
-        <item>200 Mbit/s requested</item><item>250 Mbit/s requested</item>
-        <item>300 Mbit/s requested</item><item>400 Mbit/s requested</item>
-        <item>500 Mbit/s requested</item><item>600 Mbit/s requested</item>
-        <item>800 Mbit/s requested</item><item>Custom (use editable bitrate)</item>
-    </string-array>
-    <string-array name="video_lab_bitrate_values">
-        <item>50</item><item>100</item><item>130</item><item>160</item><item>200</item>
-        <item>250</item><item>300</item><item>400</item><item>500</item><item>600</item>
-        <item>800</item><item>custom</item>
-    </string-array>
+    <string name="video_custom_fps">Custom (use editable FPS)</string>
+    <string name="video_custom_bitrate">Custom (use editable bitrate)</string>
     <string-array name="video_lab_preset_entries">
         <item>Custom / independently selected fields</item>
         <item>Slow-motion trial: 720p240 / AVC / silent 30fps playback</item>
@@ -265,24 +230,6 @@
         <item>3</item>
         <item>10</item>
     </integer-array>
-    <string-array name="video_resolution_entries">
-        <item>@string/video_res_8k_output</item>
-        <item>@string/video_res_8k_forced_output</item>
-        <item>4096×3072 (4:3 Open Gate)</item>
-        <item>@string/video_res_4k</item>
-        <item>3840×1608 (2.39:1 Anamorphic)</item>
-        <item>@string/video_res_fhd</item>
-        <item>@string/video_res_hd</item>
-    </string-array>
-    <string-array name="video_resolution_entryvalues">
-        <item>7680x4320</item>
-        <item>7680x4320-forced-50</item>
-        <item>4096x3072</item>
-        <item>3840x2160</item>
-        <item>3840x1608</item>
-        <item>1920x1080</item>
-        <item>1280x720</item>
-    </string-array>
     <string-array name="rawvideo_container_entries">
         <item>@string/rawvideo_container_dng</item>
         <item>@string/rawvideo_container_zip</item>

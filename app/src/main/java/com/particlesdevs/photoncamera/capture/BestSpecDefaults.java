@@ -13,7 +13,7 @@ import java.util.function.Predicate;
  */
 public final class BestSpecDefaults {
     /** Regular video defaults stop at 60 fps; higher rates are slow-motion territory. */
-    public static final int MAX_DEFAULT_FPS = 60;
+    public static final int MAX_DEFAULT_FPS = com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current().regularMax();
     public static final String ANY_LENS = "*";
 
     private BestSpecDefaults() {}

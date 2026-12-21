@@ -8,7 +8,7 @@ import org.junit.Test;
 
 public class HighSpeedGuardTest {
     @Test public void blocksOnlyTheCph2841Fingerprint() {
-        assertTrue(HighSpeedGuard.blocked(HighSpeedGuard.CPH2841_FINGERPRINT));
+        assertTrue(HighSpeedGuard.blocked(GeneratedVideoProfiles.forModel("PMA110").firmware()));
         assertFalse(HighSpeedGuard.blocked("google/pixel/x:16/B/1:user/release-keys"));
         assertFalse(HighSpeedGuard.blocked(null));
     }

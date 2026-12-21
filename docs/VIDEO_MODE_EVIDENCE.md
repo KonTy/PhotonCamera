@@ -7,6 +7,9 @@ lens/codec from a short encoded clip. A 4:3 crop of 16:9 is not full sensor.
 | Aspect | Encoded size | Requested fps | Route | Observation | Source |
 |---|---|---:|---|---|---|
 | 16:9 | 7680×4320 | 60 | HEVC, STEADY Off | 59.78 fps | 28915 framing |
+| 16:9 | 7680×4320 | 60 | HEVC Main10, STEADY Off | 60.04 fps before switching, 58.93 fps on return from Scope | 28921 framing |
+| 16:9 | 7680×4320 | 60 | 3× camera 4, HEVC Main10 SDR 130 Mbit/s, STEADY Off | 3236 frames / 54.141 s, 59.77 fps, 12 PTS gaps >25 ms (max 50.02 ms), AAC | 28921, auto shutter after lens change |
+| 16:9 | 7680×4320 | 60 | 3× camera 4, Concert Tripod, Main10 SDR 130 Mbit/s, STEADY Off, 1/120, Auto ISO | 20 s clips at 59.49 / 58.52 / 59.68 fps; 11 / 31 / 7 PTS gaps >25 ms; AAC; recording exposure 8,333,330 ns | 28923, final `--case concert` decoded; not drop-free or a sustained concert test |
 | 16:9 | 7680×4320 | 60 | GPU Super Steady | 49.74 / 46.63 fps, below target | 28896 / 28901 |
 | 16:9 | 7680×4320 | 30 | APV 4:2:2 | ~29.7 fps | CAMERA_HANDOFF, APV live results |
 | 16:9 | 3840×2160 | 30 | APV 4:2:2 | 241 frames in 8 s | CAMERA_HANDOFF, APV live results |
@@ -22,8 +25,9 @@ lens/codec from a short encoded clip. A 4:3 crop of 16:9 is not full sensor.
 Camera metadata: `dumpsys media.camera -v 2`, **vendor_qti/2** static section,
 `android.scaler.availableMinFrameDurations` and `…MaximumResolution`, format 34.
 The regular table also omits working 7680×4320. Absence alone is not proof of failure.
-`VideoFraming.largest` excludes widths above 4096 and `CameraQuickSettings`
-selects 3840×2160 on return to wide. These are picker policies, not measurements.
+Since 28921 the aspect picker considers native recorder sizes up to the encoder
+edge guard and remembers the previous wide selection for a return on the same
+lens. See [video profiles](../app/video-profiles/README.md) for policy vs. evidence.
 
 `tools/video-lab/matrix.py` generates 480 planned combinations for two 16:9
 sizes, four frame rates, four color modes, five bitrates and three chroma modes.

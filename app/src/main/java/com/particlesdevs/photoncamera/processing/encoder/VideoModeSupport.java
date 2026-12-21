@@ -22,12 +22,12 @@ public final class VideoModeSupport {
     public static final int SLOW_MOTION_FALLBACK_FPS = 120;
     /** The camera HAL never selects a high-speed sensor mode on this firmware (see CAMERA_HANDOFF). */
     public static boolean halHfrBroken() {
-        return halHfrBroken(android.os.Build.BOARD, android.os.Build.MODEL);
+        return halHfrBroken(Build.BOARD, Build.MODEL);
     }
 
     /** Boards/models known to fail high-speed sessions (error=4): the Find X9 Ultra family on the canoe platform. */
     public static boolean halHfrBroken(String board, String model) {
-        return "canoe".equalsIgnoreCase(board) || "PMA110".equalsIgnoreCase(model) || "CPH2841".equalsIgnoreCase(model);
+        return GeneratedVideoProfiles.brokenBoard(board) || GeneratedVideoProfiles.brokenModel(model);
     }
 
     /** FPS chip value: a saved slow-motion preference is shown only when slow motion can really run. */
@@ -112,7 +112,7 @@ public final class VideoModeSupport {
 
     /** False for rates the camera HAL cannot deliver; the picker hides them instead of offering a mode that always fails. */
     public static boolean offered(int fps, boolean lab) {
-        return lab || !halHfrBroken() || fps <= 60;
+        return lab || !halHfrBroken() || fps <= VideoProfile.current().regularMax();
     }
 
     public static boolean hasOrdinarySelection(int fps) {

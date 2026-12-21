@@ -79,6 +79,7 @@ public class CameraQuickControlsTest {
     private Object previousPreferences;
     private CameraCharacteristics previousCharacteristics;
     private String previousFingerprint;
+    private String previousModel;
     private Context context;
     private SharedPreferences prefs;
     private CaptureController camera;
@@ -93,7 +94,10 @@ public class CameraQuickControlsTest {
     @Before public void setup() {
         context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Photon_BaseApp);
         previousFingerprint = Build.FINGERPRINT;
+        previousModel = Build.MODEL;
+        ReflectionHelpers.setStaticField(Build.class, "MODEL", "PMA110");
         app = mockStatic(PhotonCamera.class);
+        app.when(PhotonCamera::getAppContext).thenReturn(context);
         app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(call -> context.getString(call.getArgument(0)));
         previousPreferences = ReflectionHelpers.getStaticField(PreferenceKeys.class, "preferenceKeys");
         SettingsManager manager = new SettingsManager(context);
@@ -179,6 +183,7 @@ public class CameraQuickControlsTest {
         ConflictConfirm.setHandler(null);
         if (ShadowDialog.getLatestDialog() != null) ShadowDialog.getLatestDialog().dismiss();
         ReflectionHelpers.setStaticField(Build.class, "FINGERPRINT", previousFingerprint);
+        ReflectionHelpers.setStaticField(Build.class, "MODEL", previousModel);
         CaptureController.mCameraCharacteristics = previousCharacteristics;
         ReflectionHelpers.setStaticField(PreferenceKeys.class, "preferenceKeys", previousPreferences);
         codecs.close();
@@ -498,7 +503,8 @@ public class CameraQuickControlsTest {
 
 
 
-    @Test public void retainedHdr60TimingFailuresAreHiddenWithoutRemovingPassingHdr50() {
+    @Test public void retainedHdr60TimingFailuresRequireConfirmationWithoutRemovingPassingHdr50() {
+        ConflictConfirm.setHandler((message, label, yes) -> { });
         for (String cameraId : new String[]{"2", "3", "4", "5"}) {
             for (String color : new String[]{"hlg10", "hdr10"}) {
                 verifiedRear4k();
@@ -509,9 +515,9 @@ public class CameraQuickControlsTest {
                 set(Key.KEY_VIDEO_LAB_COLOR, color);
                 set(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "1");
                 CameraQuickSettings.Entry rates = settings.entry(CameraQuickSettings.Field.FPS);
-                assertFalse(rates.choices.stream().anyMatch(c -> c.value.equals("60")));
+                assertTrue(rates.choices.stream().anyMatch(c -> c.value.equals("60") && c.enabled && c.conflict));
                 assertEquals("3".equals(cameraId) || "5".equals(cameraId),
-                        rates.choices.stream().anyMatch(c -> c.value.equals("50") && c.enabled));
+                        rates.choices.stream().anyMatch(c -> c.value.equals("50") && c.enabled && !c.conflict));
                 Map<String, ?> before = prefs.getAll();
                 assertFalse(settings.select(CameraQuickSettings.Field.FPS, "60"));
                 assertEquals(before, prefs.getAll());
@@ -661,6 +667,7 @@ public class CameraQuickControlsTest {
     }
 
     @Test public void ordinary240UsesHighSpeedTableAndPersistsExactRateWithoutLab() {
+        ReflectionHelpers.setStaticField(Build.class, "MODEL", "HFR-capable fixture");
         ConflictConfirm.setHandler((m, l, y) -> { });
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
@@ -695,6 +702,7 @@ public class CameraQuickControlsTest {
     }
 
     @Test public void ordinary4k100PersistsOnlyWhenExactRouteIsAdvertised() {
+        ReflectionHelpers.setStaticField(Build.class, "MODEL", "HFR-capable fixture");
         ConflictConfirm.setHandler((m, l, y) -> { });
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
@@ -1284,6 +1292,23 @@ public class CameraQuickControlsTest {
                 CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
         when(map.getOutputSizes(MediaRecorder.class)).thenReturn(
                 new Size[]{new Size(1920, 1080), new Size(7680, 4320)});
+    }
+
+    @Test public void aspectRoundTripRestoresWideRateAndSizeAfterTemporaryFullHeightLimit() {
+        normalEightK();
+        set(Key.KEY_FPS_PREVIEW, "3");
+        when(camera.getVideoModeCameraId()).thenReturn("2");
+        StreamConfigurationMap map = CaptureController.mCameraCharacteristics.get(
+                CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        Size full = new Size(4080, 3064);
+        when(map.getOutputSizes(MediaRecorder.class)).thenReturn(new Size[]{full, new Size(3840,2160)});
+        when(map.getOutputMinFrameDuration(MediaRecorder.class, full)).thenReturn(33333333L);
+        assertTrue(settings.select(CameraQuickSettings.Field.ASPECT, "full"));
+        assertEquals("4080x3064", PreferenceKeys.getVideoResolution());
+        assertEquals(2, PreferenceKeys.getFpsMode());
+        assertTrue(settings.select(CameraQuickSettings.Field.ASPECT, "wide"));
+        assertEquals("7680x4320", PreferenceKeys.getVideoResolution());
+        assertEquals(3, PreferenceKeys.getFpsMode());
     }
 
     @Test public void realFnChoicesRemainAccessibleAndDispatchAfterBothLandscapeDirections() {

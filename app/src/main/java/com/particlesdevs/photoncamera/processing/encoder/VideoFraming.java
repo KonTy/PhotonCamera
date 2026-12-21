@@ -18,7 +18,8 @@ public final class VideoFraming {
     public static Size largest(Size[] sizes, String aspect) {
         Size best = null;
         if (sizes != null) for (Size s : sizes) {
-            if (s == null || s.getWidth() > 4096 || !aspect.equals(aspect(s.toString()))) continue;
+            if (s == null || s.getWidth() > VideoCodecSupport.ENCODER_MAX_EDGE
+                    || s.getHeight() > VideoCodecSupport.ENCODER_MAX_EDGE || !aspect.equals(aspect(s.toString()))) continue;
             if (best == null || area(s) > area(best)) best = s;
         }
         return best;
