@@ -9,7 +9,7 @@ import java.util.List;
 /** Runtime-discovered video codec and bitrate choices for the Video top bar; nothing is hardcoded to a device. */
 public final class VideoCodecOptions {
     public static final String AVC = "video/avc", HEVC = "video/hevc", APV = "video/apv";
-    /** The APV recording path is not wired yet, so APV is listed but disabled. */
+    /** Generic encoder steps. The picker merges these with device-profile targets. */
     private static final int[] STEPS_MBPS = {8, 16, 24, 32, 50, 80, 100, 150, 200, 300, 500, 800, 1000};
 
     public static final class Encoder {

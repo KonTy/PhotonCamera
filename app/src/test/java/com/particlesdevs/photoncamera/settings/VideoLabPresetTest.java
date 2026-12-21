@@ -90,14 +90,16 @@ public class VideoLabPresetTest {
     }
 
     @Test public void presetIsOneValidatedEditAndPreservesAllUnrelatedPreferences() {
+        stored.put("KEY_VIDEO_APV", "1");
         Map<String, String> before = new HashMap<>(stored);
         String value = "7680x4320|500|600|sdr8|false";
         PreferenceKeys.applyVideoLabPreset(value);
         assertEquals(value, PreferenceKeys.getVideoLabPresetValue());
         assertEquals(1, commits);
-        verify(editor, times(11)).putString(anyString(), anyString());
+        assertEquals("0", stored.get("KEY_VIDEO_APV"));
         for (Map.Entry<String, String> entry : before.entrySet()) {
             if (!entry.getKey().equals("KEY_VIDEO_HEVC")
+                    && !entry.getKey().equals("KEY_VIDEO_APV")
                     && !entry.getKey().equals("KEY_VIDEO_RESOLUTION")
                     && !entry.getKey().equals("KEY_VIDEO_LAB_FPS")
                     && !entry.getKey().equals("KEY_VIDEO_BITRATE")

@@ -57,6 +57,38 @@ public record VideoProfile(List<String> sizes, List<String> labSizes, String wid
         return limit == null ? requested : Math.min(limit, requested);
     }
 
+    /** Exact fixed-rate overrides do not qualify a different lens, transfer or bitrate. */
+    public boolean measured(String fingerprint, String camera, String size, int fps, String codec,
+                            String color, boolean recordOnly, int mbps) {
+        if (mbps <= 0 || mbps > Integer.MAX_VALUE / 1_000_000) return false;
+        return evidence(fingerprint, camera, size, fps, codec, color, recordOnly, mbps * 1_000_000)
+                == Evidence.SUPPORTED;
+    }
+
+    /** Prefer a working preview, otherwise offer the measured recorder-only alternative. */
+    public VideoTrial measuredRoute(String fingerprint, String camera, String size, int fps,
+                                    String codec, String color, int preferredMbps) {
+        if (firmware == null || !firmware.equals(fingerprint)) return null;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean recordOnly = pass == 1;
+            if (recordOnly && !"hdr10".equals(color) && !"hlg10".equals(color)) break;
+            for (int i = -1; i < bitrates.size(); i++) {
+                int mbps = i < 0 ? preferredMbps : bitrates.get(i);
+                if (i < 0 && !bitrates.contains(mbps)) continue;
+                // Legacy wildcard rules keep older menus operable, but do not provide
+                // evidence of an exact bitrate for a newly proposed recording route.
+                for (Rule r : rules) {
+                    if (r.failed || r.recordOnly != recordOnly || !r.codec.equals(codec) || r.bitrates.isEmpty()
+                            || !r.rates.contains(fps) || !r.sizes.contains(size) || !r.colors.contains(color)
+                            || camera == null || !r.cameras.contains(camera) || !r.bitrates.contains(mbps * 1_000_000)) continue;
+                    if (measured(fingerprint, camera, size, fps, codec, color, recordOnly, mbps))
+                        return new VideoTrial(size, fps, codec, color, mbps, recordOnly);
+                }
+            }
+        }
+        return null;
+    }
+
     /** Camera2 reports nanoseconds rounded to an integer; allow a one-nanosecond ceiling. */
     public int framingRate(String size, int requested, long period) {
         int max = Math.min(regularMax, framingFps(size, requested));

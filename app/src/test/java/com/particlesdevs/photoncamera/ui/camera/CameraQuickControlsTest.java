@@ -21,7 +21,6 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.CheckBox;
-import androidx.appcompat.app.AlertDialog;
 import androidx.preference.PreferenceManager;
 import androidx.preference.PreferenceScreen;
 
@@ -406,6 +405,7 @@ public class CameraQuickControlsTest {
 
     @Test public void verifiedHdrSelectionUsesTestedSessionDespiteMissingAdvertisement() {
         verifiedRear4k();
+        when(camera.getVideoModeCameraId()).thenReturn("3"); // non-main PQ delivers 60, main PQ falls short
         set(Key.KEY_FPS_PREVIEW, "3");
         assertTrue(settings.select(CameraQuickSettings.Field.COLOR, "hdr10"));
         assertTrue(PreferenceKeys.isVideoLab());
@@ -413,6 +413,26 @@ public class CameraQuickControlsTest {
         assertEquals("60", PreferenceKeys.getVideoLabFps());
         assertEquals("50", PreferenceKeys.getVideoLabBitrate());
         assertEquals("0", PreferenceKeys.getVideoHdrSessionType());
+        assertFalse(PreferenceKeys.isVideoLabRecordOnlyHdr());
+    }
+
+    @Test public void main4k60PqOffersWorkingApvAndDeclineLeavesHevcUntouched() {
+        verifiedRear4k();
+        PreferenceKeys.setCameraID("2");
+        set(Key.KEY_FPS_PREVIEW,"3");
+        List<Runnable> approvals = new ArrayList<>();
+        ConflictConfirm.setHandler((message,label,action) -> {
+            assertTrue(message.contains("APV"));
+            assertTrue(message.contains("Live preview stays on"));
+            approvals.add(action);
+        });
+        Map<String, ?> before = prefs.getAll();
+        assertFalse(settings.select(CameraQuickSettings.Field.COLOR, "hdr10"));
+        assertEquals(before, prefs.getAll());
+        assertEquals(1, approvals.size());
+        approvals.get(0).run();
+        assertTrue(PreferenceKeys.isVideoApv());
+        assertEquals("60",PreferenceKeys.getVideoLabFps());
         assertFalse(PreferenceKeys.isVideoLabRecordOnlyHdr());
     }
 
@@ -528,7 +548,31 @@ public class CameraQuickControlsTest {
 
 
 
-    @Test public void actualRecorderOnlyStartWarnsForPreselectedModeWithoutStackingDialogs() throws Exception {
+    @Test public void measuredApvRequiresConsentAndKeepsExactSixtyFpsAtRecall() {
+        verifiedRear4k();
+        PreferenceKeys.setCameraID("2");
+        set(Key.KEY_VIDEO_RESOLUTION,"7680x4320");
+        set(Key.KEY_FPS_PREVIEW,"3");
+        var option = settings.apvChoices().stream().filter(t -> t.color().equals("hdr10")).findFirst().orElseThrow();
+        List<Runnable> yes = new ArrayList<>();
+        ConflictConfirm.setHandler((msg,label,action) -> {
+            assertTrue(msg.contains("preview pauses"));
+            yes.add(action);
+        });
+        Map<String,?> before = prefs.getAll();
+        settings.selectMeasured(option);
+        assertEquals(before, prefs.getAll());
+        yes.get(0).run();
+        assertTrue(PreferenceKeys.isVideoApv());
+        assertTrue(PreferenceKeys.isVideoLabRecordOnlyHdr());
+        assertEquals("60", PreferenceKeys.getVideoLabFps());
+        assertEquals("60", settings.entry(CameraQuickSettings.Field.FPS).value);
+        assertEquals("hdr10", PreferenceKeys.getVideoLabColor());
+        assertEquals(200, PreferenceKeys.getVideoBitrateMbps());
+        verify(camera).restartCamera();
+    }
+
+    @Test public void actualRecorderOnlyStartNeverPutsAModalOverStop() throws Exception {
         Activity activity = mock(Activity.class);
         fragment.activity = activity;
         when(fragment.getView()).thenReturn(new View(context));
@@ -538,17 +582,11 @@ public class CameraQuickControlsTest {
         }).when(activity).runOnUiThread(any());
         when(camera.isRecorderOnlyEightKRecording()).thenReturn(true);
         CameraEventsListener events = recordingEvents();
+        android.app.Dialog previous = ShadowDialog.getLatestDialog();
         events.onVideoRecordingStarted();
-        AlertDialog first = (AlertDialog) ShadowDialog.getLatestDialog();
-        assertTrue(first.isShowing());
         events.onVideoRecordingStarted();
-        assertSame(first, ShadowDialog.getLatestDialog());
-        first.findViewById(R.id.eight_k_preview_warning_hide).performClick();
-        first.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         shadowOf(android.os.Looper.getMainLooper()).idle();
-        events.onVideoRecordingStarted();
-        assertSame(first, ShadowDialog.getLatestDialog());
-        assertFalse(first.isShowing());
+        assertSame(previous, ShadowDialog.getLatestDialog());
         verify(camera, never()).VideoStart();
     }
 
@@ -1292,6 +1330,28 @@ public class CameraQuickControlsTest {
                 CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
         when(map.getOutputSizes(MediaRecorder.class)).thenReturn(
                 new Size[]{new Size(1920, 1080), new Size(7680, 4320)});
+    }
+
+    @Test public void measuredFullHeightOverridesOnlyTheAdvertisedFramePeriod() {
+        verifiedRear4k();
+        PreferenceKeys.setCameraID("2");
+        set(Key.KEY_VIDEO_LAB, "1");
+        set(Key.KEY_VIDEO_LAB_COLOR,"sdr10");
+        set(Key.KEY_VIDEO_LAB_FPS,"60");
+        set(Key.KEY_VIDEO_BITRATE,"200");
+        StreamConfigurationMap map = CaptureController.mCameraCharacteristics.get(
+                CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        Size full = new Size(4080,3064);
+        when(map.getOutputSizes(MediaRecorder.class)).thenReturn(new Size[]{full,new Size(3840,2160)});
+        when(map.getOutputMinFrameDuration(MediaRecorder.class,full)).thenReturn(33333333L);
+        assertTrue(settings.select(CameraQuickSettings.Field.ASPECT,"full"));
+        assertEquals("4080x3064", PreferenceKeys.getVideoResolution());
+        assertEquals("60", PreferenceKeys.getVideoLabFps());
+        assertEquals("sdr10",PreferenceKeys.getVideoLabColor());
+        assertTrue(settings.select(CameraQuickSettings.Field.ASPECT,"wide"));
+        assertEquals("3840x2160",PreferenceKeys.getVideoResolution());
+        assertEquals(200,PreferenceKeys.getVideoBitrateMbps());
+        assertEquals("60",PreferenceKeys.getVideoLabFps());
     }
 
     @Test public void aspectRoundTripRestoresWideRateAndSizeAfterTemporaryFullHeightLimit() {

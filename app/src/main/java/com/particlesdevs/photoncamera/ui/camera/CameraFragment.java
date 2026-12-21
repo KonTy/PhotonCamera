@@ -2444,7 +2444,8 @@ public class CameraFragment extends Fragment {
             if (activity != null) activity.runOnUiThread(() -> {
                 if (getView() != null && captureController != null
                         && captureController.isRecorderOnlyEightKRecording()) {
-                    showEightKPreviewWarning();
+                    // Never cover the Stop button with a dialog during an active take.
+                    com.particlesdevs.photoncamera.util.UserMessages.info("8K recording • preview paused until Stop");
                 }
             });
         }

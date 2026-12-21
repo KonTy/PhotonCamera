@@ -14,7 +14,10 @@ media, network fetch or runtime JSON parsing is needed. Do not edit generated Ja
   `codecs` are ranked for conflict resolution. These candidate lists do **not**
   assert that their cross-product works. `frameLimits` caps individual sizes;
   `regularMax`, `steadyMax`, `apvMax` and `highSpeedMbps` limit specific paths.
-  `eightK` describes fixed rates by codec and the normal HEVC bitrate window.
+  `eightK` describes fallback fixed rates by codec and the normal HEVC bitrate
+  window. An exact measurement on the current firmware and lens may supersede a
+  conservative rate or advertised minimum frame duration. It cannot enable a
+  constrained high-speed session blocked by provider crash evidence.
 * `firmware` is the exact Build.FINGERPRINT of the measured `evidence` rows.
   An example for a different phone (replace the identifiers with real measurements):
 
@@ -36,6 +39,14 @@ values. `mbps:"*"` explicitly matches any bitrate; use exact lists for new tests
 the app still consults the runtime camera and encoder. `recordOnly` and `preview`
 are separate routes. The initial OPPO wildcard rules preserve legacy routing,
 not proof of every bitrate. See `docs/VIDEO_MODE_EVIDENCE.md` for measured clips.
+
+APV rules accept `codec: "apv"` in the evidence list, with **explicit** bitrate
+targets only. They are separate from the general HEVC/AVC fallback search: APV
+uses a different recorder and can consume much more storage. `measuredRoute`
+prefers a live preview over recorder-only and the current target over another
+target. Never promote a bitrate to a guaranteed ceiling, or infer optical HDR
+quality from a file's PQ transfer tag. The 200 Mbit/s 8K60 PQ trial actually
+wrote over 1.3 Gbit/s. The APV recording badge counts muxed payload bytes.
 
 `probes` defines the Quick test list and how its stored results map to menu
 choices. Keep IDs stable only for identical tests. A `highSpeed` probe discovers

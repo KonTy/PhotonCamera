@@ -658,11 +658,23 @@ public class PreferenceKeys {
         return apv8kFpsCap(mode);
     }
 
-    /** Regular 8K HEVC is 30 fps; the stored choice is kept and capped on read (APV is not capped). */
+    /** Preserve exact measured rates before applying the conservative size/codec fallback. */
+    private static boolean measuredLabRate(int rate) {
+        if (!isVideoLab() || isVideoLabSlowMotion()) return false;
+        int mbps = preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, 0);
+        return com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current().measured(
+                android.os.Build.FINGERPRINT, getCameraID(), getVideoResolution(), rate,
+                isVideoApv() ? "apv" : isVideoHevc() ? "hevc" : "avc",
+                getVideoLabColor(), isVideoLabRecordOnlyHdr(), mbps);
+    }
+
     private static int apv8kFpsCap(int mode) {
         try {
-            if (PhotonCamera.getSettings().selectedMode == com.particlesdevs.photoncamera.api.CameraMode.VIDEO)
-                return com.particlesdevs.photoncamera.processing.encoder.EightKResolver.capFpsMode(getVideoResolution(), mode, isVideoApv());
+            if (PhotonCamera.getSettings().selectedMode == com.particlesdevs.photoncamera.api.CameraMode.VIDEO) {
+                int fallback = com.particlesdevs.photoncamera.processing.encoder.EightKResolver.capFpsMode(getVideoResolution(), mode, isVideoApv());
+                if (mode == fallback || mode <= 0) return fallback;
+                return measuredLabRate(com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(mode)) ? mode : fallback;
+            }
         } catch (RuntimeException ignored) {
         }
         return mode;
@@ -969,21 +981,16 @@ public class PreferenceKeys {
     public static boolean isVideoBitrateAuto() {
         try {
             int v = Integer.parseInt(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, "0"));
-            return v <= 0 || staleForApv(v);
+            return v <= 0;
         } catch (NumberFormatException e) {
             return true;
         }
     }
 
-    /** A manual rate below any sensible APV rate is a leftover from another codec; APV then uses its auto rate. */
-    private static boolean staleForApv(int mbps) {
-        return mbps < 200 && isVideoApv();
-    }
-
     public static int getVideoBitrateMbps() {
         try {
             int v = Integer.parseInt(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, "0"));
-            if (v > 0 && !staleForApv(v)) return v;
+            if (v > 0) return v;
         } catch (NumberFormatException ignored) {
         }
         int fps = com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(getFpsMode());
@@ -1015,8 +1022,10 @@ public class PreferenceKeys {
         }
         String fps = preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
         try {
-            return Integer.toString(com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix
-                    .framingFps(getVideoResolution(), Integer.parseInt(fps)));
+            int requested = Integer.parseInt(fps);
+            int fallback = com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix
+                    .framingFps(getVideoResolution(), requested);
+            return requested == fallback || measuredLabRate(requested) ? fps : Integer.toString(fallback);
         } catch (NumberFormatException invalid) { return "30"; }
     }
 
@@ -1073,6 +1082,7 @@ public class PreferenceKeys {
                 com.particlesdevs.photoncamera.processing.encoder.VideoLab.requirePreset(value);
         preferenceKeys.settingsManager.getDefaultPreferences().edit()
                 .putString(Key.KEY_VIDEO_LAB.mValue, "1")
+                .putString(Key.KEY_VIDEO_APV.mValue, "0")
                 .putString(Key.KEY_VIDEO_HEVC.mValue, preset.slowMotion ? "0" : "1")
                 .putString(Key.KEY_VIDEO_RESOLUTION.mValue, preset.resolution)
                 .putString(Key.KEY_VIDEO_LAB_FPS.mValue, preset.fps)

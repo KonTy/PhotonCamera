@@ -51,8 +51,8 @@ final class CameraControlBindings {
             @Override public void activate() { fragment.launchSettings(); }
         });
         map.put(BindingKey.NIGHT_PRESET, new NightPreset());
-        map.put(BindingKey.CODEC, new Codec(fragment));
-        map.put(BindingKey.BITRATE, new Bitrate());
+        map.put(BindingKey.CODEC, new Codec(fragment, quick));
+        map.put(BindingKey.BITRATE, new Bitrate(quick));
         map.put(BindingKey.SPEED, new HyperlapseSpeed());
         map.put(BindingKey.SCREEN_OFF, new ScreenOff());
         map.put(BindingKey.BIT_DEPTH, new BitDepth());
@@ -193,7 +193,8 @@ final class CameraControlBindings {
     /** Codec picker listing only encoders the device reports; 10-bit also needs a 10-bit camera output. */
     private static final class Codec extends VideoPref {
         private final CameraFragment fragment;
-        Codec(CameraFragment fragment) { this.fragment = fragment; }
+        private final CameraQuickSettings quick;
+        Codec(CameraFragment fragment, CameraQuickSettings quick) { this.fragment = fragment; this.quick = quick; }
 
         private void confirmCodec(String value, int mode) {
             CaptureController camera = fragment.captureController;
@@ -213,11 +214,31 @@ final class CameraControlBindings {
                 if (c.id.equals("hevc10") && !tenBit) continue;
                 if (!c.enabled) continue;
                 if (c.id.equals("apv") && !com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable()) continue;
-                out.add(new ControlOption(c.id, c.label, true, c.id.equals(codecId())));
+                if (!"apv".equals(c.id) || quick == null) {
+                    out.add(new ControlOption(c.id, c.label, true, c.id.equals(codecId())));
+                    continue;
+                }
+                var routes = quick.apvChoices();
+                if (routes.stream().noneMatch(route -> "sdr10".equals(route.color())))
+                    out.add(new ControlOption(c.id, c.label, true, c.id.equals(codecId())));
+                for (var route : routes) {
+                    String color = switch (route.color()) {
+                        case "hdr10" -> "HDR10 PQ";
+                        case "hlg10" -> "HLG10";
+                        default -> "SDR 10-bit";
+                    };
+                    out.add(new ControlOption("measured:" + route.spec(), "APV " + color + " · 4:2:2 · " + route.fps()
+                            + " fps" + (route.recordOnly() ? " · preview pauses" : " · live"), true,
+                            PreferenceKeys.isVideoApv() && route.color().equals(PreferenceKeys.getVideoLabColor())
+                                    && Integer.toString(route.fps()).equals(PreferenceKeys.getVideoLabFps())
+                                    && route.recordOnly() == PreferenceKeys.isVideoLabRecordOnlyHdr()));
+                }
             }
             return out;
         }
         @Override public boolean select(String value) {
+            if (value.startsWith("measured:") && quick != null)
+                return quick.selectMeasured(com.particlesdevs.photoncamera.processing.encoder.VideoTrial.parse(value.substring(9)));
             if ("apv".equals(value)) {
                 var profile = com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current();
                 int requested = PreferenceKeys.isVideoLab() ? Integer.parseInt(PreferenceKeys.getVideoLabFps())
@@ -250,6 +271,11 @@ final class CameraControlBindings {
             return apply(value);
         }
         private boolean apply(String value) {
+            if (PreferenceKeys.isVideoApv() || "apv".equals(value)) {
+                com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit()
+                        .putString(PreferenceKeys.Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue, "0").apply();
+                if ("apv".equals(value)) setLabColor("sdr10");
+            }
             switch (value) {
                 case "apv": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(true);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoBitrateMbps(0); return true;
@@ -311,8 +337,10 @@ final class CameraControlBindings {
         @Override public String label() { return "Off"; }
     }
 
-    /** Bitrate picker: Auto plus steps clamped to the selected encoder's reported maximum. */
+    /** Keep measured profile steps alongside the encoder's advertised choices. */
     private static final class Bitrate extends VideoPref {
+        private final CameraQuickSettings quick;
+        Bitrate(CameraQuickSettings quick) { this.quick = quick; }
         private final java.util.List<com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.Encoder> encoders =
                 com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.fromSystem();
         @Override public List<ControlOption> options() {
@@ -321,14 +349,21 @@ final class CameraControlBindings {
             String mime = "avc".equals(codecId()) ? "video/avc" : "apv".equals(codecId()) ? "video/apv" : "video/hevc";
             boolean apv = "apv".equals(codecId());
             List<ControlOption> out = new java.util.ArrayList<>();
-            for (int m : com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.bitrateStepsMbps(encoders, mime))
+            java.util.TreeSet<Integer> steps = new java.util.TreeSet<>(
+                    com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.bitrateStepsMbps(encoders, mime));
+            if ("video/hevc".equals(mime) || apv)
+                steps.addAll(com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current().bitrates());
+            for (int m : steps)
                 out.add(m == 0 ? new ControlOption("0", "Auto", true, auto)
-                        : new ControlOption(String.valueOf(m), (apv ? "up to " : "") + m + " Mbit/s", true, !auto && m == now));
+                        : new ControlOption(String.valueOf(m), m + " Mbit/s" + (apv ? " target" : ""), true, !auto && m == now));
             return out;
         }
         @Override public boolean select(String value) {
             try {
-                com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoBitrateMbps(Integer.parseInt(value));
+                int target = Integer.parseInt(value);
+                if (quick != null && PreferenceKeys.isVideoApv() && !quick.acceptApvBitrate(target)) return false;
+                PreferenceKeys.setVideoBitrateMbps(target);
+                if (quick != null) quick.manualBitrateChanged();
                 return true;
             } catch (NumberFormatException e) { return false; }
         }
@@ -341,8 +376,8 @@ final class CameraControlBindings {
                 return Math.min(com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps(), cap) + " Mbit/s";
             }
             return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto()
-                    ? "AUTO " + ("apv".equals(codecId()) ? "≤" : "") + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + "M"
-                    : (("apv".equals(codecId()) ? "≤" : "") + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + " Mbit/s");
+                    ? "AUTO " + PreferenceKeys.getVideoBitrateMbps() + "M"
+                    : PreferenceKeys.getVideoBitrateMbps() + " Mbit/s";
         }
     }
 

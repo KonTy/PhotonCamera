@@ -1,4 +1,7 @@
-# PMA110 video mode evidence — 2026-12-20
+# PMA110 video mode evidence — 2026-12-21
+
+See the [edge matrix](VIDEO_EDGE_MATRIX.md) for direct APV and HEVC camera trials,
+including 8K60 APV and 4K120 requests. Earlier failures below are route-specific.
 
 Selected observations, not a whitelist. A recording proves only the tested route.
 Do not infer stabilization quality, sustained cadence, sensor coverage or another
@@ -21,7 +24,7 @@ lens/codec from a short encoded clip. A 4:3 crop of 16:9 is not full sensor.
 | 16:9 | 3840×2160 | 30 | HEVC | 29.97 / 30.11 fps | 28915 framing / 28917 first |
 | Scope | 3840×1608 | 30 | HEVC | 29.94 fps | 28915 framing |
 | 4:3 | 4080×3064 | 30 | HEVC | 29.93 fps | 28915 framing |
-| 4:3 | 4080×3064 | 60 | regular | Untested at 60; app caps at 30, matching advertised period | camera 2, PRIVATE |
+| 4:3 | 4080×3064 | 60 | regular | HEVC SDR 60.04 fps, APV SDR 59.78 fps despite advertised 30; HEVC HDR10 only 52.84 fps | camera 2, see edge CSV |
 | 4:3 | 2560×1920 | 60 | regular | Advertised, recording unverified | camera 2, PRIVATE |
 | 4:3 | 7680×5760 | 60 | regular | Not advertised; no verified clip | camera 2, PRIVATE |
 | 4:3 | 8160×6128 | 60 | maximum resolution | Listed at ~10 fps only, no verified video; known provider failure on native YUV/JPEG still route | camera 2, maximum-resolution PRIVATE |

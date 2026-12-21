@@ -23,7 +23,7 @@ final class CaptureModeOverrides {
             Key.KEY_SUPER_STEADY, Key.KEY_SUPER_STEADY_PRESET,
             Key.KEY_FPS_PREVIEW,
             Key.KEY_VIDEO_LAB, Key.KEY_VIDEO_HEVC, Key.KEY_VIDEO_RESOLUTION, Key.KEY_VIDEO_HDR,
-            Key.KEY_VIDEO_BITRATE, Key.KEY_VIDEO_OIS,
+            Key.KEY_VIDEO_BITRATE, Key.KEY_VIDEO_OIS, Key.KEY_VIDEO_APV,
             Key.KEY_VIDEO_LAB_FPS, Key.KEY_VIDEO_LAB_BITRATE, Key.KEY_VIDEO_LAB_COLOR,
             Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, Key.KEY_VIDEO_LAB_SLOW_MOTION,
             Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, Key.KEY_VIDEO_SDR_SESSION_TYPE,
@@ -237,7 +237,7 @@ final class CaptureModeOverrides {
 
     private static boolean migrationOptional(Key key) {
         return key == Key.KEY_SUPER_STEADY || key == Key.KEY_SUPER_STEADY_PRESET
-                || key == Key.KEY_VIDEO_BITRATE || key == Key.KEY_VIDEO_OIS
+                || key == Key.KEY_VIDEO_BITRATE || key == Key.KEY_VIDEO_OIS || key == Key.KEY_VIDEO_APV
                 || key == Key.KEY_ASTROPHOTOGRAPHY || key == Key.KEY_INTERVAL_CAPTURE_PERIOD;
     }
 

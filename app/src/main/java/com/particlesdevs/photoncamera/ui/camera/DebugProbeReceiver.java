@@ -28,6 +28,20 @@ public final class DebugProbeReceiver extends BroadcastReceiver {
             Log.w(TAG, "ignored: override file absent");
             return;
         }
+        String trial = intent.getStringExtra("trial");
+        if (trial != null) {
+            CameraActivity host = CameraActivity.debugHost();
+            try {
+                if (host != null && host.hasWindowFocus()
+                        && host.getSupportFragmentManager().findFragmentById(com.particlesdevs.photoncamera.R.id.container)
+                        instanceof CameraFragment fragment && fragment.isResumed() && fragment.captureController != null
+                        && fragment.captureController.armVideoTrial(
+                        com.particlesdevs.photoncamera.processing.encoder.VideoTrial.parse(trial))) {
+                    setResultData("armed:" + trial);
+                }
+            } catch (IllegalArgumentException e) { Log.e(TAG, "Rejected trial", e); }
+            return;
+        }
         String idle = intent.getStringExtra("idle");
         if (idle != null) {
             Log.i(TAG, "idle variant " + idle + " -> "
