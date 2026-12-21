@@ -20,6 +20,9 @@ public final class LabRollback {
     public static String[] keys() {
         PreferenceKeys.Key[] keys = {
                 PreferenceKeys.Key.KEY_VIDEO_RESOLUTION, PreferenceKeys.Key.KEY_VIDEO_HEVC,
+                PreferenceKeys.Key.KEY_VIDEO_APV, PreferenceKeys.Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR,
+                PreferenceKeys.Key.KEY_VIDEO_SDR_SESSION_TYPE, PreferenceKeys.Key.KEY_VIDEO_HDR_SESSION_TYPE,
+                PreferenceKeys.Key.KEY_EIS_PHOTO, PreferenceKeys.Key.KEY_VIDEO_OIS,
                 PreferenceKeys.Key.KEY_VIDEO_BITRATE, PreferenceKeys.Key.KEY_VIDEO_LAB,
                 PreferenceKeys.Key.KEY_VIDEO_LAB_FPS, PreferenceKeys.Key.KEY_VIDEO_LAB_COLOR,
                 PreferenceKeys.Key.KEY_VIDEO_LAB_SLOW_MOTION,

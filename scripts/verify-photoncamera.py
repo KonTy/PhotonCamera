@@ -146,7 +146,9 @@ def choose(u, name, label):
         print("Confirming camera setting:", list(u)[:8])
         hit(u, "button1", 1.4)
         u = ui()
-    assert label in chip(u, name), (name, label, list(u))
+    assert label in chip(u, name) or (
+        name == "CODEC" and label.startswith("APV ") and "APV" in chip(u, name)
+    ), (name, label, list(u))
     return u
 
 
@@ -341,6 +343,16 @@ def clip(u, adjust_iso=False, concert=False, integrity=False, zoom=False, second
             print("Audio peak dBFS", peak[1])
             if "APV" in chip(u, "CODEC"):
                 assert v["codec_name"] == "apv" and v["pix_fmt"] == "yuv422p10le"
+                if "HDR10 PQ" in chip(u, "COLOR"):
+                    assert (
+                        v.get("color_transfer") == "smpte2084"
+                        and v.get("color_primaries") == "bt2020"
+                    ), v
+                else:
+                    assert v.get("color_transfer") not in (
+                        "smpte2084",
+                        "arib-std-b67",
+                    ), v
                 for stream in ("v:0", "a:0"):
                     pts = list(
                         map(
@@ -772,12 +784,83 @@ def recording_integrity(u, rounds, seconds):
         u = choose(u, "RES", "7680x4320")
     if "APV" not in chip(u, "CODEC"):
         u = choose(u, "CODEC", "APV")
-    assert "FPS 30 fps" in u, list(u)
+    assert chip(u, "FPS") in ("FPS 30 fps", "FPS 60 fps"), list(u)
     for i in range(rounds):
         clip(u, integrity=True, seconds=seconds if i == 0 else 5)
         u = ui()
     u = choose(u, "CODEC", "H.265 10-bit")
     clip(u, integrity=True)
+
+
+def measured_edges(u):
+    """Verify released CODEC and ASPECT UI, never the one-take override."""
+    assert "Camera ID: 2," in sh(
+        'dumpsys media.camera | grep -A2 "Active Camera Clients"'
+    )
+    if "STEADY Off" not in u:
+        u = choose(u, "STEADY", "Off")
+    if "RES 7680x4320" not in u:
+        u = choose(u, "RES", "7680x4320")
+    if "FPS 60 fps" not in u:
+        u = choose(u, "FPS", "60")
+    for resolution in ["7680x4320", "3840x2160"]:
+        if resolution not in chip(u, "RES"):
+            u = choose(u, "RES", resolution)
+        u = choose(u, "CODEC", "APV HDR10 PQ")
+        assert {
+            "COLOR HDR10 PQ",
+            "FPS 60 fps",
+            "BITRATE 200 Mbit/s",
+            "RES " + resolution,
+        } <= u.keys(), list(u)
+        clip(u, integrity=True)
+        u = choose(ui(), "CODEC", "H.265 10-bit")
+        assert "Main10 SDR" in chip(u, "COLOR"), list(u)
+    u = choose(u, "ASPECT", "Full frame")
+    assert {"RES 4080x3064", "FPS 60 fps"} <= u.keys(), list(u)
+    x, y, r, b = u["viewfinder_frame"]
+    assert abs((r - x) / (b - y) - 4 / 3) < 0.012
+    clip(u, integrity=True)
+    u = choose(ui(), "ASPECT", "16:9")
+    assert {"RES 3840x2160", "FPS 60 fps"} <= u.keys(), list(u)
+    clip(u, integrity=True)
+
+
+def telephoto_edges(u):
+    """Check 3x optical ownership and keep the unsupported 8K60 PQ request explicit."""
+    if "Camera ID: 4," not in sh(
+        'dumpsys media.camera | grep -A2 "Active Camera Clients"'
+    ):
+        hit(u, "3x", 2)
+        u = ui()
+    assert "Camera ID: 4," in sh(
+        'dumpsys media.camera | grep -A2 "Active Camera Clients"'
+    )
+    if "STEADY Off" not in u:
+        u = choose(u, "STEADY", "Off")
+    if "RES 3840x2160" not in u:
+        u = choose(u, "RES", "3840x2160")
+    if "FPS 60 fps" not in u:
+        u = choose(u, "FPS", "60")
+    u = choose(u, "CODEC", "APV HDR10 PQ")
+    assert {"RES 3840x2160", "COLOR HDR10 PQ", "FPS 60 fps"} <= u.keys(), list(u)
+    clip(u, integrity=True, seconds=18)
+    u = choose(ui(), "CODEC", "APV SDR")
+    u = choose(u, "RES", "7680x4320")
+    assert "FPS 60 fps" in u and "APV" in chip(u, "CODEC"), list(u)
+    clip(u, integrity=True, seconds=18)
+    u = choose(ui(), "CODEC", "APV HDR10 PQ")
+    assert {"RES 7680x4320", "COLOR HDR10 PQ", "FPS 30 fps"} <= u.keys(), list(u)
+    clip(u, integrity=True)
+    assert "Camera ID: 4," in sh(
+        'dumpsys media.camera | grep -A2 "Active Camera Clients"'
+    )
+    u = choose(ui(), "CODEC", "H.265 10-bit")
+    u = choose(u, "RES", "3840x2160")
+    hit(u, "1x", 2)
+    assert "Camera ID: 2," in sh(
+        'dumpsys media.camera | grep -A2 "Active Camera Clients"'
+    )
 
 
 def zoom_recording(u):
@@ -814,6 +897,8 @@ def main():
             "concert",
             "integrity",
             "zoom",
+            "measured",
+            "telephoto",
         ],
         help="Run a single matrix case from its starting mode",
     )
@@ -908,6 +993,16 @@ def verify(args, trace):
         )
         if args.case:
             photo = args.case in ("photo", "raw")
+            if args.case == "telephoto":
+                telephoto_edges(u)
+                assert original_pid == sh(f"pidof {PKG}")
+                check_logs(start, original_pid)
+                return
+            if args.case == "measured":
+                measured_edges(u)
+                assert original_pid == sh(f"pidof {PKG}")
+                check_logs(start, original_pid)
+                return
             if args.case == "integrity":
                 recording_integrity(u, args.rounds, args.seconds)
                 assert original_pid == sh(f"pidof {PKG}")

@@ -63,7 +63,8 @@ def generateProfiles = tasks.register('generateVideoProfiles') {
             def rules = []
             (entry.evidence ?: []).each { r ->
                 assert entry.firmware && r.keySet() == ['result','camera','size','fps','codec','color','route','mbps'] as Set
-                assert r.result in ['supported','failed'] && r.route in ['preview','recordOnly'] && r.codec in p.codecs
+                assert r.result in ['supported','failed'] && r.route in ['preview','recordOnly'] && r.codec in (p.codecs + ['apv'])
+                if (r.codec == 'apv') assert !r.color.contains('sdr8') && r.mbps != '*'
                 assert r.camera && r.camera.every { it instanceof String && it }
                 assert r.size && r.size.every { it in sizes } && r.fps && r.fps.every { it in p.rates }
                 assert r.color && r.color.every { it in p.colors }

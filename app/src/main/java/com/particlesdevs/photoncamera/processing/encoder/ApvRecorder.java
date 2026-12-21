@@ -35,6 +35,15 @@ public final class ApvRecorder {
     private MediaCodec video, audio;
     private AudioRecord record;
     private MediaMuxer muxer;
+    private int hdrTransfer;
+
+    public void setHdrTransfer(String color) {
+        hdrTransfer = switch (color) {
+            case "hdr10" -> MediaFormat.COLOR_TRANSFER_ST2084;
+            case "hlg10" -> MediaFormat.COLOR_TRANSFER_HLG;
+            default -> throw new IllegalArgumentException("Unknown HDR transfer");
+        };
+    }
     private Surface surface;
     private Thread videoThread, audioThread;
     private int videoTrack = -1, audioTrack = -1;
@@ -45,6 +54,10 @@ public final class ApvRecorder {
     private final List<Object[]> pendingAudio = new ArrayList<>();
     private volatile Throwable failure;
     private volatile long frames, audioPackets;
+    private volatile long payloadBytes;
+
+    /** APV VBR can substantially exceed its requested target. Counts actual muxed payload. */
+    public long payloadBytes() { return payloadBytes; }
     private volatile long lastVideoMs, lastAudioMs;
 
     public ApvRecorder(String path, int width, int height, int fps, int bitrateBps, int orientation,
@@ -87,6 +100,11 @@ public final class ApvRecorder {
         f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps);
         f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0);
+        if (hdrTransfer != 0) {
+            f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020);
+            f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, hdrTransfer);
+            f.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+        }
         try {
             f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.APVProfile422_10);
         } catch (RuntimeException ignored) {
@@ -177,6 +195,7 @@ public final class ApvRecorder {
         long pts = timeline.next(picture, info.presentationTimeUs, System.nanoTime() / 1000);
         adjusted.set(info.offset, info.size, pts, info.flags);
         muxer.writeSampleData(track, data, adjusted);
+        payloadBytes += info.size;
         if (picture) {
             lastVideoMs = SystemClock.elapsedRealtime();
             frames++;

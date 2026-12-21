@@ -4,10 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Measured video capability matrix (lighthouse): the single source the Video menus use. Nothing is
- * disabled; {@link #resolve} moves conflicting settings to the nearest valid combination and says why.
- * 8K limits: HEVC 4:2:0 delivered 60.04 fps from SENSOR_TIMESTAMP; APV 4:2:2 is encoder-bound
- * (~1.85 Gpixel/s, about 41-55 fps at 8K) and the camera ran it at 29.66 fps; AVC has no 8K path.
+ * Regular fallback policy. Exact measured routes in {@link VideoProfile} take precedence:
+ * a limit here is not evidence of a hardware ceiling on another lens, transfer or output set.
  */
 public final class VideoCapabilityMatrix {
     public enum Codec { AVC, HEVC, APV }
@@ -31,7 +29,7 @@ public final class VideoCapabilityMatrix {
         Result(Codec c, int f, List<String> n) { codec = c; fpsMode = f; notices = n; }
     }
 
-    /** Highest fps measured for the combination; 0 means not supported at all. */
+    /** Fallback rate for an unspecified route; 0 means no default route. */
     public static int maxFps(boolean eightK, Codec codec) {
         if (!eightK) return codec == Codec.APV ? PROFILE.apvMax() : Integer.MAX_VALUE;
         switch (codec) {
@@ -87,7 +85,7 @@ public final class VideoCapabilityMatrix {
         if (fps > maxFps(true, codec)) {
             if (changed == Changed.FPS && codec == Codec.APV && supported(true, Codec.HEVC, fps)) {
                 codec = Codec.HEVC;
-                notes.add("8K" + fps + " is only supported in H.265 (4:2:0). Codec switched from APV.");
+                notes.add("For this lens and color at 8K" + fps + ", switch from APV to H.265 (4:2:0).");
             } else {
                 int max = maxFps(true, codec);
                 fpsMode = VideoModeSupport.modeForFps(max);

@@ -1,0 +1,12 @@
+camera,size,fpsRequested,codecRequested,color,mbpsRequested,route,status,actualSize,codec,format,transfer,primaries,fps,mbps,bitrateDeltaPct,seconds,gaps,maxGapMs,audio,avStartMs,avDurationMs,version,sensorFps,bufferLosses
+3,7680x4320,60,apv,hdr10,200,recordOnly,timing gaps,7680x4320,apv,yuv422p10le,smpte2084,bt2020,58.912,856.77,328.4,17.908,1,33.92,aac,60.4,33.14,versionCode=28933,58.907,0
+3,7680x4320,30,apv,hdr10,200,recordOnly,timing gaps,7680x4320,apv,yuv422p10le,smpte2084,bt2020,29.508,430.01,115.0,17.86,1,67.66,aac,64.0,60.41,versionCode=28933,29.507,0
+3,3840x2160,60,apv,hdr10,200,preview,timing gaps,3840x2160,apv,yuv422p10le,smpte2084,bt2020,58.912,216.48,8.2,17.925,1,33.92,aac,68.4,16.19,versionCode=28933,58.907,0
+3,3840x2160,30,apv,hdr10,200,preview,timing gaps,3840x2160,apv,yuv422p10le,smpte2084,bt2020,29.508,176.74,-11.6,17.893,1,67.66,aac,55.0,47.92,versionCode=28933,29.507,0
+3,7680x4320,60,apv,sdr10,200,preview,timing gaps,7680x4320,apv,yuv422p10le,bt709,bt470bg,58.912,866.58,333.3,17.942,1,33.92,aac,72.0,20.57,versionCode=28933,58.908,0
+3,7680x4320,30,apv,sdr10,200,preview,timing gaps,7680x4320,apv,yuv422p10le,bt709,bt470bg,29.508,429.34,114.7,17.995,1,67.66,aac,73.79,10.46,versionCode=28933,29.508,0
+3,3840x2160,60,apv,sdr10,200,preview,timing gaps,3840x2160,apv,yuv422p10le,bt709,bt470bg,58.912,216.54,8.3,17.942,1,33.92,aac,69.4,20.57,versionCode=28933,58.908,0
+3,3840x2160,30,apv,sdr10,200,preview,timing gaps,3840x2160,apv,yuv422p10le,bt709,bt470bg,29.508,176.45,-11.8,17.995,1,67.66,aac,77.5,10.46,versionCode=28933,29.508,0
+4,7680x4320,60,apv,hdr10,200,recordOnly,rate,7680x4320,apv,yuv422p10le,smpte2084,bt2020,57.565,837.58,318.8,17.893,35,33.69,aac,53.71,48.48,versionCode=28933,57.545,0
+4,3840x2160,60,apv,hdr10,200,preview,timing gaps,3840x2160,apv,yuv422p10le,smpte2084,bt2020,59.228,215.47,7.7,17.879,6,33.6,aac,89.4,-1.36,versionCode=28933,59.23,0
+4,7680x4320,60,apv,sdr10,200,preview,timing gaps,7680x4320,apv,yuv422p10le,bt709,bt470bg,59.229,874.97,337.5,17.946,6,33.58,aac,66.1,16.83,versionCode=28933,59.231,0
