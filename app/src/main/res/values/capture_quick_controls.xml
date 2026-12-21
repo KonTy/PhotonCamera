@@ -69,6 +69,7 @@
     <string name="quick_raw_color">RAW sensor data; no baked video color profile</string>
     <string name="quick_photo_color">Photo color matrix; not a video log profile</string>
     <string name="quick_video_native_aspect">Choose a camera stream for 4:3, 16:9 or 2.39:1 scope. Scope is a wide crop, not a lens de-squeeze.</string>
+    <string name="video_viewer_missing">Cannot open this video. Choose a video player in Files.</string>
     <string name="quick_preview_fps">Preview FPS; not a saved photo frame rate</string>
     <string name="quick_cfg_hud">CFG %1$s · %2$s · %3$s</string>
     <string name="quick_unknown">Unknown</string>

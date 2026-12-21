@@ -2105,7 +2105,12 @@ public class CameraFragment extends Fragment {
             try {
                 startActivity(viewIntent);
                 return;
-            } catch (android.content.ActivityNotFoundException ignored) {
+            } catch (android.content.ActivityNotFoundException | SecurityException error) {
+                Log.w(TAG, "Cannot open media viewer", error);
+                if (viewIntent.getType() != null && viewIntent.getType().startsWith("video/")) {
+                    showSnackBar(getString(R.string.video_viewer_missing));
+                    return;
+                }
             }
         }
         try {

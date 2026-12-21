@@ -26,6 +26,7 @@ import com.bumptech.glide.signature.ObjectKey;
 import com.particlesdevs.photoncamera.api.ParseExif;
 import com.particlesdevs.photoncamera.gallery.files.ImageFile;
 import com.particlesdevs.photoncamera.gallery.files.MediaFile;
+import static com.particlesdevs.photoncamera.gallery.files.MediaFile.MAX_EXIF_BYTES;
 import com.particlesdevs.photoncamera.gallery.model.ExifDialogModel;
 import com.particlesdevs.photoncamera.gallery.views.Histogram;
 import com.particlesdevs.photoncamera.util.Utilities;
@@ -76,13 +77,13 @@ public class ExifDialogViewModel extends AndroidViewModel {
      *
      * @param imageFile the image imageFile whose exif data is to be read
      */
-    private static final long MAX_EXIF_BYTES = 64L * 1024 * 1024;
 
     public void updateModel(ContentResolver contentResolver, MediaFile imageFile) {
         if (contentResolver == null || imageFile == null || exifExecutor.isShutdown()) return;
         final long gen = exifGeneration.incrementAndGet();
         exifExecutor.execute(() -> {
-            ExifInterface exifInterface = imageFile.getSize() > MAX_EXIF_BYTES
+            if (gen != exifGeneration.get()) return;
+            ExifInterface exifInterface = imageFile.skipRawDecode() || imageFile.getSize() > MAX_EXIF_BYTES
                     ? null : openExifSeekable(contentResolver, imageFile.getFileUri());
             if (gen != exifGeneration.get()) return;
             if (exifInterface == null) {
@@ -90,6 +91,14 @@ public class ExifDialogViewModel extends AndroidViewModel {
                 histoHandler.post(() -> {
                     if (gen != exifGeneration.get()) return;
                     exifDialogModel.setTitle(imageFile.getAbsolutePath());
+                    exifDialogModel.setRes("");
+                    exifDialogModel.setRes_mp("");
+                    exifDialogModel.setDevice("");
+                    exifDialogModel.setDate("");
+                    exifDialogModel.setExposure("");
+                    exifDialogModel.setIso("");
+                    exifDialogModel.setFnum("");
+                    exifDialogModel.setFocal("");
                     exifDialogModel.setFile_size(sizeText);
                     exifDialogModel.setMiniText(imageFile.getDisplayName() + "\n" + sizeText);
                     exifDialogModel.notifyChange();
@@ -177,14 +186,16 @@ public class ExifDialogViewModel extends AndroidViewModel {
      * check for more detail {@link com.particlesdevs.photoncamera.gallery.binding.CustomBinding#updateHistogram(Histogram, Histogram.HistogramModel)}
      */
     public void updateHistogramView(ImageFile imageFile) {
+        if (histoRunnable != null) histoHandler.removeCallbacks(histoRunnable);
+        cancelHistogramRequest();
+        if (imageFile == null || imageFile.skipRawDecode()) {
+            exifDialogModel.setHistogramModel(null);
+            return;
+        }
         if (histogram == null) {
             histogram = new Histogram(getApplication().getBaseContext(), null);
         }
-        if (histoRunnable != null) {
-            histoHandler.removeCallbacks(histoRunnable);
-        }
         histoHandler.post(histoRunnable = () -> {
-            cancelHistogramRequest();
             CustomTarget<Bitmap> target = new CustomTarget<Bitmap>() {
                 @Override
                 public void onResourceReady(@NonNull Bitmap resource, @Nullable Transition<? super Bitmap> transition) {
@@ -218,7 +229,7 @@ public class ExifDialogViewModel extends AndroidViewModel {
                             .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
                             .signature(new ObjectKey("hist" + imageFile.getDisplayName() + imageFile.getLastModified()))
                             .override(800) //800*800
-                            .fitCenter().useUnlimitedSourceGeneratorsPool(true))
+                            .fitCenter())
                     .into(target);
         });
     }

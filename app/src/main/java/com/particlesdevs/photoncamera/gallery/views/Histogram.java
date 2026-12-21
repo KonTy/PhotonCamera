@@ -16,7 +16,6 @@ import com.particlesdevs.photoncamera.processing.opengl.scripts.GLHistogram;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Histogram extends View {
     private final Paint wallPaint;
@@ -39,9 +38,7 @@ public class Histogram extends View {
     public Histogram(Context context, AttributeSet attributeSet) {
         super(context, attributeSet);
         wallPaint = new Paint();
-        histogramExecutor.execute(() -> {
-            glHistogram = new GLHistogram(256);
-        });
+        // Layout-only views never analyze images. Create EGL lazily on the worker.
     }
     public void analyzeAsync(Bitmap bitmap, java.util.function.Consumer<HistogramModel> onResult) {
         if (histogramExecutor.isShutdown() || bitmap == null || bitmap.isRecycled()) {

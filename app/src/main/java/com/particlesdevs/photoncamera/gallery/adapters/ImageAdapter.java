@@ -28,6 +28,7 @@ import com.davemorrissey.labs.subscaleview.ImageSource;
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView;
 import com.davemorrissey.labs.subscaleview.decoder.SkiaPooledImageRegionDecoder;
 import com.particlesdevs.photoncamera.gallery.compare.SSIVListener;
+import static com.particlesdevs.photoncamera.gallery.files.MediaFile.MAX_EXIF_BYTES;
 import com.particlesdevs.photoncamera.gallery.helper.HdrTiledRegionDecoder;
 import com.particlesdevs.photoncamera.gallery.helper.UltraHdrGalleryUtil;
 import com.particlesdevs.photoncamera.gallery.model.GalleryItem;
@@ -318,7 +319,7 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
                             dngTargets.remove(bindPos, this);
                         }
                     };
-            if (item.getFile().getSize() > MAX_EXIF_BYTES) {
+            if (item.getFile().skipRawDecode()) {
                 com.particlesdevs.photoncamera.util.Log.d(TAG, "Skipping Glide full DNG decode for "
                         + (item.getFile().getSize() >> 20) + " MB RAW");
                 return;
@@ -476,7 +477,7 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
                 @Override public void onLoadCleared(@Nullable Drawable placeholder) { dngTargets.remove(pos, this); }
                 @Override public void onLoadFailed(@Nullable Drawable errorDrawable) { dngTargets.remove(pos, this); }
             };
-            if (item.getFile().getSize() > MAX_EXIF_BYTES) return;
+            if (item.getFile().skipRawDecode()) return;
             dngTargets.put(pos, preloadTarget);
             Glide.with(ctx)
                     .asBitmap()
@@ -577,7 +578,6 @@ public class ImageAdapter extends RecyclerView.Adapter<ImageAdapter.Holder> {
         return null;
     }
 
-    private static final long MAX_EXIF_BYTES = 64L * 1024 * 1024;
 
     @Nullable
     private static androidx.exifinterface.media.ExifInterface openExifSeekable(ContentResolver cr, Uri uri) {
