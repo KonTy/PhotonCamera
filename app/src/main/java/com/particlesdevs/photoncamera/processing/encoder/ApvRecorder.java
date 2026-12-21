@@ -26,6 +26,7 @@ import java.util.List;
 public final class ApvRecorder {
     private static final String TAG = "ApvRecorder";
     private static final long TIMEOUT_US = 10_000;
+    private static final int AUDIO_RATE = 48000;
 
     private final int width, height, fps, bitrateBps, orientation, audioSource, audioBitrate, channels;
     private final String path;
@@ -39,10 +40,12 @@ public final class ApvRecorder {
     private int videoTrack = -1, audioTrack = -1;
     private boolean muxerStarted, stopping, released;
     private volatile boolean running;
-    private long originUs = Long.MIN_VALUE;
+    private RecordingTimeline timeline;
+    private final MediaCodec.BufferInfo adjusted = new MediaCodec.BufferInfo();
     private final List<Object[]> pendingAudio = new ArrayList<>();
-    private Throwable failure;
-    private long frames;
+    private volatile Throwable failure;
+    private volatile long frames, audioPackets;
+    private volatile long lastVideoMs, lastAudioMs;
 
     public ApvRecorder(String path, int width, int height, int fps, int bitrateBps, int orientation,
                        int audioSource, int audioBitrate, int channels, boolean realtimeTimestamps) {
@@ -104,7 +107,7 @@ public final class ApvRecorder {
     }
 
     private void prepareAudio() throws IOException {
-        int rate = 48000;
+        int rate = AUDIO_RATE;
         int mask = channels == 2 ? AudioFormat.CHANNEL_IN_STEREO : AudioFormat.CHANNEL_IN_MONO;
         int min = AudioRecord.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
         try {
@@ -116,8 +119,7 @@ public final class ApvRecorder {
         if (record == null || record.getState() != AudioRecord.STATE_INITIALIZED) {
             if (record != null) record.release();
             record = null;
-            Log.w(TAG, "audio source unavailable, recording video only");
-            return;
+            throw new IOException("Microphone unavailable; cannot start APV with audio");
         }
         MediaFormat af = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels);
         af.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
@@ -129,7 +131,13 @@ public final class ApvRecorder {
 
     /** Video frames written to the container so far. */
     public long frameCount() {
-        synchronized (lock) { return frames; }
+        return frames;
+    }
+
+    public boolean missingTrack() {
+        long cutoff = SystemClock.elapsedRealtime() - 3000;
+        return failure != null || frames == 0 || lastVideoMs < cutoff
+                || (audioSource >= 0 && (audioPackets == 0 || lastAudioMs < cutoff));
     }
 
     public Surface getSurface() {
@@ -137,10 +145,14 @@ public final class ApvRecorder {
     }
 
     public void start() {
+        long offsetUs = RecorderClock.sensorOffsetNs(realtimeTimestamps) / 1000;
+        timeline = new RecordingTimeline(System.nanoTime() / 1000, offsetUs, fps, AUDIO_RATE);
         video.start();
         if (audio != null) {
             audio.start();
             record.startRecording();
+            if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
+                throw new IllegalStateException("Microphone did not start");
         }
         running = true;
         videoThread = new Thread(this::drainVideo, "ApvVideo");
@@ -155,18 +167,22 @@ public final class ApvRecorder {
         if (muxerStarted || videoTrack < 0 || (audio != null && audioTrack < 0)) return;
         muxer.start();
         muxerStarted = true;
+        lock.notifyAll();
         for (Object[] p : pendingAudio) writeLocked(audioTrack, (ByteBuffer) p[0], (MediaCodec.BufferInfo) p[1]);
         pendingAudio.clear();
     }
 
     private void writeLocked(int track, ByteBuffer data, MediaCodec.BufferInfo info) {
-        if (originUs == Long.MIN_VALUE) originUs = info.presentationTimeUs;
-        MediaCodec.BufferInfo adj = new MediaCodec.BufferInfo();
-        adj.set(info.offset, info.size, Math.max(0, info.presentationTimeUs - originUs), info.flags);
-        try {
-            muxer.writeSampleData(track, data, adj);
-        } catch (RuntimeException e) {
-            failure = e;
+        boolean picture = track == videoTrack;
+        long pts = timeline.next(picture, info.presentationTimeUs, System.nanoTime() / 1000);
+        adjusted.set(info.offset, info.size, pts, info.flags);
+        muxer.writeSampleData(track, data, adjusted);
+        if (picture) {
+            lastVideoMs = SystemClock.elapsedRealtime();
+            frames++;
+        } else {
+            lastAudioMs = SystemClock.elapsedRealtime();
+            audioPackets++;
         }
     }
 
@@ -187,17 +203,25 @@ public final class ApvRecorder {
                         data.position(info.offset);
                         data.limit(info.offset + info.size);
                         synchronized (lock) {
-                            if (muxerStarted) {
-                                writeLocked(videoTrack, data, info);
-                                frames++;
+                            // Retain just this codec buffer until AAC format arrives. Never
+                            // copy or silently discard the first multi-megabyte APV frames.
+                            long deadline = muxerStarted ? 0 : SystemClock.elapsedRealtime() + 2000;
+                            while (!muxerStarted && failure == null) {
+                                long left = deadline - SystemClock.elapsedRealtime();
+                                if (left <= 0) break;
+                                try { lock.wait(left); }
+                                catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    throw new IllegalStateException("APV startup interrupted", e);
+                                }
                             }
+                            if (!muxerStarted) throw new IllegalStateException("APV tracks did not start");
+                            writeLocked(videoTrack, data, info);
                         }
                     }
                     video.releaseOutputBuffer(idx, false);
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
-                } else if (idx == MediaCodec.INFO_TRY_AGAIN_LATER && !running && stopping) {
-                    // encoder drained after EOS request
-                }
+                } else if (idx == MediaCodec.INFO_TRY_AGAIN_LATER && !running && failure != null) break;
             }
         } catch (RuntimeException e) {
             failure = e;
@@ -208,19 +232,27 @@ public final class ApvRecorder {
     private void pumpAudio() {
         byte[] buf = new byte[8192];
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-        boolean eos = false;
-        AudioTimestamp ts = new AudioTimestamp();
         long anchorUs = Long.MIN_VALUE;
         long framesRead = 0;
-        int rate = 48000;
+        int rate = AUDIO_RATE;
+        int n = 0;
         try {
-            while (!eos) {
-                if (running) {
-                    int n = record.read(buf, 0, buf.length);
+            while (true) {
+                if (running || n > 0) {
+                    if (n == 0) n = record.read(buf, 0, buf.length);
+                    if (n < 0 && running) throw new IllegalStateException("AudioRecord read error " + n);
                     if (n > 0) {
                         if (anchorUs == Long.MIN_VALUE) {
-                            long nowUs = SystemClock.elapsedRealtimeNanos() / 1000;
+                            long nowUs = System.nanoTime() / 1000;
                             anchorUs = nowUs - (long) (n / 2 / channels) * 1_000_000L / rate;
+                            // Prefer capture time to thread wakeup time. Some devices have
+                            // no timestamp yet at the first read; never switch clocks mid-take.
+                            AudioTimestamp ts = new AudioTimestamp();
+                            if (record.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS
+                                    && ts.framePosition >= 0 && ts.nanoTime > 0) {
+                                long first = ts.nanoTime / 1000 - ts.framePosition * 1_000_000L / rate;
+                                if (first <= nowUs && Math.abs(first - anchorUs) <= 250_000) anchorUs = first;
+                            }
                         }
                         int in = audio.dequeueInputBuffer(TIMEOUT_US);
                         if (in >= 0) {
@@ -230,6 +262,7 @@ public final class ApvRecorder {
                             long pts = anchorUs + framesRead * 1_000_000L / rate;
                             audio.queueInputBuffer(in, 0, n, pts, 0);
                             framesRead += n / 2 / channels;
+                            n = 0; // Keep the PCM block across a codec-input timeout.
                         }
                     }
                 } else {
@@ -245,6 +278,7 @@ public final class ApvRecorder {
             }
         } catch (RuntimeException e) {
             failure = e;
+            synchronized (lock) { lock.notifyAll(); }
             Log.e(TAG, "audio pump failed", e);
         }
     }
@@ -268,6 +302,7 @@ public final class ApvRecorder {
                         if (muxerStarted) {
                             writeLocked(audioTrack, data, info);
                         } else {
+                            if (pendingAudio.size() >= 128) throw new IllegalStateException("APV video format timeout");
                             ByteBuffer copy = ByteBuffer.allocate(info.size);
                             copy.put(data);
                             copy.flip();
@@ -292,9 +327,11 @@ public final class ApvRecorder {
             try {
                 Thread.sleep(5);
             } catch (InterruptedException e) {
-                return;
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("AAC drain interrupted", e);
             }
         }
+        throw new IllegalStateException("AAC drain timeout");
     }
 
     /** Finalizes the file; throws if the container could not be completed. */
@@ -327,15 +364,21 @@ public final class ApvRecorder {
                 failure = new IllegalStateException("APV produced no frames");
             }
         }
-        Log.d(TAG, "stopped frames=" + frames + " failure=" + failure);
+        String problem = timeline.problem(audioSource >= 0);
+        if (failure == null && problem != null) failure = new IllegalStateException(problem);
+        Log.d(TAG, "stopped frames=" + frames + " audio=" + audioPackets
+                + " timestampCorrections=" + timeline.corrections() + " failure=" + failure);
         if (failure != null) throw new IllegalStateException("APV finalization failed", failure);
     }
 
-    private static void join(Thread t) {
+    private void join(Thread t) {
         if (t == null) return;
         try {
             t.join(4000);
-        } catch (InterruptedException ignored) {
+            if (t.isAlive()) failure = new IllegalStateException(t.getName() + " did not finish");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            failure = interrupted;
         }
     }
 

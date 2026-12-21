@@ -238,6 +238,18 @@ final class CameraUIController implements CameraUIEventsListener,
     @Override
     public boolean onAuxButtonClicked(String id) {
         Log.d(TAG, "onAuxButtonClicked() called with: id = [" + id + "]");
+        var camera = cameraFragment.captureController;
+        if (camera != null && camera.mIsRecordingVideo) {
+            float ratio = camera.zoomController.lensRatio(id);
+            if (!Float.isFinite(ratio) || ratio < camera.getMinZoom() || ratio > camera.getMaxZoom()) {
+                cameraFragment.showSnackBar("Outside the current recording zoom range. Stop before changing cameras.");
+            } else {
+                camera.setZoom(ratio, .5f, .5f, false);
+                if (!camera.isVideoLogicalActive() && !id.equals(camera.zoomController.getActiveLensId()))
+                    com.particlesdevs.photoncamera.util.UserMessages.info("Digital zoom on the current recording lens");
+            }
+            return false; // A ratio request is not proof of a physical lens change.
+        }
         if (cameraFragment.captureController == null
                 || !cameraFragment.captureController.allowCameraChange(id)) return false;
         if (id != null

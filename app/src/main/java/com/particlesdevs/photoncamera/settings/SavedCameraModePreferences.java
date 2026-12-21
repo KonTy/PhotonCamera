@@ -35,6 +35,10 @@ public final class SavedCameraModePreferences {
             Key key = key(setting);
             if (key == null) continue;
             String value = mode.settings().get(setting);
+            // Legacy presets only specified HEVC/AVC. Do not inherit a different
+            // recorder from the last video when recalling a concert preset.
+            if (setting == Setting.VIDEO_APV && mode.baseMode() != com.particlesdevs.photoncamera.api.CameraMode.VIDEO) continue;
+            if (value == null && setting == Setting.VIDEO_APV) value = "0";
             if (value == null && setting == Setting.AF_SUBJECT) value = "off";
             if (value == null && setting == Setting.SCREEN_OFF) value = "0";
             if (value == null && (setting == Setting.GRID || setting == Setting.BRACKET || setting == Setting.AE_METERING)) continue;
@@ -271,6 +275,7 @@ public final class SavedCameraModePreferences {
             case PHOTO_RESOLUTION: return Key.KEY_PHOTO_RESOLUTION;
             case VIDEO_RESOLUTION: return Key.KEY_VIDEO_RESOLUTION;
             case VIDEO_CODEC: return Key.KEY_VIDEO_HEVC;
+            case VIDEO_APV: return Key.KEY_VIDEO_APV;
             case VIDEO_COLOR: return Key.KEY_VIDEO_COLOR_RANGE;
             case VIDEO_FPS: return Key.KEY_FPS_PREVIEW;
             case VIDEO_BITRATE: return Key.KEY_VIDEO_BITRATE;

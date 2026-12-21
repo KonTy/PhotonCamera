@@ -591,7 +591,7 @@ final class CameraQuickSettings {
                             PreferenceKeys.isVideoHevc(), bitrate(), 0)));
                     for (int i = 1; i < (video() ? VideoModeSupport.modeCount() : 4); i++) {
                         int rate = VideoModeSupport.fpsForMode(i);
-                        if (video() && (!PROFILE.rates().contains(rate) || !VideoModeSupport.offered(rate, PreferenceKeys.isVideoLab()))) continue;
+                        if (video() && !PROFILE.rates().contains(rate)) continue;
                         boolean fpsOk = video() ? (!PreferenceKeys.isVideoLab()
                                 && VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())
                                 || advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
@@ -603,7 +603,6 @@ final class CameraQuickSettings {
                         java.util.List<VideoModeSupport.HighSpeedRange> hs =
                                 VideoModeSupport.constrainedHighSpeedRanges(characteristics());
                         for (int rate : new int[]{120, 240}) {
-                            if (VideoModeSupport.halHfrBroken()) break;
                             boolean ok = !VideoModeSupport.halHfrBroken()
                                     && VideoModeSupport.slowMotionRoute(hs, rate) != null;
                             choices.add(new Choice("slow" + rate, rate + " fps slow-mo"
@@ -915,6 +914,25 @@ final class CameraQuickSettings {
             return false;
         }
         if (value.equals(entry.value)) return true;
+        if (video() && !rawVideo() && field == Field.FPS) {
+            boolean slow = value.startsWith("slow");
+            int index = Integer.parseInt(slow ? value.substring(4) : value);
+            int rate = slow || (PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion())
+                    ? index : VideoModeSupport.fpsForMode(index);
+            if (rate > PROFILE.regularMax() && VideoModeSupport.halHfrBroken()) {
+                int fallback = PROFILE.framingFps(PreferenceKeys.getVideoResolution(), PROFILE.regularMax());
+                if (PreferenceKeys.isVideoApv()) fallback = Math.min(fallback, PROFILE.apvMax());
+                String replacement = Integer.toString(PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion()
+                        ? fallback : VideoModeSupport.modeForFps(fallback));
+                ConflictConfirm.ask(rate + " fps cannot use this phone’s high-speed camera session. Use regular video at "
+                        + fallback + " fps instead?", () -> select(Field.FPS, replacement));
+                return false;
+            }
+            if (slow && selected.conflict) {
+                PhotonCamera.showToast(R.string.quick_unavailable);
+                return false;
+            }
+        }
         if (field == Field.RESOLUTION && mode() == CameraMode.PHOTO
                 && com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard
                         .hasKnownMaximumStillFailure(PreferenceKeys.getCameraID(), value)) {
@@ -1456,8 +1474,13 @@ final class CameraQuickSettings {
         java.util.List<String> resolutions = new java.util.ArrayList<>();
         for (Choice c : safeEntry(Field.RESOLUTION).choices) resolutions.add(c.value);
         resolutions.sort((a, b) -> pixels(b) - pixels(a));
-        VideoPickResolver.Options options = new VideoPickResolver.Options(resolutions, PROFILE.rates(),
-                PROFILE.colors(), PROFILE.codecs(), PROFILE.bitrates());
+        // A framing conflict is not a request to change transfer function. Prefer
+        // the current color, rate and bitrate before other ranked profile values.
+        boolean framing = dimension == VideoPickResolver.Dimension.RESOLUTION;
+        VideoPickResolver.Options options = new VideoPickResolver.Options(resolutions,
+                framing ? prefer(PROFILE.rates(), now.fps) : PROFILE.rates(),
+                prefer(PROFILE.colors(), now.color), prefer(PROFILE.codecs(), now.codec),
+                framing ? prefer(PROFILE.bitrates(), now.mbps) : PROFILE.bitrates());
         VideoPickResolver.Result result = VideoPickResolver.resolve(now, dimension, picked, options,
                 c -> comboOk(c, true), c -> comboOk(c, false));
         final VideoPickResolver.Combo target = result.combo;
@@ -1477,6 +1500,14 @@ final class CameraQuickSettings {
         return false;
     }
 
+    private static <T> List<T> prefer(List<T> ranked, T current) {
+        if (!ranked.contains(current) || ranked.get(0).equals(current)) return ranked;
+        List<T> result = new ArrayList<>(ranked);
+        result.remove(current);
+        result.add(0, current);
+        return result;
+    }
+
     private static int pixels(String size) {
         try { Size s = Size.parseSize(size); return s.getWidth() * s.getHeight(); }
         catch (RuntimeException e) { return 0; }
@@ -1484,6 +1515,8 @@ final class CameraQuickSettings {
 
     private boolean comboOk(VideoPickResolver.Combo c, boolean verified) {
         boolean hevc = !"avc".equals(c.codec);
+        if (c.fps > PROFILE.framingFps(c.resolution, c.fps)
+                || (VideoModeSupport.halHfrBroken() && c.fps > PROFILE.regularMax())) return false;
         if (knownFailedVideo(c.resolution, c.fps, c.color, hevc, c.mbps * 1_000_000)) return false;
         if (!hevc && !"sdr8".equals(c.color)) return false;
         int bitrate = c.mbps * 1_000_000;
@@ -1508,6 +1541,7 @@ final class CameraQuickSettings {
         boolean sdr = "sdr8".equals(c.color);
         boolean useLab = lab || !sdr || PreferenceKeys.isVideoLab();
         changes.put(Key.KEY_VIDEO_RESOLUTION, c.resolution);
+        changes.put(Key.KEY_VIDEO_APV, "apv".equals(c.codec) ? "1" : "0");
         changes.put(Key.KEY_VIDEO_HEVC, "avc".equals(c.codec) ? "0" : "1");
         changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(c.mbps));
         changes.put(Key.KEY_VIDEO_LAB, useLab ? "1" : "0");

@@ -11,7 +11,7 @@ public record SavedCameraMode(String id, String name, CameraMode baseMode, Strin
                               double zoom, Manual manual, Map<Setting, String> settings,
                               boolean pinned) {
     public enum Setting {
-        PHOTO_RESOLUTION, VIDEO_RESOLUTION, VIDEO_CODEC, VIDEO_COLOR, VIDEO_FPS,
+        PHOTO_RESOLUTION, VIDEO_RESOLUTION, VIDEO_CODEC, VIDEO_APV, VIDEO_COLOR, VIDEO_FPS,
         VIDEO_BITRATE, VIDEO_LAB, VIDEO_HDR, VIDEO_HDR_TRANSFER, VIDEO_OIS, EIS,
         PHOTO_AF, VIDEO_AF, AF_AREA, PHOTO_COLOR, SAVE_RAW, SAVE_HEIC, ASPECT, ASTRO,
         INTERVAL_COUNT, INTERVAL_SECONDS, TIMELAPSE_MOVIE, RAW_CONTAINER,

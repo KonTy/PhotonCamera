@@ -117,6 +117,17 @@ public final class NoticeBanner extends LinearLayout {
         HANDLER.postDelayed(() -> { queue.remove(msg); infos.remove(msg); render(); }, INFO_MIN_MS);
     }
 
+    void progress(String msg, boolean active) {
+        if (active) {
+            infos.add(msg);
+            queue.add(msg);
+        } else {
+            queue.remove(msg);
+            infos.remove(msg);
+        }
+        render();
+    }
+
     public void dismissNewest() {
         queue.dismissNewest();
         render();

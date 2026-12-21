@@ -241,6 +241,32 @@ public class ZoomController {
 
     // --- Zoom queries used by the crop / preview / indicator ---
 
+    /** A recording owns the open device. Never request a reopen or change the optical
+     * identity. Only a logical session can delegate lens transitions to Camera2. */
+    public void recordingZoom(float ratio, float x, float y, boolean logical) {
+        LensEntry lens = activeLens();
+        if (lens == null || !Float.isFinite(ratio)) return;
+        focusX = clamp(x, 0, 1);
+        focusY = clamp(y, 0, 1);
+        targetZoom = clamp(ratio, recordingMin(logical), recordingMax(logical));
+        recomputeDigitalZoom();
+    }
+
+    public float recordingMin(boolean logical) {
+        LensEntry lens = activeLens();
+        return logical || lens == null ? getMinZoom() : lens.nativeZoom;
+    }
+
+    public float recordingMax(boolean logical) {
+        LensEntry lens = activeLens();
+        return logical || lens == null ? getMaxZoom() : lens.nativeZoom * Math.max(1f, lens.maxDigitalZoom);
+    }
+
+    public float lensRatio(String id) {
+        for (LensEntry lens : lensesAsc) if (lens.cameraId.equals(id)) return lens.nativeZoom;
+        return Float.NaN;
+    }
+
     /** Effective zoom (what the indicator and gesture operate on). */
     public float getZoomRatio() {
         return targetZoom;

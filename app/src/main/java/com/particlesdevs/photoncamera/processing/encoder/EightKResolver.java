@@ -45,6 +45,7 @@ public final class EightKResolver {
         if (fpsMode > 0 && fpsMode < VideoModeSupport.modeCount()) {
             int requested = VideoModeSupport.fpsForMode(fpsMode);
             int capped = VideoCapabilityMatrix.framingFps(resolution, requested);
+            if (apv && !VideoCodecSupport.isEightKOutput(resolution)) capped = Math.min(capped, PROFILE.apvMax());
             if (requested != capped) return VideoModeSupport.modeForFps(capped);
         }
         if (fpsMode <= 0 || !VideoCodecSupport.isEightKOutput(resolution)) return fpsMode;

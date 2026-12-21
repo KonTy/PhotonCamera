@@ -135,6 +135,13 @@ public class SavedCameraModeCaptureTest {
         legacy.remove(Setting.ASTRO);
         legacy.remove(Setting.HYPERLAPSE);
         legacy.remove(Setting.HYPERLAPSE_SPEED);
+        legacy.remove(Setting.VIDEO_APV);
+        for (String flag : new String[]{"0", "1"}) {
+            if (flag.equals("1")) legacy.put(Setting.VIDEO_APV, flag);
+            SavedCameraMode video = new SavedCameraMode(captured.id(), "Video", CameraMode.VIDEO,
+                    captured.cameraId(), captured.zoom(), captured.manual(), legacy, false);
+            assertEquals(flag, SavedCameraModePreferences.prepare(video).get(PreferenceKeys.Key.KEY_VIDEO_APV.mValue));
+        }
         SavedCameraMode older = new SavedCameraMode(captured.id(), captured.name(),
                 captured.baseMode(), captured.cameraId(), captured.zoom(),
                 captured.manual(), legacy, captured.pinned());

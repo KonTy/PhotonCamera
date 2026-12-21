@@ -69,6 +69,18 @@ public class ZoomControllerTest {
         assertNull(switchedTo);
     }
 
+    @Test public void recordingCanZoomAcrossTeleThresholdWithoutReopeningCamera() {
+        zoom.recordingZoom(4f, .5f, .5f, false);
+        assertEquals("main", zoom.getActiveLensId());
+        assertEquals(4f, zoom.getDigitalZoom(), .001f);
+        zoom.recordingZoom(.6f, .5f, .5f, false);
+        assertEquals(1f, zoom.getZoomRatio(), .001f);
+        zoom.recordingZoom(20f, .5f, .5f, false);
+        assertEquals(8f, zoom.getZoomRatio(), .001f);
+        assertNull(switchedTo);
+        assertEquals("tele", zoom.setTargetZoom(3.1f, .5f, .5f, false));
+    }
+
     @Test
     public void zoomingInPastTeleCrossesLens() {
         zoom.setTargetZoom(1.5f, 0.5f, 0.5f);

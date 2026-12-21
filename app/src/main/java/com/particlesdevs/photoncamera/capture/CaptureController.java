@@ -2744,6 +2744,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         boolean prepared;
         boolean started;
         boolean stopAttempted;
+        long startedMs, elapsedMs;
+        boolean trackWarning;
         boolean cleanupFailed;
         boolean hdrActive;
         boolean successful;
@@ -4250,6 +4252,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (!attempt.closing) {
             Log.w(TAG, "Finishing video attempt " + attempt.generation + ": " + reason);
             attempt.closing = true;
+            if (attempt.startedMs != 0) attempt.elapsedMs = SystemClock.elapsedRealtime() - attempt.startedMs;
             attempt.successful = success;
             if (success) {
                 com.particlesdevs.photoncamera.settings.LabRollback.clear(
@@ -4312,11 +4315,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             stopAutoFrame(attempt);
             if (attempt.started && !attempt.stopAttempted) {
                 attempt.stopAttempted = true;
-                if (attempt.apvRecorder != null) {
-                    showToast("Finalizing video, keep the app open…");
-                    attempt.apvRecorder.stop();
+                Object ticket = new Object();
+                if (attempt.startedMs != 0) com.particlesdevs.photoncamera.util.UserMessages.videoFinalizing(ticket, true);
+                try {
+                    if (attempt.apvRecorder != null) attempt.apvRecorder.stop();
+                    else attempt.recorder.stop();
+                } finally {
+                    if (attempt.startedMs != 0) com.particlesdevs.photoncamera.util.UserMessages.videoFinalizing(ticket, false);
                 }
-                else attempt.recorder.stop();
                 mediaFinalized = true;
                 finalized = attempt.successful;
                 Log.d(TAG, "video recorder.stop returned");
@@ -4330,9 +4336,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (qualification != null) Log.e(TAG, "VIDEO_LOG_QUALIFICATION STOP UNKNOWN effect=UNKNOWN", e);
             String why = e.getMessage() != null && e.getMessage().contains("-1007")
                     ? " (no valid frames: recording too short or camera stalled)" : "";
-            showToast((usesPrivateVideoOutput(attempt.input)
-                    ? "Video finalization failed; temporary output will be removed"
-                    : "Video finalization failed; partial media retained") + why);
+            showToast((isSlowMotionInput(attempt.input)
+                    ? "Slow motion finalization failed"
+                    : "Video finalization failed; check the retained file before recording again") + why);
         }
         boolean warnCadence = finalized && !attempt.input.qualification
                 && attempt.input.highSpeedFps == null && attempt.cadence.hasSignificantCadenceLoss();
@@ -4391,7 +4397,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (usesPrivateVideoOutput(attempt.input) && attempt.output != null) {
             Path temporary = attempt.output.toPath();
             boolean keepPartial = false;
-            if (stopFailed && attempt.publicationDestination != null && attempt.output.length() > 0
+            if ((stopFailed || (mediaFinalized && !finalized)) && attempt.publicationDestination != null && attempt.output.length() > 0
                     && !isSlowMotionInput(attempt.input)) {
                 // Never lose a clip: recover the partial file instead of deleting it.
                 keepPartial = true;
@@ -4420,6 +4426,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     } catch (IOException error) {
                         finalized = false;
                         attempt.successful = false;
+                        keepPartial = !isSlowMotionInput(attempt.input);
                         Log.e(TAG, "Owned private video publication failed", error);
                     }
                 }
@@ -4500,6 +4507,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final boolean scan = (finalized
                 || (mediaFinalized && attempt.input.superSteady))
                 && !renderHyperlapse && !renderSuperSteady;
+        if (mediaFinalized && attempt.startedMs != 0 && attempt.output != null
+                && !attempt.input.qualification && !attempt.input.hyperlapse && !isSlowMotionInput(attempt.input)) {
+            verifyFinishedMovie(attempt.output, attempt.input.hasAudio(), attempt.elapsedMs);
+        }
         runOnDiagnosticUi(() -> {
             if (scan && attempt.output != null) {
                 cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(attempt.output));
@@ -4525,6 +4536,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             } else diagnosticDeviceDrained(qualification);
         }
     }
+    private static final class MovieChecks {
+        static final ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor(
+                r -> new Thread(r, "MovieChecks"));
+    }
+
+    private static void verifyFinishedMovie(File file, boolean audio, long elapsedMs) {
+        MovieChecks.worker.execute(() -> {
+            try {
+                com.particlesdevs.photoncamera.processing.encoder.Mp4RecordingCheck.verify(file, audio, elapsedMs);
+                Log.i(TAG, "MP4_TIMELINE_OK " + file.getName() + " elapsedMs=" + elapsedMs);
+            } catch (IOException | RuntimeException error) {
+                Log.e(TAG, "MP4_TIMELINE_ERROR " + file.getName(), error);
+                PhotonCamera.showToast("Check recording: " + file.getName() + " — " + error.getMessage()
+                        + ". Keep the original for recovery.");
+            }
+        });
+    }
+
     private void logSuperSteadyCaptureEvidence(VideoAttempt attempt) {
         if (attempt == null || !attempt.input.superSteady) return;
         Gyro.SuperSteadyMotionData motion = attempt.superSteadyMotion;
@@ -5558,6 +5587,19 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      *               Stickiness is always bypassed in video mode.
      */
     public void setZoom(float ratio, float focusX, float focusY, boolean sticky) {
+        VideoAttempt recording = mVideoAttempt;
+        if (recording != null && mIsRecordingVideo) {
+            if (!recording.started || recording.closing || recording.input.qualification
+                    || recording.session != mCaptureSession || mPreviewRequestBuilder == null) return;
+            float before = zoomController.getZoomRatio();
+            zoomController.recordingZoom(ratio, focusX, focusY, recordingLogicalZoom());
+            if (zoomController.getZoomRatio() != before) {
+                clearSubjectFocusOwnership();
+                applyZoom(mPreviewRequestBuilder);
+                rebuildPreviewBuilder();
+            }
+            return;
+        }
         if (isVideoLogicalActive() && !allowCameraChange(zoomController.getActiveLensId())) return;
         float previousRatio = zoomController.getZoomRatio();
         cancelLogicalZoom();
@@ -5603,12 +5645,18 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Minimum effective zoom of the active facing's lens set. */
     public float getMinZoom() {
+        if (mIsRecordingVideo) return zoomController.recordingMin(recordingLogicalZoom());
         return zoomController.getMinZoom();
     }
 
     /** Maximum effective zoom of the active facing's lens set. */
     public float getMaxZoom() {
+        if (mIsRecordingVideo) return zoomController.recordingMax(recordingLogicalZoom());
         return zoomController.getMaxZoom();
+    }
+
+    private boolean recordingLogicalZoom() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && isVideoLogicalActive();
     }
 
     /** True when zoom is locked to the current lens (no auto lens-switch on zoom). */
@@ -15458,6 +15506,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
                 if (attempt.apvRecorder != null) attempt.apvRecorder.start();
                 else attempt.recorder.start();
+                attempt.startedMs = SystemClock.elapsedRealtime();
                 attempt.started = true;
                 requireEightKRecorderMetrics(attempt);
                 if (attempt.lapseSession != null) {
@@ -15638,6 +15687,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         try {
             long elapsedMs = SystemClock.elapsedRealtime() - mVideoRecordStartMs;
             VideoAttempt recording = mVideoAttempt;
+            if (recording != null && recording.apvRecorder != null && !recording.trackWarning
+                    && elapsedMs >= 3000 && recording.apvRecorder.missingTrack()) {
+                recording.trackWarning = true;
+                showToast("APV is missing audio or video. Stop and check the file; switch to HEVC for the next take.");
+            }
             long totalBps = (long) Math.max(0, mVideoBitrateBps)
                     + (long) Math.max(0, mAudioBitrateBps);
             long estimatedBytes = totalBps / 8 * (elapsedMs / 1000);

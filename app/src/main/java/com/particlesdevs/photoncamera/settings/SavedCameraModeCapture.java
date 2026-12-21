@@ -68,6 +68,7 @@ public final class SavedCameraModeCapture {
         values.put(Setting.PHOTO_RESOLUTION, PreferenceKeys.getPhotoResolution());
         values.put(Setting.VIDEO_RESOLUTION, PreferenceKeys.getVideoResolution());
         values.put(Setting.VIDEO_CODEC, PreferenceKeys.isVideoHevc() ? "hevc" : "avc");
+        values.put(Setting.VIDEO_APV, flag(PreferenceKeys.isVideoApv()));
         values.put(Setting.VIDEO_COLOR, PreferenceKeys.getVideoColorRange());
         values.put(Setting.VIDEO_FPS, Integer.toString(PreferenceKeys.getFpsMode()));
         values.put(Setting.VIDEO_BITRATE, Integer.toString(PreferenceKeys.getVideoBitrateMbps()));

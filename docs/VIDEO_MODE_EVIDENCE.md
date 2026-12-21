@@ -6,6 +6,10 @@ lens/codec from a short encoded clip. A 4:3 crop of 16:9 is not full sensor.
 
 | Aspect | Encoded size | Requested fps | Route | Observation | Source |
 |---|---|---:|---|---|---|
+| 16:9 | 7680×4320 | 30 | 1× APV 10-bit 4:2:2 + AAC | 26,138,184,258 bytes, 29.99 fps, video 264.878378 s, audio 264.874667 s starting 71.708 ms later. Full decode, no timestamp corrections. Separate short APV/HEVC takes had non-silent AAC. | 28925 integrity --seconds 265 |
+| 16:9 | 7680×4320 | 30 | 1× APV 10-bit 4:2:2 + AAC | 49.88 s, 4.92 GB, 29.97 fps; repeat 29.81 fps. AAC starts 66/67 ms after video. Both tracks strictly increasing, full decode, no timeline corrections | 28925 integrity |
+| 16:9 | 3840×2160 | 60 | 1× HEVC Main10 + AAC | 60.17 fps, Camera2 zoom ratio 1→2.963→1 without camera reopen, ~7.84 s | 28925 zoom |
+| 4:3 | 4080×3064 | 30 | 1× HEVC Main10 + AAC | 29.96 fps, back to 7680×4320 at 60.04 fps after Scope | 28925 framing |
 | 16:9 | 7680×4320 | 60 | HEVC, STEADY Off | 59.78 fps | 28915 framing |
 | 16:9 | 7680×4320 | 60 | HEVC Main10, STEADY Off | 60.04 fps before switching, 58.93 fps on return from Scope | 28921 framing |
 | 16:9 | 7680×4320 | 60 | 3× camera 4, HEVC Main10 SDR 130 Mbit/s, STEADY Off | 3236 frames / 54.141 s, 59.77 fps, 12 PTS gaps >25 ms (max 50.02 ms), AAC | 28921, auto shutter after lens change |
@@ -35,3 +39,5 @@ It initializes `actual_recording_tested` to false. `scripts/verify-photoncamera.
 --case framing` samples actual outputs; its `--matrix` is a UI regression, not a
 Cartesian sweep. For any newly qualified mode record the build, camera ID, codec,
 color, stabilization, exact dimensions, requested and delivered fps, and duration.
+See [recording integrity](RECORDING_INTEGRITY.md) for the clock failure signatures,
+on-device MP4 metadata guard, and offline reference archive checks.
