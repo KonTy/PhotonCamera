@@ -63,7 +63,7 @@ public final class CameraControlRegistry {
         add("range", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.RANGE,
                 EnumSet.of(Mode.PHOTO, Mode.VIDEO), Slot.OVERLAY);
         add("bracket", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.BRACKET,
-                EnumSet.of(Mode.PHOTO, Mode.NIGHT), Slot.OVERLAY);
+                EnumSet.of(Mode.PHOTO), Slot.OVERLAY);
         add("fps", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FPS, ALL, Slot.OVERLAY);
         add("quad", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.QUAD, ALL, Slot.OVERLAY);
         add("night_preset", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.NIGHT_PRESET,

@@ -266,6 +266,8 @@ final class CameraControlBindings {
             return out;
         }
         @Override public boolean select(String value) {
+            // H.264 has fewer sizes and rates: the quick-settings path asks before changing them.
+            if ("avc".equals(value) && quick != null) return quick.select(CameraQuickSettings.Field.OUTPUT, value);
             if (value.startsWith("measured:") && quick != null)
                 return quick.selectMeasured(com.particlesdevs.photoncamera.processing.encoder.VideoTrial.parse(value.substring(9)));
             if ("apv".equals(value)) {
@@ -308,7 +310,8 @@ final class CameraControlBindings {
             switch (value) {
                 case "apv": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(true);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoBitrateMbps(0); return true;
-                case "avc": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(false);
+                case "avc": com.particlesdevs.photoncamera.settings.PreferenceKeys.leaveVideoLab();
+                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(false);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(false);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false); return true;
                 case "hevc": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(false);

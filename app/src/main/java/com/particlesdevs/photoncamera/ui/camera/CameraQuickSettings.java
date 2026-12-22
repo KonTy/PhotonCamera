@@ -1192,6 +1192,7 @@ final class CameraQuickSettings {
                 if (rawVideo()) changes.put(Key.KEY_RAWVIDEO_CONTAINER, value);
                 else if (video()) {
                     changes.put(Key.KEY_VIDEO_HEVC, "hevc".equals(value) ? "1" : "0");
+                    if ("avc".equals(value)) changes.put(Key.KEY_VIDEO_HDR, "0");
                     if ("avc".equals(value) && PreferenceKeys.isVideoLab()) {
                         changes.put(Key.KEY_VIDEO_LAB, "0");
                         changes.put(Key.KEY_VIDEO_HDR, "0");
@@ -1397,6 +1398,7 @@ final class CameraQuickSettings {
             default: throw new IllegalArgumentException("Control has no mutable setting");
         }
         if (wide == null && video() && !PreferenceKeys.isVideoLab() && !framed
+                && !(field == Field.FPS && value.startsWith("slow"))
                 && !(field == Field.RESOLUTION && VideoCodecSupport.isEightKOutput(value))
                 && (field == Field.RESOLUTION
                 || field == Field.FPS || field == Field.COLOR || field == Field.OUTPUT
@@ -1719,7 +1721,10 @@ final class CameraQuickSettings {
     private void applyVideoCombo(CaptureController camera, VideoPickResolver.Combo c, boolean lab, boolean recordOnly, boolean measured) {
         Map<Key, String> changes = new LinkedHashMap<>();
         boolean sdr = "sdr8".equals(c.color);
-        boolean useLab = lab || !sdr || PreferenceKeys.isVideoLab();
+        // Rates the ordinary recorder cannot start (4K60 here) must go to Lab, or Record does nothing.
+        boolean useLab = !"avc".equals(c.codec) && (lab || !sdr || PreferenceKeys.isVideoLab()
+                || "hevc".equals(c.codec) && !advertisedVideoOnly(c.resolution, c.fps, c.color, true,
+                        c.mbps * 1_000_000, VideoModeSupport.modeForFps(c.fps)));
         changes.put(Key.KEY_VIDEO_RESOLUTION, c.resolution);
         changes.put(Key.KEY_VIDEO_APV, "apv".equals(c.codec) ? "1" : "0");
         changes.put(Key.KEY_VIDEO_HEVC, "avc".equals(c.codec) ? "0" : "1");

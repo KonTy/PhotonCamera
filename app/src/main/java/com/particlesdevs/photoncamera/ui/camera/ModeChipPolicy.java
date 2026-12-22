@@ -51,8 +51,8 @@ final class ModeChipPolicy {
                     Field.BRACKET);
         } else {
             fields = new ArrayList<>(Arrays.asList(Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT,
-                    Field.COLOR, Field.FPS, Field.FOCUS, Field.AF_AREA, Field.METERING,
-                    Field.BRACKET));
+                    Field.COLOR, Field.FPS, Field.FOCUS, Field.AF_AREA, Field.METERING));
+            if (mode != CameraMode.NIGHT) fields.add(Field.BRACKET);
             if (mode == CameraMode.PHOTO || mode == CameraMode.NIGHT) {
                 fields.add(Field.FRAMES);
                 fields.add(Field.STABILIZATION);
