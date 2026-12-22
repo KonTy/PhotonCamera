@@ -13,21 +13,14 @@ public final class HighSpeedGuard {
     public static final String REASON =
             "unsupported on this firmware: high-speed sessions crash the camera provider";
 
-    private static volatile boolean debugOverride;
-
     private HighSpeedGuard() {}
 
     public static boolean blocked() {
-        return !debugOverride && (blocked(Build.FINGERPRINT) || VideoModeSupport.halHfrBroken());
+        return blocked(Build.FINGERPRINT) || VideoModeSupport.halHfrBroken();
     }
 
     static boolean blocked(@Nullable String fingerprint) {
         return GeneratedVideoProfiles.brokenFirmware(fingerprint);
-    }
-
-    /** Debug-only: lets the gated DEBUG_PROBE broadcast run the HFR probes. */
-    public static void setDebugOverride(boolean allow) {
-        debugOverride = allow;
     }
 
     /** FPS mode (3 = 60 fps) a saved selection falls back to, or -1 when it needs no clamp. */

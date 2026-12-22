@@ -28,6 +28,21 @@ public final class DebugProbeReceiver extends BroadcastReceiver {
             Log.w(TAG, "ignored: override file absent");
             return;
         }
+        String query = intent.getStringExtra("rateQuery");
+        if (query != null && android.os.Build.VERSION.SDK_INT >= 35) {
+            Context app = context.getApplicationContext();
+            PendingResult result = goAsync();
+            new Thread(() -> {
+                try {
+                    result.setResultData(RateQuery.inspect(app, query));
+                } catch (Exception e) {
+                    result.setResultData("query failed: " + e);
+                } finally {
+                    result.finish();
+                }
+            }, "video-rate-query").start();
+            return;
+        }
         String trial = intent.getStringExtra("trial");
         if (trial != null) {
             CameraActivity host = CameraActivity.debugHost();
@@ -90,7 +105,10 @@ public final class DebugProbeReceiver extends BroadcastReceiver {
                     return;
                 }
                 Log.i(TAG, "start " + id);
-                HighSpeedGuard.setDebugOverride(true);
+                if (HighSpeedGuard.blocked() && id.startsWith("hfr")) {
+                    Log.w(TAG, HighSpeedGuard.REASON);
+                    return;
+                }
                 new ProbeSuite(p -> null, System::currentTimeMillis).run(one, new ProbeSuite.Listener() {
                     @Override public void onStart(int i, int n, ProbeSuite.Probe p) { }
                     @Override public void onResult(int i, int n, ProbeSuite.Result r) {
@@ -102,7 +120,6 @@ public final class DebugProbeReceiver extends BroadcastReceiver {
             } catch (RuntimeException e) {
                 Log.e(TAG, "failed " + id, e);
             } finally {
-                HighSpeedGuard.setDebugOverride(false);
                 pending.finish();
             }
         }, "debug-probe").start();

@@ -228,12 +228,23 @@ public class VideoModeSupportTest {
     }
 
     @Test
+    public void brokenProviderAlsoBlocksRegularLabRequestsBeforeOpeningACamera() {
+        org.robolectric.shadows.ShadowBuild.setModel("PMA110");
+        for (int rate : new int[]{90, 100, 120, 240, 480, 490}) {
+            org.junit.Assert.assertFalse(VideoModeSupport.offered(rate));
+            org.junit.Assert.assertThrows(IllegalArgumentException.class, () ->
+                    new VideoLab.Request("1280x720", Integer.toString(rate), "15", "sdr8", true));
+        }
+        org.junit.Assert.assertEquals(60, new VideoLab.Request("1280x720", "60", "15", "sdr8", true).fps);
+    }
+
+    @Test
     public void rateAboveSixtyIsHiddenWhileHalIsBroken() {
-        org.junit.Assert.assertTrue(VideoModeSupport.offered(60, false));
-        org.junit.Assert.assertEquals(!VideoModeSupport.halHfrBroken(), VideoModeSupport.offered(120, false));
+        org.junit.Assert.assertTrue(VideoModeSupport.offered(60));
+        org.junit.Assert.assertEquals(!VideoModeSupport.halHfrBroken(), VideoModeSupport.offered(120));
         org.junit.Assert.assertTrue(VideoModeSupport.halHfrBroken("canoe", "x"));
         org.junit.Assert.assertTrue(VideoModeSupport.halHfrBroken("x", "PMA110"));
         org.junit.Assert.assertFalse(VideoModeSupport.halHfrBroken("pineapple", "Pixel"));
-        org.junit.Assert.assertTrue(VideoModeSupport.offered(240, true));
+        org.junit.Assert.assertEquals(VideoModeSupport.offered(120), VideoModeSupport.offered(240));
     }
 }

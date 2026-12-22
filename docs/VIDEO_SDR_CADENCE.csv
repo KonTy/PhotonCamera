@@ -1,0 +1,18 @@
+camera,size,fpsRequested,codecRequested,color,mbpsRequested,route,status,actualSize,codec,format,transfer,primaries,fps,mbps,bitrateDeltaPct,seconds,gaps,maxGapMs,audio,avStartMs,avDurationMs,version,sensorFps,bufferLosses,blackSeconds
+2,3840x2160,60,hevc,sdr10,200,preview,short pass,3840x2160,hevc,yuv420p10le,bt709,bt470bg,60.043,147.27,-26.4,19.803,0,16.76,aac,6.79,58.7,versionCode=28937,59.991,0,0
+2,7680x4320,60,hevc,sdr8,200,preview,short pass,7680x4320,hevc,yuvj420p,bt709,bt470bg,60.04,182.88,-8.6,14.857,0,16.66,aac,-8.0,33.91,versionCode=28936,59.974,0,0
+2,3840x2160,60,hevc,sdr8,200,preview,rate,3840x2160,hevc,yuvj420p,bt709,bt470bg,58.213,179.78,-10.1,14.773,16,83.3,aac,0.5,74.83,versionCode=28936,58.754,9,0
+2,3840x2160,60,hevc,sdr8,200,preview,timing gaps,3840x2160,hevc,yuvj420p,bt709,bt470bg,59.588,180.61,-9.7,19.853,5,66.62,aac,0.0,29.67,versionCode=28937,59.637,2,0
+2,1920x1080,60,hevc,sdr8,200,preview,timing gaps,1920x1080,hevc,yuvj420p,bt709,bt470bg,59.773,121.16,-39.4,14.84,4,33.41,aac,4.21,29.77,versionCode=28936,59.839,2,0
+2,1280x720,60,hevc,sdr8,200,preview,timing gaps,1280x720,hevc,yuvj420p,bt709,bt470bg,59.973,156.49,-21.8,14.84,1,33.29,aac,0.0,29.53,versionCode=28936,59.906,0,0
+2,3840x2160,60,hevc,sdr10,130,preview,timing gaps,3840x2160,hevc,yuv420p10le,bt709,bt470bg,59.992,131.18,0.9,19.769,1,33.31,aac,0.0,49.4,versionCode=28937,59.94,0,0
+2,3840x2160,60,hevc,sdr8,130,preview,short pass,3840x2160,hevc,yuvj420p,bt709,bt470bg,60.091,127.41,-2.0,19.953,0,16.76,aac,0.0,36.35,versionCode=28937,59.991,0,0
+2,3840x2160,60,hevc,sdr10,100,preview,short pass,3840x2160,hevc,yuv420p10le,bt709,bt470bg,60.042,127.37,27.4,19.819,0,16.76,aac,6.21,41.95,versionCode=28937,59.991,0,0
+2,3840x2160,60,hevc,sdr8,100,preview,short pass,3840x2160,hevc,yuvj420p,bt709,bt470bg,60.042,121.16,21.2,19.803,0,16.76,aac,0.6,37.22,versionCode=28937,59.991,0,0
+2,1920x1080,60,hevc,sdr8,50,preview,short pass,1920x1080,hevc,yuvj420p,bt709,bt470bg,60.042,51.66,3.3,14.856,0,16.76,aac,0.0,34.37,versionCode=28936,59.974,0,0
+2,1280x720,120,hevc,sdr8,15,preview,rate,1280x720,hevc,yuvj420p,bt709,bt470bg,60.04,15.19,1.3,5.829,349,16.66,aac,-9.9,15.89,versionCode=28935,59.869,0,0
+2,1280x720,60,hevc,sdr8,15,preview,timing gaps,1280x720,hevc,yuvj420p,bt709,bt470bg,60.04,15.8,5.3,5.796,1,33.31,aac,0.0,49.19,versionCode=28935,59.694,0,0
+2,1280x720,60,hevc,sdr8,15,preview,short pass,1280x720,hevc,yuvj420p,bt709,bt470bg,60.109,15.8,5.3,14.79,0,16.76,aac,2.1,79.43,versionCode=28936,59.974,0,0
+2,1280x720,240,hevc,sdr8,15,preview,provider lost,,,,,,,,,,,,,,,versionCode=28935,,,
+2,3840x2160,60,hevc,sdr10,200,preview,timing gaps,3840x2160,hevc,yuv420p10le,bt709,bt470bg,59.609,179.02,-10.5,29.794,5,33.48,aac,6.79,51.36,versionCode=28938,59.574,0,0
+2,3840x2160,60,hevc,sdr10,100,preview,timing gaps,3840x2160,hevc,yuv420p10le,bt709,bt470bg,59.71,129.08,29.1,29.945,3,33.54,aac,6.21,28.43,versionCode=28938,59.642,0,0

@@ -1,5 +1,52 @@
 # PMA110 regular-session edge matrix — 2026-12-21
 
+**Update through 28938:** [SDR follow-up](VIDEO_SDR_CADENCE.csv) adds 17 attempts including repeats.
+The 1× 720p120 HEVC SDR8 15 Mbit/s request returned 59.869 Camera2 results/s and
+60.04 encoded fps. The same regular path at 240 triggered a provider SIGSEGV in
+CamX `ProcessFenceCallback` (15:24:22); the ISP diagnostic reported an MCTFE
+output fence timeout. The 28,796-byte partial failed the timeline check. It was
+retained. This is distinct from the earlier constrained high-speed abort.
+On guarded devices, quick settings, Lab, restored requests and the debug operator
+now exclude rates over the profile's regular maximum. Plans keep historical cells;
+`--next` skips guarded rates and explicit attempts are rejected before phone access.
+
+### Super slow motion: separate sensor, session and encoder evidence
+
+* Current `dumpsys media.camera` static data: camera 2 `SensorModeTable` includes
+  2000×1148 at 480. Qualcomm `CustomHFRConfigurations` lists fixed 480 at both
+  1920×1080 and 1280×720. Camera 4 has 1280×720 at 482 in the sensor table and
+  480 in the custom stream table. Cameras 3/5 top out at 240. Standard Android
+  fixed high-speed lists top out at 240. None is evidence of delivered cadence.
+* The existing DUMP/file-gated receiver accepts `rateQuery` (e.g. `2:1920x1080:480`)
+  on API 35+. It only queries CameraDeviceSetup with a deferred recorder output
+  and reads codec capabilities. Both regular and high-speed queries also accepted
+  **999 fps** for 1080p and 720p. Never promote a rate based on these responses.
+  Hardware AVC and HEVC advertised 480 but not 490 at those sizes, and 120 but
+  not 240 at 4K. The generic codec bitrate range ends at 100 Mbit/s; real video
+  can exceed it. No published session key for ForceSensorMode or vendor super-slow
+  capture start was found on ID 2. No 480 or 490 session was started.
+* `ANDROID_HOME=... python tools/video-lab/burst.py` tests the **encoder alone**
+  with synthetic SDR8 and a binary frame index. Each run encodes two seconds of
+  input as fast as possible. At 1080p480/100M the device encoded 675 fps HEVC and
+  587 fps AVC wall-clock; at 720p480/50M, 965 and 1008 fps. Each decoded all 960
+  consecutive IDs. Both also passed 1080p240/50M and 1080p120/30M. These are
+  requested bitrates and a simple pattern, not scene quality or sensor results.
+  A working vendor session and independently clocked moving target are still
+  required before enabling genuine 16× slow motion at 30 fps playback.
+
+### Recording quality controls
+
+1× STEADY Off: 4K60 SDR8/200M lost 9 and 2 buffers in separate trials. SDR8/130M
+and SDR8/100M had no gaps in 20-second trials. Main10 SDR/100M and /200M had no
+gaps over 20 seconds, but 3 and 5 gaps respectively over 30 seconds on 28938,
+with no reported buffer losses. The 28938 picker showed 24/25/30/50/60 for 4K
+APV and HEVC. Four UI takes decoded with audio; 8K APV PQ at 58.77 fps narrowly
+missed the 2% threshold despite passing the UI smoke check.
+
+The operators now check decoded video for ≥250 ms at ≥99% near-black pixels
+(4% luma threshold). This is a lit-scene regression test, not an on-phone filter.
+Dark scenes may trigger it. No automatic deletion or recording-time decode.
+
 [1× measured CSV](VIDEO_EDGES_1X.csv) contains 68 distinct attempts, including all
 42 initial boundaries: 8K 60/30/25 and 4K 120/60/30/25, APV and HEVC Main10,
 200 Mbit/s requested, SDR preview, HDR10 PQ preview, and PQ recorder-only.

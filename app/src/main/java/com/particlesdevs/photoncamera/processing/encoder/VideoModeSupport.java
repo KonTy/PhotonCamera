@@ -111,8 +111,9 @@ public final class VideoModeSupport {
     }
 
     /** False for rates the camera HAL cannot deliver; the picker hides them instead of offering a mode that always fails. */
-    public static boolean offered(int fps, boolean lab) {
-        return lab || !halHfrBroken() || fps <= VideoProfile.current().regularMax();
+    public static boolean offered(int fps) {
+        // Regular 720p240 also crashed CamX. A lab request is not a safe bypass.
+        return fps <= VideoProfile.current().regularMax() || !HighSpeedGuard.blocked();
     }
 
     public static boolean hasOrdinarySelection(int fps) {
@@ -126,6 +127,7 @@ public final class VideoModeSupport {
      */
     public static Range<Integer> requireCameraRoute(CameraCharacteristics camera, Size size,
                                                     int fps, boolean hdr) {
+        if (!offered(fps)) throw new IllegalArgumentException(HighSpeedGuard.REASON);
         if (camera == null || size == null || fps <= 0) {
             throw new IllegalArgumentException("Video camera, dimensions and positive FPS are required");
         }

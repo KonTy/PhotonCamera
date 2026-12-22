@@ -14653,6 +14653,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /** The DUMP-gated test operator still has to press the visible shutter. */
     public boolean armVideoTrial(VideoTrial trial) {
         synchronized (mVideoLock) {
+            if (!VideoModeSupport.offered(trial.fps())) return false;
             if (!isVideoMode() || !canEditCaptureConfiguration() || mVideoAttempt != null
                     || !isDirectVideoCameraRoute() || !isCameraResumed || !cameraDisplayActive
                     || PreferenceKeys.isHyperlapse() || PreferenceKeys.isSuperSteady() || screenOffRecordingRequested
@@ -14705,7 +14706,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     // A saved 120/240 fps or slow-mo choice cannot run here: clamp it and retry once.
                     if (!PreferenceKeys.clampSavedHighSpeed()) throw unsupported;
                     PhotonCamera.getSettings().loadCache();
-                    showToast("High-speed video is unsupported on this firmware: set to 60 fps");
+                    showToast("High-speed video is unsupported on this firmware. Using regular video.");
                     input = new VideoInput(this, qualification != null);
                 }
                 if (input.screenOffRecordOnly

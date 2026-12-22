@@ -13,11 +13,6 @@ public class HighSpeedGuardTest {
         assertFalse(HighSpeedGuard.blocked(null));
     }
 
-    @Test public void debugOverrideReopensTheGuard() {
-        HighSpeedGuard.setDebugOverride(true);
-        try { assertFalse(HighSpeedGuard.blocked()); } finally { HighSpeedGuard.setDebugOverride(false); }
-    }
-
     @Test public void savedHighSpeedIsClampedOnlyWhereBlocked() {
         assertEquals(3, HighSpeedGuard.clampedFpsMode(true, 120));
         assertEquals(3, HighSpeedGuard.clampedFpsMode(true, 240));
