@@ -147,3 +147,18 @@ report and rerun them by explicit ID only after addressing the failure.
 The last command exercises the production picker and real finder, not the one-take
 operator. Keep the separate `--matrix` photo/video and `--case integrity` checks.
 Do not count a startup failure as an encoder ceiling or a menu label as a pass.
+
+## First working high-speed capture (2026-12-22, camera 2, temporary experiment)
+
+Constrained high-speed, 1920x1080, AE [240,240], temporary app build (not committed;
+it only opened the high-speed route for the existing `hfr-240` probe).
+
+| How the sensor mode was chosen | CamX sensor mode | Result |
+|---|---|---|
+| session tag `...sessionParameters.ForceSensorMode=42` | 0 (full size, 10 fps) | tag ignored, CSID overflow, no frames |
+| `overrideForceSensorMode=42` in camxoverridesettings | 42 (2000x1148@240) | 240.4 fps, timestamps 4.167 ms apart |
+| `overrideForceSensorMode=43` | 43 (2000x1148@480) | sensor 480.86 fps, app still receives 240 fps |
+
+The override was bind-mounted, then removed. It applies to every camera and mode
+while present, so it cannot ship as is: the HAL must select the mode only for a
+high-speed session. Frame content uniqueness was not checked (probe clip deleted).
