@@ -2,6 +2,8 @@
 
 ## Open from concert feedback (2026-12-22)
 
+Handset checks live in `scripts/handset-matrix.py`; rerun them after capture changes.
+
 The goal is a professional camera app whose results match or beat any other.
 
 1. **Night and bracketed stills must not blur or ghost.** A Samsung A26 merges
