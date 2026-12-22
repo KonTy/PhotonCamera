@@ -10,6 +10,9 @@ public final class EvBracket {
     private EvBracket() {
     }
 
+    /** Longest EV ladder: 0, -1, +1, -2, +2. */
+    public static final int MAX_FRAMES = 5;
+
     /** Capture order: the metered frame first (merge reference), then alternating -1, +1, -2, ... */
     public static double[] ladder(int frames) {
         if (frames <= 1) return new double[]{0};

@@ -1024,7 +1024,23 @@ public class PreferenceKeys {
 
 
     public static boolean isVideoLab() {
-        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB, false);
+        // The Lab recorder takes HEVC, APV or high-speed AVC. Plain H.264 left in Lab mode would
+        // refuse to record, so it always uses the ordinary recorder.
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB, false)
+                && (isVideoHevc() || isVideoApv() || isVideoLabSlowMotion());
+    }
+
+    /** Switches to the ordinary recorder, keeping the frame rate chosen in Lab mode. */
+    public static void leaveVideoLab() {
+        if (!preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB, false)) return;
+        int fps = Integer.parseInt(getVideoLabFps());
+        preferenceKeys.settingsManager.getDefaultPreferences().edit()
+                .putString(Key.KEY_VIDEO_LAB.mValue, "0")
+                .putString(Key.KEY_VIDEO_LAB_SLOW_MOTION.mValue, "0")
+                .putString(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION.mValue, "0")
+                .putString(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue, "0").apply();
+        if (fps > 0) setFpsMode(
+                com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.modeForFps(fps));
     }
 
     public static String getVideoLabBitrate() {

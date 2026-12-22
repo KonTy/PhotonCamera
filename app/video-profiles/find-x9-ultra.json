@@ -7,6 +7,7 @@
   "frameLimits": {"4080x3064":30, "4096x3072":30, "3840x1608":60, "2580x1080":60},
   "firmware": "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys",
   "evidence": [
+    {"result":"failed","camera":["2"],"size":["3840x2160"],"fps":[60],"codec":"hevc","color":["hlg10"],"route":"preview","mbps":[100]},
     {"result":"supported","camera":["3"],"size":["7680x4320"],"fps":[25,30,60],"codec":"apv","color":["hdr10"],"route":"recordOnly","mbps":[200]},
     {"result":"supported","camera":["3"],"size":["7680x4320","3840x2160"],"fps":[25,30,60],"codec":"apv","color":["sdr10"],"route":"preview","mbps":[200]},
     {"result":"supported","camera":["3"],"size":["3840x2160"],"fps":[25,30,60],"codec":"apv","color":["hdr10"],"route":"preview","mbps":[200]},

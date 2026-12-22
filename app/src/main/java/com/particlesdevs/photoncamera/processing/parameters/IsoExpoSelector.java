@@ -268,8 +268,12 @@ public class IsoExpoSelector {
             pair.ExpoCompensateLowerExpo(2.f);
             pair.ExpoCompensateLower(1.f/2.f);
         }*/
-        int bracketFrames = FrameNumberSelector.frameCount;
-        if (HDR && step >= 0 && bracketFrames > 1) {
+        // At most five EV steps; longer bursts repeat the metered exposure.
+        int bracketFrames = Math.min(FrameNumberSelector.frameCount, EvBracket.MAX_FRAMES);
+        // Night merges its frames as one exposure (HdrxProcessor), so a ladder there
+        // ran from microseconds to 30 s and saved a black picture.
+        if (HDR && step >= 0 && bracketFrames > 1
+                && PhotonCamera.getSettings().selectedMode != CameraMode.NIGHT) {
             // EV ladder over the whole burst; HdrxProcessor normalises each frame by its measured
             // exposure (layerMpy relative to the darkest frame).
             double ev = EvBracket.ev(step, bracketFrames);

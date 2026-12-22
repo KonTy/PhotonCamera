@@ -16,6 +16,9 @@ The goal is a professional camera app whose results match or beat any other.
 3. **Investigate video colour: camera RAW vs log vs Rec.709.** Check for a real
    vendor log profile first; a simulated log must be 10-bit and cannot recover
    clipped highlights. Would be a COLOR chip in Video.
+   First look (2026-12-22): PMA110 advertises session keys
+   `com.oplus log.video.mode`, `movie.log.enable`, `custom.gamma.enable` and
+   `customize.lut.file.name`. Values and visible effect are untested.
 
 **Provider-containment blocker 2026-11-19:** release27303 is installed with the
 original signer and SHA256
