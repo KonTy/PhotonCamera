@@ -19,6 +19,23 @@ public final class HighSpeedGuard {
         return blocked(Build.FINGERPRINT) || VideoModeSupport.halHfrBroken();
     }
 
+    /**
+     * Slow motion uses only constrained high-speed sessions, which work once the OS image selects a
+     * high-rate sensor mode for them and says so. Ordinary high-rate sessions stay blocked.
+     */
+    public static boolean slowMotionBlocked() {
+        return blocked() && !osSelectsSensorMode();
+    }
+
+    private static boolean osSelectsSensorMode() {
+        try {
+            return "1".equals(Class.forName("android.os.SystemProperties")
+                    .getMethod("get", String.class).invoke(null, "ro.lighthouse.camera.hfr_modes"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static boolean blocked(@Nullable String fingerprint) {
         return GeneratedVideoProfiles.brokenFirmware(fingerprint);
     }

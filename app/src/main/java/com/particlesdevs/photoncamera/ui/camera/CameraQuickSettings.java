@@ -606,21 +606,25 @@ final class CameraQuickSettings {
                         choices.add(new Choice(Integer.toString(i), rate + " fps"
                                 + (!fpsOk && rate >= 90 ? " (needs OS camera update)" : ""), fpsOk));
                     }
+                    if (!rawVideo() && !video()) detail = text(R.string.quick_preview_fps);
+                }
                     if (video()) {
                         java.util.List<VideoModeSupport.HighSpeedRange> hs =
                                 VideoModeSupport.constrainedHighSpeedRanges(characteristics());
-                        for (int rate : new int[]{120, 240}) {
-                            if (!VideoModeSupport.offered(rate)) continue;
+                        for (int rate : new int[]{120, 240, 480}) {
+                            if (com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.slowMotionBlocked())
+                                continue;
                             boolean ok = VideoModeSupport.slowMotionRoute(hs, rate) != null;
+                            // 480 exists only where the OS lists it; do not show a dead entry elsewhere.
+                            if (!ok && rate > VideoModeSupport.SLOW_MOTION_CAPTURE_FPS) continue;
                             choices.add(new Choice("slow" + rate, rate + " fps slow-mo"
                                     + (ok ? "" : " (not on this lens)"), ok));
                         }
                         if (PreferenceKeys.isVideoLabSlowMotion())
-                            value = VideoModeSupport.fpsChipValue(true, !VideoModeSupport.halHfrBroken(),
+                            value = VideoModeSupport.fpsChipValue(true,
+                                    !com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.slowMotionBlocked(),
                                     PreferenceKeys.getVideoLabFps());
                     }
-                    if (!rawVideo() && !video()) detail = text(R.string.quick_preview_fps);
-                }
                 break;
             case ASPECT:
                 if (video()) {
@@ -925,7 +929,9 @@ final class CameraQuickSettings {
             int index = Integer.parseInt(slow ? value.substring(4) : value);
             int rate = slow || (PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion())
                     ? index : VideoModeSupport.fpsForMode(index);
-            if (rate > PROFILE.regularMax() && VideoModeSupport.halHfrBroken()) {
+            if (rate > PROFILE.regularMax() && (slow
+                    ? com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.slowMotionBlocked()
+                    : VideoModeSupport.halHfrBroken())) {
                 int fallback = PROFILE.framingFps(PreferenceKeys.getVideoResolution(), PROFILE.regularMax());
                 if (PreferenceKeys.isVideoApv() && apvRoute(PreferenceKeys.getVideoResolution(), fallback, color()) == null)
                     fallback = Math.min(fallback, PROFILE.apvMax());
