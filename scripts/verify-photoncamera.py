@@ -800,7 +800,7 @@ def recording_integrity(u, rounds, seconds):
 def check_safe_rates(u):
     hit(u, chip(u, "FPS"))
     menu = ui()
-    rates = {int(m[1]) for key in menu if (m := re.match(r"^(\d+) fps", key or ""))}
+    rates = {int(m[1]) for key in menu if (m := re.match(r"^(\d+) fps$", key or ""))}
     assert 60 in rates and max(rates) == 60, list(menu)
     print("PMA110 FPS picker", sorted(rates))
     sh("input keyevent BACK")
