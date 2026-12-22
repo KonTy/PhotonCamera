@@ -67,6 +67,10 @@ public final class VideoLab {
             size = new Size(Integer.parseInt(output.substring(0, separator)),
                     Integer.parseInt(output.substring(separator + 1)));
             this.fps = Integer.parseInt(fps);
+            if (!VideoModeSupport.offered(this.fps)) {
+                throw new IllegalArgumentException("High-speed recording can crash this camera. Choose up to "
+                        + policy.regularMax() + " fps.");
+            }
             if (this.fps < 1 || this.fps > 1000) {
                 throw new IllegalArgumentException("Video Lab requested FPS must be 1-1000");
             }

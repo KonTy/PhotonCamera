@@ -616,7 +616,8 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
             androidx.preference.ListPreference field = findPreference(key);
             if (field == null) return;
             VideoProfile profile = VideoProfile.current();
-            java.util.List<Integer> steps = fps ? profile.labRates() : profile.labBitrates();
+            java.util.List<Integer> steps = fps ? new java.util.ArrayList<>(profile.labRates()) : profile.labBitrates();
+            if (fps) steps.removeIf(rate -> !com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.offered(rate));
             String[] values = new String[steps.size() + 1];
             String[] labels = new String[values.length];
             for (int i = 0; i < steps.size(); i++) {
@@ -668,6 +669,21 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 }
                 androidx.preference.ListPreference preset = findPreference("pref_video_lab_preset");
                 if (preset != null) {
+                    CharSequence[] values = preset.getEntryValues();
+                    CharSequence[] labels = preset.getEntries();
+                    if (values != null && labels != null) {
+                        java.util.List<CharSequence> safe = new java.util.ArrayList<>();
+                        java.util.List<CharSequence> names = new java.util.ArrayList<>();
+                        for (int i = 0; i < values.length; i++) {
+                            String[] parts = values[i].toString().split("\\|");
+                            if (parts.length > 1 && !com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport
+                                    .offered(Integer.parseInt(parts[1]))) continue;
+                            safe.add(values[i]);
+                            names.add(labels[i]);
+                        }
+                        preset.setEntryValues(safe.toArray(new CharSequence[0]));
+                        preset.setEntries(names.toArray(new CharSequence[0]));
+                    }
                     String current = PreferenceKeys.getVideoLabPresetValue();
                     preset.setValue(preset.findIndexOfValue(current) >= 0 ? current : "custom");
                     preset.setSummary(preset.getEntry() + "\n"

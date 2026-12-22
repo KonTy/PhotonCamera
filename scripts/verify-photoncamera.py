@@ -412,14 +412,16 @@ def clip(u, adjust_iso=False, concert=False, integrity=False, zoom=False, second
                 "max ms",
                 round(max(gaps) * 1000, 2),
             )
-        sp.run(
+        decoded = sp.run(
             [
                 "ffmpeg",
-                "-v",
-                "error",
+                "-nostats",
+                "-hide_banner",
                 "-xerror",
                 "-i",
                 path,
+                "-vf",
+                "blackdetect=d=0.25:pic_th=0.99:pix_th=0.04",
                 "-fps_mode",
                 "passthrough",
                 "-enc_time_base:v",
@@ -429,7 +431,10 @@ def clip(u, adjust_iso=False, concert=False, integrity=False, zoom=False, second
                 "-",
             ],
             check=True,
+            capture_output=True,
+            text=True,
         )
+        assert "black_duration:" not in decoded.stderr, decoded.stderr[-1200:]
 
 
 def framing(u):
@@ -792,6 +797,17 @@ def recording_integrity(u, rounds, seconds):
     clip(u, integrity=True)
 
 
+def check_safe_rates(u):
+    hit(u, chip(u, "FPS"))
+    menu = ui()
+    rates = {int(m[1]) for key in menu if (m := re.match(r"^(\d+) fps", key or ""))}
+    assert 60 in rates and max(rates) == 60, list(menu)
+    print("PMA110 FPS picker", sorted(rates))
+    sh("input keyevent BACK")
+    time.sleep(0.5)
+    return ui()
+
+
 def measured_edges(u):
     """Verify released CODEC and ASPECT UI, never the one-take override."""
     assert "Camera ID: 2," in sh(
@@ -813,6 +829,8 @@ def measured_edges(u):
             "BITRATE 200 Mbit/s",
             "RES " + resolution,
         } <= u.keys(), list(u)
+        if resolution == "3840x2160":
+            u = check_safe_rates(u)
         clip(u, integrity=True)
         u = choose(ui(), "CODEC", "H.265 10-bit")
         assert "Main10 SDR" in chip(u, "COLOR"), list(u)
@@ -823,7 +841,7 @@ def measured_edges(u):
     clip(u, integrity=True)
     u = choose(ui(), "ASPECT", "16:9")
     assert {"RES 3840x2160", "FPS 60 fps"} <= u.keys(), list(u)
-    clip(u, integrity=True)
+    clip(check_safe_rates(u), integrity=True)
 
 
 def telephoto_edges(u):

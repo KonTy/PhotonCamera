@@ -33,6 +33,7 @@ FIELDS = [
     "version",
     "sensorFps",
     "bufferLosses",
+    "blackSeconds",
 ]
 
 

@@ -6,10 +6,18 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from edge_report import FIELDS, rows
-from edges import ROOT, ordered_cases, remaining
+from edges import ROOT, ordered_cases, policy_for, remaining, runnable
 
 
 class EdgeMatrixTest(unittest.TestCase):
+    def test_plans_keep_hfr_but_broken_provider_never_runs_it(self):
+        cases = ordered_cases("find-x9-ultra.json")
+        safe = runnable(cases, policy_for("find-x9-ultra.json"))
+        self.assertIn("1280x720:240:hevc:sdr8:15:preview", cases)
+        self.assertIn("1280x720:60:hevc:sdr8:15:preview", safe)
+        self.assertEqual(max(int(s.split(":")[1]) for s in safe), 60)
+        self.assertEqual(runnable(cases, policy_for("default.json")), cases)
+
     def test_apv_promotion_needs_an_exact_decoded_reference_for_every_permutation(self):
         profile = json.loads(
             (ROOT / "app/video-profiles/find-x9-ultra.json").read_text()

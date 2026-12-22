@@ -692,6 +692,16 @@ public class PreferenceKeys {
         int fps = mode > 0 ? com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(mode) : 0;
         int clamped = com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.clampedFpsMode(blocked, fps);
         if (clamped >= 0) { setFpsMode(clamped); changed = true; }
+        if (blocked && isVideoLab()) {
+            int max = com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current().regularMax();
+            String saved = preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
+            try {
+                if (Integer.parseInt(saved) > max) {
+                    preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, Integer.toString(max));
+                    changed = true;
+                }
+            } catch (NumberFormatException ignored) { /* getVideoLabFps handles malformed values. */ }
+        }
         return changed;
     }
 

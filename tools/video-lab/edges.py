@@ -20,11 +20,21 @@ PKG, sh, ui, hit, choose = (UI[k] for k in ("PKG", "sh", "ui", "hit", "choose"))
 GATE = f"/sdcard/Android/data/{PKG}/files/lapse_segment_seconds"
 
 
-def catalogue(profile):
+def policy_for(profile):
     folder = ROOT / "app/video-profiles"
-    policy = json.loads((folder / "default.json").read_text()) | json.loads(
+    return json.loads((folder / "default.json").read_text()) | json.loads(
         (folder / profile).read_text()
     )
+
+
+def runnable(cases, policy):
+    if not policy["brokenHighSpeed"]:
+        return cases
+    return [spec for spec in cases if int(spec.split(":")[1]) <= policy["regularMax"]]
+
+
+def catalogue(profile):
+    policy = policy_for(profile)
     sizes = list(dict.fromkeys(policy["sizes"] + policy["labSizes"]))
     for codec in ["apv", "hevc"]:
         for size, rate, color, mbps in itertools.product(
@@ -173,6 +183,8 @@ def inspect(path, spec):
             "0:v:0",
             "-map",
             "0:a:0",
+            "-vf",
+            "blackdetect=d=0.25:pic_th=0.99:pix_th=0.04",
             "-af",
             "volumedetect",
             "-fps_mode",
@@ -190,6 +202,10 @@ def inspect(path, spec):
     )
     if result.returncode:
         issues.append("decode")
+    spans = re.findall(r"black_duration:([\d.eE+-]+)", result.stderr)
+    data["blackSeconds"] = sum(map(float, spans))
+    if spans:
+        issues.append("black picture")
     peak = re.search(r"max_volume: ([-.0-9]+) dB", result.stderr)
     if not peak or float(peak[1]) <= -90:
         issues.append("audio")
@@ -260,7 +276,10 @@ def take(spec, button, pid, seconds, cam, provider):
             hit(button, "Record video", 2)
     text = logs()
     assert "VIDEO_TRIAL request" in text, text[-650:]
-    assert sh("pidof " + PKG) == pid and provider == service()
+    if provider != sh("pidof vendor.qti.camera.provider-service_64"):
+        data.update(status="provider lost", previewRestored=False, evidence=[spec])
+        return data
+    assert sh("pidof " + PKG) == pid
     assert "rec stop" in sh(f"dumpsys audio | grep {PKG} | tail -1"), (
         "audio still active"
     )
@@ -361,10 +380,16 @@ def main():
     if not __debug__:
         raise RuntimeError("This operator requires Python assertions")
     cases = ordered_cases(args.profile)
+    # The operator targets PMA110 even if a different candidate grid is supplied.
+    safe = runnable(cases, policy_for("find-x9-ultra.json"))
+    if set(args.cases) - set(safe):
+        parser.error(
+            "Unknown or unsafe trial: high-speed requests can crash the provider"
+        )
     if args.next:
         if args.cases:
             parser.error("Use either --next or explicit cells")
-        args.cases = remaining(cases, args.covered, args.camera)[: args.next]
+        args.cases = remaining(safe, args.covered, args.camera)[: args.next]
     if args.plan:
         with args.plan.open("x") as file:
             out = csv.writer(file)
@@ -427,7 +452,10 @@ def main():
                 ):
                     print(row["evidence"][-4:])
                     break
-                if "timeline" in row["status"] or "decode" in row["status"]:
+                if any(
+                    issue in row["status"]
+                    for issue in ("timeline", "decode", "black picture", "audio")
+                ):
                     break
         finally:
             sh(

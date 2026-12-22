@@ -586,6 +586,7 @@ final class CameraQuickSettings {
                 }
                 if (video() && PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion()) {
                     for (int index = PROFILE.rates().size() - 1; index >= 0; index--) {
+                        if (!VideoModeSupport.offered(PROFILE.rates().get(index))) continue;
                         String fps = PROFILE.rates().get(index).toString();
                         choices.add(new Choice(fps, fps + " fps", advertisedVideo(
                                 PreferenceKeys.getVideoResolution(), Integer.parseInt(fps), color(),
@@ -597,7 +598,7 @@ final class CameraQuickSettings {
                             PreferenceKeys.isVideoHevc(), bitrate(), 0)));
                     for (int i = 1; i < (video() ? VideoModeSupport.modeCount() : 4); i++) {
                         int rate = VideoModeSupport.fpsForMode(i);
-                        if (video() && !PROFILE.rates().contains(rate)) continue;
+                        if (video() && (!PROFILE.rates().contains(rate) || !VideoModeSupport.offered(rate))) continue;
                         boolean fpsOk = video() ? (!PreferenceKeys.isVideoLab()
                                 && VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())
                                 || advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
@@ -609,11 +610,10 @@ final class CameraQuickSettings {
                         java.util.List<VideoModeSupport.HighSpeedRange> hs =
                                 VideoModeSupport.constrainedHighSpeedRanges(characteristics());
                         for (int rate : new int[]{120, 240}) {
-                            boolean ok = !VideoModeSupport.halHfrBroken()
-                                    && VideoModeSupport.slowMotionRoute(hs, rate) != null;
+                            if (!VideoModeSupport.offered(rate)) continue;
+                            boolean ok = VideoModeSupport.slowMotionRoute(hs, rate) != null;
                             choices.add(new Choice("slow" + rate, rate + " fps slow-mo"
-                                    + (VideoModeSupport.halHfrBroken() ? " (camera HAL not supported yet)"
-                                    : ok ? "" : " (not on this lens)"), ok));
+                                    + (ok ? "" : " (not on this lens)"), ok));
                         }
                         if (PreferenceKeys.isVideoLabSlowMotion())
                             value = VideoModeSupport.fpsChipValue(true, !VideoModeSupport.halHfrBroken(),
