@@ -178,6 +178,11 @@ import java.util.UUID;
 import android.media.Image;
 import java.util.ArrayDeque;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -4224,6 +4229,71 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** These calls hang with a hung camera service, so finalization must not wait on them for long. */
+    private void closeVideoSession(CameraCaptureSession session) {
+        FutureTask<Void> close = new FutureTask<>(() -> {
+            try {
+                session.stopRepeating();
+                Log.d(TAG, "video stopRepeating returned");
+            } catch (CameraAccessException | IllegalStateException e) {
+                Log.w(TAG, "Video stopRepeating failed; closing owned session", e);
+            }
+            try {
+                session.close();
+                Log.d(TAG, "video session.close returned; awaiting actual close callback");
+            } catch (RuntimeException e) {
+                Log.e(TAG, "Owned video session close failed; awaiting device closure", e);
+                showToast("Video session cleanup failed");
+            }
+        }, null);
+        new Thread(close, "VideoSessionClose").start();
+        try {
+            close.get(1, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            Log.e(TAG, "Camera is not responding to stop");
+        } catch (ExecutionException e) {
+            Log.e(TAG, "Video session close failed", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static final ScheduledExecutorService CLOSE_DEADLINE =
+            Executors.newSingleThreadScheduledExecutor(task -> {
+                Thread thread = new Thread(task, "VideoCloseDeadline");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private long mCloseDeadlineMs = 3000;
+
+    private void armCloseDeadline(VideoAttempt attempt) {
+        CLOSE_DEADLINE.schedule(() -> finishWithoutCloseCallback(attempt),
+                mCloseDeadlineMs, TimeUnit.MILLISECONDS);
+    }
+
+    /** Stops the recorder when the camera has not reported its session closed, then resets it. */
+    private void finishWithoutCloseCallback(VideoAttempt attempt) {
+        CameraDevice wedged;
+        synchronized (mVideoLock) {
+            if (mVideoAttempt != attempt || attempt.cleanupFailed
+                    || (attempt.session == null && !attempt.configurationPending)) return;
+            Log.e(TAG, "Camera did not confirm close; finalizing the recording without it");
+            if (attempt.session != null && mCaptureSession == attempt.session) replaceCaptureSession(null);
+            attempt.session = null;
+            attempt.configurationPending = false;
+            attempt.deviceClosed = true;
+            wedged = attempt.device;
+            finishVideoLocked(attempt, attempt.successful, "close deadline");
+        }
+        // The file is finished; closing a hung camera may block and no longer matters to it.
+        try {
+            wedged.close();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Unresponsive camera close failed", e);
+        }
+        if (isCameraResumed) restartCamera();
+    }
+
     private void discardPrivateVideoTemporary(VideoAttempt attempt) {
         if (attempt == null || !usesPrivateVideoOutput(attempt.input) || attempt.output == null)
             return;
@@ -4305,6 +4375,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mHighSpeedRecording = false;
             mHighSpeedFpsRange = null;
             stopVideoRecTicker();
+            if (!attempt.input.qualification) armCloseDeadline(attempt);
             runOnDiagnosticUi(() -> {
                 if (mVideoAttempt == attempt || mVideoAttempt == null) {
                     cameraEventsListener.onVideoRecordingStopped();
@@ -4312,19 +4383,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             });
             if (attempt.session != null) {
                 registerDiagnosticSessionClose(attempt.session);
-                try {
-                    attempt.session.stopRepeating();
-                    Log.d(TAG, "video stopRepeating returned");
-                } catch (CameraAccessException | IllegalStateException e) {
-                    Log.w(TAG, "Video stopRepeating failed; closing owned session", e);
-                }
-                try {
-                    attempt.session.close();
-                    Log.d(TAG, "video session.close returned; awaiting actual close callback");
-                } catch (RuntimeException e) {
-                    Log.e(TAG, "Owned video session close failed; awaiting device closure", e);
-                    showToast("Video session cleanup failed");
-                }
+                closeVideoSession(attempt.session);
             }
         } else if (!success) {
             attempt.successful = false;
@@ -7243,6 +7302,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return;
             }
             if (mVideoAttempt != null) {
+                // Waking the screen during a screen-off take asks again; the take already owns the camera.
+                if (mVideoAttempt.input.screenOffRecordOnly && !mVideoAttempt.closing) return;
                 showToast("Wait for owned video cleanup before reopening the camera");
                 return;
             }
@@ -15626,7 +15687,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private static boolean usesPrivateVideoOutput(VideoInput input) {
-        return input != null && (input.screenOffRecordOnly || isSlowMotionInput(input));
+        return input != null && isSlowMotionInput(input);
     }
 
     private void stopRecordingVideo() {
@@ -15780,7 +15841,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                 screenOffBitrateBps(recording.input));
                 if (!admission.allowed()) {
                     synchronized (mVideoLock) {
-                        finishVideoLocked(recording, false,
+                        finishVideoLocked(recording, true,
                                 "screen-off guardrail: " + admission.reason());
                     }
                     showToast("Screen-off recording stopped: " + admission.reason());

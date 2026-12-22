@@ -31,6 +31,7 @@ import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -355,58 +356,32 @@ public class VideoRecordingOwnershipTest {
         }
     }
 
-    @Test public void failedScreenOffStopDeletesPrivateTemporaryWithoutPublication()
-            throws Exception {
-        Object input = get(attempt, "input");
-        set(input, "screenOffRecordOnly", true);
+    @Test public void failedScreenOffStopKeepsTheFileItWasWriting() throws Exception {
+        set(get(attempt, "input"), "screenOffRecordOnly", true);
         set(attempt, "started", true);
-        java.nio.file.Path temporary =
-                java.nio.file.Files.createTempFile("screen-off-private-", ".mp4");
-        java.nio.file.Path destination = temporary.resolveSibling(
-                "screen-off-published.mp4");
-        set(attempt, "output", temporary.toFile());
-        set(attempt, "publicationDestination", destination);
+        File written = File.createTempFile("screen-off-direct-", ".mp4");
+        written.deleteOnExit();
+        Files.write(written.toPath(), new byte[]{1, 2, 3});
+        set(attempt, "output", written);
         doThrow(new IllegalStateException("stop failed")).when(recorder).stop();
 
         try (MockedStatic<ScreenOffRecordingLease> lease =
                      mockStatic(ScreenOffRecordingLease.class)) {
             controller.VideoEnd();
-            assertFalse(java.nio.file.Files.exists(temporary));
-            assertFalse(java.nio.file.Files.exists(destination));
+            assertEquals(3, written.length());
             assertNull(get(controller, "mVideoAttempt"));
-            verify(events, never()).onRequestTriggerMediaScanner(any());
-        } finally {
-            java.nio.file.Files.deleteIfExists(temporary);
-            java.nio.file.Files.deleteIfExists(destination);
         }
     }
 
-    @Test public void successfulScreenOffStopPublishesOneCompleteOwnedFile() throws Exception {
-        Object input = get(attempt, "input");
-        set(input, "screenOffRecordOnly", true);
+    @Test public void stopFinishesTheFileWhenTheCameraNeverConfirmsClosing() throws Exception {
+        set(controller, "mCloseDeadlineMs", 50L);
         set(attempt, "started", true);
-        java.nio.file.Path temporary =
-                java.nio.file.Files.createTempFile("screen-off-owned-", ".mp4");
-        java.nio.file.Files.write(temporary, "finalized".getBytes(
-                java.nio.charset.StandardCharsets.UTF_8));
-        java.nio.file.Path destination = temporary.resolveSibling(
-                "screen-off-final.mp4");
-        set(attempt, "output", temporary.toFile());
-        set(attempt, "publicationDestination", destination);
-
-        try (MockedStatic<ScreenOffRecordingLease> lease =
-                     mockStatic(ScreenOffRecordingLease.class)) {
-            controller.VideoEnd();
-            assertFalse(java.nio.file.Files.exists(temporary));
-            assertEquals("finalized", new String(
-                    java.nio.file.Files.readAllBytes(destination),
-                    java.nio.charset.StandardCharsets.UTF_8));
-            verify(events).onRequestTriggerMediaScanner(
-                    android.net.Uri.fromFile(destination.toFile()));
-        } finally {
-            java.nio.file.Files.deleteIfExists(temporary);
-            java.nio.file.Files.deleteIfExists(destination);
-        }
+        set(attempt, "session", session);
+        controller.VideoEnd();
+        verify(recorder, never()).stop();
+        verify(recorder, org.mockito.Mockito.timeout(3000)).stop();
+        verify(device, org.mockito.Mockito.timeout(3000)).close();
+        assertNull(get(controller, "mVideoAttempt"));
     }
 
     @Test public void successfulSlowMotionPublishesOneFileWithOwnedTimingMetadata()
