@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
+import com.particlesdevs.photoncamera.processing.parameters.EvBracket;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.hardware.camera2.CameraCharacteristics;
@@ -62,7 +63,7 @@ final class CameraQuickSettings {
         SUBJECT(R.string.quick_subject), RESPONSE(R.string.quick_subject_response),
         SEQUENCE(R.string.quick_interval_count), INTERVAL(R.string.quick_interval_period),
         TIMELAPSE(R.string.quick_timelapse_movie), ASTRO(R.string.quick_astro),
-        FRAMES(R.string.quick_frames);
+        FRAMES(R.string.quick_frames), RANGE(R.string.quick_range);
         final int title;
         Field(int title) { this.title = title; }
     }
@@ -137,7 +138,7 @@ final class CameraQuickSettings {
                 mode() == CameraMode.PHOTO ? CaptureController.maxResRawSizes(chars) : null,
                 auto == null ? 0 : auto.getWidth(), auto == null ? 0 : auto.getHeight());
     }
-    static final String FRAMES_MERGE = "merge", FRAMES_BRACKET = "bracket", ULTRA_HDR = "ultrahdr";
+    static final String SDR = "sdr", ULTRA_HDR = "ultrahdr";
 
     /** Output pixels of the current still resolution, for the FRAMES soft cap. */
     private long stillPixels() {
@@ -158,16 +159,19 @@ final class CameraQuickSettings {
         }
     }
 
+    private boolean maxResolutionPhoto() {
+        return mode() == CameraMode.PHOTO
+                && PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes;
+    }
+
+    private void applyBracketing(int bracket) {
+        PreferenceKeys.setBracketingMode(bracket);
+        PhotonCamera.getSettings().loadCache();
+        com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector.HDR = bracket > 0;
+    }
+
+    /** Frame counts that need other chips changed say so and ask first. */
     private boolean selectFrames(Field field, String value) {
-        if (FRAMES_MERGE.equals(value) || FRAMES_BRACKET.equals(value)) {
-            int bracket = FRAMES_MERGE.equals(value) ? 0
-                    : Math.max(1, PreferenceKeys.getBracketingMode());
-            PreferenceKeys.setBracketingMode(bracket);
-            PhotonCamera.getSettings().loadCache();
-            com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector.HDR = bracket > 0;
-            owner.refreshCaptureSettings();
-            return true;
-        }
         int frames = StillFrameOptions.parse(value);
         long pixels = stillPixels();
         if (frames > 0 && StillFrameOptions.exceedsCap(frames, pixels) && !confirmedConflict) {
@@ -183,7 +187,23 @@ final class CameraQuickSettings {
             });
             return false;
         }
+        boolean ultra = mode() == CameraMode.PHOTO && PreferenceKeys.isUltraHdrSave();
+        boolean bracketed = PreferenceKeys.getBracketingMode() > 0;
+        String reason = null;
+        if (frames > 1 && ultra) reason = text(R.string.quick_frames_needs_sdr);
+        else if (frames > 1 && maxResolutionPhoto() && !bracketed) reason = text(R.string.quick_frames_needs_bracket);
+        else if (frames == 1 && bracketed) reason = text(R.string.quick_frames_bracket_off);
+        if (reason != null && !confirmedConflict) {
+            ConflictConfirm.ask(reason, () -> {
+                confirmedConflict = true;
+                try { select(field, value); } finally { confirmedConflict = false; }
+            });
+            return false;
+        }
         PreferenceKeys.setStillFrames(frames > 0 ? Integer.toString(frames) : StillFrameOptions.AUTO);
+        if (frames == 1 && bracketed) applyBracketing(0);
+        else if (frames > 1 && maxResolutionPhoto() && !bracketed) applyBracketing(1);
+        if (frames > 1 && ultra && !select(Field.RANGE, SDR)) return false;
         owner.refreshCaptureSettings();
         return true;
     }
@@ -524,8 +544,7 @@ final class CameraQuickSettings {
                     choices.add(new Choice("hevc", "HEVC / H.265", advertisedVideo(
                             PreferenceKeys.getVideoResolution(), fps(), color(), true, bitrate())));
                 } else {
-                    value = mode() == CameraMode.PHOTO && PreferenceKeys.isUltraHdrSave() ? ULTRA_HDR
-                            : PreferenceKeys.isSaveRaw() == 2 ? "jpeg2"
+                    value = PreferenceKeys.isSaveRaw() == 2 ? "jpeg2"
                             : (PreferenceKeys.isHeicSave() ? "heic" : "jpeg") + PreferenceKeys.isSaveRaw();
                     boolean raw = fragment.captureController != null
                             && fragment.captureController.getCaptureFormat() == CaptureController.RAW_FORMAT;
@@ -536,10 +555,6 @@ final class CameraQuickSettings {
                     choices.add(new Choice("heic0", "HEIC", heic));
                     choices.add(new Choice("heic1", "RAW + HEIC", raw && heic));
                     // TODO: 10-bit HEIC needs a P010/HEIC_ULTRAHDR encode path; the HEIC saver is 8-bit only.
-                    if (mode() == CameraMode.PHOTO
-                            && CaptureController.ultraHdrSizes(characteristics()).length > 0) {
-                        choices.add(choice(ULTRA_HDR, text(R.string.quick_ultra_hdr)));
-                    }
                 }
                 break;
             case COLOR:
@@ -681,11 +696,17 @@ final class CameraQuickSettings {
                 break;
             case FRAMES: {
                 value = PreferenceKeys.getStillFrames();
+                // Report what the next shot really takes: a maximum-resolution or Ultra HDR photo
+                // is one frame, or three to five when bracketed.
+                if (mode() == CameraMode.PHOTO && PreferenceKeys.isUltraHdrSave()) value = "1";
+                else if (maxResolutionPhoto()) value = PreferenceKeys.getBracketingMode() > 0
+                        ? Integer.toString(EvBracket.hiResFrames(StillFrameOptions.parse(value))) : "1";
                 long pixels = stillPixels();
                 long frameNs = stillFrameDurationNs();
                 long exposureNs = fragment.captureController == null ? 0
                         : fragment.captureController.mPreviewExposureTime;
-                choices.add(choice(StillFrameOptions.AUTO, text(R.string.quick_frames_auto)));
+                if (mode() != CameraMode.PHOTO)
+                    choices.add(choice(StillFrameOptions.AUTO, text(R.string.quick_frames_auto)));
                 int[] counts = StillFrameOptions.counts(mode());
                 int saved = StillFrameOptions.parse(value);
                 if (saved > 0 && Arrays.stream(counts).noneMatch(n -> n == saved)) {
@@ -697,16 +718,22 @@ final class CameraQuickSettings {
                     String estimate = StillFrameOptions.formatEstimate(
                             StillFrameOptions.estimateNanos(n, frameNs, exposureNs));
                     Choice c = choice(Integer.toString(n), n + (estimate.isEmpty() ? "" : " \u00b7 " + estimate)
+                            + (n > 1 ? " \u00b7 " + text(R.string.quick_hold_still) : "")
                             + (StillFrameOptions.exceedsCap(n, pixels) ? " \u26a0" : ""));
                     c.conflict = StillFrameOptions.exceedsCap(n, pixels);
                     choices.add(c);
                 }
-                boolean bracket = PreferenceKeys.getBracketingMode() > 0;
-                choices.add(choice(FRAMES_MERGE, (bracket ? "" : "\u2713 ") + text(R.string.quick_frames_merge)));
-                choices.add(choice(FRAMES_BRACKET, (bracket ? "\u2713 " : "") + text(R.string.quick_frames_bracket)));
                 detail = text(R.string.quick_frames_detail);
                 break;
             }
+            case RANGE:
+                value = mode() == CameraMode.PHOTO && PreferenceKeys.isUltraHdrSave() ? ULTRA_HDR : SDR;
+                choices.add(choice(SDR, "SDR"));
+                if (mode() == CameraMode.PHOTO
+                        && CaptureController.ultraHdrSizes(characteristics()).length > 0) {
+                    choices.add(choice(ULTRA_HDR, text(R.string.quick_ultra_hdr)));
+                }
+                break;
             case STABILIZATION:
                 if (!video() && !rawVideo()) {
                     value = PreferenceKeys.getPhotoStabilization(mode());
@@ -1138,18 +1165,8 @@ final class CameraQuickSettings {
                         : video() ? Key.KEY_VIDEO_RESOLUTION : Key.KEY_PHOTO_RESOLUTION,
                         rawVideo() ? ("quarter".equals(value) ? "1" : "0") : value);
                 break;
-            case OUTPUT:
-                if (rawVideo()) changes.put(Key.KEY_RAWVIDEO_CONTAINER, value);
-                else if (video()) {
-                    changes.put(Key.KEY_VIDEO_HEVC, "hevc".equals(value) ? "1" : "0");
-                    if ("avc".equals(value) && PreferenceKeys.isVideoLab()) {
-                        changes.put(Key.KEY_VIDEO_LAB, "0");
-                        changes.put(Key.KEY_VIDEO_HDR, "0");
-                        changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(VideoModeSupport.modeForFps(fps())));
-                        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(bitrate() / 1_000_000));
-                    }
-                }
-                else if (ULTRA_HDR.equals(value)) {
+            case RANGE:
+                if (ULTRA_HDR.equals(value)) {
                     String resolution = PreferenceKeys.getPhotoResolution();
                     int[][] jpegR = CaptureController.ultraHdrSizes(characteristics());
                     if (!UltraHdrOutput.compatible(resolution, jpegR)) {
@@ -1165,8 +1182,26 @@ final class CameraQuickSettings {
                     changes.put(Key.KEY_SAVE_ULTRA_HDR, "1");
                     changes.put(Key.KEY_SAVE_HEIC, "0");
                     changes.put(Key.KEY_SAVE_RAW, "0");
+                    if (PreferenceKeys.getBracketingMode() > 0) {
+                        infoNotices.add(text(R.string.quick_range_bracket_off));
+                        changes.put(Key.KEY_BRACKETING_MODE, "0");
+                    }
+                } else changes.put(Key.KEY_SAVE_ULTRA_HDR, "0");
+                break;
+            case OUTPUT:
+                if (rawVideo()) changes.put(Key.KEY_RAWVIDEO_CONTAINER, value);
+                else if (video()) {
+                    changes.put(Key.KEY_VIDEO_HEVC, "hevc".equals(value) ? "1" : "0");
+                    if ("avc".equals(value) && PreferenceKeys.isVideoLab()) {
+                        changes.put(Key.KEY_VIDEO_LAB, "0");
+                        changes.put(Key.KEY_VIDEO_HDR, "0");
+                        changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(VideoModeSupport.modeForFps(fps())));
+                        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(bitrate() / 1_000_000));
+                    }
                 }
                 else {
+                    if (mode() == CameraMode.PHOTO && PreferenceKeys.isUltraHdrSave())
+                        infoNotices.add(text(R.string.quick_format_range_sdr));
                     changes.put(Key.KEY_SAVE_ULTRA_HDR, "0");
                     String resolution = PreferenceKeys.getPhotoResolution();
                     if (mode() == CameraMode.PHOTO && PhotoResolutionOptions.parse(resolution).maxRes
@@ -1321,7 +1356,17 @@ final class CameraQuickSettings {
                 if (FocusSettings.SUBJECT_PERSON.equals(focus.subject)) changes.put(Key.KEY_SUBJECT_FOCUS_TARGET, "AUTO_EYE");
                 break;
             case METERING: changes.put(Key.KEY_AE_METERING_STD, value); break;
-            case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;
+            case BRACKET:
+                changes.put(Key.KEY_BRACKETING_MODE, value);
+                if (!"0".equals(value)) {
+                    if (mode() == CameraMode.PHOTO && PreferenceKeys.isUltraHdrSave()) {
+                        infoNotices.add(text(R.string.quick_bracket_range_sdr));
+                        changes.put(Key.KEY_SAVE_ULTRA_HDR, "0");
+                    }
+                    int frames = StillFrameOptions.parse(PreferenceKeys.getStillFrames());
+                    if (frames > 0 && frames < 3) infoNotices.add(text(R.string.quick_bracket_frames));
+                }
+                break;
             case STABILIZATION:
                 // Stabilization picks never ask: the required settings follow silently and a
                 // neutral toast states the resulting mode (user rule, overrides confirm-on-conflict).
@@ -1414,6 +1459,7 @@ final class CameraQuickSettings {
         SharedPreferences prefs = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
         Map<String, ?> before = prefs.getAll();
         boolean eisBefore = PreferenceKeys.isEisPhotoOn();
+        boolean ultraHdrBefore = PreferenceKeys.isUltraHdrSave();
         SharedPreferences.Editor edit = prefs.edit();
         for (Map.Entry<Key, String> change : changes.entrySet()) edit.putString(change.getKey().mValue, change.getValue());
         edit.apply();
@@ -1442,8 +1488,8 @@ final class CameraQuickSettings {
             else if (field == Field.METERING) camera.applyAeMetering();
             else if ((field == Field.RESOLUTION && !rawVideo()) || field == Field.ASPECT
                     || (field == Field.OUTPUT && changes.containsKey(Key.KEY_PHOTO_RESOLUTION))
-                    || (field == Field.OUTPUT && !video() && !rawVideo()
-                    && (ULTRA_HDR.equals(value) || ULTRA_HDR.equals(entry.value)))) {
+                    || (!video() && !rawVideo() && changes.containsKey(Key.KEY_SAVE_ULTRA_HDR)
+                    && ultraHdrBefore != PreferenceKeys.isUltraHdrSave())) {
                 camera.beginPreviewModeChange();
                 camera.restartCamera();
             }

@@ -58,6 +58,7 @@ final class ModeChipPolicy {
                 fields.add(Field.STABILIZATION);
             }
             if (mode == CameraMode.PHOTO) {
+                fields.add(Field.RANGE);
                 fields.add(Field.SUBJECT);
                 fields.add(Field.RESPONSE);
             }
@@ -81,6 +82,7 @@ final class ModeChipPolicy {
         OVERLAY_FIELD.put("bit_depth", Field.COLOR);
         OVERLAY_FIELD.put("stabilization", Field.STABILIZATION);
         OVERLAY_FIELD.put("frames", Field.FRAMES);
+        OVERLAY_FIELD.put("range", Field.COLOR);
     }
 
     /** Overlay chips that the same table as {@link #visible} hides; only the lapse and slow-mo video sub-modes narrow it. */

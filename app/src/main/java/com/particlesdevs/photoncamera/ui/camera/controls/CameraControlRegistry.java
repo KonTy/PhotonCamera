@@ -20,7 +20,7 @@ public final class CameraControlRegistry {
             Map.entry("wb", "WB"), Map.entry("focus", "FOCUS"), Map.entry("histogram", "HIST"),
             Map.entry("format", "FORMAT"), Map.entry("resolution", "RES"), Map.entry("aspect", "ASPECT"),
             Map.entry("focus_area", "AF AREA"), Map.entry("stabilization", "STEADY"), Map.entry("frames", "FRAMES"),
-            Map.entry("color_profile", "COLOR"), Map.entry("timer", "TIMER"), Map.entry("grid", "GRID"),
+            Map.entry("range", "RANGE"), Map.entry("bracket", "BRACKET"), Map.entry("color_profile", "COLOR"), Map.entry("timer", "TIMER"), Map.entry("grid", "GRID"),
             Map.entry("flash", "FLASH"), Map.entry("settings", "SETTINGS"), Map.entry("fps", "FPS"),
             Map.entry("quad", "QUAD"), Map.entry("night_preset", "NIGHT"),
             Map.entry("codec", "CODEC"), Map.entry("bitrate", "BITRATE"),
@@ -60,6 +60,10 @@ public final class CameraControlRegistry {
         add("grid", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.GRID, ALL, Slot.OVERLAY);
         add("flash", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FLASH, ALL, Slot.OVERLAY);
         add("settings", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.SETTINGS, ALL, Slot.PINNED);
+        add("range", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.RANGE,
+                EnumSet.of(Mode.PHOTO, Mode.VIDEO), Slot.OVERLAY);
+        add("bracket", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.BRACKET,
+                EnumSet.of(Mode.PHOTO, Mode.NIGHT), Slot.OVERLAY);
         add("fps", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FPS, ALL, Slot.OVERLAY);
         add("quad", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.QUAD, ALL, Slot.OVERLAY);
         add("night_preset", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.NIGHT_PRESET,
@@ -78,7 +82,7 @@ public final class CameraControlRegistry {
 
     /** Overlay chips that open the options popup. */
     private static final java.util.Set<String> PICKERS = java.util.Set.of(
-            "format", "resolution", "aspect", "focus_area", "stabilization", "frames", "color_profile", "timer", "grid", "flash", "fps", "night_preset", "codec", "bitrate", "bit_depth", "aperture", "speed", "stealth");
+            "format", "resolution", "aspect", "focus_area", "stabilization", "frames", "range", "bracket", "color_profile", "timer", "grid", "flash", "fps", "night_preset", "codec", "bitrate", "bit_depth", "aperture", "speed", "stealth");
     /** Chips with a single on/off meaning that stay one-tap toggles. */
     private static final java.util.Set<String> TOGGLES = java.util.Set.of("quad");
 

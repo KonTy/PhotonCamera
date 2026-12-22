@@ -15,11 +15,13 @@ public final class ControlLayoutConfig {
     private static final List<String> R4 = Arrays.asList("overflow", "ev", "iso", "shutter", "aperture", "focus", "histogram");
     /** Less-used controls behind the R4 overflow cell. */
     private static final List<String> OVERFLOW = Arrays.asList("wb", "flash", "grid");
-    private static final List<String> OVERLAY_PORTRAIT = Arrays.asList(
-            "night_preset", "speed", "stealth", "timer", "frames", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization", "codec", "bit_depth", "bitrate");
-    private static final List<String> OVERLAY_LANDSCAPE = Arrays.asList(
-            "night_preset", "speed", "stealth", "timer", "frames", "fps", "quad", "format", "resolution", "aspect",
-            "focus_area", "stabilization", "codec", "bit_depth", "bitrate");
+    /**
+     * Chips shared by the modes come first so they keep their place; FORMAT and CODEC share a slot
+     * (stills and video). Mode-specific chips follow.
+     */
+    private static final List<String> OVERLAY = Arrays.asList(
+            "resolution", "format", "codec", "aspect", "focus_area", "stabilization", "range", "timer",
+            "frames", "bracket", "fps", "quad", "bit_depth", "bitrate", "night_preset", "speed", "stealth");
 
     /** Always visible at the overlay end; never scrolls. */
     private static final List<String> PINNED = Arrays.asList("color_profile", "settings");
@@ -31,7 +33,7 @@ public final class ControlLayoutConfig {
     public static List<String> slot(ControlDescriptor.Slot slot, Orientation o) {
         switch (slot) {
             case R4: return R4;
-            case OVERLAY: return o == Orientation.LANDSCAPE ? OVERLAY_LANDSCAPE : OVERLAY_PORTRAIT;
+            case OVERLAY: return OVERLAY;
             case PINNED: return PINNED;
             default: return Collections.emptyList();
         }

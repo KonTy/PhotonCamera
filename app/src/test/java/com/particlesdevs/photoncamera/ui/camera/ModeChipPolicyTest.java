@@ -101,4 +101,17 @@ public class ModeChipPolicyTest {
         assertEquals(Mode.PHOTO, CameraControlsController.toMode(CameraMode.PHOTO));
         assertEquals(Mode.NIGHT, CameraControlsController.toMode(CameraMode.NIGHT));
     }
+
+    @Test public void sharedChipsKeepTheirPlaceAcrossModes() {
+        for (Mode m : new Mode[]{Mode.PHOTO, Mode.NIGHT, Mode.VIDEO}) {
+            java.util.List<String> ids = new java.util.ArrayList<>();
+            for (ControlDescriptor d : items(m)) if (!"codec".equals(d.id) || m == Mode.VIDEO) ids.add(d.id);
+            // FORMAT is hidden at runtime in video, where CODEC takes its slot.
+            if (m == Mode.VIDEO) ids.remove("format");
+            assertEquals(m.name(), "resolution", ids.get(0));
+            assertEquals(m.name(), m == Mode.VIDEO ? "codec" : "format", ids.get(1));
+            assertEquals(m.name(), java.util.Arrays.asList("aspect", "focus_area", "stabilization"),
+                    ids.subList(2, 5));
+        }
+    }
 }

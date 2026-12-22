@@ -3,6 +3,7 @@ package com.particlesdevs.photoncamera.ui.camera;
 import android.hardware.camera2.CameraCharacteristics;
 import android.util.Range;
 
+import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
@@ -127,9 +128,37 @@ final class CameraControlBindings {
             map.put(BindingKey.FOCUS_AREA, new Quick(quick, CameraQuickSettings.Field.AF_AREA, null));
             map.put(BindingKey.STABILIZATION, new Quick(quick, CameraQuickSettings.Field.STABILIZATION, null));
             map.put(BindingKey.FRAMES, new Quick(quick, CameraQuickSettings.Field.FRAMES, null));
-            map.put(BindingKey.COLOR_PROFILE, new Quick(quick, CameraQuickSettings.Field.COLOR, null));
+            map.put(BindingKey.BRACKET, new Quick(quick, CameraQuickSettings.Field.BRACKET, null));
+            // Video's dynamic range is its colour choice; it sits in the RANGE slot, not at the pinned end.
+            ControlBinding videoRange = new Quick(quick, CameraQuickSettings.Field.COLOR, null) {
+                @Override public boolean available() { return videoColor() && super.available(); }
+            };
+            ControlBinding stillRange = new Quick(quick, CameraQuickSettings.Field.RANGE, null) {
+                @Override public boolean available() { return !videoColor() && super.available(); }
+            };
+            map.put(BindingKey.RANGE, new ControlBinding() {
+                private ControlBinding on() { return videoColor() ? videoRange : stillRange; }
+                @Override public void apply(float v) { on().apply(v); }
+                @Override public void setAuto() { on().setAuto(); }
+                @Override public float current() { return on().current(); }
+                @Override public boolean isAuto() { return on().isAuto(); }
+                @Override public String label() { return on().label(); }
+                @Override public boolean available() { return on().available(); }
+                @Override public android.graphics.drawable.Drawable icon() { return on().icon(); }
+                @Override public void activate() { on().activate(); }
+                @Override public java.util.List<ControlOption> options() { return on().options(); }
+                @Override public boolean select(String v) { return on().select(v); }
+            });
+            map.put(BindingKey.COLOR_PROFILE, new Quick(quick, CameraQuickSettings.Field.COLOR, null) {
+                @Override public boolean available() { return !videoColor() && super.available(); }
+            });
         }
         return map;
+    }
+
+    private static boolean videoColor() {
+        CameraMode mode = CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal());
+        return mode == CameraMode.VIDEO || mode == CameraMode.RAWVIDEO;
     }
 
     /** Night exposure-by-frames preset; listed in the overlay picker instead of cycling. */
@@ -659,11 +688,29 @@ final class CameraControlBindings {
             int dot = label.indexOf(" \u00b7 ");
             if (dot > 0) label = label.substring(0, dot);
         }
+        if (field == CameraQuickSettings.Field.FRAMES && !"auto".equals(value)) return value;
+        if (field == CameraQuickSettings.Field.COLOR && value != null) {
+            // Video's RANGE chip; bit depth has its own chip.
+            switch (value) {
+                case "sdr8": case "sdr10": return "SDR";
+                case "hlg10": return "HLG";
+                case "hdr10": return "HDR10";
+                default: break;
+            }
+        }
+        if (field == CameraQuickSettings.Field.ASPECT) {
+            int slash = label.indexOf(" / ");
+            if (slash > 0) label = label.substring(0, slash);
+        }
+        if (field == CameraQuickSettings.Field.BRACKET || field == CameraQuickSettings.Field.STABILIZATION) {
+            int paren = label.indexOf(" (");
+            if (paren > 0) label = label.substring(0, paren);
+        }
         return label;
     }
 
     /** Chip backed by a quick-settings field: tap cycles to the next enabled choice. */
-    private static final class Quick implements ControlBinding {
+    private static class Quick implements ControlBinding {
         private final CameraQuickSettings quick;
         private final CameraQuickSettings.Field field;
         private final Runnable open;
