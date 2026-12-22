@@ -102,8 +102,13 @@ Build 28945: the full-range HDR colour patch appends and syncs the new `moov`
 before renaming the old one to `free`, so a crash or full disk keeps a valid
 index. Covered by unit tests; no full-range HDR take was made on the phone.
 
+Build 28948: screen-off takes are written directly to their gallery file
+(188 s 4K60 verified with the screen off). A camera that never confirms closing
+is bypassed after 3 s: the file is finalized and the camera restarted (verified
+by freezing the camera provider). Sound may run a few seconds past the picture.
+
 ### Still open
 
 Power loss or a dead battery can still lose an HEVC take (one unsegmented file).
-No timeout on a camera session that never reports closed. Screen-off recordings are staged in cache.
+
 EIS/auto-frame swap failures are only logged.
