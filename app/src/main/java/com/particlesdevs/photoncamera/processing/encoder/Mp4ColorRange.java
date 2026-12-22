@@ -113,7 +113,7 @@ public final class Mp4ColorRange {
                         state.colrInserted, "no video sample entry");
             }
             byte[] newMoov = IsoBmff.buildBox("moov", patchedPayload);
-            writeMoov(file, moov[0], moov[1], newMoov, fileLength);
+            writeMoov(file, moov[0], newMoov, fileLength);
         } catch (Exception e) {
             return new Result(false, state.vuiPatched, state.colrPatched,
                     state.colrInserted, "failed: " + e.getMessage());
@@ -410,23 +410,26 @@ public final class Mp4ColorRange {
     }
 
     /**
-     * Writes the rebuilt {@code moov} back. MediaRecorder always puts moov
-     * last, where growing/shrinking it is safe (mdat stays put). A moov that
-     * precedes mdat can only be replaced at the same size, because shifting
-     * mdat would invalidate the chunk-offset tables.
+     * Replaces {@code moov} without ever leaving the file without a valid one: the new box is
+     * appended and synced first, then the old one is renamed to {@code free}. {@code mdat} never
+     * moves, so chunk offsets stay valid. A crash in between leaves the original index in charge.
      */
-    private static void writeMoov(File file, long moovOffset, long moovSize,
-            byte[] newMoov, long fileLength) throws IOException {
-        boolean moovLast = moovOffset + moovSize == fileLength;
-        if (!moovLast && newMoov.length != moovSize) {
-            throw new IOException("moov not last, size change unsupported");
-        }
+    private static void writeMoov(File file, long moovOffset, byte[] newMoov, long fileLength)
+            throws IOException {
         try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
             raf.seek(moovOffset);
-            raf.write(newMoov);
-            if (moovLast) {
-                raf.setLength(moovOffset + newMoov.length);
+            if (raf.readInt() == 0) throw new IOException("open-ended moov unsupported");
+            try {
+                raf.seek(fileLength);
+                raf.write(newMoov);
+                raf.getFD().sync();
+            } catch (IOException e) {
+                raf.setLength(fileLength);
+                throw e;
             }
+            raf.seek(moovOffset + 4);
+            raf.write("free".getBytes(StandardCharsets.US_ASCII));
+            raf.getFD().sync();
         }
     }
 

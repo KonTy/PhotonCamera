@@ -32,10 +32,10 @@ public class Mp4ColorRangeTest {
 
             byte[] patched = Files.readAllBytes(file.toPath());
             assertTrue(contains(patched, buildSps(true, false)));
-            assertFalse(contains(patched, buildSps(false, false)));
+            byte[] liveIndex = Arrays.copyOfRange(patched, original.length, patched.length);
+            assertFalse(contains(liveIndex, buildSps(false, false)));
             assertTrue(contains(patched, IsoBmff.buildBox("colr", colrPayload(9, 18, 9, 0x80))));
-            // colr box is 8 + 11 bytes appended to a moov that sits last.
-            assertTrue(patched.length == original.length + 19);
+            assertOriginalKeptExceptRetiredIndex(original, patched);
         } finally {
             file.delete();
         }
@@ -55,8 +55,7 @@ public class Mp4ColorRangeTest {
             byte[] patched = Files.readAllBytes(file.toPath());
             assertTrue(contains(patched, buildSps(true, true)));
             assertTrue(contains(patched, IsoBmff.buildBox("colr", colrPayload(9, 16, 9, 0x80))));
-            assertFalse(contains(patched, IsoBmff.buildBox("colr", colrPayload(1, 1, 1, 0x00))));
-            assertTrue(patched.length == original.length);
+            assertOriginalKeptExceptRetiredIndex(original, patched);
         } finally {
             file.delete();
         }
@@ -73,6 +72,19 @@ public class Mp4ColorRangeTest {
         } finally {
             file.delete();
         }
+    }
+
+    /** Nothing in the recorded bytes changes except the old index's type, so a torn write is safe. */
+    private static void assertOriginalKeptExceptRetiredIndex(byte[] original, byte[] patched) {
+        byte[] expected = original.clone();
+        int type = -1;
+        for (int i = 0; i + 4 <= expected.length; i++) {
+            if (expected[i] == 'm' && expected[i + 1] == 'o' && expected[i + 2] == 'o'
+                    && expected[i + 3] == 'v') type = i;
+        }
+        System.arraycopy(new byte[]{'f', 'r', 'e', 'e'}, 0, expected, type, 4);
+        assertArrayEquals(expected, Arrays.copyOf(patched, original.length));
+        assertTrue(patched.length > original.length);
     }
 
     private static File writeTemp(byte[] bytes) throws Exception {
