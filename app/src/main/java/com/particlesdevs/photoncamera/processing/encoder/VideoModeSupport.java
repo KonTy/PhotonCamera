@@ -19,6 +19,8 @@ public final class VideoModeSupport {
     private static final Size[] SLOW_MOTION_PREFERRED_SIZES = {
             new Size(1920, 1080), new Size(1280, 720)};
     public static final int SLOW_MOTION_CAPTURE_FPS = 240;
+    /** Offered only when chosen; the default stays 240. */
+    public static final int SLOW_MOTION_MAXIMUM_FPS = 480;
     public static final int SLOW_MOTION_FALLBACK_FPS = 120;
     /** The camera HAL never selects a high-speed sensor mode on this firmware (see CAMERA_HANDOFF). */
     public static boolean halHfrBroken() {
@@ -162,7 +164,7 @@ public final class VideoModeSupport {
         }
         StreamConfigurationMap map = camera.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
         if (map == null) throw new IllegalArgumentException("Video stream capabilities unavailable");
-        if (HighSpeedGuard.blocked()) throw new IllegalArgumentException(HighSpeedGuard.REASON);
+        if (HighSpeedGuard.slowMotionBlocked()) throw new IllegalArgumentException(HighSpeedGuard.REASON);
         Range<Integer> route = constrainedHighSpeedRoute(camera, map, size, fps);
         if (route != null) return route;
         throw new IllegalArgumentException(
@@ -171,7 +173,10 @@ public final class VideoModeSupport {
 
     /** Highest-resolution fixed constrained high-speed route at exactly {@code fps} that slow motion can encode. */
     public static HighSpeedRange slowMotionRoute(List<HighSpeedRange> advertised, int fps) {
-        for (Size preferred : SLOW_MOTION_PREFERRED_SIZES)
+        // 480 is tried at 720p only; both sizes still drop frames on the Find X9 Ultra.
+        Size[] sizes = fps == SLOW_MOTION_MAXIMUM_FPS ? new Size[]{SLOW_MOTION_PREFERRED_SIZES[1]}
+                : SLOW_MOTION_PREFERRED_SIZES;
+        for (Size preferred : sizes)
             for (HighSpeedRange range : advertised)
                 if (preferred.equals(range.size()) && range.fixed() && range.lowerFps() == fps) return range;
         return null;
@@ -188,7 +193,7 @@ public final class VideoModeSupport {
             unavailable = "Current video-camera characteristics are unavailable";
         } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             unavailable = "Constrained high-speed Camera2 requires Android 9 or later";
-        } else if (HighSpeedGuard.blocked()) {
+        } else if (HighSpeedGuard.slowMotionBlocked()) {
             unavailable = HighSpeedGuard.REASON;
         } else if (!constrainedHighSpeedCapable(camera)) {
             unavailable = "Camera2 constrained high-speed capability is not advertised";
@@ -223,7 +228,7 @@ public final class VideoModeSupport {
     public static List<HighSpeedRange> constrainedHighSpeedRanges(
             CameraCharacteristics camera) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P
-                || camera == null || HighSpeedGuard.blocked() || !constrainedHighSpeedCapable(camera)) {
+                || camera == null || HighSpeedGuard.slowMotionBlocked() || !constrainedHighSpeedCapable(camera)) {
             return Collections.emptyList();
         }
         StreamConfigurationMap map =
@@ -239,8 +244,8 @@ public final class VideoModeSupport {
             for (Range<Integer> range : ranges) {
                 if (range != null && range.getLower() != null && range.getUpper() != null
                         && range.getLower() > 0 && range.getUpper() >= range.getLower()) {
-                    result.add(new HighSpeedRange(
-                            size, range.getLower(), range.getUpper()));
+                    HighSpeedRange found = new HighSpeedRange(size, range.getLower(), range.getUpper());
+                    if (!HighSpeedGuard.blocked() || verifiedSlowMotion(found)) result.add(found);
                 }
             }
         }
@@ -257,6 +262,13 @@ public final class VideoModeSupport {
         return Collections.unmodifiableList(result);
     }
 
+    /** On firmware that needs the OS sensor-mode fix, only the routes recorded with it are offered. */
+    private static boolean verifiedSlowMotion(HighSpeedRange range) {
+        return range.fixed() && Arrays.asList(SLOW_MOTION_PREFERRED_SIZES).contains(range.size())
+                && (range.lowerFps() == SLOW_MOTION_CAPTURE_FPS || range.lowerFps() == SLOW_MOTION_FALLBACK_FPS
+                || range.lowerFps() == SLOW_MOTION_MAXIMUM_FPS);
+    }
+
     private static boolean constrainedHighSpeedCapable(CameraCharacteristics camera) {
         int[] capabilities = camera.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
         if (capabilities == null) return false;
@@ -270,7 +282,7 @@ public final class VideoModeSupport {
 
     private static Range<Integer> constrainedHighSpeedRoute(
             CameraCharacteristics camera, StreamConfigurationMap map, Size size, int fps) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || HighSpeedGuard.blocked()) return null;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || HighSpeedGuard.slowMotionBlocked()) return null;
         Size[] sizes = constrainedHighSpeedCapable(camera) ? map.getHighSpeedVideoSizes() : null;
         if (sizes == null || !Arrays.asList(sizes).contains(size)) return null;
         Range<Integer>[] ranges = map.getHighSpeedVideoFpsRangesFor(size);
