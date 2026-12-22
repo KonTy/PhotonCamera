@@ -77,9 +77,7 @@
     <string name="quick_input_size">%1$s input</string>
     <string name="quick_frames">Frames</string>
     <string name="quick_frames_auto">Auto</string>
-    <string name="quick_frames_merge">Same-exposure merge</string>
-    <string name="quick_frames_bracket">EV bracket (HDR)</string>
-    <string name="quick_frames_detail">Fixed burst length for this mode and lens. Auto lets the scene choose. Same-exposure merge averages equal frames; EV bracket mixes exposures for HDR.</string>
+    <string name="quick_frames_detail">Frames per shot for this mode and lens. More than one reduces noise but blurs movement, so hold still. BRACKET sets the exposure differences.</string>
     <string name="quick_frames_over_cap">%1$d frames at %2$s is above the usual limit of %3$d. Capture and merging take longer and need more memory (estimated capture %4$s). Use %1$d frames?</string>
     <string name="quick_steady_on">On (default)</string>
     <string name="quick_steady_auto">Auto (off on tripod/unlimited)</string>

@@ -337,6 +337,15 @@
 
     <!-- Bracketing mode strings -->
     <string name="exposure_bracketing">Exposure Bracketing</string>
+    <string name="quick_range">Range</string>
+    <string name="quick_hold_still">hold still</string>
+    <string name="quick_frames_needs_sdr">Ultra HDR takes one picture. Switch RANGE to SDR?</string>
+    <string name="quick_frames_needs_bracket">This resolution takes one frame unless bracketing is on. Turn BRACKET on (3 to 5 frames)? Hold still.</string>
+    <string name="quick_frames_bracket_off">One frame cannot be bracketed. Turn BRACKET off?</string>
+    <string name="quick_format_range_sdr">RANGE changes to SDR.</string>
+    <string name="quick_range_bracket_off">BRACKET switches off for Ultra HDR.</string>
+    <string name="quick_bracket_range_sdr">RANGE changes to SDR while bracketing.</string>
+    <string name="quick_bracket_frames">Bracketing takes at least 3 frames. Hold still.</string>
     <string name="bracketing_off">Off (1x)</string>
     <string name="bracketing_normal">Normal (1x, 4x)</string>
     <string name="bracketing_high">High (1x, 8x)</string>

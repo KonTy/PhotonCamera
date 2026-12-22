@@ -432,8 +432,12 @@ public class PreferenceKeys {
         if (preferenceKeys == null) return StillFrameOptions.AUTO;
         CameraMode mode = CameraMode.valueOf(getCameraModeOrdinal());
         if (!StillFrameOptions.supports(mode)) return StillFrameOptions.AUTO;
-        return preferenceKeys.stillCapture.getString(
+        String saved = preferenceKeys.stillCapture.getString(
                 "frames:" + mode.name() + ':' + getCameraID(), StillFrameOptions.AUTO);
+        if (mode != CameraMode.PHOTO) return saved;
+        // PHOTO takes one picture unless asked for more; bracketing needs at least three.
+        int frames = Math.max(1, StillFrameOptions.parse(saved));
+        return Integer.toString(getBracketingMode() > 0 ? Math.max(3, frames) : frames);
     }
 
     public static void setStillFrames(String value) {

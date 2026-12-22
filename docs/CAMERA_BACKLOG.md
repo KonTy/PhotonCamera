@@ -1,5 +1,22 @@
 # Canonical camera backlog
 
+## Open from concert feedback (2026-12-22)
+
+The goal is a professional camera app whose results match or beat any other.
+
+1. **Night and bracketed stills must not blur or ghost.** A Samsung A26 merges
+   moving night scenes better than we do. Needs per-frame alignment, motion
+   rejection (keep one frame where something moved), short per-frame exposures
+   and a shorter capture interval (hi-res bracket frames are at least 100 ms
+   apart today). Compare the same moving scene against the A26.
+2. **Faster shutter for moving people in Photo** (at least 1/250, ISO on auto).
+   Needs preview motion detection that separates subject from camera motion;
+   test with a moving subject. Today the single shot uses the preview exposure
+   (often 1/40 to 1/60 indoors).
+3. **Investigate video colour: camera RAW vs log vs Rec.709.** Check for a real
+   vendor log profile first; a simulated log must be 10-bit and cannot recover
+   clipped highlights. Would be a COLOR chip in Video.
+
 **Provider-containment blocker 2026-11-19:** release27303 is installed with the
 original signer and SHA256
 `5c74737aab3fd8e5a14617b9f13253ed4c7d97f4de4e3db4d8d1a0c93a10d028`.

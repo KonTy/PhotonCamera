@@ -564,6 +564,8 @@ def controls(u):
     for name in (
         "TIMER",
         "FRAMES",
+        "BRACKET",
+        "RANGE",
         "FORMAT",
         "RES",
         "ASPECT",

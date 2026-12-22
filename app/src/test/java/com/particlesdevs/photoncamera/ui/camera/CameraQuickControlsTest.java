@@ -1279,7 +1279,7 @@ public class CameraQuickControlsTest {
 
     @Test public void actualTwoRowPhotoTilesDispatchFocusAreaFormatAndResolution() {
         binding.captureQuickControls.show();
-        assertEquals(8, ((LinearLayout) binding.captureQuickControls.getChildAt(2)).getChildCount());
+        assertEquals(9, ((LinearLayout) binding.captureQuickControls.getChildAt(2)).getChildCount());
         assertEquals(8, ((LinearLayout) binding.captureQuickControls.getChildAt(3)).getChildCount());
         tile(CameraQuickSettings.Field.FOCUS);
         option("1");
