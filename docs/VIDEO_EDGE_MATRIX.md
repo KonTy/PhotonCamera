@@ -162,3 +162,19 @@ it only opened the high-speed route for the existing `hfr-240` probe).
 The override was bind-mounted, then removed. It applies to every camera and mode
 while present, so it cannot ship as is: the HAL must select the mode only for a
 high-speed session. Frame content uniqueness was not checked (probe clip deleted).
+
+## Slow motion on the flashed image (2026-12-22, build 28959)
+
+The OS now selects the sensor mode for constrained high-speed sessions; no
+temporary mounts. Silent 1080p H.264, played at 30 fps.
+
+| Lens | Capture | Frames unique / encoded |
+|---|---|---|
+| 1x | 240 | 1127 / 1127 |
+| 1x | 120 | 572 / 572 |
+| 0.6x | 240 | 1136 / 1136 |
+| 3x | 240 | 1112 / 1112 |
+| 9.8x | 240 | 1120 / 1120 |
+
+480 fps (bind-mounted experiment, not shipped): timing fixed, but only about 74%
+of frames arrive (camera skips request batches), at both 1080p and 720p.
