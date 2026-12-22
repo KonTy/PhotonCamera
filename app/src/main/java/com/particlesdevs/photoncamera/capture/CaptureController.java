@@ -2461,6 +2461,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             hevc = trial != null || (!qualification && (superSteady || PreferenceKeys.isVideoHevc()));
             apv = trial != null ? "apv".equals(trial.codec()) : apvChosen;
             hdr = !qualification && !hyperlapse && !superSteady && !apv && PreferenceKeys.isVideoHdr();
+            if (apv && !lab && !qualification && !hyperlapse && !superSteady && PreferenceKeys.isVideoHdr())
+                owner.showToast("Recording APV SDR. For HDR choose APV HDR10 PQ in CODEC.");
             transfer = qualification ? "sdr" : PreferenceKeys.getVideoHdrTransfer();
             colorRange = qualification ? "limited" : PreferenceKeys.getVideoColorRange();
             bitrateMbps = trial != null ? trial.mbps() : qualification ? 20 : hike
@@ -2741,6 +2743,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Gyro.SuperSteadyMotionData superSteadyMotion;
         VideoCaptureCadence.SlowMotionEvidence slowMotionCadence;
         int highSpeedCaptureFailures;
+        final com.particlesdevs.photoncamera.processing.encoder.RecordingHealth health =
+                new com.particlesdevs.photoncamera.processing.encoder.RecordingHealth();
+        long lastFrameMs;
         String superSteadyCameraId;
         String superSteadyPhysicalId;
         VideoRouteGuard.Key routeKey;
@@ -3228,6 +3233,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 synchronized (mVideoLock) {
                     VideoAttempt attempt = videoCadenceAttemptLocked(session, request);
                     if (attempt != null) {
+                        if (attempt.started) attempt.lastFrameMs = SystemClock.elapsedRealtime();
                         Integer repeating = mRepeatingSequenceIds.get(session);
                         attempt.cadence.completed(attempt.started, attempt.closing,
                                 repeating != null && repeating == result.getSequenceId(),
@@ -4222,6 +4228,18 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (attempt == null || !usesPrivateVideoOutput(attempt.input) || attempt.output == null)
             return;
         Path temporary = attempt.output.toPath();
+        if (attempt.output.length() > 0) {
+            try {
+                if (attempt.publicationDestination == null) throw new IOException("No destination");
+                SharedMediaOutput.publish(temporary, attempt.publicationDestination);
+                attempt.output = attempt.publicationDestination.toFile();
+                showToast("Recording did not finish cleanly; the partial file was kept");
+            } catch (IOException error) {
+                Log.e(TAG, "Keeping unpublished recording " + temporary, error);
+                showToast("Recording did not finish cleanly; the file is kept in app storage");
+            }
+            return;
+        }
         IOException failure = null;
         try {
             SharedMediaOutput.deleteIfOwned(temporary);
@@ -4271,6 +4289,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (!attempt.closing) {
             Log.w(TAG, "Finishing video attempt " + attempt.generation + ": " + reason);
             attempt.closing = true;
+            if (attempt.startedMs != 0 && ("camera paused".equals(reason)
+                    || "camera resources replaced".equals(reason) || "camera unavailable".equals(reason)
+                    || "record request failed".equals(reason)))
+                showToast("Recording stopped: " + reason);
             if (attempt.startedMs != 0) attempt.elapsedMs = SystemClock.elapsedRealtime() - attempt.startedMs;
             attempt.successful = success;
             if (success) {
@@ -4483,7 +4505,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             com.particlesdevs.photoncamera.app.LapseRenderService.recordingSession = null;
             File unused = attempt.lapseNextFile;
             attempt.lapseNextFile = null;
-            if (unused != null) unused.delete();
+            if (unused != null && unused.length() == 0) unused.delete();
             if (!renderGyro.isEmpty()) {
                 long endUs = renderGyro.isEmpty() ? 0 : renderGyro.get(renderGyro.size() - 1).timestampUs();
                 renderGyro = LapseSegments.slice(renderGyro, attempt.lapseSegmentStartUs,
@@ -15368,7 +15390,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         SuperSteadyCaptureSpec.MAX_SOURCE_DURATION_MS);
             mMediaRecorder.setOnInfoListener(this);
         }
-        if (input.exact()) mMediaRecorder.setOnErrorListener((recorder, what, extra) -> {
+        if (!input.qualification || input.exact()) mMediaRecorder.setOnErrorListener((recorder, what, extra) -> {
             synchronized (mVideoLock) {
                 if (mVideoAttempt == attempt && recorder == attempt.recorder) {
                     Log.e(TAG, "Owned MediaRecorder error " + what + "/" + extra);
@@ -15446,6 +15468,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 attempt.output.getAbsolutePath(), input.size.getWidth(), input.size.getHeight(),
                 requestedVideoFps(input), Math.multiplyExact(input.bitrateMbps, 1_000_000),
                 input.orientation, input.audioSource, input.audioKbps * 1000, input.stereo ? 2 : 1, true);
+        attempt.apvRecorder.setSoundCopyDirectory(activity.getExternalFilesDir("unfinished"));
         attempt.recorderSurface = null;
         if (input.lab && input.labRequest.hdr()) {
             if (mPendingVideoDynamicRange != input.labRequest.dynamicRange())
@@ -15788,10 +15811,59 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     return;
                 }
             }
+            if (recording != null && !recording.closing && !recording.input.qualification
+                    && !recording.input.screenOffRecordOnly && !recording.input.hyperlapse
+                    && !isSlowMotionInput(recording.input) && recording.output != null) {
+                if (recording.apvRecorder == null) estimatedBytes = recording.output.length();
+                if (!checkRecordingHealth(recording, elapsedMs, estimatedBytes, availableBytes)) return;
+            }
             cameraEventsListener.onVideoRecordingTick(elapsedMs, estimatedBytes, availableBytes);
         } catch (Exception e) {
             Log.w(TAG, "video rec tick failed", e);
         }
+    }
+
+    private long mPowerSampledAtMs;
+    private int mSampledBattery = 100;
+    private boolean mSampledCharging;
+    private int mSampledThermal;
+
+    /** Returns false after stopping and saving a take that could not safely continue. */
+    private boolean checkRecordingHealth(VideoAttempt recording, long elapsedMs, long writtenBytes,
+                                         long availableBytes) {
+        int amplitude = -1;
+        if (recording.input.hasAudio()) {
+            try {
+                amplitude = recording.apvRecorder != null ? recording.apvRecorder.takeAudioPeak()
+                        : recording.recorder.getMaxAmplitude();
+            } catch (RuntimeException unavailable) {
+                Log.w(TAG, "microphone level unavailable", unavailable);
+            }
+        }
+        long frameAge = recording.lastFrameMs == 0 ? -1
+                : SystemClock.elapsedRealtime() - recording.lastFrameMs;
+        // Battery and heat change slowly; asking twice a second would cost the take.
+        long now = SystemClock.elapsedRealtime();
+        if (mPowerSampledAtMs == 0 || now - mPowerSampledAtMs >= 5000) {
+            mPowerSampledAtMs = now;
+            mSampledBattery = batteryPercent();
+            mSampledCharging = batteryCharging();
+            mSampledThermal = ScreenOffRecordingGuard.thermalStatus(activity);
+        }
+        var verdict = recording.health.check(
+                new com.particlesdevs.photoncamera.processing.encoder.RecordingHealth.Sample(
+                        elapsedMs, writtenBytes, frameAge, availableBytes, mSampledBattery,
+                        mSampledCharging, mSampledThermal, amplitude));
+        for (String warning : verdict.warnings()) {
+            Log.w(TAG, "RECORDING_HEALTH " + warning);
+            showToast(warning);
+        }
+        if (verdict.stop() == null) return true;
+        synchronized (mVideoLock) {
+            finishVideoLocked(recording, true, "health guard: " + verdict.stop());
+        }
+        showToast("Recording stopped and saved: " + verdict.stop());
+        return false;
     }
 
     private int batteryPercent() {

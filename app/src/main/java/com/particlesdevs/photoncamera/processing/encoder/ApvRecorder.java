@@ -14,6 +14,8 @@ import android.view.Surface;
 
 import com.particlesdevs.photoncamera.util.Log;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -35,6 +37,14 @@ public final class ApvRecorder {
     private MediaCodec video, audio;
     private AudioRecord record;
     private MediaMuxer muxer;
+    /** Plain copy of the sound, readable even if the take is never stopped. See recover_apv.py. */
+    private FileOutputStream soundCopy;
+    private File soundCopyFile;
+
+    /** App-owned folder: DCIM refuses audio files. */
+    public void setSoundCopyDirectory(File directory) {
+        if (directory != null) soundCopyFile = soundCopyFor(directory, new File(path));
+    }
     private int hdrTransfer;
 
     public void setHdrTransfer(String color) {
@@ -55,9 +65,20 @@ public final class ApvRecorder {
     private volatile Throwable failure;
     private volatile long frames, audioPackets;
     private volatile long payloadBytes;
+    private volatile int audioPeak;
+    private volatile boolean audioSampled;
 
     /** APV VBR can substantially exceed its requested target. Counts actual muxed payload. */
     public long payloadBytes() { return payloadBytes; }
+
+    /** Loudest 16-bit sample since the last call, or -1 if no audio was read in between. */
+    public int takeAudioPeak() {
+        if (!audioSampled) return -1;
+        int peak = audioPeak;
+        audioPeak = 0;
+        audioSampled = false;
+        return peak;
+    }
     private volatile long lastVideoMs, lastAudioMs;
 
     public ApvRecorder(String path, int width, int height, int fps, int bitrateBps, int orientation,
@@ -115,13 +136,58 @@ public final class ApvRecorder {
             surface = video.createInputSurface();
             muxer = new MediaMuxer(path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             muxer.setOrientationHint(orientation);
-            if (audioSource >= 0) prepareAudio();
+            if (audioSource >= 0) {
+                prepareAudio();
+                openSoundCopy();
+            }
         } catch (IOException | RuntimeException e) {
             release();
             throw e instanceof IOException ? (IOException) e : new IOException("APV prepare failed", e);
         }
         Log.d(TAG, "prepared " + name + " " + width + "x" + height + "@" + fps + " " + bitrateBps + " bps");
         return surface;
+    }
+
+    static File soundCopyFor(File directory, File video) {
+        String name = video.getName();
+        int dot = name.lastIndexOf('.');
+        return new File(directory, (dot < 0 ? name : name.substring(0, dot)) + ".aac");
+    }
+
+    /** 7-byte ADTS header for one AAC-LC access unit at 48 kHz. */
+    static byte[] adtsHeader(int payload, int channels) {
+        int length = payload + 7;
+        return new byte[]{(byte) 0xff, (byte) 0xf1, (byte) (0x4c | (channels >> 2)),
+                (byte) (((channels & 3) << 6) | (length >> 11)), (byte) (length >> 3),
+                (byte) (((length & 7) << 5) | 0x1f), (byte) 0xfc};
+    }
+
+    private void openSoundCopy() {
+        if (soundCopyFile == null) return;
+        try {
+            soundCopy = new FileOutputStream(soundCopyFile);
+        } catch (IOException e) {
+            Log.w(TAG, "no sound copy for this take: " + e);
+        }
+    }
+
+    /** Never allowed to affect the recording itself. */
+    private void copySound(ByteBuffer data, int size) {
+        if (soundCopy == null) return;
+        try {
+            byte[] unit = new byte[size + 7];
+            System.arraycopy(adtsHeader(size, channels), 0, unit, 0, 7);
+            data.duplicate().get(unit, 7, size);
+            soundCopy.write(unit);
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "sound copy stopped: " + e);
+            closeSoundCopy();
+        }
+    }
+
+    private void closeSoundCopy() {
+        try { if (soundCopy != null) soundCopy.close(); } catch (IOException ignored) { }
+        soundCopy = null;
     }
 
     private void prepareAudio() throws IOException {
@@ -261,6 +327,13 @@ public final class ApvRecorder {
                     if (n == 0) n = record.read(buf, 0, buf.length);
                     if (n < 0 && running) throw new IllegalStateException("AudioRecord read error " + n);
                     if (n > 0) {
+                        int peak = audioPeak;
+                        for (int i = 0; i + 1 < n; i += 2) {
+                            int level = Math.abs((short) ((buf[i] & 0xff) | (buf[i + 1] << 8)));
+                            if (level > peak) peak = level;
+                        }
+                        audioPeak = peak;
+                        audioSampled = true;
                         if (anchorUs == Long.MIN_VALUE) {
                             long nowUs = System.nanoTime() / 1000;
                             anchorUs = nowUs - (long) (n / 2 / channels) * 1_000_000L / rate;
@@ -317,6 +390,7 @@ public final class ApvRecorder {
                 if (!config && info.size > 0 && data != null) {
                     data.position(info.offset);
                     data.limit(info.offset + info.size);
+                    copySound(data, info.size);
                     synchronized (lock) {
                         if (muxerStarted) {
                             writeLocked(audioTrack, data, info);
@@ -387,7 +461,9 @@ public final class ApvRecorder {
         if (failure == null && problem != null) failure = new IllegalStateException(problem);
         Log.d(TAG, "stopped frames=" + frames + " audio=" + audioPackets
                 + " timestampCorrections=" + timeline.corrections() + " failure=" + failure);
+        closeSoundCopy();
         if (failure != null) throw new IllegalStateException("APV finalization failed", failure);
+        if (soundCopyFile != null) soundCopyFile.delete();
     }
 
     private void join(Thread t) {
@@ -407,6 +483,7 @@ public final class ApvRecorder {
             released = true;
         }
         running = false;
+        closeSoundCopy();
         try { if (record != null) record.release(); } catch (RuntimeException ignored) { }
         try { if (video != null) video.release(); } catch (RuntimeException ignored) { }
         try { if (audio != null) audio.release(); } catch (RuntimeException ignored) { }

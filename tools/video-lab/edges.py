@@ -197,7 +197,7 @@ def inspect(path, spec):
         ],
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=3600,
         check=False,
     )
     if result.returncode:
@@ -247,11 +247,20 @@ def take(spec, button, pid, seconds, cam, provider):
     command = f"am broadcast -n {PKG}/.ui.camera.DebugProbeReceiver -a {PKG}.DEBUG_PROBE --es trial {shlex.quote(spec)}"
     reply = sh(command)
     assert "armed:" + spec in reply, reply
-    hit(button, "Record video", seconds)
+    hit(button, "Record video", 2)
+    # Long takes rotate the log buffer: keep the start evidence while it is there.
+    opening = sh(
+        f'logcat -d -T "{start}" --pid={pid} -s CaptureController:D ApvRecorder:D VideoLab:W PhotonUserMsg:W'
+    )
+    time.sleep(seconds - 2)
 
     def logs():
-        return sh(
-            f'logcat -d -T "{start}" --pid={pid} -s CaptureController:D ApvRecorder:D VideoLab:W PhotonUserMsg:W'
+        return (
+            opening
+            + "\n"
+            + sh(
+                f'logcat -d -T "{start}" --pid={pid} -s CaptureController:D ApvRecorder:D VideoLab:W PhotonUserMsg:W'
+            )
         )
 
     text = logs()
@@ -361,7 +370,7 @@ def main():
     parser.add_argument(
         "--lens", help="UI lens label to select before verifying the physical camera ID"
     )
-    parser.add_argument("--seconds", type=int, default=6, choices=range(4, 31))
+    parser.add_argument("--seconds", type=int, default=6, choices=range(4, 601))
     parser.add_argument(
         "--covered",
         type=Path,
