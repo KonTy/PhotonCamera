@@ -207,14 +207,14 @@
             android:name="com.particlesdevs.photoncamera.ui.camera.CameraActivity"
             android:launchMode="singleTask"
             android:taskAffinity="com.particlesdevs.photoncamera.camera"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|uiMode|density|fontScale|locale|layoutDirection|screenLayout|smallestScreenSize|keyboard|navigation"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
         <!-- IMAGE_CAPTURE needs its own task so the result reaches the calling app. -->
         <activity
             android:name="com.particlesdevs.photoncamera.ui.camera.ExternalCaptureActivity"
             android:taskAffinity="com.particlesdevs.photoncamera.camera.external"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|uiMode|density|fontScale|locale|layoutDirection|screenLayout|smallestScreenSize|keyboard|navigation"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
         <!-- <activity android:name="com.particlesdevs.photoncamera.gallery.ui.GalleryActivity" /> -->

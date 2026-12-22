@@ -1406,7 +1406,9 @@ public class CameraFragment extends Fragment {
             }
             if (manualModeConsole != null && mSwipe != null && manualModeConsole.isPanelVisible()) {
                 mSwipe.SwipeDown();
+                return;
             }
+            refuseWhileRecording();
         }
     };
 
@@ -1425,14 +1427,15 @@ public class CameraFragment extends Fragment {
 
     /** Enabled-state mirrors active panorama or open in-fragment surfaces. */
     private void updateBackIntercept() {
-        boolean intercept = (captureController != null && captureController.isPanoramaBackOwned())
+        boolean intercept = (captureController != null && captureController.hasOwnedVideoAttempt())
+                || (captureController != null && captureController.isPanoramaBackOwned())
                 || (captureController != null && captureController.isHyperlapseBackOwned())
                 || (captureController != null && captureController.isSuperSteadyBackOwned())
                 || (mCameraUIView != null && mCameraUIView.areQuickControlsVisible())
                 || (mCameraUIView != null && mCameraUIView.isControlAdjusterOpen())
                 || (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible())
                 || (manualModeConsole != null && manualModeConsole.isPanelVisible());
-        cameraBackCallback.setEnabled(intercept);
+        if (cameraBackCallback != null) cameraBackCallback.setEnabled(intercept);
     }
 
     void onQuickControlsVisibilityChanged() {
@@ -2076,7 +2079,15 @@ public class CameraFragment extends Fragment {
             activity.sendBroadcast(mediaScanIntent);
     }
 
+    /** Leaving the viewfinder ends the take, so in-app navigation waits for Stop. */
+    private boolean refuseWhileRecording() {
+        if (captureController == null || !captureController.hasOwnedVideoAttempt()) return false;
+        showSnackBar("Recording. Press stop first.");
+        return true;
+    }
+
     public void launchGallery() {
+        if (refuseWhileRecording()) return;
         if (secureSession) {
             promptUnlockForGallery();
             return;
@@ -2250,6 +2261,7 @@ public class CameraFragment extends Fragment {
     }
 
     public void launchSettings() {
+        if (refuseWhileRecording()) return;
         if (secureSession) {
             showSnackBar(getString(R.string.secure_camera_settings_locked));
             return;
@@ -2442,6 +2454,7 @@ public class CameraFragment extends Fragment {
                 mCameraUIView.setVideoRecordingInfoVisible(true);
             }
             if (activity != null) activity.runOnUiThread(() -> {
+                if (getView() != null) updateBackIntercept();
                 if (getView() != null && captureController != null
                         && captureController.isRecorderOnlyEightKRecording()) {
                     // Never cover the Stop button with a dialog during an active take.
@@ -2459,6 +2472,9 @@ public class CameraFragment extends Fragment {
 
         @Override
         public void onVideoRecordingStopped() {
+            // Posted: the attempt is still owned until finalization returns.
+            if (cameraFragmentBinding != null)
+                cameraFragmentBinding.getRoot().post(CameraFragment.this::updateBackIntercept);
             if (mCameraUIView != null) {
                 mCameraUIView.setVideoRecordingInfoVisible(false);
                 if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {

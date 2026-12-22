@@ -66,3 +66,39 @@ to HEVC. The second records through a zoom transition at 4K60. These tests
 leave clips on the phone. A 265-second APV test may require more than 32 GB
 of temporary space on both devices; set `TMPDIR` to a disk with ample room.
 Use an audible and visible synchronized stimulus for perceptual sync testing.
+
+## Protections added 2026-12-21 (build 28943)
+
+* Settings, gallery and Back are refused while a take is running. Theme, font,
+  density and locale changes no longer recreate the camera activity.
+* Ordinary and APV takes are watched for no camera frames (2 s), no new data
+  (5 s), a silent microphone (5 s), low battery and heat; these warn. Storage
+  below max(1 GiB, 30 s of the current rate), battery at 3% unplugged, or
+  emergency heat stop **and save** the take.
+* HEVC recorder errors are handled at every frame rate, not only exact ones.
+* Non-empty private recordings are published or kept, never deleted on failure.
+* `kill -9` during a take: the HEVC file stayed playable (11.6 s). The APV file
+  had no `moov` and would not open. APV takes now keep an ADTS copy of the sound
+  in `Android/data/<package>/files/unfinished/`, removed after a clean stop.
+  Repair on a computer (input files are only read):
+
+      python tools/video-lab/recover_apv.py take.mp4 repaired.mp4 --fps 60 --audio take.aac
+
+  Verified on a killed 4K60 APV take: 669 pictures and sound. Pass the real
+  frame rate and `--color`; picture times are assumed constant, so lip sync is
+  approximate. Power loss was not tested; unflushed data can be lost.
+
+### Endurance, 1× STEADY Off, HEVC Main10 SDR 100 Mbit/s, 300 s
+
+| Take | Build | Encoded fps | Timing gaps |
+|---|---|---|---|
+| 7680×4320 30 | 28942 | 30.01 | 0 |
+| 3840×2160 60 | 28942 | 60.03 | 5 |
+| 3840×2160 60 | 28938 | 59.92 | 36 |
+
+### Still open
+
+Power loss or a dead battery can still lose an HEVC take (one unsegmented file).
+No timeout on a camera session that never reports closed. The full-range HDR
+colour patch rewrites `moov` in place. Screen-off recordings are staged in cache.
+EIS/auto-frame swap failures are only logged.
