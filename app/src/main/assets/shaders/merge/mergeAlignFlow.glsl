@@ -132,7 +132,7 @@ void main() {
         || any(greaterThan(abs(flowOut), vec2(outSize)));
     if (badField) flowOut = vec2(0.0);
 #endif
-    ivec2 align = ivec2(flowOut);
+    ivec2 align = ivec2(floor(flowOut + vec2(0.5)));
 #if STRICT_SUPPORT == 1
     bool supported = !badField && quadSupported(xy + align);
     imageStore(supportTexture, xy, vec4(supported ? 1.0 : 0.0, badField ? 1.0 : 0.0, 0.0, 1.0));

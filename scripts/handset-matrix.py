@@ -2,7 +2,7 @@
 """Handset test matrix: record or shoot every mode, then check the saved files for
 black or missing frames, gaps, silent audio and crashes. Uses the top bar like a user.
 
-Usage: handset-matrix.py {video|modes|slowmo|photo} [...]   (phone unlocked, landscape)
+Usage: handset-matrix.py {video|modes|slowmo|photo|stability} [...]   (phone unlocked, landscape)
 MATRIX_DIR sets where files are pulled for checking; long clips need tens of GB.
 """
 import struct,sys,time,fcntl,json,re,os,tempfile,pathlib,subprocess as sp
@@ -298,7 +298,7 @@ def suite_photo():
     cases.append(('10 quick shots',burst))
     cases.append(('restore 200MP',still('Photo','1x',(('RES','200 MP'),),wait=45)))
     def s(lens,res,extra): return still('Photo',lens,(('RES',res),('FORMAT','JPEG'))+extra,wait=60)
-    cases+=[('Photo 3x 201 MP',still('Photo','3x',(('RES','201 MP'),),wait=90)),('12.5MP single',s('1x','12.5 MP',(('FRAMES','1'),('BRACKET','Off')))),
+    cases+=[('12.5MP single',s('1x','12.5 MP',(('FRAMES','1'),('BRACKET','Off')))),
             ('12.5MP 3 frames',s('1x','12.5 MP',(('FRAMES','3'),))),
             ('12.5MP 9 frames',s('1x','12.5 MP',(('FRAMES','9'),))),
             ('12.5MP bracket 9',s('1x','12.5 MP',(('BRACKET','Normal'),))),
@@ -307,9 +307,97 @@ def suite_photo():
             ('restore 200MP',still('Photo','1x',(('RES','200 MP'),),wait=90))]
     return cases
 
+def suite_stability():
+    def center(box): x,y,r,b=box; return (x+r)//2,(y+b)//2
+    def tap(box,wait=0.0):
+        x,y=center(box); sh(f'input tap {x} {y}'); time.sleep(wait)
+    def switch(m,wait): sh(f'input tap 3085 {MODES[m]}'); time.sleep(wait)
+    def pss():
+        m=re.search(r'TOTAL PSS:\s+(\d+)',sh(f'dumpsys meminfo {PKG}')); return int(m[1])//1024 if m else None
+    def new_media(before,ext):
+        return sorted(f for f in files()-before if f.lower().endswith(ext) and not f.startswith('.'))
+    def cold_starts():
+        slow=[]; times=[]
+        for i in range(10):
+            sh(f'am force-stop {PKG}')
+            out=sh(f'am start -W -n {PKG}/.ui.camera.CameraActivity'); m=re.search(r'TotalTime: (\d+)',out)
+            times.append(int(m[1]) if m else None); time.sleep(3)
+            u=ui()
+            if 'Record video' not in u and 'Take photo' not in u: slow.append(i)
+        return dict(launch_ms=times),([f'no shutter after launch {slow}'] if slow else [])
+    def mode_storm():
+        for i in range(10):
+            for m in ('Video','Photo','Night'): switch(m,.4)
+        time.sleep(4); mode('Video'); info,problems=record('after mode storm',6,None); return info,problems
+    def lens_storm(m):
+        def f():
+            u=mode(m); boxes=[u[k] for k in ('0.6x','1x','3x','9.8x')]
+            for i in range(24): tap(boxes[(i*3+1)%4],.25)
+            tap(boxes[1],4)
+            return record('after lens storm',6,None) if m=='Video' else photo('after lens storm',60)
+        return f
+    def record_on_switch():
+        u=mode('Video'); tap(u['3x'])
+        return record('record during lens switch',6,None)
+    def shot_on_switch():
+        switch('Video',3); before=files(); u=mode('Photo'); box=u['Take photo']
+        switch('Video',3); switch('Photo',.5); tap(box,25)
+        new=new_media(before,('.jpg','.dng','.heic'))
+        assert 'Take photo' in ui()
+        return dict(saved=len(new)),([] if new else ['shot tapped right after a mode switch was lost'])
+    def short_takes():
+        u=mode('Video'); hit(u,'1x',3); box=ui()['Record video']; before=files()
+        for i in range(15): tap(box,2.5); tap(box,3)
+        time.sleep(8); new=new_media(before,'.mp4'); bad=[]
+        for name in new:
+            UI['adb']('pull',f'{CAM}/{name}',f'{D}/{name}')
+            _,problems=analyze(name,None,None); os.remove(f'{D}/{name}')
+            if problems: bad.append(f'{name}: {problems}')
+        assert 'Record video' in ui()
+        return dict(saved=len(new)),([] if len(new)==15 else [f'{len(new)} of 15 takes saved'])+bad[:4]
+    def very_short_take():
+        u=mode('Video'); box=u['Record video']; before=files()
+        for i in range(5): tap(box,.3); tap(box,3)
+        time.sleep(8); assert 'Record video' in ui()
+        broken=[]
+        for name in new_media(before,'.mp4'):
+            UI['adb']('pull',f'{CAM}/{name}',f'{D}/{name}')
+            if sp.run(['ffprobe','-v','error',f'{D}/{name}'],capture_output=True).returncode: broken.append(name)
+            os.remove(f'{D}/{name}')
+        return dict(saved=len(new_media(before,'.mp4'))),([f'unplayable files {broken}'] if broken else [])
+    def away_and_back(name,leave):
+        def f():
+            mode('Photo'); start=pss()
+            for i in range(10):
+                sh(leave); time.sleep(1.5)
+                sh(f'input keyevent WAKEUP; sleep .3; wm dismiss-keyguard; am start -n {PKG}/.ui.camera.CameraActivity'); time.sleep(2.5)
+            info,problems=photo(name,40); info['pss_mb']=(start,pss()); return info,problems
+        return f
+    def settings_survive():
+        u=mode('Video'); before=chips(u)
+        sh(f'am force-stop {PKG}'); sh(f'am start -W -n {PKG}/.ui.camera.CameraActivity'); time.sleep(4)
+        after=chips(ui())
+        return dict(),([] if before==after else [f'settings changed across restart: {before} -> {after}'])
+    def memory():
+        launch(); u=mode('Photo'); time.sleep(3); start=pss()
+        for i in range(3):
+            for m in ('Video','Night','Photo'):
+                v=mode(m)
+                if m=='Video': box=v['Record video']; tap(box,4); tap(box,4)
+                elif m=='Photo': tap(v['Take photo'],6)
+        time.sleep(20); end=pss()
+        return dict(pss_mb=(start,end)),([f'memory grew {end-start} MB'] if start and end and end-start>600 else [])
+    return [('10 cold starts',cold_starts),('mode switching storm',mode_storm),
+            ('lens switching storm (video)',lens_storm('Video')),('lens switching storm (photo)',lens_storm('Photo')),
+            ('record during lens switch',record_on_switch),('shot right after mode switch',shot_on_switch),
+            ('15 takes back to back',short_takes),('record stopped after 0.3 s',very_short_take),
+            ('home and back 10 times',away_and_back('after home','input keyevent HOME')),
+            ('lock and unlock 10 times',away_and_back('after lock','input keyevent SLEEP')),
+            ('settings survive restart',settings_survive),('memory over mixed use',memory)]
+
 if __name__=='__main__':
-    names=sys.argv[1:] or ['video','modes','slowmo','photo']
-    suites={n:globals()['suite_'+n] for n in ('video','modes','slowmo','photo')}
+    names=sys.argv[1:] or ['video','modes','slowmo','photo','stability']
+    suites={n:globals()['suite_'+n] for n in ('video','modes','slowmo','photo','stability')}
     if any(n not in suites for n in names): sys.exit(__doc__)
     for n in names: run(suites[n](),f'{D}/{n}.json')
     print('results in',D)

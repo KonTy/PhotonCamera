@@ -111,7 +111,10 @@ public class CameraUIViewImpl implements CameraUIView {
         this.mShutterButton.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
             if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL)
+            {
                 releaseHold();
+                returnFromHoldVideo();
+            }
             return false;
         });
         this.mShutterMorph = MorphShapeDrawable.shutter(cameraFragment.requireContext());
@@ -891,7 +894,59 @@ public class CameraUIViewImpl implements CameraUIView {
     @Override
     public void cancelHoldVideo() {
         // Stops a bound hold recording before pause retention can leave it without a release owner.
+        mHoldFromPhoto = false;
+        cancelPendingModeSwitch();
         releaseHold();
+    }
+
+    private static final long MODE_SWITCH_WAIT_MS = 6000L;
+    private boolean mHoldFromPhoto;
+    private String mPendingModeId;
+    private long mPendingModeDeadline;
+    private Runnable mPendingModeSwitch;
+
+    /** Retries a mode switch once the camera is free, instead of failing it. False when out of time. */
+    private boolean deferModeSwitch(String id, CameraMode mode, long request) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!id.equals(mPendingModeId)) {
+            mPendingModeId = id;
+            mPendingModeDeadline = now + MODE_SWITCH_WAIT_MS;
+        } else if (now >= mPendingModeDeadline) {
+            mPendingModeId = null;
+            return false;
+        }
+        mShutterButton.removeCallbacks(mPendingModeSwitch);
+        mPendingModeSwitch = () -> {
+            if (!mDestroyed && id.equals(mPendingModeId)) switchToMode(id, mode, request);
+        };
+        mShutterButton.postDelayed(mPendingModeSwitch, 150);
+        return true;
+    }
+
+    private void cancelPendingModeSwitch() {
+        mPendingModeId = null;
+        if (mPendingModeSwitch != null) mShutterButton.removeCallbacks(mPendingModeSwitch);
+    }
+
+    /** A hold borrowed Video from Photo; go back once the clip has been closed. */
+    private void returnFromHoldVideo() {
+        if (!mHoldFromPhoto) return;
+        mHoldFromPhoto = false;
+        long deadline = android.os.SystemClock.uptimeMillis() + MODE_SWITCH_WAIT_MS;
+        mShutterButton.post(new Runnable() {
+            @Override public void run() {
+                CaptureController camera = cameraFragment.captureController;
+                if (mDestroyed || camera == null) return;
+                // A quick release can land while Video is still being set up.
+                boolean waiting = sessionMode() != CameraMode.VIDEO || captureOwnsModeChanges()
+                        || !camera.canEditCaptureConfiguration();
+                if (waiting && android.os.SystemClock.uptimeMillis() < deadline) {
+                    mShutterButton.postDelayed(this, 150);
+                } else if (!waiting) {
+                    selectCaptureMode(CaptureModeIds.PHOTO);
+                }
+            }
+        });
     }
 
     /** Release ends the recording this press admitted, matched by attempt generation; nothing else. */
@@ -907,8 +962,10 @@ public class CameraUIViewImpl implements CameraUIView {
 
     /** Holding the Photo shutter switches to Video and starts recording once the new session is ready. */
     private boolean startVideoFromHold() {
-        if (mDestroyed || sessionMode() != CameraMode.PHOTO || !selectCaptureMode(CaptureModeIds.VIDEO))
-            return false;
+        if (mDestroyed || sessionMode() != CameraMode.PHOTO) return false;
+        // Consume the press even if the switch is refused: letting go must not take a photo.
+        if (!selectCaptureMode(CaptureModeIds.VIDEO)) return true;
+        mHoldFromPhoto = true;
         final int token = mHoldGate.begin();
         mShutterButton.removeCallbacks(mHoldPoll);
         long deadline = android.os.SystemClock.uptimeMillis() + HOLD_VIDEO_WAIT_MS;
@@ -916,11 +973,10 @@ public class CameraUIViewImpl implements CameraUIView {
             int stable;
             @Override public void run() {
                 CaptureController camera = cameraFragment.captureController;
-                if (mDestroyed || camera == null || sessionMode() != CameraMode.VIDEO || camera.mIsRecordingVideo
-                        || !mHoldGate.mayStart(token))
+                if (mDestroyed || camera == null || camera.mIsRecordingVideo || !mHoldGate.mayStart(token))
                     return;
                 // Two consecutive ready polls so the mode-switch reconfigure has really begun and finished.
-                stable = camera.isVideoStartReady() ? stable + 1 : 0;
+                stable = sessionMode() == CameraMode.VIDEO && camera.isVideoStartReady() ? stable + 1 : 0;
                 if (stable >= 3) {
                     int generation = camera.VideoStartHold();
                     mHoldGate.bindAttempt(token, generation);
@@ -1101,6 +1157,7 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     private boolean switchToMode(String id, CameraMode cameraMode, long request) {
+        if (mPendingModeId != null && !mPendingModeId.equals(id)) cancelPendingModeSwitch();
         if (externalImageCaptureSession()) {
             restoreModePickerSelection();
             return false;
@@ -1149,8 +1206,13 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mSavedModes != null && !id.equals(activeModeIdentity())) {
             try {
                 SavedCameraMode remembered = mSavedModes.remembered(id, PreferenceKeys.getCameraID());
-                if (remembered != null && remembered.baseMode() == cameraMode)
+                if (remembered != null && remembered.baseMode() == cameraMode) {
+                    CaptureController camera = cameraFragment.captureController;
+                    if (camera != null && !camera.canEditCaptureConfiguration()
+                            && deferModeSwitch(id, cameraMode, request)) return true;
+                    mPendingModeId = null;
                     return recallMode(id, remembered);
+                }
                 var console = cameraFragment.getManualModeConsole();
                 if (console != null && cameraFragment.captureController.canEditCaptureConfiguration()) {
                     mSavedModes.remember(activeModeIdentity(), SavedCameraModeCapture.capture(

@@ -47,8 +47,17 @@ public final class CameraProviderRouteGuard {
 
     /** Main-camera maximum-resolution failures reproduced on the Lighthouse PMA110. */
     public static boolean hasKnownMaximumStillFailure(String cameraId, String resolution) {
-        return isLighthouseMain(cameraId)
-                && knownMaximumStillFailure(resolution, hasFullResolutionRawPath());
+        return (isLighthouseMain(cameraId)
+                && knownMaximumStillFailure(resolution, hasFullResolutionRawPath()))
+                || (isLighthouse(cameraId, "4") && MAX_RAW_TELE_3X.equals(resolution));
+    }
+
+    /**
+     * The PMA110 3x flicker-detection stage reads freed memory and kills the camera provider when a
+     * session with this output opens on a provider that already ran one. 50 MP is unaffected.
+     */
+    public static String withoutProviderCrash(String cameraId, String resolution) {
+        return isLighthouse(cameraId, "4") && MAX_RAW_TELE_3X.equals(resolution) ? TELE_50MP : resolution;
     }
 
     /**
@@ -71,10 +80,16 @@ public final class CameraProviderRouteGuard {
 
     static final String MAX_RAW_200MP = "maxraw:16320x12256";
     static final String BINNED_50MP = "max:8160x6128";
+    static final String MAX_RAW_TELE_3X = "maxraw:16384x12288";
+    static final String TELE_50MP = "max:8160x6128";
 
     private static boolean isLighthouseMain(String cameraId) {
+        return isLighthouse(cameraId, "2");
+    }
+
+    private static boolean isLighthouse(String cameraId, String physicalId) {
         return isLineageRuntime() && CPH2841_FINGERPRINT.equals(Build.FINGERPRINT)
-                && "PMA110".equals(Build.MODEL) && "2".equals(physicalCameraId(cameraId));
+                && "PMA110".equals(Build.MODEL) && physicalId.equals(physicalCameraId(cameraId));
     }
 
     /** Lighthouse images whose CamX lets 16320-wide QCFA frames through the snapshot pipeline. */

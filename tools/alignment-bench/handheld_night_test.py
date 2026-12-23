@@ -122,12 +122,12 @@ class ProductionNight(unittest.TestCase):
     def test_exact_signed_fractional_cfa_footprints_and_odd_dispatch(self):
         for flow in (False, True):
             for cfa in range(4):
-                for dx, dy in ((0, 0), (3, -2), (-4, 1), (.75, -.75), (-1.25, 2.25), (45, -1)):
+                for dx, dy in ((0, 0), (3, -2), (-4, 1), (.75, -.75), (-1.25, 2.25), (-.05, .05), (45, -1)):
                     result, support, _, _ = self.warp(cfa, dx, dy, flow,
                         raw=np.full((70,94), .25) if flow else None)
                     ph, pw = support.shape[:2]
                     y, x = np.mgrid[:ph, :pw]
-                    ix, iy = (int(dx), int(dy)) if flow else (int(np.floor(dx)), int(np.floor(dy)))
+                    ix, iy = int(np.floor(dx + .5)), int(np.floor(dy + .5))
                     sx, sy = int(cfa == 1), int(cfa == 2)
                     valid = ((2*(x+ix)-sx >= 0) & (2*(y+iy)-sy >= 0)
                              & (2*(x+ix)-sx+1 < 94) & (2*(y+iy)-sy+1 < 70))
@@ -155,6 +155,13 @@ class ProductionNight(unittest.TestCase):
                     dict(cfaShift=(int(cfa == 1), int(cfa == 2)), inTexture=0))[..., 0]
                 valid_sites = valid[(y+int(cfa == 2))//2, (x+int(cfa == 1))//2]
                 np.testing.assert_allclose(restored[valid_sites], raw[valid_sites], atol=.0007, rtol=0)
+
+    def test_wrong_vector_falls_back_to_the_unaligned_sample(self):
+        raw = np.random.default_rng(1).uniform(.1, .6, (70, 94))
+        for strict in (0, 1):
+            result, _, base, _ = self.warp(dx=3, dy=2, strict=strict, raw=raw, alter_raw=raw.copy())
+            expected = np.frombuffer(base.read(), np.float16).reshape(result.shape)
+            np.testing.assert_allclose(result[8:-8, 8:-8], expected[8:-8, 8:-8], atol=.002, rtol=0)
 
     def test_invalid_nonfinite_and_enormous_fields(self):
         for flow in (False, True):
@@ -186,8 +193,8 @@ class ProductionNight(unittest.TestCase):
             tx = np.clip((2*xx)//16 + i%2, 0, aw-1)
             ty = np.clip((2*yy)//16 + i//2, 0, ah-1)
             f = field[ty, tx].astype(np.float32)
-            ax = np.floor(np.floor(f[..., 0]*(w//2)+.5)+f[..., 2])
-            ay = np.floor(np.floor(f[..., 1]*(h//2)+.5)+f[..., 3])
+            ax = np.floor(np.floor(f[..., 0]*(w//2)+.5)+f[..., 2]+.5)
+            ay = np.floor(np.floor(f[..., 1]*(h//2)+.5)+f[..., 3]+.5)
             valid &= (xx+ax >= 0) & (yy+ay >= 0) & (xx+ax < pw) & (yy+ay < ph)
         np.testing.assert_array_equal(support[..., 0] > 0, valid)
         self.assertFalse(valid[0, 0] and valid[-1, -1])

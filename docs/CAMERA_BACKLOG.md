@@ -1,5 +1,53 @@
 # Canonical camera backlog
 
+## Open from the dark-room photo run (2026-12-22, 0.3 lux)
+
+- One Night 1x shot failed with "HdrX Processing Failed" (first Night shot after
+  Photo 200 MP); 8 retries of the same sequence succeeded. Cause unknown.
+- 7 of 10 quick taps saved (8 of 10 in daylight).
+- Picture quality of today's merge changes is unjudged: rerun
+  `scripts/handset-matrix.py photo` in a lit room before merging to master.
+- The 3x FORMAT chip can read RAW while 50 MP saves JPEG.
+
+## Camera provider crash on 3x 201 MP (2026-12-22)
+
+`CamX::CAFDIOUtil::GetData` (flicker detection, `camera.qcom.core.so` from global
+16.0.9.403) reads freed memory. It fires whenever a session with the 3x
+16384x12288 RAW output opens on a provider that has already run a session: 16 of
+16 opens. 3x at 12.5 MP or 50 MP, and 200 MP on the main lens, did not crash.
+The app now replaces that one mode with 50 MP on the 3x lens.
+
+Tried and rejected: `disableAFDStatsProcessing=TRUE` in camxoverridesettings
+(same crash); skipping the input with a one-instruction patch (every lens then
+crashed inside `com.qti.stats.afd.so`). Both were temporary bind mounts.
+
+To restore 201 MP on 3x, the driver needs a real fix, or the app must open that
+output only on a fresh provider.
+
+## Design rule: never block the shutter (2026-12-22)
+
+Saving, processing and video finalizing happen in the background and silently.
+The next photo or recording is accepted at once. A tap is never dropped without
+notice; only a failure, or a full queue, is shown. Queued work must survive
+leaving the app.
+
+Priority: never losing footage and never crashing come before speed. Where
+background saving would risk either, waiting is correct, shown on the shutter.
+
+Measured on the PMA110 main lens, tap to file on disk: 12.5 MP RAW 0.2-0.4 s,
+12.5 MP JPEG 0.9-1.1 s, 50 MP JPEG 3.6-3.8 s, 200 MP DNG 3.2-3.4 s. Video stop
+to file closed: about 0.65 s at 1080p30, 4K30 and 8K30 (H.265 10-bit).
+
+Known violations:
+
+- Maximum-resolution and Ultra HDR photos refuse the shutter while the previous
+  one saves (`captureStillPictureOwned`, "Saving previous photo").
+- `recorder.stop()` runs in the stop path with a finalizing banner, holding off
+  the next action.
+- RAW video stop shows a saving notice.
+- 10 quick taps saved 8 photos; the other 2 were dropped silently.
+- Not yet checked: Night processing, panorama and slow-motion finalizing.
+
 ## Open from concert feedback (2026-12-22)
 
 Handset checks live in `scripts/handset-matrix.py`; rerun them after capture changes.

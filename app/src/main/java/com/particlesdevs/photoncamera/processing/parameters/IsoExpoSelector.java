@@ -129,13 +129,13 @@ public class IsoExpoSelector {
         long capStart, capEnd;
         boolean longStack = useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
                 && NightHandheldPolicy.longStack();
-        if (longStack) {
-            capEnd = NightHandheldPolicy.longStackExposureNs(getEXPHIGH());
-            capStart = capEnd / 2;
-        } else if (astro) {
-            capEnd = AstroExposurePolicy.trailSafeExposureNs(
+        if (astro) {
+            capEnd = AstroExposurePolicy.stillExposureNs(
                     getEffectiveFocalLengthMm(), getEXPHIGH());
             capStart = AstroExposurePolicy.trailRampStartNs(capEnd, TRIPOD_CAP_START);
+        } else if (longStack) {
+            capEnd = NightHandheldPolicy.longStackExposureNs(getEXPHIGH());
+            capStart = capEnd / 2;
         } else if (useTripod) {
             capStart = TRIPOD_CAP_START;
             capEnd = TRIPOD_CAP_END;
@@ -209,6 +209,10 @@ public class IsoExpoSelector {
         }
         if (pair.normalizedIso() >= 12700.0/mpy1) {
             pair.ReduceIso();
+            // ReduceIso lengthens the shutter; tripod Night keeps its trail and motion ceiling.
+            if ((astro || longStack) && currentManExpForCap(captureController) == 0) {
+                pair.capExposurePreservingEnergy(capEnd);
+            }
         }
         if (useTripod) {
             // pair.UseIso(Math.max(pair.isoanalog/6.0,101)); // Replaced by applyShutterPriorityCurve

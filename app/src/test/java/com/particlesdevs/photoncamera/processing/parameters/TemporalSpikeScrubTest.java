@@ -74,4 +74,29 @@ public class TemporalSpikeScrubTest {
         assertTrue((f.get(5).getShort(b * 2) & 0xFFFF) < 100);
         assertEquals(500, f.get(3).getShort(star * 2) & 0xFFFF);
     }
+
+    /** A point source as a lens renders it: a peak with weaker light on the four neighbours. */
+    static void star(ByteBuffer b, int i) {
+        b.putShort(i * 2, (short) 500);
+        for (int j : new int[]{i - 1, i + 1, i - W, i + W}) b.putShort(j * 2, (short) 200);
+    }
+
+    @Test
+    public void starsSurviveBothScrubsWhereverTheyDrift() {
+        int still = 20 * W + 20, hot = 40 * W + 40;
+        List<ByteBuffer> f = frames(new int[0][], null);
+        for (int n = 0; n < N; n++) {
+            star(f.get(n), still);
+            star(f.get(n), 10 * W + 4 + 4 * n); // moving: a different place in every frame
+            f.get(n).putShort(hot * 2, (short) 500);
+        }
+        int[] map = RawHotPixelScrub.buildMap(f, 0, W, H, 64, 1023);
+        assertTrue(java.util.Arrays.binarySearch(map, hot) >= 0);
+        assertTrue(java.util.Arrays.binarySearch(map, still) < 0);
+        RawHotPixelScrub.scrubTemporalSpikes(f, 0, W, H, 5f);
+        for (int n = 0; n < N; n++) {
+            assertEquals(500, f.get(n).getShort(still * 2) & 0xFFFF);
+            assertEquals(500, f.get(n).getShort((10 * W + 4 + 4 * n) * 2) & 0xFFFF);
+        }
+    }
 }

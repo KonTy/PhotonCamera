@@ -120,7 +120,8 @@ void main() {
             continue;
         }
 #endif
-        ivec2 align = ivec2(floor(vec4ToAlignment(alignLoad)));
+        // Nearest quad: floor() alone turned jitter around zero into one-quad jumps.
+        ivec2 align = ivec2(floor(vec4ToAlignment(alignLoad) + vec2(0.5)));
 #if STRICT_SUPPORT == 1
         bool windowUsed = any(greaterThan(w[i], vec4(0.0)));
         if (windowUsed && !quadSupported(xy + align)) supported = false;
@@ -133,7 +134,7 @@ void main() {
         bayerAlter = mix(bayerNone, bayerAlter,
             smoothstep(vec4(0.48), vec4(0.51), w2/max(w1+w2, vec4(1e-10))));
 #else
-        bayerAlter = mix(bayerNone, bayerAlter, smoothstep(w2/max(w1+w2, vec4(1e-10)),vec4(0.48),vec4(0.51)));
+        bayerAlter = mix(bayerNone, bayerAlter, smoothstep(vec4(0.48), vec4(0.51), w2/max(w1+w2, vec4(1e-10))));
 #endif
         alignedSum += bayerAlter * w[i];
     }

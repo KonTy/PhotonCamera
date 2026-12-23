@@ -789,7 +789,10 @@ public class PreferenceKeys {
     }
 
     public static String getPhotoResolution() {
-        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_PHOTO_RESOLUTION, "native");
+        // A value saved by an earlier build may name an output that now crashes the camera provider.
+        return com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard.withoutProviderCrash(
+                getCameraID(), preferenceKeys.settingsManager.getString(
+                        SCOPE_GLOBAL, Key.KEY_PHOTO_RESOLUTION, "native"));
     }
 
     public static void rememberStillResolution() {

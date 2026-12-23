@@ -431,6 +431,10 @@ public final class NightHandheldPolicy {
     public static int frames(int computed, int configured, boolean tripod) {
         if (tripod && longStack()) {
             int n = longStackFrames(memoryBudgetBytes());
+            if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isAstrophotographyEnabled()) {
+                n = AstroExposurePolicy.stillFrames(IsoExpoSelector.GenerateExpoPair(-1,
+                        com.particlesdevs.photoncamera.app.PhotonCamera.getCaptureController()).exposure, n);
+            }
             lastStillness = "still frames=" + n;
             return n;
         }
