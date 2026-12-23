@@ -1960,6 +1960,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             new PreviewFrameWatchdog();
     private static final long PREVIEW_FIRST_FRAME_TIMEOUT_MS = 4_000L;
     private static final long RECONFIGURE_TIMEOUT_MS = 5_000L;
+    private String previewReopenedCameraId;
+    private String previewHelperCameraId;
     private final PreviewFrameWatchdog reconfigureWatchdog = new PreviewFrameWatchdog();
     private final PreviewFallbackLatch previewFallbackLatch =
             new PreviewFallbackLatch();
@@ -2286,6 +2288,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         return true;
     }
 
+    /**
+     * A camera that opened but never delivered a frame (the front one, on a cold start) works
+     * after another camera has streamed; reopening it directly does not help.
+     */
+    private boolean reopenSilentCamera(String cameraId) {
+        String helper = CameraFragment.sActiveBackCamId;
+        if (helper == null || cameraId.equals(helper) || cameraId.equals(previewReopenedCameraId)
+                || mIsRecordingVideo
+                || (activeNightSaver != null && activeNightSaver.hasPendingNightCapture())) {
+            return false;
+        }
+        previewReopenedCameraId = cameraId;
+        previewHelperCameraId = helper;
+        Log.w(TAG, "Reopening silent camera=" + cameraId + " after camera=" + helper);
+        enqueueLensSwitch(helper, false);
+        return true;
+    }
+
     private void armPreviewFrameWatchdog(
             int token, CameraCaptureSession session, String cameraId) {
         if (mMainHandler == null || session == null || cameraId == null
@@ -2324,6 +2344,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     || !isCameraResumed || mSubjectClosing) return;
             previewFrameWatchdog.frameObserved();
             previewFallbackLatch.frameObserved();
+            String current = PhotonCamera.getSettings().mCameraID;
+            if (current.equals(previewHelperCameraId)) {
+                previewHelperCameraId = null;
+                String silent = previewReopenedCameraId;
+                runOnMain(() -> {
+                    if (isCameraResumed) enqueueLensSwitch(silent, false);
+                });
+            } else if (current.equals(previewReopenedCameraId)) {
+                previewReopenedCameraId = null;
+            }
             if (previewBlackout != null) previewBlackout.onFrame();
             Log.d(TAG, "Rendered preview frame camera=" + physicalID
                     + " token=" + token + " textureTimestamp=" + timestamp);
@@ -2340,7 +2370,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         Log.e(TAG, "Preview first-frame timeout camera=" + cameraId
                 + " token=" + token);
-        if (!recoverPreviewToSafeCamera(cameraId, "first frame timeout")) {
+        if (!recoverPreviewToSafeCamera(cameraId, "first frame timeout")
+                && !reopenSilentCamera(cameraId)) {
             showToast("Preview did not deliver a frame; camera retained");
         }
         simulatedBlackPreviewPending = false;
