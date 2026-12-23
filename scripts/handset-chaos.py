@@ -166,11 +166,6 @@ def shutter(rng, wait):
     time.sleep(wait)
 
 
-def flip(rng, wait):
-    trail.append('front/back')
-    tap(2804, 427, max(wait, 0.3))
-
-
 def away(rng, wait):
     key = rng.choice(('HOME', 'SLEEP', 'APP_SWITCH'))
     trail.append(f'leave {key}')
@@ -191,7 +186,7 @@ def storm():
                 health(f'lens {start} every {gap}s')
             usage(f'after lens {start} {gap}s')
     for label, action in (('mode', mode), ('dial', dial), ('focus', focus), ('chip', chip),
-                          ('shutter', shutter), ('front/back', flip), ('leave', away)):
+                          ('shutter', shutter), ('leave', away)):
         for gap in (0.7, 0.05):
             restart()
             for _ in range(20):
@@ -206,7 +201,7 @@ def storm():
 
 def chaos(minutes, seed):
     rng = random.Random(seed)
-    actions = [(lens, 25), (mode, 15), (dial, 15), (focus, 12), (chip, 12), (shutter, 14), (flip, 4), (away, 3)]
+    actions = [(lens, 25), (mode, 15), (dial, 15), (focus, 12), (chip, 12), (shutter, 14), (away, 3)]
     restart()
     usage('start')
     end = time.time() + minutes * 60

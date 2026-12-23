@@ -1,5 +1,8 @@
 # Canonical camera backlog
 
+The front camera is not a goal (user, 2026-12-23): it is off the todo list and
+the release tests. Start the tests on a rear lens.
+
 ## Open from the dark-room photo run (2026-12-22, 0.3 lux)
 
 - One Night 1x shot failed with "HdrX Processing Failed" (first Night shot after
