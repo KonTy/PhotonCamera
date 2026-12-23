@@ -29,6 +29,8 @@ public class IsoExpoSelector {
     public static ArrayList<ExpoPair> pairs = new ArrayList<>();
     public static ArrayList<ExpoPair> fullpairs = new ArrayList<>();
     public static long lastSelectedExposure = 0;
+    /** Digital gain that makes the last capture as bright as the viewfinder showed it. */
+    public static volatile float previewMatchGain = 1.f;
 
     // ---- Shutter-Priority / Dynamic Low-Light AE Curve ----
     // Instead of letting stock 3A pick a fast shutter + high ISO, we keep the SAME
@@ -65,6 +67,18 @@ public class IsoExpoSelector {
         if(step == 0) fullpairs.clear();
         ExpoPair pair = GenerateExpoPair(step,captureController);
         fullpairs.add(pair);
+        if (step == 0) {
+            CaptureResult preview = CaptureController.mPreviewCaptureResult;
+            Integer boost = preview == null ? null
+                    : preview.get(CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST);
+            previewMatchGain = currentManExpForCap(captureController) != 0
+                    || (captureController.getParamController() != null
+                    && captureController.getParamController().getCurrentISOValue() != 0)
+                    ? 1.f
+                    : previewMatchGain(captureController.mPreviewExposureTime, captureController.mPreviewIso,
+                    boost == null ? 100 : boost, Math.pow(2.0, PhotonCamera.getSettings().exposureCompensation),
+                    pair.exposure, pair.iso);
+        }
         Log.v(TAG, "IsoSelected:" + pair.iso +
                 " ExpoSelected:" + ExposureIndex.sec2string(ExposureIndex.time2sec(pair.exposure)) + " sec step:" + step + " HDR:" + HDR + " total exposure:" + ExposureIndex.time2sec(pair.exposure)*pair.iso);
 
@@ -73,6 +87,13 @@ public class IsoExpoSelector {
         builder.set(CaptureRequest.SENSOR_SENSITIVITY, (int)pair.iso);
         lastSelectedExposure = pair.exposure;
     }
+    static float previewMatchGain(long previewNs, int previewIso, int previewBoost,
+                                  double compensation, long captureNs, int captureIso) {
+        if (previewNs <= 0 || previewIso <= 0 || captureNs <= 0 || captureIso <= 0) return 1.f;
+        double wanted = (double) previewNs * previewIso * (previewBoost / 100.0) * compensation;
+        return (float) Math.max(1.0, wanted / ((double) captureNs * captureIso));
+    }
+
     public static ExpoPair GenerateExpoPair(int step, CaptureController captureController) {
         return GenerateExpoPair(step, captureController,
                 PreferenceKeys.isAstrophotographyEnabled());
@@ -191,9 +212,8 @@ public class IsoExpoSelector {
 
         if (!useTripod && currentManExpForCap(captureController) == 0
                 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO) {
-            double wantedEnergy = (double) pair.exposure * pair.iso;
             pair.capExposurePreservingEnergy(capEnd);
-            pair.extendWhenIsoSaturated(wantedEnergy, ExposureIndex.sec / 30);
+            pair.extendWhenIsoSaturated(energyBeforeCurve, ExposureIndex.sec / 30);
         }
         if (useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT && !astro
                 && currentManExpForCap(captureController) == 0) {
