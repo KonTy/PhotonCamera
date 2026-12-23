@@ -1770,7 +1770,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * ID of the current {@link CameraDevice}.
      */
     public int mPreviewIso;
-    public Rational[] mPreviewTemp;
+    public Rational[] mPreviewTemp = {
+            new Rational(101, 100), new Rational(101, 100), new Rational(101, 100)};
     public ColorSpaceTransform mColorSpaceTransform;
     /**
      * A reference to the opened {@link CameraDevice}.
@@ -3333,11 +3334,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             publishLiveAutoValues(result);
             mPreviewAfState = result.get(CaptureResult.CONTROL_AF_STATE);
             if (mTemp != null) mPreviewTemp = mTemp;
-            if (mPreviewTemp == null) {
-                mPreviewTemp = new Rational[3];
-                for (int i = 0; i < mPreviewTemp.length; i++)
-                    mPreviewTemp[i] = new Rational(101, 100);
-            }
             mColorSpaceTransform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM);
             Integer state = result.get(CaptureResult.FLASH_STATE);
             mFlashed = state != null && (state == CaptureResult.FLASH_STATE_PARTIAL
@@ -11944,9 +11940,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
             }
 
-            for (int i = 0; i < 3; i++) {
-                Log.d(TAG, "Temperature:" + mPreviewTemp[i]);
-            }
             Log.d(TAG, "CaptureBuilderStarted!");
             //setAutoFlash(captureBuilder);
             //int rotation = Interface.getGravity().getCameraRotation();//activity.getWindowManager().getDefaultDisplay().getRotation();

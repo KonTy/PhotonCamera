@@ -95,6 +95,11 @@ def alive():
         time.sleep(2)
         if [f for f in M['files']() - before if not f.startswith('.')]:
             return None
+    n = sum(1 for e in events if e['kind'] == 'stuck')
+    sh(f'screencap -p /sdcard/chaos-stuck.png; logcat -d -t 1500 > /sdcard/chaos-stuck.log')
+    for ext in ('png', 'log'):
+        UI['adb']('pull', f'/sdcard/chaos-stuck.{ext}', f'{D}/stuck{n}.{ext}')
+        sh(f'rm /sdcard/chaos-stuck.{ext}')
     return 'shutter saved nothing'
 
 
