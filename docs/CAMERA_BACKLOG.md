@@ -13,6 +13,7 @@ With the phone unlocked, in a lit room, facing something a few metres away
    every main format, rapid taps, stopping and starting mid-glide, the lens
    highlight, zoom pull through every lens, and the Concert preset.
 2. `scripts/handset-chaos.py storm`, then `chaos 25 <seed>` (includes zoom pull).
+3. `scripts/handset-perf.py`: start time, shot and take latency, long takes, memory and heat.
 
 A lens starting up may hold one frame for up to 0.3 s. Anything longer fails.
 
