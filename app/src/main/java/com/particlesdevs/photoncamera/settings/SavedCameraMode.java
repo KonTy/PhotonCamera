@@ -50,6 +50,12 @@ public record SavedCameraMode(String id, String name, CameraMode baseMode, Strin
         return new SavedCameraMode(id, name, baseMode, lens, nativeZoom, adapted, values, pinned);
     }
 
+    /** The same settings with every manual control back on automatic. */
+    public SavedCameraMode withoutManual() {
+        return new SavedCameraMode(id, name, baseMode, cameraId, zoom,
+                new Manual(0, 0, 0, -1, 0), settings, pinned);
+    }
+
     public SavedCameraMode {
         Objects.requireNonNull(id, "id");
         if (!UUID.fromString(id).toString().equals(id))

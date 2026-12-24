@@ -82,7 +82,8 @@ def record(case,seconds=8,want_fps=None,audio=True,during=None,inspect=None):
     if len(new)>1: problems.append(f'{len(new)} files')
     if problems or log: info['log']=log
     if inspect: problems+=inspect(f'{D}/{name}')
-    os.remove(f'{D}/{name}')
+    # a clip with black frames is kept for a look at what was black
+    if not any('near-black' in p for p in problems): os.remove(f'{D}/{name}')
     return info,problems
 def rescales(path):
     """Zoom factor of each frame over the one before, found by trying scaled copies."""

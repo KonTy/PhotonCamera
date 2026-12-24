@@ -425,6 +425,21 @@ public class CameraUIViewImpl implements CameraUIView {
 
     private boolean restoreOnResume = true;
 
+    /** Automatically remembered settings must never block a mode switch: drop what this
+     * lens cannot do, or forget them altogether. */
+    private SavedCameraMode usableRemembered(SavedCameraMode remembered) {
+        for (SavedCameraMode candidate : new SavedCameraMode[]{remembered, remembered.withoutManual()}) {
+            try {
+                requireSavedSensor(candidate);
+                return candidate;
+            } catch (IllegalArgumentException | IllegalStateException
+                    | android.hardware.camera2.CameraAccessException error) {
+                Log.w(TAG, "Remembered settings do not fit this lens", error);
+            }
+        }
+        return null;
+    }
+
     void rememberBeforePause() {
         if (mDestroyed || mRecallMode != null || mSavedModes == null || cameraFragment.captureController == null) return;
         CaptureController camera = cameraFragment.captureController;
@@ -1218,6 +1233,8 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mSavedModes != null && !id.equals(activeModeIdentity())) {
             try {
                 SavedCameraMode remembered = mSavedModes.remembered(id, PreferenceKeys.getCameraID());
+                if (remembered != null && remembered.baseMode() == cameraMode)
+                    remembered = usableRemembered(remembered);
                 if (remembered != null && remembered.baseMode() == cameraMode) {
                     CaptureController camera = cameraFragment.captureController;
                     if (camera != null && !camera.canEditCaptureConfiguration()

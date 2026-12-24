@@ -110,6 +110,10 @@ def pull(rng, wait):
 
 def alive():
     """The app still previews and saves a photo."""
+    try:
+        ui()
+    except AssertionError:  # the screen cannot be dumped while recording: stop the take first
+        sh('input tap 2804 811'); time.sleep(5)
     if 'button1' in ui():
         sh('input keyevent BACK')
     tap(3085, MODES['Photo'], 3)
@@ -256,6 +260,8 @@ def chaos(minutes, seed):
 
 
 def clean(before):
+    # a take still running has no index yet: leave the app so it stops, then wait for the file
+    sh('input keyevent HOME'); time.sleep(10)
     new = sorted(f for f in M['files']() - before if f.startswith(('IMG_', 'VID_')))
     broken = []
     for name in new:
