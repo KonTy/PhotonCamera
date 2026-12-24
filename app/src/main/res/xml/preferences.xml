@@ -295,8 +295,8 @@
                     android:summary="Assembles every hyperlapse saved for later. Sources are in DCIM/Camera, named HYPERLAPSE_SOURCE_*, and are kept until the result is verified"
                     android:icon="@drawable/ic_ois"/>
             <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
-                    android:key="@string/pref_video_use_logical_id_key"
-                    android:defaultValue="false"
+                    android:key="@string/pref_video_seamless_lenses_key"
+                    android:defaultValue="true"
                     android:layout="@layout/preference_with_margin"
                     android:title="@string/video_use_logical_id"
                     android:summary="@string/video_use_logical_id_summary"

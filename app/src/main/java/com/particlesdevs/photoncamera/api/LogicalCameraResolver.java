@@ -189,7 +189,8 @@ public final class LogicalCameraResolver {
                     || PhotonCamera.getSettings().selectedMode != CameraMode.VIDEO) {
                 return false;
             }
-            if (!PreferenceKeys.isVideoUseLogicalId()) return false;
+            if (!PreferenceKeys.isVideoSeamlessLenses() || PreferenceKeys.isVideoLabSlowMotion()
+                    || PreferenceKeys.isVideoLabRegularSlowMotion()) return false;
             if (context == null) return false;
             return !resolveEffectiveMembers(context, PreferenceKeys.getVideoLogicalId()).isEmpty();
         } catch (Exception e) {

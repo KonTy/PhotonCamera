@@ -26,6 +26,7 @@
     <string name="pref_video_hdr_session_type_key" translatable="false">pref_video_hdr_session_type_key</string>
     <string name="pref_video_sdr_session_type_key" translatable="false">pref_video_sdr_session_type_key</string>
     <string name="pref_video_use_logical_id_key" translatable="false">pref_video_use_logical_id_key</string>
+    <string name="pref_video_seamless_lenses_key" translatable="false">pref_video_seamless_lenses_key</string>
     <string name="pref_video_logical_id_key" translatable="false">pref_video_logical_id_key</string>
     <string name="pref_video_logical_lenses_key" translatable="false">pref_video_logical_lenses_key</string>
     <string name="pref_category_audio_key" translatable="false">pref_category_audio_key</string>
@@ -83,7 +84,7 @@
     <string name="pref_hdrx_key" translatable="false">pref_hdrx_key</string>
     <string name="pref_eis_photo_key" translatable="false">pref_eis_photo_key</string>
     <string name="pref_zoom_lock_key" translatable="false">pref_zoom_lock_key</string>
-    <string name="pref_auto_zoom_switch_key" translatable="false">pref_auto_zoom_switch_key</string>
+    <string name="pref_auto_zoom_switch_key" translatable="false">pref_auto_lens_switch_key</string>
     <string name="pref_quad_bayer_key" translatable="false">pref_quad_bayer_key</string>
     <string name="pref_fps_preview_key" translatable="false">pref_fps_preview_key</string>
     <string name="pref_ultrahdr_key" translatable="false">pref_ultrahdr_key</string>

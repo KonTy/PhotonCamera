@@ -260,6 +260,8 @@ final class CameraControlsController {
 
     private boolean overflowOpen;
     private android.widget.PopupWindow pullPopup;
+    private View pullPanel;
+    private android.widget.FrameLayout pullHost;
     private final com.particlesdevs.photoncamera.ui.camera.pull.RampController.Settings focusRamp =
             new com.particlesdevs.photoncamera.ui.camera.pull.RampController.Settings();
     private final com.particlesdevs.photoncamera.ui.camera.pull.RampController.Settings zoomRamp =
@@ -295,9 +297,28 @@ final class CameraControlsController {
             @Override public boolean log() { return true; }
             @Override public float defaultRate() { return 1f; }
             @Override public float get() { return cc.getZoomRatio(); }
-            @Override public void set(float v) { cc.setZoom(v, 0.5f, 0.5f, false); }
+            @Override public void set(float v) { cc.pullZoom(v); }
+            @Override public long clockNanos(long now) { return cc.zoomPullClockNanos(); }
+            @Override public void schedule(Runnable step) { cc.onNextZoomFrame(step); }
             @Override public String format(float v) { return String.format(java.util.Locale.US, "%.1fx", v); }
         };
+    }
+
+    /** The activity stays landscape, so the panel turns with the other controls. */
+    void onUiRotation(int degrees) {
+        if (pullPopup != null) turnPullPanel(degrees);
+    }
+
+    private void turnPullPanel(int degrees) {
+        var size = (android.widget.FrameLayout.LayoutParams) pullPanel.getLayoutParams();
+        boolean sideways = Math.abs(degrees % 180) == 90;
+        pullPanel.setRotation(degrees);
+        if (pullPopup.isShowing()) {
+            pullPopup.update(sideways ? size.height : size.width, sideways ? size.width : size.height);
+        } else {
+            pullPopup.setWidth(sideways ? size.height : size.width);
+            pullPopup.setHeight(sideways ? size.width : size.height);
+        }
     }
 
     private void showPull(com.particlesdevs.photoncamera.ui.camera.pull.PullTarget t, View anchor) {
@@ -305,14 +326,27 @@ final class CameraControlsController {
         var settings = t.name().equals("zoom") ? zoomRamp : focusRamp;
         var panel = new com.particlesdevs.photoncamera.ui.camera.pull.RockerPullView(anchor.getContext(), t, settings,
                 () -> { if (pullPopup != null) pullPopup.dismiss(); });
-        int w = Math.round(280 * anchor.getResources().getDisplayMetrics().density);
-        pullPopup = new android.widget.PopupWindow(panel, w, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        int w = Math.round(296 * anchor.getResources().getDisplayMetrics().density);
+        pullPanel = panel;
+        pullHost = new android.widget.FrameLayout(anchor.getContext());
+        pullHost.setClipChildren(false);
+        panel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        pullHost.addView(panel, new android.widget.FrameLayout.LayoutParams(
+                w, panel.getMeasuredHeight(), android.view.Gravity.CENTER));
+        pullPopup = new android.widget.PopupWindow(pullHost, w, panel.getMeasuredHeight(), true);
+        turnPullPanel(fragment.uiRotationDegrees());
         pullPopup.setElevation(16f);
         pullPopup.setOnDismissListener(() -> pullPopup = null);
         View root = fragment.cameraFragmentBinding.getRoot();
         boolean land = root.getWidth() > root.getHeight();
         float dp = root.getResources().getDisplayMetrics().density;
-        if (land) {
+        if (t.name().equals("zoom")) {
+            // Zooming never needs the shutter, so the panel covers it within thumb reach.
+            pullPopup.showAtLocation(root, land
+                    ? android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL
+                    : android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL, 0, 0);
+        } else if (land) {
             View bar = root.findViewById(R.id.lens_zoom_bar);
             int rightMargin = Math.round(165 * dp);
             if (bar != null && bar.getWidth() > 0 && root.getWidth() > 0) {
@@ -332,21 +366,13 @@ final class CameraControlsController {
         }
     }
 
-    /** Direct Zoom pull button and R4 collapse toggle at the end of the lens bar. */
+    /** Zoom pull button beside the shutter and R4 collapse toggle at the end of the lens bar. */
     private void installZoomMore(View root) {
         android.widget.LinearLayout bar = root.findViewById(R.id.lens_zoom_bar);
         if (bar == null) return;
         float dp = root.getResources().getDisplayMetrics().density;
-        android.widget.TextView pull = new android.widget.TextView(root.getContext());
-        pull.setText("PULL");
-        pull.setTextColor(0xFFFFFFFF);
-        pull.setTextSize(11);
-        pull.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        pull.setGravity(android.view.Gravity.CENTER);
-        pull.setContentDescription("Zoom pull");
+        installPullButton(root);
         int px = Math.round(44 * dp);
-        pull.setOnClickListener(v -> showPull(zoomTarget(), v));
-        bar.addView(pull, new android.widget.LinearLayout.LayoutParams(px, px));
 
         r4Arrow = new android.widget.TextView(root.getContext());
         r4Arrow.setTextSize(22);
@@ -369,6 +395,35 @@ final class CameraControlsController {
             }
         });
         updateR4Arrow();
+    }
+
+    /** Takes the front-camera switch's place, under the thumb. */
+    private void installPullButton(View root) {
+        android.widget.FrameLayout slot = root.findViewById(R.id.camera_switch_container);
+        View flip = root.findViewById(R.id.flip_camera_button);
+        if (slot == null || flip == null) return;
+        // A front camera remembered from an older version still needs the way back.
+        var lenses = fragment.mCameraLensDataMap;
+        var lens = lenses == null ? null : lenses.get(
+                com.particlesdevs.photoncamera.settings.PreferenceKeys.getCameraID());
+        if (lens != null && lens.getFacing()
+                == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT) return;
+        flip.setVisibility(View.GONE);
+        float dp = root.getResources().getDisplayMetrics().density;
+        android.widget.TextView pull = new android.widget.TextView(root.getContext());
+        pull.setText("PULL");
+        pull.setTextColor(0xFFFFFFFF);
+        pull.setTextSize(13);
+        pull.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        pull.setGravity(android.view.Gravity.CENTER);
+        pull.setContentDescription("Zoom pull");
+        android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+        ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        ring.setStroke(Math.round(2 * dp), 0xFFFFFFFF);
+        pull.setBackground(ring);
+        pull.setOnClickListener(v -> showPull(zoomTarget(), v));
+        slot.addView(pull, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private boolean r4Collapsed, r4Manual, r4Animating;

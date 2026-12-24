@@ -868,10 +868,10 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 androidx.preference.EditTextPreference sdrSessionPref =
                         findPreference(mContext.getString(R.string.pref_video_sdr_session_type_key));
                 if (sdrSessionPref != null) sdrSessionPref.setText(PreferenceKeys.getVideoSdrSessionType());
-                boolean useLogicalOn = PreferenceKeys.isVideoUseLogicalId();
+                boolean useLogicalOn = PreferenceKeys.isVideoSeamlessLenses();
                 if (!eightK && useLogicalOn
                         && !isLogicalCameraId(mContext, PreferenceKeys.getVideoLogicalId())) {
-                    PreferenceKeys.setVideoUseLogicalId(false);
+                    PreferenceKeys.setVideoSeamlessLenses(false);
                     useLogicalOn = false;
                     PhotonCamera.showToast(mContext.getString(R.string.video_logical_id_unsupported));
                 }
@@ -1119,7 +1119,7 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB_COLOR.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_RESOLUTION.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_HDR.mValue)
-                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_USE_LOGICAL_ID.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_SEAMLESS_LENSES.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_LOGICAL_ID.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_LOGICAL_LENSES.mValue)) {
                 applyVideoUi();

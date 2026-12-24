@@ -99,6 +99,7 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_USE_LOGICAL_ID.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_SEAMLESS_LENSES.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_LOGICAL_ID.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_LOGICAL_LENSES.mValue);
         // Audio settings are global like video.
@@ -184,6 +185,7 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR_SESSION_TYPE, resources.getString(R.string.video_session_type_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SDR_SESSION_TYPE, resources.getString(R.string.video_session_type_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_USE_LOGICAL_ID, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SEAMLESS_LENSES, true);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LOGICAL_ID, resources.getString(R.string.video_logical_id_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LOGICAL_LENSES, resources.getString(R.string.video_logical_lenses_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_AUDIO_BITRATE, resources.getString(R.string.audio_bitrate_default));
@@ -1277,6 +1279,15 @@ public class PreferenceKeys {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_SDR_SESSION_TYPE, value);
     }
 
+    /** Video records through the logical camera, so lenses change without stopping. */
+    public static boolean isVideoSeamlessLenses() {
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_SEAMLESS_LENSES);
+    }
+
+    public static void setVideoSeamlessLenses(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_SEAMLESS_LENSES, value);
+    }
+
     public static boolean isVideoUseLogicalId() {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_USE_LOGICAL_ID);
     }
@@ -1450,6 +1461,7 @@ public class PreferenceKeys {
         KEY_VIDEO_HDR_SESSION_TYPE(R.string.pref_video_hdr_session_type_key),
         KEY_VIDEO_SDR_SESSION_TYPE(R.string.pref_video_sdr_session_type_key),
         KEY_VIDEO_USE_LOGICAL_ID(R.string.pref_video_use_logical_id_key),
+        KEY_VIDEO_SEAMLESS_LENSES(R.string.pref_video_seamless_lenses_key),
         KEY_VIDEO_LOGICAL_ID(R.string.pref_video_logical_id_key),
         KEY_VIDEO_LOGICAL_LENSES(R.string.pref_video_logical_lenses_key),
         KEY_AUDIO_BITRATE(R.string.pref_audio_bitrate_key),

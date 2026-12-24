@@ -663,12 +663,9 @@ public class CameraQuickControlsTest {
 
         assertTrue(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_output))));
-        assertTrue(problems.stream().anyMatch(value -> value.contains(
+        // Stabilization differs by lens and is adjusted silently, never a restore error.
+        assertFalse(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_stabilization))));
-        assertTrue(problems.stream().anyMatch(value -> value.contains("optical")));
-        when(camera.hasConfirmedOpticalStabilization()).thenReturn(true);
-        assertFalse(settings.savedModeRestoreProblems(CameraMode.VIDEO).stream()
-                .anyMatch(value -> value.contains("optical")));
         assertTrue(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_bitrate))));
     }

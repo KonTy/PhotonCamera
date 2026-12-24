@@ -3,6 +3,19 @@
 The front camera is not a goal (user, 2026-12-23): it is off the todo list and
 the release tests. Start the tests on a rear lens.
 
+## Release tests (run all before every release; fix every failure)
+
+With the phone unlocked, in a lit room, facing something a few metres away
+(the 9.8x lens cannot focus closer than about 1.2 m):
+
+1. `scripts/handset-matrix.py` with `zoom`, `video`, `modes`, `slowmo`, `photo`
+   and `stability`, one at a time. `zoom` covers lens taps during recording in
+   every main format, rapid taps, stopping and starting mid-glide, the lens
+   highlight, zoom pull through every lens, and the Concert preset.
+2. `scripts/handset-chaos.py storm`, then `chaos 25 <seed>` (includes zoom pull).
+
+A lens starting up may hold one frame for up to 0.3 s. Anything longer fails.
+
 ## Open from the dark-room photo run (2026-12-22, 0.3 lux)
 
 - One Night 1x shot failed with "HdrX Processing Failed" (first Night shot after

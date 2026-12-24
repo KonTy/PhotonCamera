@@ -15,7 +15,7 @@ M = runpy.run_path(str(pathlib.Path(__file__).with_name('handset-matrix.py')))
 UI, PKG, sh, ui, CAM = M['UI'], M['PKG'], M['sh'], M['ui'], M['CAM']
 PROVIDER = 'vendor.qti.camera.provider-service_64'
 D = tempfile.mkdtemp(prefix='photon-chaos-', dir=os.environ.get('MATRIX_DIR'))
-LENSES = {'9.8x': 405, '3x': 573, '1x': 741, '0.6x': 909}
+LENSES, PULL = {}, {}  # screen positions, read at every restart
 MODES = {'Video': 808, 'Photo': 1085, 'Night': 1362}
 DIALS = {'EV': 455, 'ISO': 637, 'SHUTTER': 819, 'FOCUS': 1001}
 trail = collections.deque(maxlen=40)
@@ -79,7 +79,33 @@ def restart():
     sh(f'am force-stop {PKG}')
     sh(f'am start -W -n {PKG}/.ui.camera.CameraActivity')
     time.sleep(4)
+    place_controls()
     health.last = state()
+
+
+def place_controls():
+    """Lens and zoom-pull positions: the screen cannot be dumped while recording."""
+    def centre(box):
+        return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    seen = ui()
+    LENSES.update({k: centre(seen[k]) for k in ('0.6x', '1x', '3x', '9.8x') if k in seen})
+    if 'Zoom pull' in seen:
+        PULL['open'] = centre(seen['Zoom pull'])
+        tap(*PULL['open'], 1.5)
+        panel = ui()
+        PULL.update({k: centre(panel[k]) for k in ('+', '−', '✕') if k in panel})
+        tap(*PULL.get('✕', PULL['open']), 1)
+
+
+def pull(rng, wait):
+    if len(PULL) < 4:
+        return
+    key, held = rng.choice(('+', '−')), rng.choice((300, 2000, 6000))
+    trail.append(f'pull {key} {held}ms')
+    tap(*PULL['open'], 1.0)
+    x, y = PULL[key]
+    sh(f'input swipe {x} {y} {x} {y} {held}')
+    tap(*PULL['✕'], wait)
 
 
 def alive():
@@ -104,9 +130,11 @@ def alive():
 
 
 def lens(rng, wait):
+    if not LENSES:
+        return
     name = rng.choice(list(LENSES))
     trail.append(f'lens {name}')
-    tap(2538, LENSES[name], wait)
+    tap(*LENSES[name], wait)
 
 
 def mode(rng, wait):
@@ -186,7 +214,7 @@ def storm():
                 health(f'lens {start} every {gap}s')
             usage(f'after lens {start} {gap}s')
     for label, action in (('mode', mode), ('dial', dial), ('focus', focus), ('chip', chip),
-                          ('shutter', shutter), ('leave', away)):
+                          ('shutter', shutter), ('leave', away), ('pull', pull)):
         for gap in (0.7, 0.05):
             restart()
             for _ in range(20):
@@ -201,7 +229,7 @@ def storm():
 
 def chaos(minutes, seed):
     rng = random.Random(seed)
-    actions = [(lens, 25), (mode, 15), (dial, 15), (focus, 12), (chip, 12), (shutter, 14), (away, 3)]
+    actions = [(lens, 25), (mode, 15), (dial, 15), (focus, 12), (chip, 12), (shutter, 14), (away, 3), (pull, 6)]
     restart()
     usage('start')
     end = time.time() + minutes * 60

@@ -322,17 +322,9 @@ final class CameraQuickSettings {
             requireSavedChoice(problems, Field.COLOR);
         if (current != CameraMode.PANORAMA && !measuredApv) requireSavedChoice(problems, Field.FPS);
         if (current == CameraMode.VIDEO) {
-            requireSavedChoice(problems, Field.STABILIZATION);
+            // Stabilization is not checked: lenses differ (the ultra-wide has no optical
+            // stabilizer) and the recording applies whatever this lens supports.
             if (!measuredApv) requireSavedChoice(problems, Field.BITRATE);
-            int[] optical = characteristics() == null ? null
-                    : characteristics().get(
-                            CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
-            if (PreferenceKeys.isVideoOisOn() && optical != null
-                    && !contains(optical, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
-                    && (fragment.captureController == null
-                    || !fragment.captureController.hasConfirmedOpticalStabilization())) {
-                problems.add(text(Field.STABILIZATION.title) + " (optical)");
-            }
         }
         if (current == CameraMode.VIDEO && PreferenceKeys.isHyperlapse())
             requireSavedChoice(problems, Field.HYPERLAPSE_SPEED);

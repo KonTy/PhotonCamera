@@ -2,7 +2,7 @@
 """Handset test matrix: record or shoot every mode, then check the saved files for
 black or missing frames, gaps, silent audio and crashes. Uses the top bar like a user.
 
-Usage: handset-matrix.py {video|modes|slowmo|photo|stability} [...]   (phone unlocked, landscape)
+Usage: handset-matrix.py {video|modes|slowmo|photo|stability|zoom} [...]   (phone unlocked, landscape)
 MATRIX_DIR sets where files are pulled for checking; long clips need tens of GB.
 """
 import struct,sys,time,fcntl,json,re,os,tempfile,pathlib,subprocess as sp
@@ -63,8 +63,8 @@ def analyze(name,want_fps=None,seconds=None,audio=True):
             m=re.search(r'max_volume: ([-\d.]+)',lv); peak=float(m[1]) if m else None
             if peak is None or peak<=-80: problems.append(f'silent audio {peak}')
             if abs(float(a[0]['duration'])-float(v['duration']))>0.5: problems.append('audio/video length differ')
-    return dict(size=f"{v['width']}x{v['height']}",codec=v['codec_name'],profile=v.get('profile'),transfer=v.get('color_transfer'),fps=round(fps,2),dur=round(dur,1),frames=len(y),luma=round(sum(y)/len(y),1) if y else None,minluma=min(y) if y else None,audio_peak=peak),problems
-def record(case,seconds=8,want_fps=None,audio=True,during=None):
+    return dict(size=f"{v['width']}x{v['height']}",codec=v['codec_name'],profile=v.get('profile'),transfer=v.get('color_transfer'),fps=round(fps,2),dur=round(dur,1),frames=len(y),luma=round(sum(y)/len(y),1) if y else None,minluma=min(y) if y else None,audio_peak=peak,maxgap_ms=max((round((b-a)*1000) for a,b in zip(pts,pts[1:])),default=None)),problems
+def record(case,seconds=8,want_fps=None,audio=True,during=None,inspect=None):
     u=ui(); assert 'Record video' in u, ('not ready',list(u)[-10:])
     shown=chips(u); before=files(); start=sh('date +"%m-%d %H:%M:%S.000"')
     x,y,r,b=u['Record video']; cx,cy=(x+r)//2,(y+b)//2
@@ -81,8 +81,31 @@ def record(case,seconds=8,want_fps=None,audio=True,during=None):
     info,problems=analyze(name,want_fps,seconds,audio); info['file']=name; info['chips']=shown
     if len(new)>1: problems.append(f'{len(new)} files')
     if problems or log: info['log']=log
+    if inspect: problems+=inspect(f'{D}/{name}')
     os.remove(f'{D}/{name}')
     return info,problems
+def rescales(path):
+    """Zoom factor of each frame over the one before, found by trying scaled copies."""
+    import numpy as np
+    from PIL import Image
+    w,h=320,180
+    raw=sp.run(['ffmpeg','-v','error','-i',path,'-vf',f'scale={w}:{h},format=gray','-fps_mode','passthrough','-f','rawvideo','-'],capture_output=True,check=True).stdout
+    frames=np.frombuffer(raw,np.uint8).reshape(-1,h,w).astype(np.float32)
+    core=(slice(20,h-20),slice(36,w-36))
+    def norm(a): return (a-a.mean())/(a.std()+1e-3)
+    def zoomed(a,f):
+        cw,ch=w/f,h/f
+        return np.asarray(Image.fromarray(a).resize((w,h),Image.BILINEAR,box=((w-cw)/2,(h-ch)/2,(w+cw)/2,(h+ch)/2)))
+    def match(a,b):
+        x=norm(a[core])
+        return min(float(((x-norm(np.roll(b,(dy,dx),(0,1))[core]))**2).mean()) for dx in (-3,0,3) for dy in (-3,0,3))
+    out=[]
+    for a,b in zip(frames,frames[1:]):
+        best=(match(a,b),1.0)
+        for step in (.01,.02,.03,.045,.06,.08,.1,.13,.16,.2):
+            best=min(best,(match(zoomed(a,1+step),b),1+step),(match(a,zoomed(b,1+step)),1/(1+step)))
+        out.append(best[1])
+    return out
 def dng_tags(path):
     """Dimensions and strip table of every IFD."""
     out={}
@@ -395,9 +418,149 @@ def suite_stability():
             ('lock and unlock 10 times',away_and_back('after lock','input keyevent SLEEP')),
             ('settings survive restart',settings_survive),('memory over mixed use',memory)]
 
+def suite_zoom():
+    """Lens changes must be seamless: the take never stops, refuses or breaks."""
+    LENSES=('0.6x','1x','3x','9.8x')
+    def middle(box): x,y,r,b=box; return (x+r)//2,(y+b)//2
+    def tap(box,wait=0.0):
+        x,y=middle(box); sh(f'input tap {x} {y}'); time.sleep(wait)
+    def ratio():
+        found=re.findall(r'android\.control\.zoomRatio \([^\n]*\n\s*\[([\d.]+)',sh('dumpsys media.camera'))
+        return float(found[0]) if found else None
+    def refusals():
+        log=sh('logcat -d -s PhotonUserMsg:*')
+        return [l[-120:] for l in log.splitlines()
+                if re.search('Stop recording|Outside the current|Digital zoom|Cannot restore|did not deliver',l)]
+    def handover(info,problems):
+        """Starting another sensor holds one frame briefly; only longer or frequent stalls fail."""
+        if (info.get('maxgap_ms') or 9999)>300: return problems
+        def brief(p):
+            count=re.match(r'(\d+) frame gaps',p)
+            return bool(count and int(count[1])<=12) or p.startswith('fps ')
+        return [p for p in problems if not brief(p)]
+    def highlighted(pos):
+        """The lens buttons drawn in the accent colour (the UI cannot be dumped while recording)."""
+        shot=f'{D}/lenses.png'; sh('screencap -p /sdcard/photon-lenses.png')
+        UI['adb']('pull','/sdcard/photon-lenses.png',shot); sh('rm /sdcard/photon-lenses.png')
+        png=pathlib.Path(shot).read_bytes(); os.remove(shot)
+        frame=sp.run(['ffmpeg','-v','error','-i','-','-f','rawvideo','-pix_fmt','rgb24','-'],input=png,capture_output=True,check=True).stdout
+        width=struct.unpack('>I',png[16:20])[0]; on=[]
+        for name,(x,y,r,b) in pos.items():
+            yellow=0
+            for row in range(y,b,2):
+                for col in range(x,r,2):
+                    red,green,blue=frame[(row*width+col)*3:(row*width+col)*3+3]
+                    yellow+=red>180 and green>140 and blue<130
+            if yellow>10: on.append(name)
+        return on
+    def setup(settings,lens='1x'):
+        if 'Record video' not in ui(): mode('Video')
+        hit(ui(),lens,3)
+        for n,l in settings: pick(n,l)
+        u=ui(); sh('logcat -c'); return u,{k:u[k] for k in LENSES}
+    def tour(label,settings,fps):
+        def f():
+            u,pos=setup(settings); wrong=[]
+            def during():
+                for k in ('3x','9.8x','0.6x','1x'):
+                    tap(pos[k],3.5); got=ratio(); want=float(k[:-1])
+                    if got is None or abs(got/want-1)>0.05: wrong.append(f'{k} tap gave zoom {got}')
+                    lit=highlighted(pos)
+                    # A close subject may keep a long lens from taking over; 1x and 0.6x always do.
+                    if k in ('1x','0.6x') and lit!=[k]: wrong.append(f'{k} tap highlighted {lit}')
+                    elif len(lit)!=1: wrong.append(f'{k} tap highlighted {lit}')
+            info,problems=record(label,3,fps,during=during)
+            return info,handover(info,problems)+wrong+refusals()
+        return f
+    def rapid():
+        u,pos=setup(base)
+        def during():
+            for i in range(30): tap(pos[LENSES[(i*3+1)%4]],.1)
+            time.sleep(2)
+        info,problems=record('rapid lens taps',2,None,during=during)
+        return info,handover(info,problems)+refusals()
+    def stop_mid_ramp():
+        u,pos=setup(base); bad=[]
+        box=u['Record video']
+        for k in ('9.8x','0.6x','3x'):
+            def during(k=k): tap(pos[k],.15)
+            info,problems=record('stop mid ramp',3,None,during=during); bad+=handover(info,problems)
+        return info,bad+refusals()
+    def record_mid_ramp():
+        u,pos=setup(base); bad=[]
+        for k in ('3x','0.6x','9.8x','1x'):
+            tap(pos[k],.1); info,problems=record('record mid ramp',3,None); bad+=handover(info,problems)
+        return info,bad+refusals()
+    def pull_through_lenses():
+        u,pos=setup(base); hit(u,'Zoom pull',2); panel=ui(); hit(panel,'✕',1)
+        reached=[]
+        def held(name):
+            x,y=middle(panel[name]); sh(f'input swipe {x} {y} {x} {y} 9000'); reached.append(ratio())
+        def during():
+            tap(u['Zoom pull'],1.5); held('+'); held('−'); tap(panel['✕'],1)
+        info,problems=record('pull through lenses',3,None,during=during)
+        problems=handover(info,problems)+refusals()
+        if len(reached)!=2 or None in reached or reached[0]<9 or reached[1]>0.7:
+            problems.append(f'pull reached {reached}')
+        return info,problems
+    def never_backwards():
+        """Needs a textured scene: between a tap and its lens, no frame may zoom the other way."""
+        u,pos=setup(base); found=[]
+        def look(path):
+            factors=rescales(path); middle_frame=len(factors)//2
+            rising=sum(f>1.015 for f in factors[:middle_frame]); falling=sum(f<0.985 for f in factors[middle_frame:])
+            found.extend([rising,falling])
+            wrong=[(i,round(f,3)) for i,f in enumerate(factors)
+                   if (i<middle_frame and f<0.975) or (i>=middle_frame and f>1.025)]
+            if rising<5 or falling<5: return [f'zoom not seen in the frames ({rising} in, {falling} out); use a detailed scene']
+            return [f'picture zoomed backwards at (frame, factor) {wrong[:6]}'] if wrong else []
+        def during():
+            time.sleep(1); tap(pos['3x'],3.5); tap(pos['1x'],3.5)
+        info,problems=record('never backwards',2,None,during=during,inspect=look)
+        return info,handover(info,problems)+refusals()
+    def concert():
+        launch(); mode('Video'); u=ui()
+        name=[k for k in u if k and k.startswith('Concert')]
+        if not name: return {},['Concert preset not on the mode bar']
+        sh('logcat -c'); hit(u,name[0],8); u=ui()
+        shown=chips(u); pos={k:u[k] for k in LENSES if k in u}
+        def during():
+            for k in ('3x','1x'):
+                if k in pos: tap(pos[k],2.5)
+        info,problems=record('concert preset',4,None,during=during)
+        if 'RES 7680x4320' not in shown: problems.append(f'preset did not apply: {shown}')
+        return info,handover(info,problems)+refusals()
+    def photo_lenses():
+        mode('Photo'); saved=[]; bad=[]
+        for k in LENSES:
+            hit(ui(),k,3)
+            info,problems=photo(f'{k} photo',30); bad+=[f'{k}: {p}' for p in problems]
+        hit(ui(),'1x',3)
+        return dict(lenses=len(LENSES)),bad
+    def mode_round_trip():
+        bad=[]
+        for k in ('3x','0.6x','1x'):
+            mode('Photo'); hit(ui(),k,3); u=mode('Video'); time.sleep(1); got=ratio()
+            if got is None or abs(got/float(k[:-1])-1)>0.05: bad.append(f'Photo {k} opened Video at {got}')
+            info,problems=record('after mode round trip',3,None); bad+=handover(info,problems)
+        return info,bad
+    base=[('RES','3840x2160'),('CODEC','H.265 10-bit'),('RANGE','SDR'),('FPS','30 fps'),('STEADY','Off')]
+    def plus(*a):
+        d=dict(base); d.update(dict(a)); return list(d.items())
+    cases=[(f'zoom tour {n}',tour(n,s,f)) for n,s,f in (
+        ('4K30',base,30),('4K60',plus(('FPS','60 fps')),60),
+        ('4K60 HLG',plus(('RANGE','HLG'),('FPS','60 fps')),60),('4K30 HDR10',plus(('RANGE','HDR10')),30),
+        ('1080p60',plus(('RES','1920x1080'),('FPS','60 fps')),60),('H.264 4K30',plus(('CODEC','H.264')),30),
+        ('8K30',plus(('RES','7680x4320')),30),('8K30 APV',plus(('CODEC','APV'),('RES','7680x4320')),30))]
+    cases+=[('rapid lens taps while recording',rapid),('stop during a zoom ramp',stop_mid_ramp),
+            ('record during a zoom ramp',record_mid_ramp),('Photo to Video keeps the lens',mode_round_trip),
+            ('a photo on every lens',photo_lenses),('zoom pull through every lens',pull_through_lenses),
+            ('zoom never steps backwards',never_backwards),('Concert preset with lens changes',concert)]
+    return cases
+
 if __name__=='__main__':
-    names=sys.argv[1:] or ['video','modes','slowmo','photo','stability']
-    suites={n:globals()['suite_'+n] for n in ('video','modes','slowmo','photo','stability')}
+    names=sys.argv[1:] or ['video','modes','slowmo','photo','stability','zoom']
+    suites={n:globals()['suite_'+n] for n in ('video','modes','slowmo','photo','stability','zoom')}
     if any(n not in suites for n in names): sys.exit(__doc__)
     for n in names: run(suites[n](),f'{D}/{n}.json')
     print('results in',D)

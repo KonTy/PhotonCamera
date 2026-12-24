@@ -546,6 +546,12 @@ public class CameraUIViewImpl implements CameraUIView {
         }
     }
 
+    /** A logical session names its lenses "logical#physical"; presets store the physical id. */
+    private static boolean ownsLens(String activeLensId, String cameraId) {
+        return activeLensId != null
+                && (activeLensId.equals(cameraId) || activeLensId.endsWith("#" + cameraId));
+    }
+
     private void replaySavedManual(CaptureController camera, SavedCameraMode mode) {
         synchronized (camera.getPreviewRequestLock()) {
             var console = cameraFragment.getManualModeConsole();
@@ -554,9 +560,14 @@ public class CameraUIViewImpl implements CameraUIView {
             boolean locked = camera.isLensSwitchLocked();
             camera.setLensSwitchLocked(true);
             try {
-                camera.setZoom((float) mode.zoom(), 0.5f, 0.5f, false);
-                if (Math.abs(camera.getZoomRatio() - mode.zoom()) > 1e-5
-                        || !mode.cameraId().equals(camera.zoomController.getActiveLensId()))
+                // Presets saved before lens targets were rounded up hold e.g. 2.96x for a 3x lens.
+                float zoom = (float) mode.zoom();
+                float lensZoom = camera.zoomController.lensRatio(
+                        camera.zoomController.getActiveLensId());
+                if (zoom < lensZoom && lensZoom - zoom <= 0.02f * lensZoom) zoom = lensZoom;
+                camera.setZoom(zoom, 0.5f, 0.5f, false);
+                if (Math.abs(camera.getZoomRatio() - zoom) > 1e-5
+                        || !ownsLens(camera.zoomController.getActiveLensId(), mode.cameraId()))
                     throw new IllegalStateException("Saved zoom was not applied to its owning lens");
             } finally {
                 camera.setLensSwitchLocked(locked);
@@ -1010,6 +1021,7 @@ public class CameraUIViewImpl implements CameraUIView {
 
     void onUiRotation(int degrees) {
         if (mMoreModes != null) mMoreModes.applyRotation(degrees);
+        if (mControls != null) mControls.onUiRotation(degrees);
     }
 
     void moreModesClosed(MoreModesScreen screen) {

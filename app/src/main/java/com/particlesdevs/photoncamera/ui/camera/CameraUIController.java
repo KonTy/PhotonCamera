@@ -244,7 +244,7 @@ final class CameraUIController implements CameraUIEventsListener,
             if (!Float.isFinite(ratio) || ratio < camera.getMinZoom() || ratio > camera.getMaxZoom()) {
                 cameraFragment.showSnackBar("Outside the current recording zoom range. Stop before changing cameras.");
             } else {
-                camera.setZoom(ratio, .5f, .5f, false);
+                camera.rampRecordingZoom(ratio);
                 if (!camera.isVideoLogicalActive() && !id.equals(camera.zoomController.getActiveLensId()))
                     com.particlesdevs.photoncamera.util.UserMessages.info("Digital zoom on the current recording lens");
             }

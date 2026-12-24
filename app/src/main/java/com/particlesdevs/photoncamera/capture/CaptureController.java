@@ -3224,6 +3224,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                        @NonNull TotalCaptureResult result) {
             Long gapTs = result.get(CaptureResult.SENSOR_TIMESTAMP);
             if (gapTs != null) timelapseEncodeFrameGaps.onFrame(gapTs);
+            if (gapTs != null) onZoomFrame(result, gapTs);
             DiagnosticWriteScope.submit(Runnable::run, () -> processCompleted(session, request, result));
         }
 
@@ -4032,11 +4033,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Log.w(TAG, "VIDEO_LOG_QUALIFICATION RESTORE witness=" + witness + " effect=UNKNOWN");
     }
 
+    /** A logical session names a lens "logical#physical"; saved modes store the physical id. */
+    static boolean isSameLens(String savedId, String cameraId) {
+        return savedId != null && cameraId != null
+                && (cameraId.equals(savedId) || cameraId.endsWith("#" + savedId));
+    }
+
     public boolean allowCameraChange(String cameraId) {
         synchronized (mVideoLock) {
             if (rejectProviderUnavailableCamera(cameraId)) return false;
             if (savedModeRecall != null
-                    && !Objects.equals(savedModeRecall.cameraId, cameraId)) {
+                    && !isSameLens(savedModeRecall.cameraId, cameraId)) {
                 cancelSavedModeRecallLocked(savedModeRecall.ticket,
                         "different camera intent");
                 showToast("Saved mode recall cancelled by a new camera selection");
@@ -5683,17 +5690,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      *               Stickiness is always bypassed in video mode.
      */
     public void setZoom(float ratio, float focusX, float focusY, boolean sticky) {
-        VideoAttempt recording = mVideoAttempt;
-        if (recording != null && mIsRecordingVideo) {
-            if (!recording.started || recording.closing || recording.input.qualification
-                    || recording.session != mCaptureSession || mPreviewRequestBuilder == null) return;
-            float before = zoomController.getZoomRatio();
-            zoomController.recordingZoom(ratio, focusX, focusY, recordingLogicalZoom());
-            if (zoomController.getZoomRatio() != before) {
-                clearSubjectFocusOwnership();
-                applyZoom(mPreviewRequestBuilder);
-                rebuildPreviewBuilder();
-            }
+        if (mVideoAttempt != null && mIsRecordingVideo) {
+            cancelLogicalZoom();
+            applyRecordingZoom(ratio, focusX, focusY);
             return;
         }
         if (isVideoLogicalActive() && !allowCameraChange(zoomController.getActiveLensId())) return;
@@ -5710,6 +5709,94 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             applyZoom(mPreviewRequestBuilder);
             rebuildPreviewBuilder();
         }
+    }
+
+    private void applyRecordingZoom(float ratio, float focusX, float focusY) {
+        VideoAttempt recording = mVideoAttempt;
+        if (recording == null || !mIsRecordingVideo || !recording.started || recording.closing
+                || recording.input.qualification || recording.session != mCaptureSession
+                || mPreviewRequestBuilder == null) return;
+        float before = zoomController.getZoomRatio();
+        zoomController.recordingZoom(ratio, focusX, focusY, recordingLogicalZoom());
+        if (zoomController.getZoomRatio() != before) {
+            clearSubjectFocusOwnership();
+            applyZoom(mPreviewRequestBuilder);
+            rebuildPreviewBuilder();
+        }
+    }
+
+    /**
+     * Glides a running take to a ratio. Interpolating the logarithm keeps the apparent zoom
+     * speed even, so 1x to 2x takes as long as 4x to 8x.
+     */
+    public void rampRecordingZoom(float ratio) {
+        cancelLogicalZoom();
+        float to = Math.max(getMinZoom(), Math.min(getMaxZoom(), ratio));
+        float from = zoomController.getZoomRatio();
+        if (!(from > 0f) || !(to > 0f) || Math.abs(to - from) < 1e-4f) return;
+        startZoomRamp(from, to, value -> applyRecordingZoom(value, 0.5f, 0.5f), null);
+    }
+
+    /** Drives zoom glides and shows which physical lens a logical camera is really using. */
+    private void onZoomFrame(TotalCaptureResult result, long timestampNs) {
+        String lens = android.os.Build.VERSION.SDK_INT >= 29
+                ? result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) : null;
+        mPullGate.frame(timestampNs);
+        Runnable pull = mNextZoomFrame.getAndSet(null);
+        if (pull != null) pull.run();
+        ZoomRamp ramp = mZoomRamp;
+        if (ramp != null) stepZoomRamp(ramp, timestampNs);
+        if (lens != null && !lens.equals(mReportedPhysicalLens)) {
+            mReportedPhysicalLens = lens;
+            mMainHandler.post(() -> {
+                String active = mActiveLogicalMemberId;
+                if (active == null || !isVideoLogicalActive()) return;
+                String member = active.substring(0, active.indexOf('#') + 1) + lens;
+                if (!Float.isNaN(zoomController.lensRatio(member)))
+                    cameraEventsListener.onLogicalMemberChanged(member);
+            });
+        }
+    }
+
+    /** Clock for a zoom pull: it advances with delivered frames. */
+    public long zoomPullClockNanos() {
+        return mPullGate.clockNanos();
+    }
+
+    /** Runs a zoom pull step on the frame thread after the next delivered frame. */
+    public void onNextZoomFrame(Runnable step) {
+        mNextZoomFrame.set(step);
+    }
+
+    /** One step of a zoom pull. A take is updated at once; the preview goes through the UI thread. */
+    public void pullZoom(float ratio) {
+        if (ratio == zoomController.getZoomRatio()) return;
+        if (mVideoAttempt != null && mIsRecordingVideo) applyRecordingZoom(ratio, 0.5f, 0.5f);
+        else mMainHandler.post(() -> setZoom(ratio, 0.5f, 0.5f, false));
+    }
+
+    private void startZoomRamp(float from, float to, java.util.function.Consumer<Float> step,
+                               Runnable end) {
+        mReportedPhysicalLens = null; // Show the live lens until the camera hands over.
+        mZoomRampStep = step;
+        mZoomRampEnd = end;
+        mZoomRamp = new ZoomRamp(from, to, zoomRampMillis(from, to));
+    }
+
+    /** Runs on the frame thread: a hop to the UI thread makes frames repeat a zoom, then leap. */
+    private void stepZoomRamp(ZoomRamp ramp, long timestampNs) {
+        if (mZoomRamp != ramp) return;
+        mZoomRampStep.accept(ramp.advance(timestampNs));
+        if (mZoomRamp == ramp && ramp.done()) {
+            mZoomRamp = null;
+            if (mZoomRampEnd != null) mMainHandler.post(mZoomRampEnd);
+        }
+    }
+
+    /** About 600 ms per doubling, within 300 ms to 2.2 s. */
+    static long zoomRampMillis(float from, float to) {
+        double doublings = Math.abs(Math.log(to / from) / Math.log(2));
+        return Math.max(300L, Math.min(2_200L, Math.round(600 * doublings)));
     }
 
     /** Effective zoom (what the indicator and pinch gesture operate on). */
@@ -8751,11 +8838,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /** Pill id of the active logical member (e.g. "5#2"), or null. */
     private String mActiveLogicalMemberId;
     /** In-flight smooth-zoom animator for logical pill taps (null when idle). */
-    private ValueAnimator mLogicalZoomAnimator;
+    private volatile ZoomRamp mZoomRamp;
+    private final java.util.concurrent.atomic.AtomicReference<Runnable> mNextZoomFrame =
+            new java.util.concurrent.atomic.AtomicReference<>();
+    private final ZoomGate mPullGate = new ZoomGate();
+    private volatile String mReportedPhysicalLens;
+    private java.util.function.Consumer<Float> mZoomRampStep;
+    private Runnable mZoomRampEnd;
+    private String mLogicalAnchoredSelection;
     /** Last ratio actually submitted in logical mode (animation seed). */
     private float mLogicalRenderRatio;
     /** Smooth logical pill-tap zoom duration in ms. */
-    private static final long LOGICAL_ZOOM_ANIM_MS = 400L;
 
     /** Pill id of the active logical member, or null when not in logical mode. */
     public String getActiveLogicalMemberId() {
@@ -8819,7 +8912,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 float maxD = (i + 1 < members.size())
                         ? members.get(i + 1).zoomFactor / m.zoomFactor
                         : Math.max(1f, m.maxDigitalZoom);
-                entries.add(new ZoomController.LensEntry(m.memberId, m.zoomFactor, maxD));
+                entries.add(new ZoomController.LensEntry(m.memberId,
+                        ZoomController.handoverRatio(m.zoomFactor), maxD));
                 if (anchor.isEmpty()) anchor = m.memberId;
             }
             zoomController.setLenses(entries);
@@ -8833,7 +8927,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     anchor = m.memberId;
                 }
             }
-            zoomController.setActiveLens(anchor);
+            String selected = PreferenceKeys.getCameraID();
+            if (!selected.equals(mLogicalAnchoredSelection)) {
+                for (LogicalCameraResolver.Member m : members) {
+                    if (m != null && selected.equals(m.physicalId)) anchor = m.memberId;
+                }
+                zoomController.anchorTo(anchor);
+                mReportedPhysicalLens = null;
+                mLogicalAnchoredSelection = selected;
+                if (mPreviewRequestBuilder != null && mVideoAttempt == null) {
+                    applyZoom(mPreviewRequestBuilder);
+                    rebuildPreviewBuilder();
+                }
+            } else {
+                zoomController.setActiveLens(anchor);
+            }
             mActiveLogicalMemberId = anchor;
             LogicalCameraResolver.Member anchored =
                     LogicalCameraResolver.findMember(members, anchor);
@@ -8906,57 +9014,35 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return;
             }
             mLogicalRenderRatio = from;
-            mLogicalZoomAnimator = ValueAnimator.ofFloat(from, to);
-            mLogicalZoomAnimator.setDuration(LOGICAL_ZOOM_ANIM_MS);
-            try {
-                mLogicalZoomAnimator.setInterpolator(Motion.emphasized(activity));
-            } catch (Exception ignored) {
-            }
-            mLogicalZoomAnimator.addUpdateListener(animation -> {
+            startZoomRamp(from, to, value -> {
                 try {
                     if (mVideoAttempt != null) return;
-                    float value = (float) animation.getAnimatedValue();
                     if (mPreviewRequestBuilder != null) {
                         applyZoomLogical(mPreviewRequestBuilder, value);
                         rebuildPreviewBuilder();
                     }
-                    try {
-                        cameraEventsListener.onLogicalZoomProgress(value);
-                    } catch (Exception ignored) {
-                    }
+                    mMainHandler.post(() -> cameraEventsListener.onLogicalZoomProgress(value));
                 } catch (Exception e) {
                     Log.w(TAG, "logical zoom tick failed", e);
                 }
-            });
-            mLogicalZoomAnimator.addListener(new AnimatorListenerAdapter() {
-                private boolean cancelled;
-
-                @Override public void onAnimationCancel(Animator animation) {
-                    cancelled = true;
-                }
-
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    mLogicalZoomAnimator = null;
-                    if (cancelled || !allowCameraChange(memberId)) return;
-                    try {
-                        String switchTo = zoomController.setTargetZoom(to, 0.5f, 0.5f, false);
-                        if (switchTo != null) {
-                            requestLensSwitch(switchTo);
-                        } else if (mPreviewRequestBuilder != null) {
-                            applyZoom(mPreviewRequestBuilder);
-                            rebuildPreviewBuilder();
-                        }
-                        try {
-                            cameraEventsListener.onLogicalZoomProgress(to);
-                        } catch (Exception ignored) {
-                        }
-                    } catch (Exception e) {
-                        Log.w(TAG, "logical zoom commit failed", e);
+            }, () -> {
+                if (!allowCameraChange(memberId)) return;
+                try {
+                    String switchTo = zoomController.setTargetZoom(to, 0.5f, 0.5f, false);
+                    if (switchTo != null) {
+                        requestLensSwitch(switchTo);
+                    } else if (mPreviewRequestBuilder != null) {
+                        applyZoom(mPreviewRequestBuilder);
+                        rebuildPreviewBuilder();
                     }
+                    try {
+                        cameraEventsListener.onLogicalZoomProgress(to);
+                    } catch (Exception ignored) {
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "logical zoom commit failed", e);
                 }
             });
-            mLogicalZoomAnimator.start();
         } catch (Exception e) {
             Log.w(TAG, "startLogicalZoom failed", e);
         }
@@ -8969,10 +9055,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mMainHandler.post(this::cancelLogicalZoom);
                 return;
             }
-            if (mLogicalZoomAnimator != null) {
-                mLogicalZoomAnimator.cancel();
-                mLogicalZoomAnimator = null;
-            }
+            mZoomRamp = null;
         } catch (Exception e) {
             Log.w(TAG, "cancelLogicalZoom failed", e);
         }
@@ -9008,6 +9091,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             try {
                 cameraEventsListener.onLogicalMemberChanged(memberId);
+                mReportedPhysicalLens = null; // Let the next frame correct it if needed.
             } catch (Exception ignored) {
             }
             Log.d(TAG, "logical member switch -> " + memberId
