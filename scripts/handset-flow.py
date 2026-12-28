@@ -20,6 +20,8 @@ def check(name):
     """Problems in one new file; it is removed from the phone only when it is good."""
     local=work/name; m.UI['adb']('pull',f'{m.CAM}/{name}',str(local))
     problems=[]
+    if name.endswith('.json'):
+        local.unlink(); m.sh(f'rm "{m.CAM}/{name}"'); return []
     if name.endswith('.mp4'):
         probe=sp.run(['ffprobe','-v','error','-of','json','-show_streams',str(local)],capture_output=True,text=True)
         if probe.returncode: return [f'{name} does not open']
@@ -36,7 +38,7 @@ def check(name):
     return problems
 
 def new_files(before):
-    return sorted(f for f in m.files()-before if f.startswith(('VID_','IMG_','HYPERLAPSE_')))
+    return sorted(f for f in m.files()-before if f.startswith(('VID_','IMG_','HYPERLAPSE_','SUPER_STEADY_')))
 
 def free(): return int(m.sh('df /sdcard | tail -1').split()[3])//1024
 

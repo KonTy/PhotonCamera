@@ -54,11 +54,13 @@ def shoot(name,u):
     button=u[BUTTON.get(name,'Take photo')]
     before=m.files(); f.tap(button,(12 if name in ('Hyperlapse','Super Steady') else 4) if video else 0)
     if video: f.tap(button)
-    made=[]
-    for _ in range(30):
+    made,last=[],None
+    for _ in range(60):
         time.sleep(3 if not made else 2)
         now=f.new_files(before)
-        if now and now==made: break
+        sizes=m.sh(f'cd {m.CAM}; stat -c %s '+' '.join(now)) if now else ''
+        if now and now==made and sizes==last and '0' not in sizes.split(): break
+        last=sizes
         made=now
     if not made: return ['nothing saved']
     return [p for n in made for p in f.check(n)]

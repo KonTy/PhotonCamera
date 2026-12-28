@@ -22,6 +22,11 @@ Every test take is verified and then deleted, on the phone and on the computer
 
 A lens starting up may hold one frame for up to 0.3 s. Anything longer fails.
 
+## Open from the mode permutation run (2026-12-27)
+
+- A Super Steady render killed with the app leaves a 0-byte file in DCIM/Camera.
+- One Video take right after Concert Tripod was all black; not reproduced.
+
 ## Open from the dark-room photo run (2026-12-22, 0.3 lux)
 
 - One Night 1x shot failed with "HdrX Processing Failed" (first Night shot after

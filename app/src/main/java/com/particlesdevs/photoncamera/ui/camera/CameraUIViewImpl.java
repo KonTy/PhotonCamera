@@ -849,7 +849,7 @@ public class CameraUIViewImpl implements CameraUIView {
         java.util.List<SavedCameraMode> saved = pinnedSavedModes();
         if (index == modes.size() + saved.size()) {
             restoreModePickerSelection();
-            if (allowModeManagement()) {
+            if (busyForNow() || allowModeManagement()) {
                 if (mMoreModes == null)
                     mMoreModes = new MoreModesScreen(this, cameraFragment.requireContext());
                 mMoreModes.show();
