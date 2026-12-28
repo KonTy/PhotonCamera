@@ -14,6 +14,9 @@ f=importlib.util.module_from_spec(spec); ONLY=sys.argv[1:]; sys.argv=['x']; spec
 # Slow motion is absent: the camera HAL cannot record 120/240 fps, so its tile is disabled.
 VIDEO=['Video','RAW Video','Screen-off recording','Hyperlapse','Super Steady','Concert','Concert 8K','Concert Tripod']
 STILL=['Photo','Night','Motion','Unlimited','Panorama','Timelapse','Night-sky timelapse']
+BUTTON={'Panorama':'Start panorama','Hyperlapse':'Record hyperlapse','Super Steady':'Record Super Steady video'}
+# Unlimited is a continuous sequence and carries the record button.
+for name in VIDEO+['Unlimited']: BUTTON.setdefault(name,'Record video')
 SHOOT_ONCE=['Night','Motion','Super Steady','Concert','Concert 8K','Concert Tripod','Hyperlapse']
 ERRORS=re.compile(r'MODE_FALLBACK|MODE_MORE rejected|result=REJECT_\w+|Capture recipe could not|'
                   r'Rebound saved mode|Saved mode retired|Unable to recall|FATAL EXCEPTION|PhotonUserMsg.*')
@@ -30,11 +33,17 @@ def circuit(names):
 def choose(name):
     for attempt in range(8):
         u=m.ui()
-        if name in u: break
+        if any(k and (k==name or k.startswith(name+', ')) for k in u): break
         if 'Unlimited' in u: raise RuntimeError(f'More has no {name} tile')
         if attempt%2: m.sh('input swipe 3085 500 3085 1000 500'); time.sleep(2)
         else: m.sh('input tap 3100 258'); time.sleep(1.5)
     else: raise RuntimeError('More does not open')
+    if name not in u:
+        why=[k for k in u if k and k.startswith(name+', ')]
+        f.tap(u[why[0]],1.5); u=m.ui()
+        if 'button1' not in u: raise RuntimeError(f'unavailable without an explanation: {why[0]}')
+        f.tap(u['button1'],1); m.sh('input keyevent BACK'); time.sleep(1.5)
+        return None
     f.tap(u[name],3.5)
     u=m.ui()
     if 'button1' in u: f.tap(u['button1'],3.5); u=m.ui()
@@ -42,8 +51,8 @@ def choose(name):
 
 def shoot(name,u):
     video=name in VIDEO
-    button=u['Record video' if video else 'Take photo']
-    before=m.files(); f.tap(button,4 if video else 0)
+    button=u[BUTTON.get(name,'Take photo')]
+    before=m.files(); f.tap(button,(12 if name in ('Hyperlapse','Super Steady') else 4) if video else 0)
     if video: f.tap(button)
     made=[]
     for _ in range(30):
@@ -64,7 +73,9 @@ def run():
         m.sh('logcat -c')
         try:
             u=choose(name)
-            want='Record video' if name in VIDEO else 'Take photo'
+            if u is None:
+                print(f'PASS {i+1}/{len(order)} {previous} -> {name} unavailable here, explained',flush=True); continue
+            want=BUTTON.get(name,'Take photo')
             if want not in u: problems.append(f'no "{want}" button')
             if not m.sh(f'pidof {m.PKG}').strip(): problems.append('app gone')
             if not problems and (name in ('Video','Photo') or name in SHOOT_ONCE and name not in shot):

@@ -188,6 +188,12 @@ final class CameraModeGrid extends GridLayout {
         boolean removable = role == Role.BAR && !entry.required();
         if (role == Role.BROWSE && entry.available()) {
             tile.setOnClickListener(view -> run(owner, () -> actions.select(entry.id())));
+        } else if (role == Role.BROWSE && entry.note() != null) {
+            // Never a dead tile: say what the mode still needs.
+            tile.setOnClickListener(view -> run(owner, () ->
+                    new android.app.AlertDialog.Builder(getContext())
+                            .setTitle(entry.label()).setMessage(entry.note())
+                            .setPositiveButton(android.R.string.ok, null).show()));
         } else if (addable) {
             tile.setOnClickListener(view -> run(owner, () -> actions.pin(entry.id(), true)));
         }

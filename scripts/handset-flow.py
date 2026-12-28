@@ -24,7 +24,7 @@ def check(name):
         probe=sp.run(['ffprobe','-v','error','-of','json','-show_streams',str(local)],capture_output=True,text=True)
         if probe.returncode: return [f'{name} does not open']
         streams=json.loads(probe.stdout)['streams']
-        if not any(s['codec_type']=='audio' for s in streams): problems.append(f'{name} has no sound')
+        if name.startswith('VID_') and not any(s['codec_type']=='audio' for s in streams): problems.append(f'{name} has no sound')
     decode=sp.run(['ffmpeg','-nostdin','-v','error','-i',str(local),'-map','0:v:0','-vf','scale=64:36,format=gray',
                    '-f','rawvideo','-'],capture_output=True)
     if decode.returncode or decode.stderr: problems.append(f'{name} does not decode cleanly')
@@ -36,7 +36,7 @@ def check(name):
     return problems
 
 def new_files(before):
-    return sorted(f for f in m.files()-before if f.startswith(('VID_','IMG_')))
+    return sorted(f for f in m.files()-before if f.startswith(('VID_','IMG_','HYPERLAPSE_')))
 
 def free(): return int(m.sh('df /sdcard | tail -1').split()[3])//1024
 
