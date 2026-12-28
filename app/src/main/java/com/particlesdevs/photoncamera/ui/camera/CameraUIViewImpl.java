@@ -326,10 +326,24 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     private boolean recallMode(String id, SavedCameraMode workingCopy) {
+        if (workingCopy == null && busyForNow()) {
+            mModePicker.postDelayed(() -> { if (!mDestroyed) recallMode(id, null); }, 150);
+            return true;
+        }
         if (!allowModeManagement()) return false;
         CaptureController camera = cameraFragment.captureController;
+        CameraMode target = null;
         try {
             SavedCameraMode mode = workingCopy == null ? onSelectedLens(mSavedModes.find(id)) : workingCopy;
+            target = mode.baseMode();
+            if (workingCopy == null) {
+                SavedCameraMode usable = usableRemembered(mode);
+                if (usable == null) {
+                    openWithDefaults(target, "Saved settings do not fit this lens");
+                    return false;
+                }
+                mode = usable;
+            }
             recallPresetId = workingCopy == null ? id : null;
             java.util.Map<String, String> values = SavedCameraModePreferences.prepare(mode);
             new SavedCameraModeManualRestore(mode);
@@ -378,12 +392,16 @@ public class CameraUIViewImpl implements CameraUIView {
         } catch (IllegalArgumentException | IllegalStateException | ClassCastException error) {
             Log.e(TAG, "Unable to recall saved mode", error);
             cancelSavedRecall();
-            reportSavedModeRestoreError(error.getMessage());
+            // A remembered setup falls through to a plain switch in the caller.
+            if (workingCopy == null && target != null) openWithDefaults(target, error.getMessage());
+            else if (workingCopy == null) reportSavedModeRestoreError(error.getMessage());
             return false;
         } catch (android.hardware.camera2.CameraAccessException error) {
             Log.e(TAG, "Saved camera route is unavailable", error);
             cancelSavedRecall();
-            reportSavedModeRestoreError(error.getMessage());
+            // A remembered setup falls through to a plain switch in the caller.
+            if (workingCopy == null && target != null) openWithDefaults(target, error.getMessage());
+            else if (workingCopy == null) reportSavedModeRestoreError(error.getMessage());
             return false;
         }
     }
@@ -499,8 +517,9 @@ public class CameraUIViewImpl implements CameraUIView {
         if (camera == null || !camera.canApplySavedModeRecall(ticket)) {
             // onConfigured can precede the first rendered frame that makes this preview editable.
             if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                CameraMode target = mRecallMode.baseMode();
                 cancelSavedRecall();
-                reportSavedModeRestoreError("The camera preview did not settle");
+                openWithDefaults(target, "The camera preview did not settle");
             } else {
                 mModePicker.postDelayed(() -> continueSavedRecall(ticket, deadline), 16);
             }
@@ -521,9 +540,11 @@ public class CameraUIViewImpl implements CameraUIView {
             }
             camera.applySavedModeRecall(ticket, () -> {
                 if (recallPresetId != null) {
-                    requireSavedConfiguration(mode);
-                    replaySavedManual(camera, mode);
-                    return;
+                    try {
+                        requireSavedConfiguration(mode);
+                    } catch (IllegalArgumentException | IllegalStateException error) {
+                        Log.w(TAG, "Saved settings adjusted", error);
+                    }
                 }
                 // What a mode was left in is restored as far as it goes and never refused:
                 // rejecting it strands the user in the other mode.
@@ -566,8 +587,9 @@ public class CameraUIViewImpl implements CameraUIView {
         } catch (IllegalArgumentException | IllegalStateException | ClassCastException
                  | android.hardware.camera2.CameraAccessException error) {
             Log.e(TAG, "Rebound saved mode could not be applied", error);
+            CameraMode target = mRecallMode == null ? null : mRecallMode.baseMode();
             cancelSavedRecall();
-            reportSavedModeRestoreError(error.getMessage());
+            if (target != null) openWithDefaults(target, error.getMessage());
         }
     }
 
@@ -660,8 +682,9 @@ public class CameraUIViewImpl implements CameraUIView {
     public void onSavedModeRecallCancelled(long ticket, String reason) {
         if (ticket != mRecallTicket || mRecallMode == null) return;
         Log.w(TAG, "Saved mode retired: " + reason);
+        CameraMode target = mRecallMode.baseMode();
         cancelSavedRecall();
-        reportSavedModeRestoreError(reason);
+        openWithDefaults(target, reason);
     }
 
     private void cancelSavedRecall() {
@@ -936,6 +959,8 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     private static final long MODE_SWITCH_WAIT_MS = 6000L;
+    private static final long MODE_BUSY_WAIT_MS = 60000L;
+    private String mDefaultsOnlyModeId;
     private boolean mHoldFromPhoto;
     private String mPendingModeId;
     private long mPendingModeDeadline;
@@ -946,7 +971,7 @@ public class CameraUIViewImpl implements CameraUIView {
         long now = android.os.SystemClock.uptimeMillis();
         if (!id.equals(mPendingModeId)) {
             mPendingModeId = id;
-            mPendingModeDeadline = now + MODE_SWITCH_WAIT_MS;
+            mPendingModeDeadline = now + MODE_BUSY_WAIT_MS;
         } else if (now >= mPendingModeDeadline) {
             mPendingModeId = null;
             return false;
@@ -957,6 +982,23 @@ public class CameraUIViewImpl implements CameraUIView {
         };
         mShutterButton.postDelayed(mPendingModeSwitch, 150);
         return true;
+    }
+
+    /** Saving or reopening the camera: it frees itself, so a mode tap waits instead of failing. */
+    private boolean busyForNow() {
+        CaptureController camera = cameraFragment.captureController;
+        return !externalImageCaptureSession() && camera != null && modeInputUnavailable()
+                && !camera.hasOwnedVideoAttempt() && !camera.onUnlimited
+                && !camera.hasIntervalCapture() && !camera.hasPanoramaCapture() && !mDestroyed;
+    }
+
+    /** A mode is never refused because its remembered or saved settings did not work out. */
+    private void openWithDefaults(CameraMode mode, String reason) {
+        Log.w(TAG, "MODE_FALLBACK mode=" + mode + " " + reason);
+        if (mDestroyed) return;
+        String id = QuickModeOrder.idFor(mode);
+        mDefaultsOnlyModeId = id;
+        mModePicker.post(() -> { if (!mDestroyed) selectCaptureMode(id); });
     }
 
     private void cancelPendingModeSwitch() {
@@ -1033,7 +1075,7 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     boolean selectCaptureMode(String id) {
-        if (!allowModeManagement()) return false;
+        if (!busyForNow() && !allowModeManagement()) return false;
         // Cancel picker posts before a mode not displayed in the quick bar is admitted.
         restoreModePickerSelection();
         long request = mModePicker.beginExternalSelection(id);
@@ -1233,6 +1275,7 @@ public class CameraUIViewImpl implements CameraUIView {
             Log.d(TAG, "MODE_PICKER result request=" + request + " result=REJECT_OWNED");
             return false;
         }
+        if (busyForNow() && deferModeSwitch(id, cameraMode, request)) return true;
         if (modeInputUnavailable() || uiEventsListener == null) {
             restoreModePickerSelection();
             modeManagementError("Mode selection is unavailable");
@@ -1240,7 +1283,7 @@ public class CameraUIViewImpl implements CameraUIView {
             return false;
         }
         String previousSavedMode = mSelectedSavedMode;
-        if (mSavedModes != null && !id.equals(activeModeIdentity())) {
+        if (mSavedModes != null && !id.equals(activeModeIdentity()) && !id.equals(mDefaultsOnlyModeId)) {
             try {
                 // Video comes back as it was last left, on the lens now selected. Stills
                 // keep their resolution and format per lens.
@@ -1334,6 +1377,8 @@ public class CameraUIViewImpl implements CameraUIView {
                 Log.w(TAG, "MODE_PICKER result request=" + request + " result=REJECT_UNAVAILABLE");
                 return false;
             }
+            mPendingModeId = null;
+            mDefaultsOnlyModeId = null;
             mSelectedSavedMode = null;
             if (mSavedModes != null) mSavedModes.selectedPreset(null);
             mSavedUndo = null;
