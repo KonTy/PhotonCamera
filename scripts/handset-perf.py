@@ -3,10 +3,11 @@
 memory and heat. Timings are taken on the phone so adb round trips do not count.
 
 Usage: handset-perf.py [MINUTES_PER_LONG_TAKE]   (phone unlocked, landscape, lit scene)
+0 minutes skips the long takes. Test media is deleted once it checks out.
 """
 import importlib.util,pathlib,re,statistics,sys,time
-spec=importlib.util.spec_from_file_location('m',pathlib.Path(__file__).with_name('handset-matrix.py'))
-m=importlib.util.module_from_spec(spec); args=sys.argv[1:]; sys.argv=['x']; spec.loader.exec_module(m)
+spec=importlib.util.spec_from_file_location('flow',pathlib.Path(__file__).with_name('handset-flow.py'))
+f=importlib.util.module_from_spec(spec); args=sys.argv[1:]; sys.argv=['x']; spec.loader.exec_module(f); m=f.m
 sh,CAM,PKG=m.sh,m.CAM,m.PKG
 MINUTES=float(args[0]) if args else 3
 
@@ -84,10 +85,14 @@ def long_take(label,settings,fps):
 if __name__=='__main__':
     steps=[app_start,photos,takes]
     base=[('CODEC','H.265 10-bit'),('RANGE','SDR'),('STEADY','Off')]
-    for label,res,fps in (('4K60','3840x2160',60),('8K30','7680x4320',30)):
+    for label,res,fps in (('4K60','3840x2160',60),('8K30','7680x4320',30)) if MINUTES else ():
         steps.append(lambda label=label,res=res,fps=fps:
                      long_take(label,base+[('RES',res),('FPS',f'{fps} fps')],fps))
     for step in steps:
-        try: step()
+        before=m.files()
+        try:
+            step()
+            for name in f.new_files(before):
+                for problem in f.check(name): print(f'FAIL {problem}',flush=True)
         except Exception as e:
             print(f'FAIL perf step: {type(e).__name__}: {str(e)[:300]}',flush=True)

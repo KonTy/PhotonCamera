@@ -21,7 +21,15 @@ import android.widget.TextView;
  * Opaque pull panel shared by focus and zoom: hold NEAR/FAR buttons, a vertical spring control whose deflection sets the speed, A/B marks with an eased PULL, and a settings button. All motion goes through one {@link RampController}.
  */
 public final class RockerPullView extends LinearLayout {
+    /** Where the panel is dragged; distances are on screen, whatever way the panel is turned. */
+    public interface Mover {
+        void moveBy(float dx, float dy);
+        void moved();
+    }
+
     private static final int MANUAL = 0xFFFFD60A;
+    private Mover mover;
+    private float dragX, dragY;
     private final PullTarget target;
     private final RampController ramp;
     private final RampController.Settings settings;
@@ -58,6 +66,9 @@ public final class RockerPullView extends LinearLayout {
         top.setGravity(Gravity.CENTER_VERTICAL);
         lastReadoutText = titlePrefix + target.format(target.get());
         readout = text(lastReadoutText, 16, true);
+        TextView grip = text("\u2630  ", 16, false);
+        grip.setContentDescription("Move panel");
+        top.addView(grip);
         top.addView(readout, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         top.addView(button("\u2699", v -> SettingsDialog.show(c, target.name(), settings)));
         top.addView(button("\u2715", v -> { stop(); onClose.run(); }));
@@ -92,6 +103,23 @@ public final class RockerPullView extends LinearLayout {
         column.addView(new Rocker(c), new LayoutParams(dp(56), dp(208)));
         column.addView(holdButton("\u2212", -1));
         addView(column, new LayoutParams(dp(64), LayoutParams.WRAP_CONTENT));
+    }
+
+    public void setMover(Mover value) { mover = value; }
+
+    /** Any part of the panel that is not a control drags it. */
+    @SuppressLint("ClickableViewAccessibility")
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (mover == null) return super.onTouchEvent(e);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN -> { }
+            case MotionEvent.ACTION_MOVE -> mover.moveBy(e.getRawX() - dragX, e.getRawY() - dragY);
+            case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> mover.moved();
+            default -> { }
+        }
+        dragX = e.getRawX();
+        dragY = e.getRawY();
+        return true;
     }
 
     private Spinner curveDropdown(Context c, boolean easeIn) {

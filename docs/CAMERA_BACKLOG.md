@@ -18,6 +18,7 @@ With the phone unlocked, in a lit room, facing something a few metres away
 5. `scripts/handset-modes.py`: every mode to every other mode, each ordered pair.
 6. `scripts/handset-rates.py`: 8K60 and 8K30 selectable and recorded on every rear lens.
 7. `scripts/handset-lockswipe.py`: screen off and on, upright swipe leaves the lock screen camera; never ends a take.
+8. `scripts/handset-pullpanel.py`: zoom pull panel opens clear of the edge, drags and is remembered.
 
 Every test take is verified and then deleted, on the phone and on the computer
 (AGENTS.md, "Test media").

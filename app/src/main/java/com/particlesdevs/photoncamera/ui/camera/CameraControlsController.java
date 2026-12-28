@@ -341,14 +341,11 @@ final class CameraControlsController {
         View root = fragment.cameraFragmentBinding.getRoot();
         boolean land = root.getWidth() > root.getHeight();
         float dp = root.getResources().getDisplayMetrics().density;
-        if (t.name().equals("zoom")) {
-            // Zooming never needs the shutter, so the panel covers it within thumb reach.
-            pullPopup.showAtLocation(root, land
-                    ? android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL
-                    : android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL, 0, 0);
-        } else if (land) {
-            View bar = root.findViewById(R.id.lens_zoom_bar);
-            int rightMargin = Math.round(165 * dp);
+        // Clear of the screen edge; the lens column stays usable for focus pulls.
+        int rightMargin = Math.round(56 * dp);
+        View bar = root.findViewById(R.id.lens_zoom_bar);
+        if (!t.name().equals("zoom") && land) {
+            rightMargin = Math.round(165 * dp);
             if (bar != null && bar.getWidth() > 0 && root.getWidth() > 0) {
                 int[] loc = new int[2], rloc = new int[2];
                 bar.getLocationInWindow(loc);
@@ -358,12 +355,32 @@ final class CameraControlsController {
                     rightMargin = barLeftFromRight + Math.round(8 * dp);
                 }
             }
-            pullPopup.showAtLocation(root, android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL,
-                    rightMargin, 0);
-        } else {
-            pullPopup.showAtLocation(root, android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL,
-                    0, Math.round(160 * dp));
         }
+        int[] saved = com.particlesdevs.photoncamera.ui.camera.pull.PullSettings.position(
+                anchor.getContext(), t.name());
+        int[] at = saved != null ? saved : new int[]{rightMargin, 0};
+        var popup = pullPopup;
+        Runnable place = () -> {
+            // Never off screen, whichever way the panel is turned.
+            at[0] = Math.max(0, Math.min(at[0], root.getWidth() - popup.getWidth()));
+            int slack = Math.max(0, (root.getHeight() - popup.getHeight()) / 2);
+            at[1] = Math.max(-slack, Math.min(at[1], slack));
+        };
+        place.run();
+        panel.setMover(new com.particlesdevs.photoncamera.ui.camera.pull.RockerPullView.Mover() {
+            @Override public void moveBy(float dx, float dy) {
+                at[0] -= Math.round(dx);
+                at[1] += Math.round(dy);
+                place.run();
+                popup.update(at[0], at[1], popup.getWidth(), popup.getHeight());
+            }
+            @Override public void moved() {
+                com.particlesdevs.photoncamera.ui.camera.pull.PullSettings.savePosition(
+                        anchor.getContext(), t.name(), at[0], at[1]);
+            }
+        });
+        popup.showAtLocation(root, android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL,
+                at[0], at[1]);
     }
 
     /** Zoom pull button beside the shutter and R4 collapse toggle at the end of the lens bar. */
