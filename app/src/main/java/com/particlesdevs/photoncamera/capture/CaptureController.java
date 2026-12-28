@@ -11979,6 +11979,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 captureBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, getSelectedFpsRange());
             } else {
                 captureBuilder = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+                captureBuilder.set(CaptureRequest.HOT_PIXEL_MODE, CameraMetadata.HOT_PIXEL_MODE_HIGH_QUALITY);
                 if (PhotonCamera.getSettings().selectedMode.equals(CameraMode.NIGHT)) {
                     com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.captureGyroRms =
                             com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.gyroRmsDps();
@@ -13541,6 +13542,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             b.set(CaptureRequest.JPEG_ORIENTATION, cameraRotation);
             b.set(CaptureRequest.JPEG_QUALITY, (byte) 95);
             if (reader.getImageFormat() == ImageFormat.RAW_SENSOR) {
+                // Without this the raw file keeps defective and focus pixels as coloured dots.
+                b.set(CaptureRequest.HOT_PIXEL_MODE, CameraMetadata.HOT_PIXEL_MODE_HIGH_QUALITY);
                 boolean bracketOn = PreferenceKeys.getBracketingMode() > 0;
                 IsoExpoSelector.HDR = bracketOn;
                 if (bracketOn && mPreviewExposureTime > 0 && mPreviewIso > 0) return captureHiResBracket(reader, b);
