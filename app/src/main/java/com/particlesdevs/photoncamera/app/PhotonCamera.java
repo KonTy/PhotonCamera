@@ -244,6 +244,9 @@ public class PhotonCamera extends Application {
         try {
             com.particlesdevs.photoncamera.processing.parameters.NightTestDefaults.migrate(
                     androidx.preference.PreferenceManager.getDefaultSharedPreferences(this));
+            com.particlesdevs.photoncamera.settings.SaveBothDefault.migrate(
+                    androidx.preference.PreferenceManager.getDefaultSharedPreferences(this),
+                    getSharedPreferences("saved_camera_modes", MODE_PRIVATE));
         } catch (RuntimeException ignored) {
         }
 

@@ -283,6 +283,21 @@ public class IsoExpoSelector {
             }
         }
 
+        if (!useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
+                && currentManExp == 0 && currentManISO == 0 && captureController != null
+                && NightHandheldPolicy.darkerThanMetering(captureController.mPreviewExposureTime,
+                        captureController.mPreviewIso, getISOAnalog())
+                && NightHandheldPolicy.gyroRmsDps() <= NightHandheldPolicy.STEADY_DPS
+                && captureController.exposureBalanceShutterLimit <= 0
+                && captureController.exposureBalanceShutterLimit != -2.0f
+                && captureController.exposureBalanceIsoLimit == -1) {
+            capEnd = Math.min(NightHandheldPolicy.DARK_CEILING_NS, pair.exposurehigh);
+            pair.exposure = Math.max(pair.exposure, capEnd);
+            pair.iso = Math.max(pair.iso, (int) (NightHandheldPolicy.DARK_ISO * getMPY()));
+            Log.d(TAG, "NightExposure dark exposureMs=" + pair.exposure / 1_000_000
+                    + " iso=" + (int) (pair.iso / getMPY()));
+        }
+
         pair.curlayer = ExpoPair.exposureLayer.Normal;
         /*if (step%patternSize == 1 && HDR) {
             pair.ExpoCompensateLower(2.0 / 1.0);

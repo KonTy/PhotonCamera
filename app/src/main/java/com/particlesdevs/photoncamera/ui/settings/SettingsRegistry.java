@@ -224,7 +224,7 @@ public final class SettingsRegistry {
         s("pref_chroma_nr_seekbar_key", Type.SEEKBAR, "12", "image_quality", Mode.STILL, Proc.JPEG, false, 50),
         s("pref_luma_nr_seekbar_key", Type.SEEKBAR, "12", "image_quality", Mode.STILL, Proc.JPEG, false, 60),
         s("pref_enhanced_processing_key", Type.SWITCH, "false", "image_quality", Mode.STILL, Proc.JPEG, false, 70),
-        s("pref_save_raw_key", Type.LIST, "0", "image_quality", Mode.STILL, Proc.HDRX, false, 80),
+        s("pref_save_raw_key", Type.LIST, "1", "image_quality", Mode.STILL, Proc.HDRX, false, 80),
         s("pref_hdrx_nr_key", Type.SWITCH, "true", "image_quality", Mode.STILL, Proc.HDRX, false, 90),
         s("pref_sharpness_seekbar_key", Type.SEEKBAR, "0.20", "image_quality", Mode.STILL, Proc.HDRX, false, 100),
         s("pref_saturation_seekbar_key", Type.SEEKBAR, "1.0", "color_tone", Mode.STILL, Proc.HDRX, false, 10),

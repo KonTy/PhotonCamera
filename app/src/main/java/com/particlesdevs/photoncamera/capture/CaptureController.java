@@ -16004,10 +16004,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mSampledCharging = batteryCharging();
             mSampledThermal = ScreenOffRecordingGuard.thermalStatus(activity);
         }
+        sampleBrightest();
         var verdict = recording.health.check(
                 new com.particlesdevs.photoncamera.processing.encoder.RecordingHealth.Sample(
                         elapsedMs, writtenBytes, frameAge, availableBytes, mSampledBattery,
-                        mSampledCharging, mSampledThermal, amplitude));
+                        mSampledCharging, mSampledThermal, amplitude, mSampledBrightest));
         for (String warning : verdict.warnings()) {
             Log.w(TAG, "RECORDING_HEALTH " + warning);
             showToast(warning);
@@ -16018,6 +16019,44 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         showToast("Recording stopped and saved: " + verdict.stop());
         return false;
+    }
+
+    private volatile int mSampledBrightest = -1;
+    private long mBrightestAskedAtMs;
+
+    /** Every few seconds, the brightest level of a thumbnail of the viewfinder; -1 when unreadable. */
+    private void sampleBrightest() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - mBrightestAskedAtMs < 3000) return;
+        mBrightestAskedAtMs = now;
+        final android.opengl.GLSurfaceView view = mTextureView;
+        final Handler handler = mBackgroundHandler;
+        if (view == null || handler == null || !view.isShown()
+                || !view.getHolder().getSurface().isValid()) {
+            mSampledBrightest = -1;
+            return;
+        }
+        final android.graphics.Bitmap bitmap =
+                android.graphics.Bitmap.createBitmap(64, 36, android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            android.view.PixelCopy.request(view, bitmap, result -> {
+                int brightest = -1;
+                if (result == android.view.PixelCopy.SUCCESS) {
+                    int[] pixels = new int[64 * 36];
+                    bitmap.getPixels(pixels, 0, 64, 0, 0, 64, 36);
+                    brightest = 0;
+                    for (int pixel : pixels) {
+                        brightest = Math.max(brightest, Math.max((pixel >> 16) & 0xff,
+                                Math.max((pixel >> 8) & 0xff, pixel & 0xff)));
+                    }
+                }
+                mSampledBrightest = brightest;
+                bitmap.recycle();
+            }, handler);
+        } catch (RuntimeException unavailable) {
+            mSampledBrightest = -1;
+            bitmap.recycle();
+        }
     }
 
     private int batteryPercent() {

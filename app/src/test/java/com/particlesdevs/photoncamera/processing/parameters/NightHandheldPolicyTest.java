@@ -189,4 +189,11 @@ public class NightHandheldPolicyTest {
     public void baselineIsDefaultOutsideAndroid() {
         assertFalse(NightHandheldPolicy.experimental());
     }
+
+    @Test
+    public void onlyAMaxedOutViewfinderCountsAsDarkerThanMetering() {
+        assertTrue(NightHandheldPolicy.darkerThanMetering(66_000_000L, 9052, 9100));
+        assertFalse(NightHandheldPolicy.darkerThanMetering(66_000_000L, 3200, 9100));
+        assertFalse(NightHandheldPolicy.darkerThanMetering(10_000_000L, 9052, 9100));
+    }
 }

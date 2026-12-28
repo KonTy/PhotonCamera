@@ -56,4 +56,21 @@ public class RecordingHealthTest {
                     ms, ms, -1, -1, 80, false, -1, -1)).warnings().isEmpty());
         }
     }
+
+    private static RecordingHealth.Sample picture(long ms, int brightest) {
+        return new RecordingHealth.Sample(ms, ms, 10, 100 * GB, 80, false, 0, 100, brightest);
+    }
+
+    @Test public void aMinuteOfBlackStopsTheTakeAndLightRestartsTheCount() {
+        RecordingHealth health = new RecordingHealth();
+        for (long ms = 0; ms < 60_000; ms += 500) assertNull(health.check(picture(ms, 5)).stop());
+        assertNotNull(health.check(picture(60_000, 5)).stop());
+
+        health = new RecordingHealth();
+        for (long ms = 0; ms < 200_000; ms += 500)
+            assertNull(health.check(picture(ms, ms % 50_000 == 0 ? 200 : 5)).stop());
+
+        health = new RecordingHealth();
+        for (long ms = 0; ms < 200_000; ms += 500) assertNull(health.check(picture(ms, -1)).stop());
+    }
 }

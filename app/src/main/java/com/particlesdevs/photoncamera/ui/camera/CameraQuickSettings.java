@@ -538,6 +538,13 @@ final class CameraQuickSettings {
                 } else {
                     value = PreferenceKeys.isSaveRaw() == 2 ? "jpeg2"
                             : (PreferenceKeys.isHeicSave() ? "heic" : "jpeg") + PreferenceKeys.isSaveRaw();
+                    // The large sizes save one file type whatever the setting says; show that one.
+                    String size = PreferenceKeys.getPhotoResolution();
+                    if (PhotoResolutionOptions.requiresDng(size)) value = "jpeg2";
+                    else if (PhotoResolutionOptions.parse(size).maxRes
+                            && !com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard
+                                    .binsMaximumStillFromFullRaw(PreferenceKeys.getCameraID(), size))
+                        value = "jpeg0";
                     boolean raw = fragment.captureController != null
                             && fragment.captureController.getCaptureFormat() == CaptureController.RAW_FORMAT;
                     choices.add(choice("jpeg0", "JPEG"));
@@ -1096,6 +1103,10 @@ final class CameraQuickSettings {
                     infoNotices.add(text(R.string.photo_max_jpeg_format));
                     changes.put(Key.KEY_SAVE_RAW, "0");
                     changes.put(Key.KEY_SAVE_HEIC, "0");
+                } else if (!video() && PhotoResolutionOptions.requiresDng(PreferenceKeys.getPhotoResolution())
+                        && PreferenceKeys.isSaveRaw() == 2) {
+                    // RAW only was forced by the size being left; do not let it stick.
+                    changes.put(Key.KEY_SAVE_RAW, "1");
                 }
                 if (mode() == CameraMode.PHOTO && PreferenceKeys.isUltraHdrSave()
                         && !UltraHdrOutput.compatible(value, CaptureController.ultraHdrSizes(characteristics()))) {
