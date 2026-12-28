@@ -17,6 +17,7 @@ With the phone unlocked, in a lit room, facing something a few metres away
 4. `scripts/handset-flow.py 8`: Video, Photo with another resolution, back to Video; same setup, playable take.
 5. `scripts/handset-modes.py`: every mode to every other mode, each ordered pair.
 6. `scripts/handset-rates.py`: 8K60 and 8K30 selectable and recorded on every rear lens.
+7. `scripts/handset-lockswipe.py`: screen off and on, upright swipe leaves the lock screen camera; never ends a take.
 
 Every test take is verified and then deleted, on the phone and on the computer
 (AGENTS.md, "Test media").
