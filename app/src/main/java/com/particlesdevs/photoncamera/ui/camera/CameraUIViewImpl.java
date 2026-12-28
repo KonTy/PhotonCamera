@@ -520,8 +520,18 @@ public class CameraUIViewImpl implements CameraUIView {
                 return;
             }
             camera.applySavedModeRecall(ticket, () -> {
-                requireSavedConfiguration(mode);
-                replaySavedManual(camera, mode);
+                if (recallPresetId != null) {
+                    requireSavedConfiguration(mode);
+                    replaySavedManual(camera, mode);
+                    return;
+                }
+                // What a mode was left in is restored as far as it goes and never refused:
+                // rejecting it strands the user in the other mode.
+                try {
+                    replaySavedManual(camera, mode);
+                } catch (IllegalArgumentException | IllegalStateException error) {
+                    Log.w(TAG, "Remembered manual controls not restored", error);
+                }
             });
             mSavedModePreferences.restoreLensPolicy();
             mSavedModePreferences.accept();
@@ -1232,7 +1242,11 @@ public class CameraUIViewImpl implements CameraUIView {
         String previousSavedMode = mSelectedSavedMode;
         if (mSavedModes != null && !id.equals(activeModeIdentity())) {
             try {
-                SavedCameraMode remembered = mSavedModes.remembered(id, PreferenceKeys.getCameraID());
+                // Video comes back as it was last left, on the lens now selected. Stills
+                // keep their resolution and format per lens.
+                SavedCameraMode remembered = cameraMode == CameraMode.VIDEO
+                        ? onSelectedLens(mSavedModes.remembered(id, ""))
+                        : mSavedModes.remembered(id, PreferenceKeys.getCameraID());
                 if (remembered != null && remembered.baseMode() == cameraMode)
                     remembered = usableRemembered(remembered);
                 if (remembered != null && remembered.baseMode() == cameraMode) {
@@ -1240,7 +1254,8 @@ public class CameraUIViewImpl implements CameraUIView {
                     if (camera != null && !camera.canEditCaptureConfiguration()
                             && deferModeSwitch(id, cameraMode, request)) return true;
                     mPendingModeId = null;
-                    return recallMode(id, remembered);
+                    // if recalling fails, still switch to the mode that was asked for
+                    if (recallMode(id, remembered)) return true;
                 }
                 var console = cameraFragment.getManualModeConsole();
                 if (console != null && cameraFragment.captureController.canEditCaptureConfiguration()) {
