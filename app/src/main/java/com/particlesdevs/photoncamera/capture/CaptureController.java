@@ -2444,9 +2444,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             boolean measuredApv = false;
             if (trial == null && apvChosen && PreferenceKeys.isVideoLab()) {
                 String color = PreferenceKeys.getVideoLabColor();
-                measuredApv = owner.isDirectVideoCameraRoute()
+                String lens = owner.seamlessVideoLensId() != null ? owner.seamlessVideoLensId()
+                        : owner.isDirectVideoCameraRoute() ? owner.getVideoModeCameraId() : null;
+                measuredApv = lens != null
                         && com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current().measured(
-                        Build.FINGERPRINT, owner.getVideoModeCameraId(), PreferenceKeys.getVideoResolution(),
+                        Build.FINGERPRINT, lens, PreferenceKeys.getVideoResolution(),
                         Integer.parseInt(PreferenceKeys.getVideoLabFps()), "apv", color,
                         PreferenceKeys.isVideoLabRecordOnlyHdr(), PreferenceKeys.getVideoBitrateMbps());
                 if (!measuredApv && ("hdr10".equals(color) || "hlg10".equals(color)))
@@ -6884,6 +6886,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     public boolean isDirectVideoCameraRoute() {
         return Objects.equals(getOpenDeviceId(), getSessionStreamPhysicalId());
+    }
+
+    /**
+     * The lens whose measured video limits apply. The combined camera used for seamless lens
+     * changes records through one member lens, so that lens's results hold there too.
+     * Null unless recording goes through that combined camera.
+     */
+    public String seamlessVideoLensId() {
+        if (!isVideoLogicalActive()) return null;
+        String active = zoomController.getActiveLensId();
+        return active == null ? null : active.substring(active.indexOf('#') + 1);
     }
 
     public String getVideoModeCameraId() {

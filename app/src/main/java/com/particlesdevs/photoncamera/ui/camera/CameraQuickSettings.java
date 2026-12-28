@@ -859,10 +859,16 @@ final class CameraQuickSettings {
         return knownFailedVideo(resolution, requestedFps, requestedColor, hevc, requestedBitrate);
     }
 
+    private static String measuredLens(CaptureController camera) {
+        String member = camera.seamlessVideoLensId();
+        if (member != null) return member;
+        return camera.isDirectVideoCameraRoute() ? camera.getVideoModeCameraId() : null;
+    }
+
     private boolean knownFailedVideo(String resolution, int fps, String color, boolean hevc, int bitrate) {
         CaptureController camera = fragment.captureController;
-        return camera != null && camera.isDirectVideoCameraRoute()
-                && PROFILE.evidence(Build.FINGERPRINT, camera.getVideoModeCameraId(), resolution, fps,
+        return camera != null && measuredLens(camera) != null
+                && PROFILE.evidence(Build.FINGERPRINT, measuredLens(camera), resolution, fps,
                 hevc ? "hevc" : "avc", color, PreferenceKeys.isVideoLabRecordOnlyHdr(), bitrate) == VideoProfile.Evidence.FAILED;
     }
 
@@ -1531,8 +1537,8 @@ final class CameraQuickSettings {
 
     private boolean measuredHere(String size, int rate, String codec, String color, boolean recordOnly, int mbps) {
         CaptureController camera = fragment.captureController;
-        return camera != null && camera.isDirectVideoCameraRoute() && PROFILE.measured(Build.FINGERPRINT,
-                camera.getVideoModeCameraId(), size, rate, codec, color, recordOnly, mbps);
+        return camera != null && measuredLens(camera) != null && PROFILE.measured(Build.FINGERPRINT,
+                measuredLens(camera), size, rate, codec, color, recordOnly, mbps);
     }
 
     private VideoTrial apvRoute(String size, int rate, String color) {
@@ -1923,8 +1929,8 @@ final class CameraQuickSettings {
     private boolean verifiedVideo(String resolution, int fps, String color, boolean hevc,
                                   boolean recordOnlyHdr, int bitrate) {
         CaptureController camera = fragment.captureController;
-        return camera != null && camera.isDirectVideoCameraRoute()
-                && PROFILE.evidence(Build.FINGERPRINT, camera.getVideoModeCameraId(), resolution, fps,
+        return camera != null && measuredLens(camera) != null
+                && PROFILE.evidence(Build.FINGERPRINT, measuredLens(camera), resolution, fps,
                 hevc ? "hevc" : "avc", color, recordOnlyHdr, bitrate) == VideoProfile.Evidence.SUPPORTED;
     }
     private boolean advertisedVideoOnly(String resolution, int fps, String color, boolean hevc, int bitrate, int fpsMode) {
