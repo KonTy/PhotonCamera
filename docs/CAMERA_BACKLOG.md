@@ -15,6 +15,10 @@ With the phone unlocked, in a lit room, facing something a few metres away
 2. `scripts/handset-chaos.py storm`, then `chaos 25 <seed>` (includes zoom pull).
 3. `scripts/handset-perf.py`: start time, shot and take latency, long takes, memory and heat.
 4. `scripts/handset-flow.py 8`: Video, Photo with another resolution, back to Video; same setup, playable take.
+5. `scripts/handset-modes.py`: every mode to every other mode, each ordered pair.
+
+Every test take is verified and then deleted, on the phone and on the computer
+(AGENTS.md, "Test media").
 
 A lens starting up may hold one frame for up to 0.3 s. Anything longer fails.
 
