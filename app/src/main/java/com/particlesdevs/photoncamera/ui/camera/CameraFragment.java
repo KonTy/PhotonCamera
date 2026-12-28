@@ -277,6 +277,7 @@ public class CameraFragment extends Fragment {
         android.util.Log.i("PhotonUiOrientation", "labels rotation=" + degrees + " deviceQuarter="
                 + uiOrientation.deviceQuarter() + " display=" + currentDisplayRotation()
                 + " windowReverse=" + windowOrientation.isReverse());
+        if (activity instanceof CameraActivity host) host.excludeUprightBottomEdge(degrees);
         CameraFragmentModel model = cameraFragmentViewModel.getCameraFragmentModel();
         model.setDuration(animate ? 220 : 0);
         model.setOrientation(degrees);

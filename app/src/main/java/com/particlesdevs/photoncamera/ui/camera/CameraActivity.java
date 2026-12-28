@@ -704,12 +704,70 @@ public class CameraActivity extends BaseActivity {
         getSystemService(DisplayManager.class).registerDisplayListener(displayListener, null);
         updateCameraDisplay();
         viewfinderBrightness.start();
+        getWindow().getDecorView().post(() -> {
+            if (getSupportFragmentManager().findFragmentById(R.id.container) instanceof CameraFragment camera)
+                excludeUprightBottomEdge(camera.uiRotationDegrees());
+        });
         // If the user unlocked while we were paused, leave the secure session so the
         // gallery thumbnail and settings become available without a restart.
         if (secureSession && !SecureCameraHelper.isDeviceLocked(this)) {
             Log.d("CameraActivity", "Device unlocked, leaving secure session (onResume)");
             setSecureSession(false);
         }
+    }
+
+    private float swipeDownX, swipeDownY;
+    private boolean swipeWatched;
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN -> {
+                swipeDownX = event.getRawX();
+                swipeDownY = event.getRawY();
+                swipeWatched = isKeyguardShowing();
+            }
+            case android.view.MotionEvent.ACTION_POINTER_DOWN -> swipeWatched = false;
+            case android.view.MotionEvent.ACTION_UP -> {
+                if (swipeWatched && leaveLockScreenCamera(event.getRawX(), event.getRawY())) {
+                    event.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean isKeyguardShowing() {
+        android.app.KeyguardManager keyguard = getSystemService(android.app.KeyguardManager.class);
+        return keyguard != null && keyguard.isKeyguardLocked();
+    }
+
+    private boolean leaveLockScreenCamera(float x, float y) {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+        if (!(fragment instanceof CameraFragment camera)) return false;
+        com.particlesdevs.photoncamera.capture.CaptureController controller =
+                PhotonCamera.getCaptureController();
+        // Leaving would end a take.
+        if (controller != null && controller.hasOwnedVideoAttempt()) return false;
+        android.view.View decor = getWindow().getDecorView();
+        if (!UprightSwipe.leaves(camera.uiRotationDegrees(), swipeDownX, swipeDownY, x, y,
+                decor.getWidth(), decor.getHeight())) return false;
+        android.app.KeyguardManager keyguard = getSystemService(android.app.KeyguardManager.class);
+        // With a PIN the lock screen itself is shown, upright; without one, unlock straight away.
+        if (keyguard != null && !keyguard.isDeviceSecure()) keyguard.requestDismissKeyguard(this, null);
+        moveTaskToBack(true);
+        return true;
+    }
+
+    /** Keeps the system's side gesture off the edge that is at the bottom while upright. */
+    void excludeUprightBottomEdge(int rotation) {
+        android.view.View decor = getWindow().getDecorView();
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return;
+        int width = decor.getWidth(), height = decor.getHeight();
+        decor.setSystemGestureExclusionRects(Math.abs(rotation) != 90 || !isKeyguardShowing()
+                ? java.util.List.of()
+                : java.util.List.of(rotation == 90 ? new android.graphics.Rect(0, 0, 120, height)
+                        : new android.graphics.Rect(width - 120, 0, width, height)));
     }
 
     @Override protected void onPause() {
