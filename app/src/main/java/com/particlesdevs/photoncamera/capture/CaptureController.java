@@ -16160,7 +16160,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             int mode;
             String source;
             if (isVideoMode()) {
-                boolean on = PreferenceKeys.isVideoOisOn();
+                // Standard and OIS only both promise the optical stabilizer, whatever the
+                // separately stored switch was left at. Off is STEADY Off.
+                boolean on = PreferenceKeys.isVideoOisOn() || PreferenceKeys.isEisPhotoOn()
+                        || PreferenceKeys.getVideoStabilization() == PreferenceKeys.STABILIZATION_OPTICAL;
                 mode = on ? CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
                         : CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF;
                 source = "video-toggle";
