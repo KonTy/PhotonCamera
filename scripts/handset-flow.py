@@ -55,6 +55,8 @@ def run():
             made=new_files(before)
             if not made: problems.append('no photo')
             for name in made: problems+=check(name)
+            # Leave the phone as its owner had it: 200 MP saves RAW only.
+            if lens=='1x': m.pick('RES','50 MP'); time.sleep(2)
             u=m.mode('Video'); time.sleep(2); got=m.chips(m.ui())
             if got!=want: problems.append(f'video changed: {want} -> {got}')
             u=m.ui(); before=m.files(); tap(u['Record video'],5)
