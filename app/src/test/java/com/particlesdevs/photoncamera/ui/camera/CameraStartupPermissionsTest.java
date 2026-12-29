@@ -51,11 +51,11 @@ public class CameraStartupPermissionsTest {
         assertTrue(check.contains("if (!" + policy + ") {\n            return basicPermissions;"));
         assertTrue(check.contains("&& hasMediaReadPermission()"));
         assertTrue(check.contains("&& SimpleStorageHelper.hasStorageAccess(this)"));
-        assertTrue(source.contains("Manifest.permission.CAMERA,\n"
-                + "            Manifest.permission.INTERNET"));
         String basePermissions = source.substring(source.indexOf("private static final String[] PERMISSIONS ="),
                 source.indexOf("private static final String[] AUDIO_PERMISSIONS ="));
         assertFalse(basePermissions.contains("Manifest.permission.RECORD_AUDIO"));
+        assertTrue(basePermissions.contains("Manifest.permission.CAMERA"));
+        assertFalse(basePermissions.contains("Manifest.permission.INTERNET"));
         assertTrue(source.contains("public boolean requestVideoAudioPermission()"));
         assertTrue(source.contains("requestPermissions(AUDIO_PERMISSIONS, CODE_REQUEST_AUDIO)"));
     }
