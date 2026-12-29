@@ -69,8 +69,8 @@ public class CameraActivity extends BaseActivity {
     private static final int CODE_REQUEST_AUDIO = 3;
     private static final int EXTERNAL_THUMBNAIL_MAX_DIMENSION = 320;
     private static final String[] PERMISSIONS = {
-            Manifest.permission.CAMERA,
-            Manifest.permission.INTERNET
+            // Never list INTERNET here: a ROM may withhold it, and the camera must still open.
+            Manifest.permission.CAMERA
     };
     private static final String[] AUDIO_PERMISSIONS = {
             Manifest.permission.RECORD_AUDIO
