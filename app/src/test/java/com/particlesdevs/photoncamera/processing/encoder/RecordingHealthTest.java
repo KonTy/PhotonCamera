@@ -62,15 +62,20 @@ public class RecordingHealthTest {
     }
 
     @Test public void aMinuteOfBlackStopsTheTakeAndLightRestartsTheCount() {
-        RecordingHealth health = new RecordingHealth();
+        RecordingHealth health = new RecordingHealth(true);
         for (long ms = 0; ms < 60_000; ms += 500) assertNull(health.check(picture(ms, 5)).stop());
         assertNotNull(health.check(picture(60_000, 5)).stop());
 
-        health = new RecordingHealth();
+        health = new RecordingHealth(true);
         for (long ms = 0; ms < 200_000; ms += 500)
             assertNull(health.check(picture(ms, ms % 50_000 == 0 ? 200 : 5)).stop());
 
-        health = new RecordingHealth();
+        health = new RecordingHealth(true);
         for (long ms = 0; ms < 200_000; ms += 500) assertNull(health.check(picture(ms, -1)).stop());
+    }
+
+    @Test public void blackNeverStopsATakeUnlessAsked() {
+        RecordingHealth health = new RecordingHealth();
+        for (long ms = 0; ms < 200_000; ms += 500) assertNull(health.check(picture(ms, 5)).stop());
     }
 }

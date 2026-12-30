@@ -267,6 +267,13 @@
                     android:summary="The SOR (screen off recording) chip shows a black screen with a blinking red dot. Off leaves the screen to the Power button; recording continues either way"
                     android:icon="@drawable/ic_ois"/>
             <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_video_stop_black_key"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Stop recording when the picture stays black"
+                    android:summary="On: a take is stopped and saved after a minute of black, for a phone left recording in a pocket. Off: it only warns, so night scenes are never cut off"
+                    android:icon="@drawable/ic_ois"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                     android:key="pref_lapse_finish_later"
                     android:defaultValue="false"
                     android:layout="@layout/preference_with_margin"

@@ -2763,7 +2763,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         VideoCaptureCadence.SlowMotionEvidence slowMotionCadence;
         int highSpeedCaptureFailures;
         final com.particlesdevs.photoncamera.processing.encoder.RecordingHealth health =
-                new com.particlesdevs.photoncamera.processing.encoder.RecordingHealth();
+                new com.particlesdevs.photoncamera.processing.encoder.RecordingHealth(
+                        PreferenceKeys.isStopWhenBlack());
         long lastFrameMs;
         String superSteadyCameraId;
         String superSteadyPhysicalId;

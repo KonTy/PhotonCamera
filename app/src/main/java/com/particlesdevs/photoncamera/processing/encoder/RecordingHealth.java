@@ -46,6 +46,16 @@ public final class RecordingHealth {
     private long soundAtMs;
     private long blackSinceMs = -1;
     private final long[] warnedAtMs = new long[6];
+    // Off unless asked for: dark woods or a blacked-out stage look the same as a pocket.
+    private final boolean stopWhenBlack;
+
+    public RecordingHealth() {
+        this(false);
+    }
+
+    public RecordingHealth(boolean stopWhenBlack) {
+        this.stopWhenBlack = stopWhenBlack;
+    }
 
     public Verdict check(Sample s) {
         List<String> warnings = new ArrayList<>(0);
@@ -61,7 +71,7 @@ public final class RecordingHealth {
         if (s.brightest() < 0 || s.brightest() >= BLACK_LEVEL) blackSinceMs = -1;
         else if (blackSinceMs < 0) blackSinceMs = s.elapsedMs();
         long blackMs = blackSinceMs < 0 ? 0 : s.elapsedMs() - blackSinceMs;
-        if (stop == null && blackMs >= BLACK_STOP_MS) stop = "the picture stayed black for a minute";
+        if (stopWhenBlack && stop == null && blackMs >= BLACK_STOP_MS) stop = "the picture stayed black for a minute";
         if (s.writtenBytes() != bytes) {
             bytes = s.writtenBytes();
             bytesAtMs = s.elapsedMs();
@@ -78,7 +88,9 @@ public final class RecordingHealth {
                 "Battery low. Recording stops and saves at 3%.");
         warn(warnings, 4, s.thermalStatus() >= THERMAL_HOT, s.elapsedMs(), "Phone is very hot");
         warn(warnings, 5, blackMs >= BLACK_WARN_MS, s.elapsedMs(),
-                "Black picture. Recording stops and saves after a minute of black.");
+                stopWhenBlack
+                ? "Black picture. Recording stops and saves after a minute of black."
+                : "Black picture. Check the lens; recording continues.");
         return new Verdict(stop, warnings);
     }
 

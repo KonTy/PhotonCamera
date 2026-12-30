@@ -96,6 +96,7 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_VIDEO_OIS.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SCREEN_OFF.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SCREEN_OFF_INDICATOR.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_STOP_BLACK.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_USE_LOGICAL_ID.mValue);
@@ -176,6 +177,7 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_OIS, resources.getBoolean(R.bool.pref_video_ois_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF_INDICATOR, true);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_STOP_BLACK, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HYPERLAPSE, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HYPERLAPSE_SPEED,
                 resources.getString(R.string.pref_hyperlapse_speed_default));
@@ -1206,6 +1208,11 @@ public class PreferenceKeys {
                 SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF_INDICATOR, true);
     }
 
+    public static boolean isStopWhenBlack() {
+        return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_VIDEO_STOP_BLACK, false);
+    }
+
     /** Managed switch stored through SettingsManager (string-backed), never via raw SharedPreferences.getBoolean. */
     public static boolean isDialHaptics() {
         return preferenceKeys == null || preferenceKeys.settingsManager.getBoolean(
@@ -1458,6 +1465,7 @@ public class PreferenceKeys {
         KEY_VIDEO_OIS(R.string.pref_video_ois_key),
         KEY_VIDEO_SCREEN_OFF(R.string.pref_video_screen_off_key),
         KEY_VIDEO_SCREEN_OFF_INDICATOR(R.string.pref_video_screen_off_indicator_key),
+        KEY_VIDEO_STOP_BLACK(R.string.pref_video_stop_black_key),
         KEY_VIDEO_HDR_SESSION_TYPE(R.string.pref_video_hdr_session_type_key),
         KEY_VIDEO_SDR_SESSION_TYPE(R.string.pref_video_sdr_session_type_key),
         KEY_VIDEO_USE_LOGICAL_ID(R.string.pref_video_use_logical_id_key),
