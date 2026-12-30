@@ -818,6 +818,23 @@ public class HdrxProcessor extends ProcessorBase {
                 ? ImageFormatConfig.normalize(saveRAW)
                 : ImageFormatConfig.resolve(saveRAW, PhotonCamera.getSettings().isHeicSave());
         boolean useHeic = ImageFormatConfig.usesHeic(saveMode);
+        // Weak sensor defects show as coloured dots once a dark frame is brightened. Clean the merge
+        // before it is saved, so the DNG and the JPEG both get it, on every Night or high-ISO shot.
+        int warmPixels = 0;
+        if (output != null && outputF16 && (nightPolicy != null || ISO >= 1600
+                || PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT)) {
+            try {
+                var nm = processingParameters.noiseModeler.baseModel;
+                long wt = System.currentTimeMillis();
+                warmPixels = com.particlesdevs.photoncamera.processing.parameters.NightWarmPixelScrub.scrub(output,
+                        width, height, (nm[0].first + nm[1].first + nm[2].first) / 3.0,
+                        (nm[0].second + nm[1].second + nm[2].second) / 3.0);
+                Log.d(TAG, "warmPixelsReplaced=" + warmPixels + " night=" + (nightPolicy != null ? "handheld" : "standard")
+                        + " iso=" + ISO + " ms=" + (System.currentTimeMillis() - wt));
+            } catch (RuntimeException e) {
+                Log.w(TAG, "warm pixel scrub skipped: " + e);
+            }
+        }
         if (useHeic && !HeicSupport.isHeicEncodeSupported()) {
             Log.e(TAG, "HEIC save mode on unsupported device; JPEG fallback");
             useHeic = false;
@@ -871,7 +888,8 @@ public class HdrxProcessor extends ProcessorBase {
                 int pw = commonCrop != null ? commonCrop.retained().width() : width;
                 int ph = commonCrop != null ? commonCrop.retained().height() : height;
                 NightHandheldPolicy.lastNoiseProbe = NightNoiseProbe.measure(output, pw, ph, sh, rd).toString()
-                        + " sqrtN=" + String.format(java.util.Locale.US, "%.2f", Math.sqrt(streamKept));
+                        + " sqrtN=" + String.format(java.util.Locale.US, "%.2f", Math.sqrt(streamKept))
+                        + " warmPixelsReplaced=" + warmPixels;
             } catch (RuntimeException e) {
                 NightHandheldPolicy.lastNoiseProbe = "mergeNoiseRatio=n/a";
             }
@@ -881,11 +899,6 @@ public class HdrxProcessor extends ProcessorBase {
                 var nm = processingParameters.noiseModeler.baseModel;
                 int pw = commonCrop != null ? commonCrop.retained().width() : width;
                 int ph = commonCrop != null ? commonCrop.retained().height() : height;
-                long wt = System.currentTimeMillis();
-                int warm = com.particlesdevs.photoncamera.processing.parameters.NightWarmPixelScrub.scrub(output, pw, ph,
-                        (nm[0].first + nm[1].first + nm[2].first) / 3.0, (nm[0].second + nm[1].second + nm[2].second) / 3.0);
-                Log.i("NightStream", "warmPixelsReplaced=" + warm + " ms=" + (System.currentTimeMillis() - wt));
-                NightHandheldPolicy.lastNoiseProbe += " warmPixelsReplaced=" + warm;
                 if (NightHandheldPolicy.experimental()) {
                     double[] dsig = new double[1];
                     long ct = System.currentTimeMillis();
