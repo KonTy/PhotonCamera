@@ -1040,6 +1040,15 @@ public class CameraUIViewImpl implements CameraUIView {
         }
     }
 
+    boolean startHardwareHold() {
+        return mShutterButton.isClickable() && startVideoFromHold();
+    }
+
+    void endHardwareHold() {
+        releaseHold();
+        returnFromHoldVideo();
+    }
+
     /** Holding the Photo shutter switches to Video and starts recording once the new session is ready. */
     private boolean startVideoFromHold() {
         if (mDestroyed || sessionMode() != CameraMode.PHOTO) return false;
