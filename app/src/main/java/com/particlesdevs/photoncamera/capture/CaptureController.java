@@ -4048,7 +4048,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     && !isSameLens(savedModeRecall.cameraId, cameraId)) {
                 cancelSavedModeRecallLocked(savedModeRecall.ticket,
                         "different camera intent");
-                showToast("Saved mode recall cancelled by a new camera selection");
+                Log.w(TAG, "Saved mode recall cancelled by a new camera selection " + cameraId);
                 return false;
             }
             if (hasIntervalCapture()) {
@@ -5697,7 +5697,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             applyRecordingZoom(ratio, focusX, focusY);
             return;
         }
-        if (isVideoLogicalActive() && !allowCameraChange(zoomController.getActiveLensId())) return;
+        // A saved-mode recall zooms away from the lens now active; checking that lens would
+        // cancel the recall itself. The target lens is still checked by setTargetZoom below.
+        if (isVideoLogicalActive() && !isSavedModeRecallPending()
+                && !allowCameraChange(zoomController.getActiveLensId())) return;
         float previousRatio = zoomController.getZoomRatio();
         cancelLogicalZoom();
         String switchTo = zoomController.setTargetZoom(ratio, focusX, focusY, sticky && !isVideoMode(),
