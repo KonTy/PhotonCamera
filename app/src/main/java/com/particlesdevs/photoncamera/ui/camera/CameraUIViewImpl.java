@@ -506,6 +506,8 @@ public class CameraUIViewImpl implements CameraUIView {
             if (mSavedUndo != null) restoreSavedUndo(camera, mSavedUndo, 30);
             if (mQuickModes != null) rebuildModePicker();
             if (mMoreModes != null) mMoreModes.rebuild();
+            // The slow-motion size follows the lens, which has only now finished opening.
+            if (PreferenceKeys.isVideoLabSlowMotion()) refreshQuickControls();
             return;
         }
         continueSavedRecall(mRecallTicket, android.os.SystemClock.uptimeMillis() + 5000);

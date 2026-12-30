@@ -2509,8 +2509,19 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     throw new IllegalArgumentException("Video Lab requires Android 10 or later");
                 }
-                labRequest = trial != null ? trial.request() : new VideoLab.Request(resolution, PreferenceKeys.getVideoLabFps(),
-                        PreferenceKeys.getVideoLabBitrate(), PreferenceKeys.getVideoLabColor(), hevc,
+                String labSize = resolution, labMbps = PreferenceKeys.getVideoLabBitrate();
+                if (trial == null && PreferenceKeys.isVideoLabSlowMotion() && !PreferenceKeys.isVideoLabRegularSlowMotion()) {
+                    // The slow-motion choice is a frame rate; its size is whatever this lens records.
+                    VideoModeSupport.HighSpeedRange route = VideoModeSupport.slowMotionRoute(
+                            VideoModeSupport.constrainedHighSpeedRanges(owner.getVideoModeCharacteristics()),
+                            Integer.parseInt(PreferenceKeys.getVideoLabFps()));
+                    if (route != null) {
+                        labSize = route.size().toString();
+                        labMbps = Integer.toString(VideoModeSupport.slowMotionMbps(route.size()));
+                    }
+                }
+                labRequest = trial != null ? trial.request() : new VideoLab.Request(labSize, PreferenceKeys.getVideoLabFps(),
+                        labMbps, PreferenceKeys.getVideoLabColor(), hevc,
                         PreferenceKeys.isVideoLabRecordOnlyHdr(), PreferenceKeys.isVideoLabSlowMotion(),
                         PreferenceKeys.isVideoLabRegularSlowMotion());
                 if (labRequest.hdr() && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {

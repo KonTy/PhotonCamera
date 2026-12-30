@@ -173,8 +173,10 @@ public final class VideoModeSupport {
 
     /** Highest-resolution fixed constrained high-speed route at exactly {@code fps} that slow motion can encode. */
     public static HighSpeedRange slowMotionRoute(List<HighSpeedRange> advertised, int fps) {
-        // 480 is tried at 720p only; both sizes still drop frames on the Find X9 Ultra.
+        // 480 is tried at 720p only; it still drops frames on the Find X9 Ultra.
+        // 4K is offered at 120 only, on the lenses that advertise it.
         Size[] sizes = fps == SLOW_MOTION_MAXIMUM_FPS ? new Size[]{SLOW_MOTION_PREFERRED_SIZES[1]}
+                : fps == 120 ? new Size[]{new Size(3840, 2160), SLOW_MOTION_PREFERRED_SIZES[0], SLOW_MOTION_PREFERRED_SIZES[1]}
                 : SLOW_MOTION_PREFERRED_SIZES;
         for (Size preferred : sizes)
             for (HighSpeedRange range : advertised)
@@ -182,8 +184,12 @@ public final class VideoModeSupport {
         return null;
     }
 
+    public static int slowMotionMbps(Size size) {
+        return size.getWidth() >= 3840 ? 4 * SLOW_MOTION_BITRATE_MBPS : SLOW_MOTION_BITRATE_MBPS;
+    }
+
     public static String slowMotionPreset(HighSpeedRange route) {
-        return route.size() + "|" + route.lowerFps() + "|" + SLOW_MOTION_BITRATE_MBPS + "|sdr8|false|slow";
+        return route.size() + "|" + route.lowerFps() + "|" + slowMotionMbps(route.size()) + "|sdr8|false|slow";
     }
 
     public static SlowMotionCapability slowMotionCapability(CameraCharacteristics camera) {
@@ -264,7 +270,8 @@ public final class VideoModeSupport {
 
     /** On firmware that needs the OS sensor-mode fix, only the routes recorded with it are offered. */
     private static boolean verifiedSlowMotion(HighSpeedRange range) {
-        return range.fixed() && Arrays.asList(SLOW_MOTION_PREFERRED_SIZES).contains(range.size())
+        return range.fixed() && (Arrays.asList(SLOW_MOTION_PREFERRED_SIZES).contains(range.size())
+                || range.size().getWidth() == 3840 && range.size().getHeight() == 2160 && range.lowerFps() == 120)
                 && (range.lowerFps() == SLOW_MOTION_CAPTURE_FPS || range.lowerFps() == SLOW_MOTION_FALLBACK_FPS
                 || range.lowerFps() == SLOW_MOTION_MAXIMUM_FPS);
     }

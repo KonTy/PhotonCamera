@@ -493,6 +493,15 @@ final class CameraQuickSettings {
                     choices.add(choice("quarter", text(R.string.rawvideo_downscale_4x)));
                 } else if (video()) {
                     value = PreferenceKeys.getVideoResolution();
+                    // Slow motion records at the size this lens offers for the chosen rate.
+                    if (PreferenceKeys.isVideoLabSlowMotion() && !PreferenceKeys.isVideoLabRegularSlowMotion()
+                            && fragment.captureController != null) {
+                        VideoModeSupport.HighSpeedRange route = VideoModeSupport.slowMotionRoute(
+                                VideoModeSupport.constrainedHighSpeedRanges(
+                                        fragment.captureController.getVideoModeCharacteristics()),
+                                Integer.parseInt(PreferenceKeys.getVideoLabFps()));
+                        if (route != null) value = route.size().toString();
+                    }
                     for (String size : videoSizes()) {
                         boolean eightK = PROFILE.allowUnlistedEightK() && VideoCodecSupport.isEightKOutput(size) && !PreferenceKeys.isVideoLab();
                         choices.add(new Choice(size, size, eightK || advertisedVideo(size, fps(), color(),
