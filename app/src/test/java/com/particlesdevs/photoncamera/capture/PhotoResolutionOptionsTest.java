@@ -72,6 +72,12 @@ public class PhotoResolutionOptionsTest {
     }
 
     @Test
+    public void nearDuplicateMaximumModeIsNotOffered() {
+        assertFalse(ids(PhotoResolutionOptions.build(new int[][]{{4080, 3064}},
+                new int[][]{{4096, 3072}, {8160, 6128}}, 4080, 3064)).contains("max:4096x3072"));
+    }
+
+    @Test
     public void parseHandlesAllIdForms() {
         PhotoResolutionOptions.Parsed p = PhotoResolutionOptions.parse("max:16320x12256");
         assertTrue(p.maxRes);

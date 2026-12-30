@@ -145,10 +145,11 @@ public final class PhotoResolutionOptions {
                                      int defaultW, int defaultH) {
         List<int[]> normal = sortedUnique(binned, false);
         List<int[]> big = sortedUnique(maxRes, true);
-        List<int[]> normalSet = normal;
         List<Option> out = new ArrayList<>();
+        // A maximum mode a few pixels wider than a normal one is the same picture, not a choice.
+        long sameAsNormal = normal.isEmpty() ? 0 : (long) normal.get(0)[0] * normal.get(0)[1] * 21 / 20;
         for (int[] s : sortedUnique(maxRaw, true)) {
-            if (isFourThree(s[0], s[1]) && !contains(normal, s)) {
+            if (isFourThree(s[0], s[1]) && (long) s[0] * s[1] > sameAsNormal) {
                 out.add(new Option(MAX_RAW_PREFIX + s[0] + "x" + s[1],
                         label(s[0], s[1], "4:3", false) + " · DNG",
                         s[0], s[1], false, true));
@@ -156,7 +157,7 @@ public final class PhotoResolutionOptions {
         }
         for (int[] s : big) {
             if (!isFourThree(s[0], s[1])) continue;
-            if (contains(normalSet, s)) continue;
+            if ((long) s[0] * s[1] <= sameAsNormal) continue;
             out.add(new Option(MAX_PREFIX + s[0] + "x" + s[1], label(s[0], s[1], "4:3", false),
                     s[0], s[1], false, true));
         }
