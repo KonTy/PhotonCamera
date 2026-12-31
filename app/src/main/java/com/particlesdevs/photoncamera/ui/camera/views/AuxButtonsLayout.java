@@ -60,6 +60,11 @@ public class AuxButtonsLayout extends LinearLayout {
     private boolean hiddenBySettings;
     private boolean verticalOrder;
     private String activeCameraId;
+    /** Non-null while the highlight follows the zoom the user chose instead of the open camera id. */
+    private java.util.function.Function<String, Float> zoomOf;
+    private float zoomRatio;
+    private String tappedId;
+    private long tappedUntil;
 
 public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
@@ -103,6 +108,54 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
         if (activeCameraId != null) refresh(activeCameraId);
     }
 
+    /**
+     * In video one camera covers several lens buttons, and the sensor the HAL uses may differ
+     * from the chosen zoom (a close subject keeps the main sensor at 3x). The highlight follows
+     * the zoom; pass a null {@code ratioOf} to follow the open camera id again.
+     */
+    public void followZoom(float ratio, java.util.function.Function<String, Float> ratioOf) {
+        zoomRatio = ratio;
+        zoomOf = ratioOf;
+        if (ratioOf == null) {
+            tappedId = null;
+            return;
+        }
+        String chosen = chosenByZoom();
+        if (chosen != null) select(chosen);
+    }
+
+    private String chosenByZoom() {
+        if (tappedId != null) {
+            float target = zoomOf.apply(tappedId);
+            if (Math.abs(zoomRatio - target) <= target * 0.02f
+                    || android.os.SystemClock.uptimeMillis() > tappedUntil) tappedId = null;
+            else return tappedId;
+        }
+        String best = null, lowest = null;
+        float bestRatio = 0f, lowestRatio = Float.MAX_VALUE;
+        for (String id : auxButtonsMap.values()) {
+            float ratio = zoomOf.apply(id);
+            if (!Float.isFinite(ratio)) continue;
+            if (ratio < lowestRatio) {
+                lowestRatio = ratio;
+                lowest = id;
+            }
+            if (ratio <= zoomRatio * 1.02f && ratio > bestRatio) {
+                bestRatio = ratio;
+                best = id;
+            }
+        }
+        return best != null ? best : lowest;
+    }
+
+    private void select(String cameraId) {
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            child.setSelected(cameraId.equals(auxButtonsMap.get(child.getId())));
+        }
+        setLockBadge(lockBadge);
+    }
+
     private void refresh(String cameraId) {
         if (auxButtonsModel == null) return;
         List<CameraLensData> front = auxButtonsModel.getFrontCameras();
@@ -130,6 +183,7 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
             addNewButton(cameraLensData.getCameraId(), getAuxButtonName(cameraLensData.getZoomFactor()));
         }
         setListenerAndSelected(activeId);
+        if (zoomOf != null) followZoom(zoomRatio, zoomOf);
         updateVisibility();
     }
 
@@ -205,11 +259,11 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
                 || auxButtonListener == null) return;
         String cameraId = auxButtonsMap.get(view.getId());
         if (cameraId == null || !auxButtonListener.onAuxButtonClicked(cameraId)) return;
-        for (int i = 0; i < getChildCount(); i++) {
-            View child = getChildAt(i);
-            child.setSelected(cameraId.equals(auxButtonsMap.get(child.getId())));
+        if (zoomOf != null) {
+            tappedId = cameraId;
+            tappedUntil = android.os.SystemClock.uptimeMillis() + 3000;
         }
-        setLockBadge(lockBadge);
+        select(cameraId);
     }
 
     private void addNewButton(String cameraId, String buttonText) {

@@ -55,21 +55,21 @@ public class DefaultSaver extends SaverImplementation {
         //Wait for one frame at least. Park (not spin): the producers are
         //camera threads that don't all notify, so wait/notify would risk a
         //missed wakeup; parking yields the core with identical semantics.
-        Log.d(TAG, "Acquiring:" + IMAGE_BUFFER.size());
-        while (bufferLock || IMAGE_BUFFER.isEmpty()) {
+        Log.d(TAG, "Acquiring:" + frames().size());
+        while (bufferLock || frames().isEmpty()) {
             LockSupport.parkNanos(100_000);
         }
-        Log.d(TAG, "Acquired:" + IMAGE_BUFFER.size());
+        Log.d(TAG, "Acquired:" + frames().size());
         bufferLock = true;
-        Log.d(TAG,"Size:"+IMAGE_BUFFER.size());
+        Log.d(TAG,"Size:"+frames().size());
         /*if (PhotonCamera.getSettings().frameCount == 1) {
             Path dngFile = ImagePath.newDNGFilePath();
-            Log.d(TAG, "Size:" + IMAGE_BUFFER.size());
-            boolean imageSaved = ImageSaver.Util.saveSingleRaw(dngFile, IMAGE_BUFFER.get(0),
+            Log.d(TAG, "Size:" + frames().size());
+            boolean imageSaved = ImageSaver.Util.saveSingleRaw(dngFile, frames().get(0),
                     characteristics, captureResult, cameraRotation);
             processingEventsListener.notifyImageSavedStatus(imageSaved, dngFile);
             processingEventsListener.onProcessingFinished("Saved Unprocessed RAW");
-            IMAGE_BUFFER.clear();
+            frames().clear();
             bufferLock = false;
             return;
         }*/
@@ -84,13 +84,13 @@ public class DefaultSaver extends SaverImplementation {
                 ? ImagePath.getImageFilePath(intervalOutputName, "")
                 : ImagePath.getImageFilePath(intervalOutputDirectory, intervalOutputName, "");
         //Remove broken images
-            /*for(int i =0; i<IMAGE_BUFFER.size();i++){
+            /*for(int i =0; i<frames().size();i++){
                 try{
-                    IMAGE_BUFFER.get(i).getFormat();
+                    frames().get(i).getFormat();
                 } catch (IllegalStateException e){
-                    IMAGE_BUFFER.remove(i);
+                    frames().remove(i);
                     i--;
-                    Log.d(TAG,"IMGBufferSize:"+IMAGE_BUFFER.size());
+                    Log.d(TAG,"IMGBufferSize:"+frames().size());
                     e.printStackTrace();
                 }
             }*/
@@ -107,10 +107,10 @@ public class DefaultSaver extends SaverImplementation {
         ArrayList<ImageFrame> slicedBuffer = new ArrayList<>();
         ArrayList<ImageFrame> imagebuffer = new ArrayList<>();
         for(int i =0; i<frameCount;i++){
-            slicedBuffer.add(IMAGE_BUFFER.get(i));
+            slicedBuffer.add(frames().get(i));
         }
-        for(int i = frameCount; i<IMAGE_BUFFER.size();i++){
-            imagebuffer.add(IMAGE_BUFFER.get(i));
+        for(int i = frameCount; i<frames().size();i++){
+            imagebuffer.add(frames().get(i));
         }
         // Frames beyond frameCount are never merged: both capture paths
         // clear() this list before refilling, so anything retained here is
@@ -127,8 +127,12 @@ public class DefaultSaver extends SaverImplementation {
         if (tailBytes > 0) {
             Log.d(TAG, "Closed tail frames: " + (tailBytes / 1048576) + "MB freed");
         }
-        IMAGE_BUFFER.clear();
-        IMAGE_BUFFER = imagebuffer;
+        if (shotFrames != null) {
+            shotFrames = imagebuffer;
+        } else {
+            IMAGE_BUFFER.clear();
+            IMAGE_BUFFER = imagebuffer;
+        }
         bufferLock = false;
         for(int i =0; i<slicedBuffer.size();i++){
             if (slicedBuffer.get(i) == null || slicedBuffer.get(i).buffer == null) {

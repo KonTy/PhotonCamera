@@ -25,6 +25,12 @@ public class SaverImplementation {
     public volatile boolean bufferLock = true;
     public volatile boolean newBurst = false;
     public static ArrayList<ImageFrame> IMAGE_BUFFER = new ArrayList<>();
+    /** Set for an ordinary still so a later shot cannot empty or join the frames of this one. */
+    ArrayList<ImageFrame> shotFrames;
+
+    ArrayList<ImageFrame> frames() {
+        return shotFrames != null ? shotFrames : IMAGE_BUFFER;
+    }
     public int frameCount = 0;
     private int imageFormat;
     Integer forcedStillSaveMode;

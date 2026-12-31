@@ -56,7 +56,7 @@ public class RAW16Saver extends DefaultSaver{
                 bufferLock = false;
                 break;
             default:
-                Log.d(TAG, "start buffer size:" + IMAGE_BUFFER.size());
+                Log.d(TAG, "start buffer size:" + frames().size());
                 image.getFormat();
                 /*while (bufferLock){
                     try {
@@ -65,7 +65,7 @@ public class RAW16Saver extends DefaultSaver{
                 }*/
                 ImageFrame arrived = getFrame(image);
                 packBurstAtArrival(arrived);
-                IMAGE_BUFFER.add(arrived);
+                frames().add(arrived);
                 image.close();
                 bufferLock = false;
         }

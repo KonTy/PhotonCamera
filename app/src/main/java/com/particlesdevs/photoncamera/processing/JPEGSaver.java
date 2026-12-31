@@ -21,7 +21,7 @@ public class JPEGSaver extends DefaultSaver {
             if (frameCount == 1) {
                 byte[] bytes = new byte[buffer.remaining()];
                 Path jpgPath = stillJpegOutputPath();
-                IMAGE_BUFFER.clear();
+                frames().clear();
                 buffer.get(bytes);
                 Files.write(jpgPath, bytes);
                 image.close();
@@ -29,18 +29,18 @@ public class JPEGSaver extends DefaultSaver {
                 processingEventsListener.notifyImageSavedStatus(true, jpgPath);
                 return;
             }
-            IMAGE_BUFFER.add(getFrame(image));
+            frames().add(getFrame(image));
             byte[] bytes = new byte[buffer.remaining()];
-            if (IMAGE_BUFFER.size() == PhotonCamera.getCaptureController().mMeasuredFrameCnt) {
+            if (frames().size() == PhotonCamera.getCaptureController().mMeasuredFrameCnt) {
                 Path jpgPath = stillJpegOutputPath();
                 buffer.duplicate().get(bytes);
                 Files.write(jpgPath, bytes);
 
-//                hdrxProcessor.start(dngFile, jpgFile, IMAGE_BUFFER, mImage.getFormat(),
+//                hdrxProcessor.start(dngFile, jpgFile, frames(), mImage.getFormat(),
 //                        CaptureController.mCameraCharacteristics, CaptureController.mCaptureResult,
 //                        () -> clearImageReader(mReader));
 
-                IMAGE_BUFFER.clear();
+                frames().clear();
             }
         } catch (IOException | RuntimeException e) {
             android.util.Log.e(TAG, "JPEG save failed", e);

@@ -5739,6 +5739,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             clearSubjectFocusOwnership();
             applyZoom(mPreviewRequestBuilder);
             rebuildPreviewBuilder();
+            float after = zoomController.getZoomRatio();
+            mMainHandler.post(() -> cameraEventsListener.onRecordingZoom(after));
         }
     }
 
@@ -5754,25 +5756,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         startZoomRamp(from, to, value -> applyRecordingZoom(value, 0.5f, 0.5f), null);
     }
 
-    /** Drives zoom glides and shows which physical lens a logical camera is really using. */
+    /** Drives zoom glides and pulls. */
     private void onZoomFrame(TotalCaptureResult result, long timestampNs) {
-        String lens = android.os.Build.VERSION.SDK_INT >= 29
-                ? result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) : null;
         mPullGate.frame(timestampNs);
         Runnable pull = mNextZoomFrame.getAndSet(null);
         if (pull != null) pull.run();
         ZoomRamp ramp = mZoomRamp;
         if (ramp != null) stepZoomRamp(ramp, timestampNs);
-        if (lens != null && !lens.equals(mReportedPhysicalLens)) {
-            mReportedPhysicalLens = lens;
-            mMainHandler.post(() -> {
-                String active = mActiveLogicalMemberId;
-                if (active == null || !isVideoLogicalActive()) return;
-                String member = active.substring(0, active.indexOf('#') + 1) + lens;
-                if (!Float.isNaN(zoomController.lensRatio(member)))
-                    cameraEventsListener.onLogicalMemberChanged(member);
-            });
-        }
     }
 
     /** Clock for a zoom pull: it advances with delivered frames. */
@@ -5794,7 +5784,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private void startZoomRamp(float from, float to, java.util.function.Consumer<Float> step,
                                Runnable end) {
-        mReportedPhysicalLens = null; // Show the live lens until the camera hands over.
         mZoomRampStep = step;
         mZoomRampEnd = end;
         mZoomRamp = new ZoomRamp(from, to, zoomRampMillis(from, to));
@@ -8870,7 +8859,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private final java.util.concurrent.atomic.AtomicReference<Runnable> mNextZoomFrame =
             new java.util.concurrent.atomic.AtomicReference<>();
     private final ZoomGate mPullGate = new ZoomGate();
-    private volatile String mReportedPhysicalLens;
     private java.util.function.Consumer<Float> mZoomRampStep;
     private Runnable mZoomRampEnd;
     private String mLogicalAnchoredSelection;
@@ -8961,7 +8949,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     if (m != null && selected.equals(m.physicalId)) anchor = m.memberId;
                 }
                 zoomController.anchorTo(anchor);
-                mReportedPhysicalLens = null;
                 mLogicalAnchoredSelection = selected;
                 if (mPreviewRequestBuilder != null && mVideoAttempt == null) {
                     applyZoom(mPreviewRequestBuilder);
@@ -9119,7 +9106,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             try {
                 cameraEventsListener.onLogicalMemberChanged(memberId);
-                mReportedPhysicalLens = null; // Let the next frame correct it if needed.
             } catch (Exception ignored) {
             }
             Log.d(TAG, "logical member switch -> " + memberId
@@ -11427,6 +11413,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         takeSinglePicture();
     }
 
+    /** Stills captured and not yet saved; their RAW frames stay in memory meanwhile. */
+    private final java.util.concurrent.atomic.AtomicInteger mUnsavedStills =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     private boolean takeSinglePicture() {
         com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.begin(android.os.SystemClock.elapsedRealtime());
         if (activeNightSaver != null && activeNightSaver.hasPendingNightCapture()) {
@@ -11445,6 +11435,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         if (pendingCapture != null) {
             Log.w(TAG, "takePicture(): RAW-less recovery image is still draining");
+            return false;
+        }
+        ImageReader raw = mImageReaderRaw;
+        boolean huge = raw != null && (long) raw.getWidth() * raw.getHeight() > 100_000_000L;
+        if (mUnsavedStills.get() >= (huge ? 3 : 12)) {
+            showToast("Still saving earlier photos. Try again in a moment.");
             return false;
         }
         if (isZslMode()) {
@@ -12267,6 +12263,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             shotSaver.setNightPolicy(nightPolicy);
             shotSaver.setFrameCount(frameCount);
+            if (intervalTicket == 0 && !handheldNight && shotRawOwner == null
+                    && PhotonCamera.getSettings().selectedMode != CameraMode.UNLIMITED
+                    && PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO) {
+                shotSaver.keepOwnFrames();
+            }
             if (shotRawOwner != null) {
                 shotSaver.prepareContinuous(CameraMode.RAWVIDEO);
                 shotSaver.setContinuousFailureHandler(error -> failRawCapture(shotRawOwner, error));
@@ -12579,6 +12580,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         });
                         //Future<?> result = processExecutor.submit(() -> mImageSaver.runRaw(mCameraCharacteristics, mCaptureResult, new ArrayList<>(BurstShakiness), cameraRotation));
                         taskResults.add(result);*/
+                        // The next shot replaces these before a queued shot is processed.
+                        final CaptureResult stillResult = mCaptureResult;
+                        final CaptureRequest stillRequest = mCaptureRequest;
                         Runnable processStill = () -> {
                             boolean returnedNormally = false;
                             try {
@@ -12640,9 +12644,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                     if (shotSaver.bufferSize() != 0)
                                         shotSaver.runRaw(shotCharacteristics,
                                                 intervalTicket != 0 ? lastIntervalResult
-                                                        : handheldNight ? lastNightResult : mCaptureResult,
+                                                        : handheldNight ? lastNightResult : stillResult,
                                                 intervalTicket != 0 ? lastIntervalResult.getRequest()
-                                                        : handheldNight ? shotRequest : mCaptureRequest,
+                                                        : handheldNight ? shotRequest : stillRequest,
                                                 new ArrayList<>(shotShakiness), shotRotation, shotExposures);
                                     returnedNormally = true;
                                 } catch (Exception error) {
@@ -12664,9 +12668,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                 }
                             }
                         };
+                        mUnsavedStills.incrementAndGet();
                         try {
-                            processExecutor.execute(processStill);
+                            processExecutor.execute(() -> {
+                                try {
+                                    processStill.run();
+                                } finally {
+                                    mUnsavedStills.decrementAndGet();
+                                }
+                            });
                         } catch (java.util.concurrent.RejectedExecutionException error) {
+                            mUnsavedStills.decrementAndGet();
                             if (intervalCompletion == null) throw error;
                             Log.e(TAG, "Interval processing executor retired", error);
                             shotSaver.abortPendingStillCapture();

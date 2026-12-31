@@ -29,14 +29,27 @@ public final class IntervalCaptureSequence {
 
     public static void beginRawProcessing(boolean interval) {
         synchronized (PROCESS) {
-            if (rawProcessing || (!interval && owner != null))
+            // Shots wait their turn: a tap during processing must not lose the photo.
+            boolean interrupted = false;
+            while (rawProcessing) {
+                try {
+                    PROCESS.wait();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+            if (!interval && owner != null)
                 throw new IllegalStateException("A RAW saver still owns shared processing resources");
             rawProcessing = true;
         }
     }
 
     public static void endRawProcessing() {
-        synchronized (PROCESS) { rawProcessing = false; }
+        synchronized (PROCESS) {
+            rawProcessing = false;
+            PROCESS.notifyAll();
+        }
     }
 
     public boolean anotherProcessOwner() {

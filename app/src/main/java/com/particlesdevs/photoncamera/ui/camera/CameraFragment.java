@@ -624,6 +624,7 @@ public class CameraFragment extends Fragment {
                         CameraFragmentModel model = (CameraFragmentModel) sender;
                         if (propertyId == BR._all || propertyId == BR.zoomRatio) {
                             lensZoomBarController.onZoomChanged(model.getZoomRatio());
+                            updateLensHighlight();
                         }
                         if (propertyId == BR._all || propertyId == BR.settingsBarVisibility) {
                             lensZoomBarController.setSettingsHidden(model.isSettingsBarVisibility());
@@ -694,6 +695,16 @@ public class CameraFragment extends Fragment {
         applySecureSessionUI();
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_FRAGMENT_VIEW_READY);
+    }
+
+    /** While video runs on one camera for several lens buttons, the highlight follows the zoom. */
+    private void updateLensHighlight() {
+        CaptureController camera = captureController;
+        if (camera == null || cameraFragmentBinding == null) return;
+        boolean follow = camera.isVideoLogicalActive() || camera.mIsRecordingVideo;
+        cameraFragmentBinding.auxButtonsContainer.followZoom(
+                cameraFragmentViewModel.getCameraFragmentModel().getZoomRatio(),
+                follow ? camera.zoomController::lensRatio : null);
     }
 
     private void initSettingsBar() {
@@ -2776,6 +2787,12 @@ public class CameraFragment extends Fragment {
         public void onOpenCamera(CameraManager cameraManager) {
             initCameraIDLists(cameraManager);
             refreshLensPillAndZoomModel();
+            updateLensHighlight();
+        }
+
+        @Override
+        public void onRecordingZoom(float ratio) {
+            if (cameraFragmentViewModel != null) cameraFragmentViewModel.setZoomRatio(ratio);
         }
 
         /**
@@ -2855,6 +2872,7 @@ public class CameraFragment extends Fragment {
                     captureController.resetZoom();
                 }
                 cameraFragmentViewModel.setZoomRatio(captureController.getZoomRatio());
+                updateLensHighlight();
                 cameraFragmentViewModel.setZoomOffNative(
                         !captureController.isZoomOnNative(captureController.getZoomRatio()));
                 if (lensZoomBarController != null) lensZoomBarController.refreshZoomRange();

@@ -183,10 +183,10 @@ public class ImageSaver {
         closeIntervalImages();
         intervalTimestamps.clear();
         intervalDelivered.clear();
-        for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
+        for (ImageFrame frame : frames()) {
             if (frame != null) frame.close();
         }
-        SaverImplementation.IMAGE_BUFFER.clear();
+        frames().clear();
     }
 
     public synchronized boolean abortPendingStillCapture() {
@@ -199,11 +199,23 @@ public class ImageSaver {
         closeIntervalImages();
         intervalTimestamps.clear();
         intervalDelivered.clear();
-        for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
+        for (ImageFrame frame : frames()) {
             if (frame != null) frame.close();
         }
-        SaverImplementation.IMAGE_BUFFER.clear();
+        frames().clear();
         return true;
+    }
+
+    private ArrayList<ImageFrame> shotFrames;
+
+    /** Call before the first frame of an ordinary still: its frames then survive later shots. */
+    public synchronized void keepOwnFrames() {
+        shotFrames = new ArrayList<>();
+        implementation.shotFrames = shotFrames;
+    }
+
+    private java.util.List<ImageFrame> frames() {
+        return implementation.frames();
     }
 
     public void setFrameCount(int desiredFrameCount){
@@ -226,20 +238,20 @@ public class ImageSaver {
 
     /** Queues RAW frames produced outside an ImageReader (e.g. a binned 50 MP bracket) as one shot. */
     public synchronized void addPreparedRawFrames(java.util.List<ImageFrame> frames) {
-        for (ImageFrame stale : SaverImplementation.IMAGE_BUFFER) {
+        for (ImageFrame stale : frames()) {
             if (stale != null) stale.close();
         }
-        SaverImplementation.IMAGE_BUFFER.clear();
+        frames().clear();
         imageFormat = ImageFormat.RAW_SENSOR;
         selectImplementation(ImageFormat.RAW_SENSOR);
-        SaverImplementation.IMAGE_BUFFER.addAll(frames);
+        frames().addAll(frames);
         frameCounter = frames.size();
         updateFrameCount(frames.size());
         implementation.bufferLock = false;
     }
 
     public synchronized int bufferSize(){
-        return SaverImplementation.IMAGE_BUFFER.size();
+        return frames().size();
     }
 
     public ImageSaver(ProcessingEventsListener processingEventsListener) {
@@ -303,7 +315,17 @@ public class ImageSaver {
             runRawOwned(characteristics, captureResult, captureRequest, burstShakiness, cameraRotation, exposures);
         } finally {
             com.particlesdevs.photoncamera.control.IntervalCaptureSequence.endRawProcessing();
+            releaseOwnFrames();
         }
+    }
+
+    /** Frames the processor did not take are freed now; each holds native memory. */
+    private synchronized void releaseOwnFrames() {
+        if (shotFrames == null) return;
+        for (ImageFrame frame : frames()) {
+            if (frame != null) frame.close();
+        }
+        frames().clear();
     }
 
     private void runRawOwned(CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest,
@@ -322,7 +344,7 @@ public class ImageSaver {
                     throw new IllegalStateException("Night processing no longer owns this shot");
                 }
                 nightProcessing = true;
-                for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
+                for (ImageFrame frame : frames()) {
                     if (frame != null) frame.nightCaptureResult = nightResults.get(frame.timestamp);
                 }
             }
@@ -334,10 +356,10 @@ public class ImageSaver {
         } finally {
             synchronized (this) {
                 if (night || intervalOutputName != null) {
-                    for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
+                    for (ImageFrame frame : frames()) {
                         if (frame != null) frame.close();
                     }
-                    SaverImplementation.IMAGE_BUFFER.clear();
+                    frames().clear();
                     nightPending = false;
                 }
                 if (intervalOutputName != null) {
@@ -381,6 +403,7 @@ public class ImageSaver {
 
     public synchronized void selectImplementation(int format) {
         implementation = selector.getImageSaver(format, implementation);
+        implementation.shotFrames = shotFrames;
         implementation.externalStillBasePath = externalStillBasePath;
         implementation.forcedStillSaveMode = forcedStillSaveMode;
         if (intervalOutputName != null) {
