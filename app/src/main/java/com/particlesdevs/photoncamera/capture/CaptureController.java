@@ -11928,7 +11928,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 && (PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes
                 || ultraHdrWanted())) {
             if (mHiResSaver != null || mHiResRawShot != null || mHiResBracket != null || mHiResBracketBusy) {
-                showToast("Saving previous photo\u2026");
+                // The sensor is still busy: remember the tap instead of dropping it.
+                if (mHiResQueuedTaps < 3) mHiResQueuedTaps++;
+                else showToast("Saving previous photo\u2026");
                 return;
             }
             if (mImageReaderHiRes == null || !hiResWanted() || !captureHiResStill()) {
@@ -13402,6 +13404,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (mHiResRawShot != null) {
                 if (mHiResRawShot.image != null) mHiResRawShot.image.close();
                 mHiResRawShot = null;
+                mHiResQueuedTaps = 0;
                 burst = false;
             }
         }
@@ -13541,6 +13544,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     /** Single-frame maximum-resolution JPEG. Returns false when the normal path must run. */
+    private volatile int mHiResQueuedTaps;
+    /** Processes 50 MP shots in order without holding up the threads that prepare the next one. */
+    private static final ExecutorService HIRES_SAVE_QUEUE =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private void takeQueuedHiResTap() {
+        Handler handler = mBackgroundHandler;
+        if (handler == null) return;
+        handler.post(() -> {
+            if (mHiResQueuedTaps <= 0 || mHiResRawShot != null || mHiResSaver != null) return;
+            mHiResQueuedTaps--;
+            captureStillPicture();
+        });
+    }
+
     private boolean captureHiResStill() {
         final ImageReader reader = mImageReaderHiRes;
         if (reader == null || mCameraDevice == null || mCaptureSession == null
@@ -13702,6 +13720,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     }
                     burst = false;
                     cameraEventsListener.onCaptureSequenceCompleted(null);
+                    takeQueuedHiResTap();
                 }
             });
         } catch (RuntimeException error) {
@@ -13805,13 +13824,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             burst = false;
             cameraEventsListener.onCaptureSequenceCompleted(null);
             completed = true;
+            takeQueuedHiResTap();
 
             ArrayList<ImageFrame> frames = new ArrayList<>();
             frames.add(frame);
             ArrayList<TotalCaptureResult> results = new ArrayList<>();
             results.add(shot.result);
             frame = null;
-            runPreparedRawFrames(shot, frames, results);
+            mUnsavedStills.incrementAndGet();
+            HIRES_SAVE_QUEUE.execute(() -> {
+                try {
+                    runPreparedRawFrames(shot, frames, results);
+                } catch (RuntimeException | OutOfMemoryError error) {
+                    Log.e(TAG, "Binned 50 MP processing failed", error);
+                    cameraEventsListener.onProcessingError("50 MP processing failed: " + error);
+                } finally {
+                    mUnsavedStills.decrementAndGet();
+                }
+            });
         } catch (RuntimeException | OutOfMemoryError error) {
             Log.e(TAG, "Binned 50 MP processing failed", error);
             cameraEventsListener.onProcessingError("50 MP processing failed: " + error);
@@ -13888,6 +13918,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         TotalCaptureResult reference = results.get(0);
         ImageSaver saver = new ImageSaver(cameraEventsListener);
         mImageSaver = saver;
+        saver.keepOwnFrames();
         saver.addPreparedRawFrames(frames);
         saver.runRaw(shot.characteristics, reference, reference.getRequest(), shakiness,
                 shot.orientation, exposures);
