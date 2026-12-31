@@ -97,7 +97,7 @@ def demanding():
                 return m.record('slow',5,30,audio=False)
             c.append((f'{l} slow motion {fps} fps',f))
     for l in LENSES:
-        c.append((f'{l} open gate 4:3 60',video(l,v('4080x3064' if l=='1x' else '4096x3072',60,'200 Mbit/s'),60)))
+        c.append((f'{l} open gate 4:3 60',video(l,v('40',60,'200 Mbit/s'),60)))
         c.append((f'{l} 4K60 HDR10 200M',video(l,v('3840x2160',60,'200 Mbit/s',rng='HDR10'),60)))
         c.append((f'{l} 4K60 APV',video(l,v('3840x2160',60,codec='APV'),60)))
     c.append(('long take 1x 8K60 200M 5 min',video('1x',v('7680x4320',60,'200 Mbit/s'),60,seconds=300)))
