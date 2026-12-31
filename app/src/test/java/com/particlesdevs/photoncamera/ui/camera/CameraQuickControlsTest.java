@@ -1460,46 +1460,20 @@ public class CameraQuickControlsTest {
         verify(camera, never()).callUnlimitedStart();
     }
 
-    @Test public void conflictingEightKChoiceAsksAndNoKeepsEverythingYesAppliesHighestCompatible() {
+    @Test public void eightKApvKeepsApvAtSixtyWithoutAsking() {
         normalEightK();
         set(Key.KEY_VIDEO_APV, "1");
         set(Key.KEY_FPS_PREVIEW, "2");
-        Map<String, ?> before = prefs.getAll();
         java.util.List<String> asked = new java.util.ArrayList<>();
-        java.util.List<Runnable> yes = new java.util.ArrayList<>();
-        ConflictConfirm.setHandler((m, l, y) -> { asked.add(m); yes.add(y); });
+        ConflictConfirm.setHandler((m, l, y) -> asked.add(m));
         try {
-            assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
-            assertEquals(1, asked.size());
-            assertTrue(asked.get(0).contains("H.265"));
-            assertEquals(before, prefs.getAll());
-            yes.get(0).run();
-            assertEquals("3", prefs.getString(Key.KEY_FPS_PREVIEW.mValue, null));
-            assertEquals("0", prefs.getString(Key.KEY_VIDEO_APV.mValue, null));
-            assertEquals("1", prefs.getString(Key.KEY_VIDEO_HEVC.mValue, null));
-            for (CameraQuickSettings.Choice c : settings.entry(CameraQuickSettings.Field.FPS).choices)
-                if (java.util.Arrays.asList("24", "25", "30", "60").contains(c.value)) assertTrue(c.label, c.enabled);
+            settings.select(CameraQuickSettings.Field.FPS, "3");
         } finally {
             ConflictConfirm.setHandler(null);
         }
-    }
-
-    @Test public void eightKApvInVideoLabAlsoConfirmsAndLeavesLabForHevc60() {
-        normalEightK();
-        set(Key.KEY_VIDEO_LAB, "1");
-        set(Key.KEY_VIDEO_LAB_FPS, "30");
-        set(Key.KEY_VIDEO_APV, "1");
-        java.util.List<String> asked = new java.util.ArrayList<>();
-        ConflictConfirm.setHandler((m, l, y) -> { asked.add(m); y.run(); });
-        try {
-            settings.select(CameraQuickSettings.Field.FPS, "60");
-        } finally {
-            ConflictConfirm.setHandler(null);
-        }
-        assertEquals(1, asked.size());
-        assertEquals("0", prefs.getString(Key.KEY_VIDEO_LAB.mValue, null));
-        assertEquals("0", prefs.getString(Key.KEY_VIDEO_APV.mValue, null));
+        assertEquals(0, asked.size());
         assertEquals("3", prefs.getString(Key.KEY_FPS_PREVIEW.mValue, null));
+        assertEquals("1", prefs.getString(Key.KEY_VIDEO_APV.mValue, null));
     }
 
     @Test public void rawOrdinalIsPreservedAndRestoredThroughVideoFnCaptureTile() {
