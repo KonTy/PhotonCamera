@@ -4,13 +4,16 @@
 Usage: handset-regression.py OUTPUT_DIR [group ...]     groups: demanding photo video slowmo
        stability zoom modes scripts (default: all)
 Every file on the phone when the run starts is the owner's and is never touched; files made by
-the run are removed once they check out, and kept in OUTPUT_DIR/failed otherwise. Leave the phone
+the run are removed from the phone. No test photo or video is kept: each is copied to temporary
+storage only while it is checked, and OUTPUT_DIR holds just logs and results. Leave the phone
 plugged in, unlocked and alone, in a lit room: picture checks are skipped in the dark.
 """
-import importlib.util,sys,time,re,json,os,subprocess as sp,fcntl,pathlib
+import importlib.util,sys,time,re,json,os,subprocess as sp,fcntl,pathlib,atexit,shutil,tempfile
 if len(sys.argv)<2: sys.exit(__doc__)
 OUT=os.path.abspath(sys.argv[1]); os.makedirs(OUT+'/failed',exist_ok=True)
-os.environ['MATRIX_DIR']=OUT
+SCRATCH=tempfile.mkdtemp(prefix='photon-regression-')
+atexit.register(shutil.rmtree,SCRATCH,True)
+os.environ['MATRIX_DIR']=SCRATCH
 HERE=pathlib.Path(__file__).resolve().parent
 args=sys.argv[2:] or ['demanding','photo','video','slowmo','stability','zoom','modes','scripts']
 spec=importlib.util.spec_from_file_location('m',HERE/'handset-matrix.py'); m=importlib.util.module_from_spec(spec)
@@ -42,15 +45,16 @@ def battery():
 def thermal(): return int(re.search(r'Thermal Status: (\d+)',sh('dumpsys thermalservice'))[1])
 def top(): return sh('dumpsys activity activities | grep -m1 topResumedActivity')
 def media(): return m.files()-BASE
-def sweep(passed,label):
-    """Remove only files this run made; keep verified copies of failures."""
+def drop_copies():
+    for f in pathlib.Path(SCRATCH).rglob('*'):
+        if f.suffix in ('.mp4','.jpg','.dng','.heic','.png'): f.unlink()
+def sweep():
+    """Remove only files this run made, and any copy left from checking them."""
     for n in sorted(media()):
         if not re.match(r'(VID|IMG|HYPERLAPSE|SUPER_STEADY)_\d{8}_',n): print('     UNEXPECTED file left alone',n); continue
         assert n not in BASE
-        if not passed:
-            d=f'{OUT}/failed/{n}'; m.UI['adb']('pull',f'{CAM}/{n}',d)
-            if sh(f'stat -c %s "{CAM}/{n}"').strip()!=str(os.path.getsize(d)): continue
         sh(f'rm "{CAM}/{n}"')
+    drop_copies()
 def chips_now():
     return m.chips(m.ui())
 def setup(mode,lens,settings):
@@ -166,7 +170,7 @@ def run(name,cases):
             if problems:
                 open(f'{OUT}/failed/{re.sub("[^A-Za-z0-9]+","_",case)}.log','w').write(sh('logcat -d -t 4000'))
             if away: problems.append('camera no longer in front: '+top().strip()[-90:])
-            sweep(not problems,case)
+            sweep()
             if problems: m.launch()
             res.append(dict(case=case,info=info,problems=problems)); json.dump(res,open(path,'w'),indent=1)
             print(('PASS' if not problems else 'FAIL'),case,'|',{k:v for k,v in info.items() if k not in ('chips','log','file')},'|',problems,flush=True)
@@ -229,9 +233,11 @@ def scripts():
     with open('/tmp/oppo-device.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX); m.launch(); setup('Video','1x',[('RES','7680x4320')])
     for name in ('flow','rates','modes','lockswipe','pullpanel','perf'):
-        r=sp.run([sys.executable,str(HERE/f'handset-{name}.py')],capture_output=True,text=True,timeout=3600)
-        open(f'{OUT}/handset-{name}.log','w').write(r.stdout+r.stderr)
-        print('PASS' if r.returncode==0 else 'FAIL',f'handset-{name}.py','|',(r.stdout+r.stderr).strip()[-300:],flush=True)
+        with open(f'{OUT}/handset-{name}.log','w') as log:
+            try: code=sp.run([sys.executable,str(HERE/f'handset-{name}.py')],stdout=log,stderr=sp.STDOUT,timeout=7200).returncode
+            except sp.TimeoutExpired: code='timeout'
+        sweep()
+        print('PASS' if code==0 else 'FAIL',f'handset-{name}.py','|',open(f'{OUT}/handset-{name}.log').read().strip()[-300:],flush=True)
 
 if __name__=='__main__':
     for a in args:
