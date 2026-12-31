@@ -52,6 +52,10 @@ def setup(mode,lens,settings):
     want='Record video' if mode=='Video' else 'Take photo'
     if want not in u or mode=='Night' or mode=='Photo': m.mode(mode)
     m.hit(m.ui(),lens,3)
+    if mode=='Video':
+        u=m.ui()
+        if any(c.startswith('FPS ') and 'slow' in c for c in m.chips(u)):
+            m.pick('FPS','30 fps')
     for n,l in settings: m.pick(n,l)
     shown=chips_now(); missing=[f'{n} {l}' for n,l in settings if not any(c.startswith(n+' ') and l.lower().split()[0] in c.lower() for c in shown)]
     return shown,missing
@@ -87,7 +91,7 @@ def demanding():
                 return m.record('slow',5,30,audio=False)
             c.append((f'{l} slow motion {fps} fps',f))
     for l in LENSES:
-        c.append((f'{l} open gate 4096x3072 60',video(l,v('4096x3072',60,'200 Mbit/s'),60)))
+        c.append((f'{l} open gate 4:3 60',video(l,v('4080x3064' if l=='1x' else '4096x3072',60,'200 Mbit/s'),60)))
         c.append((f'{l} 4K60 HDR10 200M',video(l,v('3840x2160',60,'200 Mbit/s',rng='HDR10'),60)))
         c.append((f'{l} 4K60 APV',video(l,v('3840x2160',60,codec='APV'),60)))
     c.append(('long take 1x 8K60 200M 5 min',video('1x',v('7680x4320',60,'200 Mbit/s'),60,seconds=300)))
@@ -126,6 +130,10 @@ def lit(fn):
     return f
 def run(name,cases):
     res=[]; path=f'{OUT}/{name}.json'
+    if os.path.exists(path):
+        res=[r for r in json.load(open(path)) if not any(p.startswith('HARNESS') for p in r['problems'])]
+        done={r['case'] for r in res}; cases=[c for c in cases if c[0] not in done]
+    streak=0
     with open('/tmp/oppo-device.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX); sh('logcat -b crash -c'); m.launch()
         for case,fn in cases:
@@ -156,7 +164,8 @@ def run(name,cases):
             if problems: m.launch()
             res.append(dict(case=case,info=info,problems=problems)); json.dump(res,open(path,'w'),indent=1)
             print(('PASS' if not problems else 'FAIL'),case,'|',{k:v for k,v in info.items() if k not in ('chips','log','file')},'|',problems,flush=True)
-            if len(res)>=3 and all(any(p.startswith('HARNESS') for p in r['problems']) for r in res[-3:]):
+            streak=streak+1 if any(p.startswith('HARNESS') for p in problems) else 0
+            if streak>=3:
                 print('STOP three harness failures in a row',flush=True); sys.exit(3)
     print('done',name,sum(not r['problems'] for r in res),'of',len(res))
 
