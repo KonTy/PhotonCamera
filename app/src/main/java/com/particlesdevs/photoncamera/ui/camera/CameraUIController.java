@@ -91,6 +91,7 @@ final class CameraUIController implements CameraUIEventsListener,
         switch (view.getId()) {
             case R.id.shutter_button:
                 shutterButton = view;
+                Log.d(TAG, "shutter tap, countdown pending=" + view.isHovered());
                 switch (PhotonCamera.getSettings().selectedMode) {
                     case PHOTO:
                     case MOTION:

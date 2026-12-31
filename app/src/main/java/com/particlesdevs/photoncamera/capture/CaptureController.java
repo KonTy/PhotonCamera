@@ -11424,6 +11424,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private boolean takeSinglePicture() {
         com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.begin(android.os.SystemClock.elapsedRealtime());
+        Log.d(TAG, "shutter: state=" + mState + " sensorBusy=" + (mHiResRawShot != null)
+                + " queued=" + mHiResQueuedTaps + " unsaved=" + mUnsavedStills.get());
         if (activeNightSaver != null && activeNightSaver.hasPendingNightCapture()) {
             Log.w(TAG, "Night burst is still capturing/processing; shutter ignored");
             return false;
