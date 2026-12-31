@@ -25,6 +25,16 @@ Every test take is verified and then deleted, on the phone and on the computer
 
 A lens starting up may hold one frame for up to 0.3 s. Anything longer fails.
 
+## Next after everything is fixed and tested: deep-sky stacking (user, 2026-12-31)
+
+Night-sky photography that stacks hundreds to thousands of frames to remove
+noise and gather more light, to show faint stars and the Milky Way. Start this
+only once the open fixes and release tests are done. Points to settle then: star
+alignment between frames (the sky moves), keeping the foreground sharp,
+hot-pixel and dark-frame removal, satellite and aircraft trail rejection, and
+heat, storage and battery over a long capture. It needs a tripod and a clear,
+dark sky to test. `docs/NIGHT_MERGE.md` describes the current merge.
+
 ## Open from the mode permutation run (2026-12-27)
 
 - A Super Steady render killed with the app leaves a 0-byte file in DCIM/Camera.
