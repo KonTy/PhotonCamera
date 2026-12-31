@@ -2786,6 +2786,12 @@ public class CameraFragment extends Fragment {
             timerFrameCountViewModel.clearFrameTimeCnt();
             mCameraUIView.resetCaptureProgressBar();
             mCameraUIView.lockUIForBurst(false);
+            // The frames are in: take the next photo now, even while this one waits to be saved.
+            com.particlesdevs.photoncamera.settings.Settings settings = PhotonCamera.getSettings();
+            if (settings != null && (settings.selectedMode == CameraMode.PHOTO
+                    || settings.selectedMode == CameraMode.MOTION)) {
+                mCameraUIView.activateShutterButton(true);
+            }
             mCameraUIView.setVideoRecordingInfoVisible(false);
             textureView.post(() -> textureView.setAlpha(1f));
         }
