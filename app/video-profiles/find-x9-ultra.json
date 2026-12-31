@@ -3,6 +3,8 @@
   "models": ["PMA110", "CPH2841"],
   "boardsWithBrokenHighSpeed": ["canoe"],
   "brokenHighSpeed": true,
+  "apvMax": 60,
+  "eightK": {"hevc":[24,25,30,60], "apv":[24,25,30,60], "minMbps":30, "maxMbps":200, "defaultFps":30},
   "allowUnlistedEightK": true,
   "frameLimits": {"4080x3064":30, "4096x3072":30, "3840x1608":60, "2580x1080":60},
   "firmware": "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys",
