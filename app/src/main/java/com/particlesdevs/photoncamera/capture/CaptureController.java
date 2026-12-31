@@ -11931,12 +11931,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 // The sensor is still busy: remember the tap instead of dropping it.
                 if (mHiResQueuedTaps < 3) mHiResQueuedTaps++;
                 else showToast("Saving previous photo\u2026");
+                cameraEventsListener.onShutterFree();
                 return;
             }
             if (mImageReaderHiRes == null || !hiResWanted() || !captureHiResStill()) {
                 cameraEventsListener.onProcessingError(ultraHdrWanted()
                         ? "Ultra HDR capture is unavailable on this route"
                         : "Maximum-resolution capture is unavailable on this route");
+            } else {
+                cameraEventsListener.onShutterFree();
             }
             return;
         }

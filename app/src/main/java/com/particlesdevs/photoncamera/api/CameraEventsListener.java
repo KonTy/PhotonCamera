@@ -65,6 +65,9 @@ public abstract class CameraEventsListener implements CaptureEventsListener, Pro
     /** The zoom of a running take changed; the lens model stays as it is. */
     public void onRecordingZoom(float ratio) {}
 
+    /** A still is under way and the shutter may be tapped again. */
+    public void onShutterFree() {}
+
     /** Fired when the fps mode was corrected (e.g. unsupported 60fps -> 30). */
     public void onFpsModeCorrected() {}
 

@@ -2825,6 +2825,11 @@ public class CameraFragment extends Fragment {
         }
 
         @Override
+        public void onShutterFree() {
+            if (mCameraUIView != null) mCameraUIView.activateShutterButton(true);
+        }
+
+        @Override
         public void onRecordingZoom(float ratio) {
             if (cameraFragmentViewModel != null) cameraFragmentViewModel.setZoomRatio(ratio);
         }
