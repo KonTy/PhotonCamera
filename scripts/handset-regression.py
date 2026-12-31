@@ -16,6 +16,12 @@ args=sys.argv[2:] or ['demanding','photo','video','slowmo','stability','zoom','m
 spec=importlib.util.spec_from_file_location('m',HERE/'handset-matrix.py'); m=importlib.util.module_from_spec(spec)
 sys.argv=['x']; spec.loader.exec_module(m)
 CAM,PKG,sh=m.CAM,m.PKG,m.sh
+_adb=m.UI['adb']
+def adb(*args):
+    # a long take is tens of GB; the default limit for a pull is ten minutes
+    if args[0]=='pull': return sp.check_output(['adb','-s','3B164H00N0900000',*args],timeout=7200,stdin=sp.DEVNULL)
+    return _adb(*args)
+m.UI['adb']=adb
 BASE=m.files()
 open(f'{OUT}/baseline-{time.strftime("%Y%m%d-%H%M%S")}.txt','w').write('\n'.join(sorted(BASE))+'\n')
 src=open(m.__file__).read()
