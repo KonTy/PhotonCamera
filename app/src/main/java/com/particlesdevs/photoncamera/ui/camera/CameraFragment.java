@@ -224,6 +224,33 @@ public class CameraFragment extends Fragment {
         return mTouchFocus;
     }
 
+    boolean startHardwareHold() {
+        return mCameraUIView instanceof CameraUIViewImpl ui && ui.startHardwareHold();
+    }
+
+    void endHardwareHold() {
+        if (mCameraUIView instanceof CameraUIViewImpl ui) ui.endHardwareHold();
+    }
+
+    /** One zoom step from a hardware key, with a tick where a lens starts. */
+    void stepHardwareZoom(int direction) {
+        if (captureController == null || lensZoomBarController == null
+                || CaptureController.isProcessing
+                || (manualModeConsole != null && manualModeConsole.isPanelVisible())) return;
+        float from = captureController.getZoomRatio();
+        float to = HardwareZoomStep.next(from, direction, captureController.getNativeZooms(),
+                captureController.getMinZoom(), captureController.getMaxZoom());
+        if (to == from) return;
+        captureController.setZoom(to, 0.5f, 0.5f, false);
+        float ratio = captureController.getZoomRatio();
+        cameraFragmentViewModel.setZoomRatio(ratio);
+        cameraFragmentViewModel.setZoomOffNative(!captureController.isZoomOnNative(ratio));
+        lensZoomBarController.onPinchGesture();
+        if (captureController.isZoomOnNative(ratio) && getView() != null) {
+            getView().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        }
+    }
+
     public boolean processHardwareFocus() {
         return mTouchFocus != null && mTouchFocus.processHardwareFocus();
     }

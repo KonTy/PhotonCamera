@@ -771,6 +771,7 @@ public class CameraActivity extends BaseActivity {
     }
 
     @Override protected void onPause() {
+        hardwareShutter.reset();
         com.particlesdevs.photoncamera.util.UserMessages.setBanner(null);
         viewfinderBrightness.stop();
         getSystemService(DisplayManager.class).unregisterDisplayListener(displayListener);
@@ -924,6 +925,14 @@ public class CameraActivity extends BaseActivity {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.isLongPress()) hideScreenOff();
             return true;
         }
+        if (dispatchCameraZoomKey(event, this::performCameraHardwareZoom)) {
+            return true;
+        }
+        if (event.getKeyCode() == KeyEvent.KEYCODE_CAMERA) {
+            hardwareShutter.onKey(event.getAction() == KeyEvent.ACTION_DOWN,
+                    event.getRepeatCount(), event.isCanceled());
+            return true;
+        }
         if (dispatchCameraHardwareKey(event, this::performCameraHardwareShutter,
                 this::performCameraHardwareFocus)) {
             return true;
@@ -959,6 +968,51 @@ public class CameraActivity extends BaseActivity {
             default:
                 return false;
         }
+    }
+
+    /** KEYCODE_ZOOM_IN and KEYCODE_ZOOM_OUT: one step per press, from a zoom strip or a remote. */
+    static boolean dispatchCameraZoomKey(KeyEvent event, java.util.function.IntConsumer zoom) {
+        int keyCode = event.getKeyCode();
+        if (keyCode != KeyEvent.KEYCODE_ZOOM_IN && keyCode != KeyEvent.KEYCODE_ZOOM_OUT) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            zoom.accept(keyCode == KeyEvent.KEYCODE_ZOOM_IN ? 1 : -1);
+        }
+        return true;
+    }
+
+    private void performCameraHardwareZoom(int direction) {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+        if (fragment instanceof CameraFragment camera) camera.stepHardwareZoom(direction);
+    }
+
+    private final HardwareShutterKey hardwareShutter = new HardwareShutterKey(
+            new HardwareShutterKey.Host() {
+                @Override public void postDelayed(Runnable r, long delayMillis) {
+                    getWindow().getDecorView().postDelayed(r, delayMillis);
+                }
+
+                @Override public void remove(Runnable r) {
+                    getWindow().getDecorView().removeCallbacks(r);
+                }
+
+                @Override public void takeShot() {
+                    performCameraHardwareShutter();
+                }
+
+                @Override public boolean startHold() {
+                    CameraFragment camera = hardwareCamera();
+                    return camera != null && camera.startHardwareHold();
+                }
+
+                @Override public void endHold() {
+                    CameraFragment camera = hardwareCamera();
+                    if (camera != null) camera.endHardwareHold();
+                }
+            });
+
+    private CameraFragment hardwareCamera() {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+        return fragment instanceof CameraFragment camera ? camera : null;
     }
 
     private void performCameraHardwareShutter() {

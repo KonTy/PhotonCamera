@@ -281,6 +281,12 @@ public class ZoomController {
         return logical || lens == null ? getMaxZoom() : lens.nativeZoom * Math.max(1f, lens.maxDigitalZoom);
     }
 
+    public float[] nativeZooms() {
+        float[] out = new float[lensesAsc.size()];
+        for (int i = 0; i < out.length; i++) out[i] = lensesAsc.get(i).nativeZoom;
+        return out;
+    }
+
     public float lensRatio(String id) {
         for (LensEntry lens : lensesAsc) if (lens.cameraId.equals(id)) return lens.nativeZoom;
         return Float.NaN;

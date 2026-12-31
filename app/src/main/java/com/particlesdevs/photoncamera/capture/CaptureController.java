@@ -5832,6 +5832,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Native ratio of each lens of the active facing, widest first. */
+    public float[] getNativeZooms() {
+        return zoomController.nativeZooms();
+    }
+
     /** Minimum effective zoom of the active facing's lens set. */
     public float getMinZoom() {
         if (mIsRecordingVideo) return zoomController.recordingMin(recordingLogicalZoom());
