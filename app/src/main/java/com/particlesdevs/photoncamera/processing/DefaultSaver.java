@@ -128,7 +128,8 @@ public class DefaultSaver extends SaverImplementation {
             Log.d(TAG, "Closed tail frames: " + (tailBytes / 1048576) + "MB freed");
         }
         if (shotFrames != null) {
-            shotFrames = imagebuffer;
+            // Its own list: emptied in place so the owning saver sees it too.
+            shotFrames.clear();
         } else {
             IMAGE_BUFFER.clear();
             IMAGE_BUFFER = imagebuffer;

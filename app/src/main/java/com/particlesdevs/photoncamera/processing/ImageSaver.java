@@ -215,7 +215,7 @@ public class ImageSaver {
     }
 
     private java.util.List<ImageFrame> frames() {
-        return implementation.frames();
+        return shotFrames != null ? shotFrames : SaverImplementation.IMAGE_BUFFER;
     }
 
     public void setFrameCount(int desiredFrameCount){

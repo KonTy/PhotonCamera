@@ -727,7 +727,8 @@ public class CameraFragment extends Fragment {
     /** While video runs on one camera for several lens buttons, the highlight follows the zoom. */
     private void updateLensHighlight() {
         CaptureController camera = captureController;
-        if (camera == null || cameraFragmentBinding == null) return;
+        if (camera == null || cameraFragmentBinding == null || cameraFragmentViewModel == null
+                || cameraFragmentViewModel.getCameraFragmentModel() == null) return;
         boolean follow = camera.isVideoLogicalActive() || camera.mIsRecordingVideo;
         cameraFragmentBinding.auxButtonsContainer.followZoom(
                 cameraFragmentViewModel.getCameraFragmentModel().getZoomRatio(),
