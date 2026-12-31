@@ -74,12 +74,14 @@ public class DefaultSaver extends SaverImplementation {
             return;
         }*/
         boolean external = hasExternalStillOutput();
-        Path dngFile = external ? null : intervalOutputName == null ? ImagePath.newDNGFilePath()
+        // One name for the DNG and the picture of the same shot.
+        String base = external || intervalOutputName != null ? null : ImagePath.newImageBaseName();
+        Path dngFile = external ? null : intervalOutputName == null ? ImagePath.getImageFilePath(base, "dng")
                 : intervalOutputDirectory == null
                 ? ImagePath.getImageFilePath(intervalOutputName, "dng")
                 : ImagePath.getImageFilePath(intervalOutputDirectory, intervalOutputName, "dng");
         Path imageFile = external ? stillOutputBasePath()
-                : intervalOutputName == null ? ImagePath.newImageFilePath()
+                : intervalOutputName == null ? ImagePath.getImageFilePath(base, "")
                 : intervalOutputDirectory == null
                 ? ImagePath.getImageFilePath(intervalOutputName, "")
                 : ImagePath.getImageFilePath(intervalOutputDirectory, intervalOutputName, "");
@@ -164,8 +166,9 @@ public class DefaultSaver extends SaverImplementation {
 
     public void processStart(int imageFormat, CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, int cameraRotation) {
         super.processStart(imageFormat, characteristics, captureResult, captureRequest, cameraRotation);
-        Path dngFile = ImagePath.newDNGFilePath();
-        Path jpgFile = ImagePath.newImageFilePath();
+        String base = ImagePath.newImageBaseName();
+        Path dngFile = ImagePath.getImageFilePath(base, "dng");
+        Path jpgFile = ImagePath.getImageFilePath(base, "");
         if (continuousMode == null) continuousMode = PhotonCamera.getSettings().selectedMode;
         if (continuousEnded) throw new IllegalStateException("Continuous saver is retiring");
         switch (continuousMode) {
