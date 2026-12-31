@@ -11929,7 +11929,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (intervalTicket == 0 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
                 && (PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes
                 || ultraHdrWanted())) {
-            if (mHiResSaver != null || mHiResRawShot != null || mHiResBracket != null || mHiResBracketBusy) {
+            if (mHiResSaver != null || mHiResRawShot != null || mHiResBracket != null || mHiResBracketBusy
+                    || mHiResFramesHeld.get() >= 2) {
                 // The sensor is still busy: remember the tap instead of dropping it.
                 if (mHiResQueuedTaps < 3) mHiResQueuedTaps++;
                 else showToast("Saving previous photo\u2026");
@@ -13550,6 +13551,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Single-frame maximum-resolution JPEG. Returns false when the normal path must run. */
     private volatile int mHiResQueuedTaps;
+    /** Sensor frames waiting to be binned; the reader holds two. */
+    private final java.util.concurrent.atomic.AtomicInteger mHiResFramesHeld =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private static final ExecutorService HIRES_BIN_QUEUE =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
     /** Processes 50 MP shots in order without holding up the threads that prepare the next one. */
     private static final ExecutorService HIRES_SAVE_QUEUE =
             java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -13683,7 +13689,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 throw new IllegalStateException("RAW image did not match capture metadata");
             }
             if (shot.binned) {
-                processExecutor.submit(() -> processBinnedRawShot(shot, image));
+                mHiResFramesHeld.incrementAndGet();
+                HIRES_BIN_QUEUE.execute(() -> processBinnedRawShot(shot, image));
+                // The sensor is free: the next shot need not wait for this one to be binned.
+                burst = false;
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+                takeQueuedHiResTap();
                 return;
             }
             processExecutor.submit(() -> {
@@ -13823,13 +13834,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      */
     private void processBinnedRawShot(HiResRawShot shot, Image image) {
         ImageFrame frame = null;
-        boolean completed = false;
         try {
-            frame = binnedFrame(shot, image);
-            burst = false;
-            cameraEventsListener.onCaptureSequenceCompleted(null);
-            completed = true;
-            takeQueuedHiResTap();
+            try {
+                frame = binnedFrame(shot, image);
+            } finally {
+                image.close();
+                mHiResFramesHeld.decrementAndGet();
+                takeQueuedHiResTap();
+            }
 
             ArrayList<ImageFrame> frames = new ArrayList<>();
             frames.add(frame);
@@ -13851,12 +13863,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.e(TAG, "Binned 50 MP processing failed", error);
             cameraEventsListener.onProcessingError("50 MP processing failed: " + error);
         } finally {
-            image.close();
             if (frame != null) frame.close();
-            if (!completed) {
-                burst = false;
-                cameraEventsListener.onCaptureSequenceCompleted(null);
-            }
         }
     }
 
