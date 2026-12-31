@@ -232,7 +232,7 @@ def scripts():
     """The speed and screen scripts drive the phone themselves and take the device lock."""
     with open('/tmp/oppo-device.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX); m.launch(); setup('Video','1x',[('RES','7680x4320')])
-    for name in ('flow','rates','modes','lockswipe','pullpanel','perf'):
+    for name in ('ui-cues','flow','rates','modes','lockswipe','pullpanel','perf'):
         with open(f'{OUT}/handset-{name}.log','w') as log:
             try: code=sp.run([sys.executable,str(HERE/f'handset-{name}.py')],stdout=log,stderr=sp.STDOUT,timeout=7200).returncode
             except sp.TimeoutExpired: code='timeout'
