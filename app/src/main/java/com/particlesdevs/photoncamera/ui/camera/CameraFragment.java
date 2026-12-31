@@ -2787,7 +2787,7 @@ public class CameraFragment extends Fragment {
             mCameraUIView.resetCaptureProgressBar();
             mCameraUIView.lockUIForBurst(false);
             // The frames are in: take the next photo now, even while this one waits to be saved.
-            com.particlesdevs.photoncamera.settings.Settings settings = PhotonCamera.getSettings();
+            var settings = PhotonCamera.getSettings();
             if (settings != null && (settings.selectedMode == CameraMode.PHOTO
                     || settings.selectedMode == CameraMode.MOTION)) {
                 mCameraUIView.activateShutterButton(true);
