@@ -154,6 +154,21 @@ public final class VideoModeSupport {
     }
 
     /**
+     * As {@link #requireCameraRoute}, but a phone known to deliver modes it does not list gets an
+     * ordinary session for an unlisted ordinary rate instead of a refusal.
+     */
+    public static Range<Integer> cameraRoute(CameraCharacteristics camera, Size size, int fps, boolean hdr) {
+        try {
+            return requireCameraRoute(camera, size, fps, hdr);
+        } catch (IllegalArgumentException unlisted) {
+            VideoProfile profile = VideoProfile.current();
+            if (camera == null || !profile.allowUnlistedEightK() || fps > profile.regularMax()) throw unlisted;
+            android.util.Log.i("VideoModeSupport", "trying unlisted mode: " + unlisted.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Requires an exact constrained-high-speed advertisement. A regular
      * fixed-rate route cannot substitute for an explicitly selected CHS mode.
      */

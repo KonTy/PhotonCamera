@@ -2596,7 +2596,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     ? VideoModeSupport.requireConstrainedHighSpeedRoute(
                             owner.getVideoModeCharacteristics(), size, labRequest.fps)
                     : !qualification && !lab && !eightK && fpsMode >= 3
-                    ? VideoModeSupport.requireCameraRoute(owner.getVideoModeCharacteristics(), size,
+                    ? VideoModeSupport.cameraRoute(owner.getVideoModeCharacteristics(), size,
                             requestedVideoFps(this), hdr) : null;
             if (fpsMode >= 4 && !lab && !qualification && !eightK) {
                 if (!size.equals(Size.parseSize(resolution))) {
