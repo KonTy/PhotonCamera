@@ -85,10 +85,10 @@ public final class VideoLab {
             this.regularSlowMotion = regularSlowMotion;
             playbackFps = slowMotion ? 30 : this.fps;
             if (slowMotion) {
-                if (hevc || !"sdr8".equals(color) || (this.fps != 480 && this.fps != 240 && this.fps != 120)
-                        || (!"1280x720".equals(resolution) && !"1920x1080".equals(resolution) && !(this.fps == 120 && "3840x2160".equals(resolution)))) {
-                    throw new IllegalArgumentException(
-                            "Slow motion requires AVC SDR8 at 480, 240 or 120 fps (4K at 120 only), silent 30fps playback");
+                if (hevc || !"sdr8".equals(color) || policy.slowMotion().stream().noneMatch(mode ->
+                                mode.fps() == this.fps && mode.sizes().contains(resolution))) {
+                    throw new IllegalArgumentException("Slow motion requires AVC SDR8 at a configured size and rate "
+                            + policy.slowMotion() + ", silent 30fps playback");
                 }
                 profile = MediaCodecInfo.CodecProfileLevel.AVCProfileHigh;
             } else switch (color) {

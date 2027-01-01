@@ -29,11 +29,9 @@
     <string name="pref_video_lab_record_only_hdr_key" translatable="false">pref_video_lab_record_only_hdr</string>
     <string name="pref_hide_8k_preview_warning_key" translatable="false">pref_hide_8k_preview_warning</string>
     <string name="pref_r4_collapsed_key" translatable="false">pref_r4_collapsed</string>
-    <string name="eight_k_preview_warning_title">8K recording without live preview</string>
-    <string name="eight_k_preview_warning_message">This mode pauses the preview while recording. Preview resumes after you stop. The video keeps the selected resolution and color mode.</string>
     <string name="eight_k_preview_warning_hide">Don\'t show again</string>
-    <string name="eight_k_preview_warning_setting">Hide 8K preview warning</string>
-    <string name="eight_k_preview_warning_setting_summary">Turn off to show the preview-pause warning again.</string>
+    <string name="eight_k_preview_warning_setting">Hide video mode notices</string>
+    <string name="eight_k_preview_warning_setting_summary">Turn off to show every hidden notice again.</string>
     <string name="pref_video_lab_slow_motion_key" translatable="false">pref_video_lab_slow_motion</string>
     <string name="pref_video_lab_regular_slow_motion_key" translatable="false">pref_video_lab_regular_slow_motion</string>
     <string name="video_lab_slow_motion_detail">Experimental AVC: request 240fps capture / silent 30fps playback (8x slow). Actual sensor rate unverified.</string>

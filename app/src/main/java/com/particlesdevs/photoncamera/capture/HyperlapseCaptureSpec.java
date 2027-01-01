@@ -61,6 +61,12 @@ public final class HyperlapseCaptureSpec {
         return isHikeSpeed(speed);
     }
 
+    /** Every speed the menus offer, slowest first. */
+    public static int[] allSpeeds() {
+        return java.util.stream.IntStream.concat(java.util.Arrays.stream(SPEED_PRESETS),
+                java.util.Arrays.stream(HIKE_SPEED_PRESETS)).toArray();
+    }
+
     public static boolean isHikeSpeed(int speed) {
         for (int supported : HIKE_SPEED_PRESETS) if (supported == speed) return true;
         return false;

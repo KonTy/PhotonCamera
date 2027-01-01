@@ -37,6 +37,6 @@ No error box for either. Only a running recording or sequence may hold a switch.
    240 fps slow-mo, 8K60, 8K 4:2:2), show a confirmation dialog that says the option is only
    supported with other settings and lists the exact changes.
    - Yes: apply the choice and set every conflicting setting to the highest value compatible with it
-     (highest resolution, then bit depth/chroma, bitrate, ...), taken from `VideoCapabilityMatrix`.
+     (highest resolution, then bit depth/chroma, bitrate, ...), taken from `VideoRules` and `app/video-profiles/`.
    - No: keep the previous selection unchanged.
    Saved settings that are impossible on load are clamped to the nearest valid combination.

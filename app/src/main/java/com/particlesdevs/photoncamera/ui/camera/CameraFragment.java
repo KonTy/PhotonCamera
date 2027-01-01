@@ -66,7 +66,6 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.widget.AppCompatCheckBox;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -790,15 +789,34 @@ public class CameraFragment extends Fragment {
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_BEGIN);
         super.onResume();
-        ConflictConfirm.setHandler((message, yesLabel, yes) -> {
-            Activity a = getActivity();
-            if (a == null || a.isFinishing()) return;
-            new android.app.AlertDialog.Builder(a)
-                    .setMessage(message)
-                    .setPositiveButton(yesLabel != null ? yesLabel : getString(android.R.string.yes),
-                            (d, w) -> yes.run())
-                    .setNegativeButton(android.R.string.no, null)
-                    .show();
+        ConflictConfirm.setHandler(new ConflictConfirm.Handler() {
+            @Override public void ask(String message, String yesLabel, Runnable yes) {
+                Activity a = getActivity();
+                if (a != null && !a.isFinishing()) dialog(a, message, yesLabel, yes).show();
+            }
+
+            @Override public void askOnce(String topic, String message, Runnable yes) {
+                if (PreferenceKeys.isNoticeHidden(topic)) {
+                    yes.run();
+                    return;
+                }
+                Activity a = getActivity();
+                if (a == null || a.isFinishing()) return;
+                android.widget.CheckBox hide = new android.widget.CheckBox(a);
+                hide.setText(R.string.eight_k_preview_warning_hide);
+                dialog(a, message, null, () -> {
+                    if (hide.isChecked()) PreferenceKeys.hideNotice(topic);
+                    yes.run();
+                }).setView(hide).show();
+            }
+
+            private android.app.AlertDialog.Builder dialog(Activity a, String message, String yesLabel, Runnable yes) {
+                return new android.app.AlertDialog.Builder(a)
+                        .setMessage(message)
+                        .setPositiveButton(yesLabel != null ? yesLabel : getString(android.R.string.yes),
+                                (d, w) -> yes.run())
+                        .setNegativeButton(android.R.string.no, null);
+            }
         });
         final int resourceGeneration = ++resumeResourceGeneration;
         updateSettingsBar();
@@ -1488,30 +1506,10 @@ public class CameraFragment extends Fragment {
     }
 
     private Observer manualPanelObserver;
-    private AlertDialog eightKPreviewWarning;
-
-    void showEightKPreviewWarning() {
-        if (PreferenceKeys.isEightKPreviewWarningHidden()
-                || (eightKPreviewWarning != null && eightKPreviewWarning.isShowing())) return;
-        AppCompatCheckBox hide = new AppCompatCheckBox(requireContext());
-        hide.setId(R.id.eight_k_preview_warning_hide);
-        hide.setText(R.string.eight_k_preview_warning_hide);
-        eightKPreviewWarning = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.eight_k_preview_warning_title)
-                .setMessage(R.string.eight_k_preview_warning_message)
-                .setView(hide)
-                .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        PreferenceKeys.setEightKPreviewWarningHidden(hide.isChecked()))
-                .show();
-    }
 
     @Override
     public void onDestroyView() {
         ConflictConfirm.setHandler(null);
-        if (eightKPreviewWarning != null) {
-            eightKPreviewWarning.dismiss();
-            eightKPreviewWarning = null;
-        }
         if (cameraFragmentBinding != null) cameraFragmentBinding.textureHolder.setOrientationLayoutChanged(null);
         if (manualPanelRoot != null) manualPanelRoot.removeCallbacks(manualDomeResize);
         manualPanelRoot = null;
@@ -2493,8 +2491,11 @@ public class CameraFragment extends Fragment {
             if (mCameraUIView != null) {
                 mCameraUIView.setVideoRecordingInfoVisible(true);
             }
+            // A recording can also start without a shutter press, after another mode failed.
             if (activity != null) activity.runOnUiThread(() -> {
                 if (getView() != null) updateBackIntercept();
+                if (getView() != null && mCameraUIView != null && captureController != null
+                        && captureController.mIsRecordingVideo) mCameraUIView.setShutterRecording(true);
                 if (getView() != null && captureController != null
                         && captureController.isRecorderOnlyEightKRecording()) {
                     // Never cover the Stop button with a dialog during an active take.

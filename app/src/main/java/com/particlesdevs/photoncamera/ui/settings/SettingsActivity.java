@@ -633,23 +633,28 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
             field.setSummary(current + (fps ? " fps requested" : " Mbit/s requested"));
             field.setOnPreferenceChangeListener((preference, value) -> {
                 if ("custom".equals(value)) return false;
-                try {
-                    new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
-                            PreferenceKeys.getVideoResolution(),
-                            fps ? value.toString() : PreferenceKeys.getVideoLabFps(),
-                            fps ? PreferenceKeys.getVideoLabBitrate() : value.toString(),
-                            PreferenceKeys.getVideoLabColor(), PreferenceKeys.isVideoHevc(),
-                            PreferenceKeys.isVideoLabRecordOnlyHdr(), PreferenceKeys.isVideoLabSlowMotion(),
-                            PreferenceKeys.isVideoLabRegularSlowMotion());
-                    mSettingsManager.set(SettingsManager.SCOPE_GLOBAL, fps
-                            ? PreferenceKeys.Key.KEY_VIDEO_LAB_FPS
-                            : PreferenceKeys.Key.KEY_VIDEO_BITRATE, value.toString());
-                    return true;
-                } catch (IllegalArgumentException e) {
-                    PhotonCamera.showToast(e.getMessage());
-                    return false;
-                }
+                if (!labAccepts(fps ? value.toString() : PreferenceKeys.getVideoLabFps(),
+                        fps ? PreferenceKeys.getVideoLabBitrate() : value.toString())) return false;
+                mSettingsManager.set(SettingsManager.SCOPE_GLOBAL, fps
+                        ? PreferenceKeys.Key.KEY_VIDEO_LAB_FPS
+                        : PreferenceKeys.Key.KEY_VIDEO_BITRATE, value.toString());
+                return true;
             });
+        }
+
+        /** The exact recorder can be asked for these values; says why when it cannot. */
+        private static boolean labAccepts(String fps, String mbps) {
+            try {
+                new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                        PreferenceKeys.getVideoResolution(), fps, mbps,
+                        PreferenceKeys.getVideoLabColor(), PreferenceKeys.isVideoHevc(),
+                        PreferenceKeys.isVideoLabRecordOnlyHdr(), PreferenceKeys.isVideoLabSlowMotion(),
+                        PreferenceKeys.isVideoLabRegularSlowMotion());
+                return true;
+            } catch (IllegalArgumentException e) {
+                PhotonCamera.showToast(e.getMessage());
+                return false;
+            }
         }
 
         private void applyVideoUi() {
@@ -675,9 +680,11 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                         java.util.List<CharSequence> safe = new java.util.ArrayList<>();
                         java.util.List<CharSequence> names = new java.util.ArrayList<>();
                         for (int i = 0; i < values.length; i++) {
-                            String[] parts = values[i].toString().split("\\|");
-                            if (parts.length > 1 && !com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport
-                                    .offered(Integer.parseInt(parts[1]))) continue;
+                            if (values[i].toString().indexOf('|') > 0) try {
+                                com.particlesdevs.photoncamera.processing.encoder.VideoLab.requirePreset(values[i].toString());
+                            } catch (IllegalArgumentException crashesCamera) {
+                                continue;
+                            }
                             safe.add(values[i]);
                             names.add(labels[i]);
                         }
@@ -720,19 +727,8 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                             android.text.InputType.TYPE_CLASS_NUMBER));
                     labBitrate.setSummary(PreferenceKeys.getVideoLabBitrate() + " Mbit/s\n"
                             + mContext.getString(R.string.video_lab_bitrate_summary));
-                    labBitrate.setOnPreferenceChangeListener((preference, value) -> {
-                        try {
-                            new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
-                                    PreferenceKeys.getVideoResolution(), PreferenceKeys.getVideoLabFps(),
-                                    value.toString(), PreferenceKeys.getVideoLabColor(), PreferenceKeys.isVideoHevc(),
-                                    PreferenceKeys.isVideoLabRecordOnlyHdr(), PreferenceKeys.isVideoLabSlowMotion(),
-                                    PreferenceKeys.isVideoLabRegularSlowMotion());
-                            return true;
-                        } catch (IllegalArgumentException e) {
-                            PhotonCamera.showToast(e.getMessage());
-                            return false;
-                        }
-                    });
+                    labBitrate.setOnPreferenceChangeListener((preference, value) ->
+                            labAccepts(PreferenceKeys.getVideoLabFps(), value.toString()));
                 }
                 androidx.preference.EditTextPreference labFps =
                         findPreference(mContext.getString(R.string.pref_video_lab_fps_key));
@@ -742,19 +738,8 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                             android.text.InputType.TYPE_CLASS_NUMBER));
                     labFps.setSummary(PreferenceKeys.getVideoLabFps() + " fps requested\n"
                             + mContext.getString(R.string.video_lab_fps_summary));
-                    labFps.setOnPreferenceChangeListener((preference, value) -> {
-                        try {
-                            new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
-                                    PreferenceKeys.getVideoResolution(), value.toString(),
-                                    PreferenceKeys.getVideoLabBitrate(), PreferenceKeys.getVideoLabColor(),
-                                    PreferenceKeys.isVideoHevc(), PreferenceKeys.isVideoLabRecordOnlyHdr(),
-                                    PreferenceKeys.isVideoLabSlowMotion(), PreferenceKeys.isVideoLabRegularSlowMotion());
-                            return true;
-                        } catch (IllegalArgumentException e) {
-                            PhotonCamera.showToast(e.getMessage());
-                            return false;
-                        }
-                    });
+                    labFps.setOnPreferenceChangeListener((preference, value) ->
+                            labAccepts(value.toString(), PreferenceKeys.getVideoLabBitrate()));
                 }
                 androidx.preference.ListPreference labColor =
                         findPreference(mContext.getString(R.string.pref_video_lab_color_key));

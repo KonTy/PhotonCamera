@@ -220,13 +220,19 @@ public final class SavedCameraModePreferences {
             case VIDEO_FPS:
                 VideoModeSupport.fpsForMode(Integer.parseInt(value)); break;
             case HYPERLAPSE_SPEED:
-                oneOf(value, "2", "4", "8", "16"); break;
+                if (!com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.supportsSpeed(Integer.parseInt(value)))
+                    throw new IllegalArgumentException("Unsupported Hyperlapse speed: " + value);
+                break;
             case SUPER_STEADY_PRESET:
                 if (!com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec
                         .supportsPreset(value))
                     throw new IllegalArgumentException("Unsupported Super Steady preset: " + value);
                 break;
-            case VIDEO_LAB_FPS: case VIDEO_BITRATE: case VIDEO_LAB_BITRATE:
+            case VIDEO_BITRATE:
+                // 0 is Auto.
+                if (Integer.parseInt(value) < 0) throw new IllegalArgumentException("Invalid rate");
+                break;
+            case VIDEO_LAB_FPS: case VIDEO_LAB_BITRATE:
                 if (Integer.parseInt(value) <= 0) throw new IllegalArgumentException("Invalid rate");
                 break;
             case INTERVAL_COUNT: case INTERVAL_SECONDS:

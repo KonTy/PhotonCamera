@@ -57,21 +57,6 @@ public final class VideoCodecSupport {
         return EIGHT_K_OUTPUT.equals(resolution) || FORCED_EIGHT_K_OUTPUT.equals(resolution);
     }
 
-    public static void requireEightKSettings(boolean hevc, boolean hdr, int fpsMode,
-                                             int sessionType, int bitrateMbps) {
-        if (!matchesEightKSettings(hevc, hdr, fpsMode, sessionType, bitrateMbps)) {
-            throw new IllegalArgumentException(
-                    "8K output requires HEVC, SDR, a regular session, " + VideoProfile.current().hevcRates()
-                            + " fps and " + EightKResolver.MIN_MBPS + "-" + EightKResolver.MAX_MBPS + " Mbit/s");
-        }
-    }
-
-    /** Fixed 8K rates the regular HEVC path may request: 24, 30, 60, 25 (VideoModeSupport modes 1, 2, 3, 8). */
-    public static boolean isEightKFpsMode(int fpsMode) {
-        return fpsMode > 0 && fpsMode < VideoModeSupport.modeCount()
-                && VideoProfile.current().hevcRates().contains(VideoModeSupport.fpsForMode(fpsMode));
-    }
-
     /** Advertised limits are soft at 8K: take the hardware HEVC encoder's highest Main level without a size/rate check. */
     public static SurfaceEncoder lenientEightKHevcEncoder() {
         MediaCodecList codecs = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
@@ -86,12 +71,6 @@ public final class VideoCodecSupport {
             if (level > 0) return new SurfaceEncoder(info.getName(), level, true);
         }
         throw new IllegalArgumentException("No hardware HEVC encoder for 8K");
-    }
-
-    public static boolean matchesEightKSettings(boolean hevc, boolean hdr, int fpsMode,
-                                                int sessionType, int bitrateMbps) {
-        return hevc && !hdr && isEightKFpsMode(fpsMode) && sessionType == 0
-                && bitrateMbps >= EightKResolver.MIN_MBPS && bitrateMbps <= EightKResolver.MAX_MBPS;
     }
 
     /** Encoder admission only: MediaRecorder chooses its encoder; the camera session is unproved. */

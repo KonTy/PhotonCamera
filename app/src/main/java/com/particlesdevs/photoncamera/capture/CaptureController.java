@@ -129,6 +129,9 @@ import com.particlesdevs.photoncamera.processing.encoder.TimelapseMovieEncoder;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoLab;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
+import com.particlesdevs.photoncamera.processing.encoder.VideoPickResolver.Combo;
+import com.particlesdevs.photoncamera.processing.encoder.VideoProfile;
+import com.particlesdevs.photoncamera.processing.encoder.VideoRules;
 import com.particlesdevs.photoncamera.processing.processor.RawVideoProcessor;
 import com.particlesdevs.photoncamera.processing.parameters.EvBracket;
 import com.particlesdevs.photoncamera.processing.parameters.ExposureIndex;
@@ -2129,7 +2132,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
     private final Object mVideoLock = new Object();
     private volatile VideoAttempt mVideoAttempt;
-    private final VideoRouteGuard videoRouteGuard = new VideoRouteGuard();
     private final AtomicInteger mVideoGeneration = new AtomicInteger();
     private volatile VideoLogQualification mLogQualification;
     private final Map<CameraCaptureSession, VideoLogQualification> mRetiringLogSessions =
@@ -2439,22 +2441,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             screenOffRecordOnly = !qualification && !superSteady
                     && owner.screenOffRecordingRequested
                     && PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO;
-            boolean apvChosen = !qualification && !hyperlapse && !superSteady && PreferenceKeys.isVideoApv()
+            boolean slowMotion = trial == null && PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoLabSlowMotion();
+            boolean apvChosen = !qualification && !hyperlapse && !superSteady && !slowMotion && PreferenceKeys.isVideoApv()
                     && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable();
-            boolean measuredApv = false;
-            if (trial == null && apvChosen && PreferenceKeys.isVideoLab()) {
-                String color = PreferenceKeys.getVideoLabColor();
-                String lens = owner.seamlessVideoLensId() != null ? owner.seamlessVideoLensId()
-                        : owner.isDirectVideoCameraRoute() ? owner.getVideoModeCameraId() : null;
-                measuredApv = lens != null
-                        && com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current().measured(
-                        Build.FINGERPRINT, lens, PreferenceKeys.getVideoResolution(),
-                        Integer.parseInt(PreferenceKeys.getVideoLabFps()), "apv", color,
-                        PreferenceKeys.isVideoLabRecordOnlyHdr(), PreferenceKeys.getVideoBitrateMbps());
-                if (!measuredApv && ("hdr10".equals(color) || "hlg10".equals(color)))
-                    throw new IllegalArgumentException("APV HDR needs a tested lens, frame rate and bitrate. Select the HDR route in CODEC.");
-            }
-            lab = trial != null || measuredApv || (!qualification && !hyperlapse && !superSteady && !apvChosen && PreferenceKeys.isVideoLab());
+            // The ordinary recorder has no 10-bit 8K path.
+            boolean exactHdr = trial == null && !qualification && !hyperlapse && !superSteady && !apvChosen
+                    && !PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoHevc() && PreferenceKeys.isVideoHdr()
+                    && VideoCodecSupport.EIGHT_K_OUTPUT.equals(PreferenceKeys.getVideoResolution());
+            lab = trial != null || exactHdr || (!qualification && !hyperlapse && !superSteady && PreferenceKeys.isVideoLab());
             resolution = trial != null ? trial.size() : qualification
                     ? "1920x1080"
                     : hyperlapse
@@ -2468,7 +2462,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             eightK = VideoCodecSupport.isEightKOutput(resolution);
             hevc = trial != null || (!qualification && (superSteady || PreferenceKeys.isVideoHevc()));
             apv = trial != null ? "apv".equals(trial.codec()) : apvChosen;
-            hdr = !qualification && !hyperlapse && !superSteady && !apv && PreferenceKeys.isVideoHdr();
+            // An exact request carries its own color.
+            hdr = !qualification && !hyperlapse && !superSteady && !apv && !lab && PreferenceKeys.isVideoHdr();
             if (apv && !lab && !qualification && !hyperlapse && !superSteady && PreferenceKeys.isVideoHdr())
                 owner.showToast("Recording APV SDR. For HDR choose APV HDR10 PQ in CODEC.");
             transfer = qualification ? "sdr" : PreferenceKeys.getVideoHdrTransfer();
@@ -2481,14 +2476,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             audioKbps = PreferenceKeys.getAudioBitrateKbps();
             stereo = PreferenceKeys.isAudioStereo();
             fpsMode = trial != null ? VideoModeSupport.modeForFps(trial.fps()) : qualification || hyperlapse || superSteady
-                    ? 2 : PhotonCamera.getSettings().fpsMode;
+                    ? 2 : eightK && PhotonCamera.getSettings().fpsMode == 0
+                    ? VideoModeSupport.modeForFps(VideoProfile.current().defaultFps()) : PhotonCamera.getSettings().fpsMode;
             superSteadySpec = superSteady
                     ? new SuperSteadyCaptureSpec(
                     PreferenceKeys.getSuperSteadyPreset(),
                     Math.multiplyExact(bitrateMbps, 1_000_000))
                     : null;
-            sdrSession = qualification || trial != null ? "0" : PreferenceKeys.getVideoSdrSessionType();
-            hdrSession = trial != null ? "0" : PreferenceKeys.getVideoHdrSessionType();
+            // Exact and 8K recordings are only known to work in a regular session.
+            sdrSession = qualification || lab || eightK ? "0" : PreferenceKeys.getVideoSdrSessionType();
+            hdrSession = lab ? "0" : PreferenceKeys.getVideoHdrSessionType();
             sessionFallback = owner.sessionType;
             String source = PreferenceKeys.getAudioSource();
             if (exact() && !"camcorder".equalsIgnoreCase(source)
@@ -2510,7 +2507,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     throw new IllegalArgumentException("Video Lab requires Android 10 or later");
                 }
                 String labSize = resolution, labMbps = PreferenceKeys.getVideoLabBitrate();
-                if (trial == null && PreferenceKeys.isVideoLabSlowMotion() && !PreferenceKeys.isVideoLabRegularSlowMotion()) {
+                if (slowMotion && !PreferenceKeys.isVideoLabRegularSlowMotion()) {
                     // The slow-motion choice is a frame rate; its size is whatever this lens records.
                     VideoModeSupport.HighSpeedRange route = VideoModeSupport.slowMotionRoute(
                             VideoModeSupport.constrainedHighSpeedRanges(owner.getVideoModeCharacteristics()),
@@ -2520,27 +2517,25 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         labMbps = Integer.toString(VideoModeSupport.slowMotionMbps(route.size()));
                     }
                 }
-                labRequest = trial != null ? trial.request() : new VideoLab.Request(labSize, PreferenceKeys.getVideoLabFps(),
-                        labMbps, PreferenceKeys.getVideoLabColor(), hevc,
-                        PreferenceKeys.isVideoLabRecordOnlyHdr(), PreferenceKeys.isVideoLabSlowMotion(),
-                        PreferenceKeys.isVideoLabRegularSlowMotion());
+                if (trial != null) labRequest = trial.request();
+                else {
+                    Combo wanted = requestedVideoCombo();
+                    boolean recordOnly = slowMotion ? PreferenceKeys.isVideoLabRecordOnlyHdr()
+                            : VideoRules.hdr(wanted.color) && (PreferenceKeys.isVideoLabRecordOnlyHdr()
+                                    || owner.videoRules().evaluate(wanted).recordOnly());
+                    labRequest = new VideoLab.Request(labSize, Integer.toString(slowMotion
+                            ? Integer.parseInt(PreferenceKeys.getVideoLabFps()) : wanted.fps),
+                            labMbps, slowMotion ? PreferenceKeys.getVideoLabColor() : wanted.color, hevc || apv,
+                            recordOnly, slowMotion, slowMotion && PreferenceKeys.isVideoLabRegularSlowMotion());
+                }
                 if (labRequest.hdr() && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                     throw new IllegalArgumentException("Video Lab HDR input requires Android 13 or later");
-                }
-                String rawSession = labRequest.hdr() ? hdrSession : sdrSession;
-                int selectedSession = rawSession == null || rawSession.isEmpty()
-                        ? sessionFallback : Integer.parseInt(rawSession);
-                if (selectedSession != 0) {
-                    throw new IllegalArgumentException("Video Lab requires explicitly selected regular session 0");
                 }
                 labCandidate = apv ? null : VideoLab.inspect(labRequest);
                 encoder = null;
             } else if (eightK && !apv) {
                 labRequest = null;
                 labCandidate = null;
-                VideoCodecSupport.requireEightKSettings(hevc, hdr, fpsMode,
-                        sdrSession == null || sdrSession.isEmpty()
-                                ? sessionFallback : Integer.parseInt(sdrSession), bitrateMbps);
                 if (forcedEightK) {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                         throw new IllegalArgumentException("Forced 8K requires Android 10 or later");
@@ -2598,7 +2593,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     : !qualification && !lab && !eightK && fpsMode >= 3
                     ? VideoModeSupport.cameraRoute(owner.getVideoModeCharacteristics(), size,
                             requestedVideoFps(this), hdr) : null;
-            if (fpsMode >= 4 && !lab && !qualification && !eightK) {
+            if (fpsMode >= 4 && VideoModeSupport.fpsForMode(fpsMode) > VideoProfile.current().regularMax() && !lab && !qualification && !eightK) {
                 if (!size.equals(Size.parseSize(resolution))) {
                     throw new IllegalArgumentException("High-rate video requires the exact selected dimensions");
                 }
@@ -2768,7 +2763,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         long lastFrameMs;
         String superSteadyCameraId;
         String superSteadyPhysicalId;
-        VideoRouteGuard.Key routeKey;
+        /** Physical stream target the recording was admitted for. */
+        String streamId;
         File output;
         Path publicationDestination;
         Surface recorderSurface;
@@ -2794,6 +2790,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         boolean successful;
         boolean deviceClosed;
         boolean rebuildPreview = true;
+        boolean configureFailed;
+        /** Settings this recording stands for, or null when nothing else may be tried instead. */
+        Combo wanted;
+        /** Recorded instead of the wanted settings. */
+        VideoTrial instead;
+        boolean fallingBack;
         com.particlesdevs.photoncamera.processing.encoder.ApvRecorder apvRecorder;
 
         VideoAttempt(int generation, int openToken, CameraDevice device,
@@ -3738,7 +3740,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             VideoAttempt attempt = mVideoAttempt;
             if (attempt == null || attempt.closing || attempt.device != device
                     || attempt.openToken != token || attempt.generation != mVideoGeneration.get()) return;
+            attempt.fallingBack = (attempt.startedMs == 0
+                    || SystemClock.elapsedRealtime() - attempt.startedMs < EARLY_CAMERA_FAULT_MS)
+                    && scheduleVideoFallback(attempt.wanted, reason);
             finishVideoLocked(attempt, false, reason);
+            if (attempt.fallingBack) return;
             PhotonCamera.showToast(R.string.video_camera_stopped);
             restoreLabRollback();
         }
@@ -4093,21 +4099,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return false;
             }
             if (rejectDepthOnlyCamera(cameraId)) return false;
-            if (!isVideoMode()) return true;
-            try {
-                VideoRouteGuard.Key key = targetVideoRoute(cameraId);
-                String reason = videoRouteGuard.rejection(key);
-                if (reason != null) {
-                    showToast("This exact video request was rejected on lens " + cameraId
-                            + " in this session (" + reason + "). Change video settings before switching; current lens retained");
-                    return false;
-                }
-                return true;
-            } catch (IllegalArgumentException | IllegalStateException e) {
-                Log.e(TAG, "Cannot validate video lens route; keeping current lens", e);
-                showToast("Video lens route cannot be checked; current lens retained");
-                return false;
-            }
+            return true;
         }
     }
 
@@ -4128,56 +4120,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Log.w(TAG, "Depth-only camera selection rejected before photo/video setup: " + cameraId);
         showToast(PhotonCamera.getStringStatic(R.string.depth_only_camera_unavailable));
         return true;
-    }
-
-    private Map<String, ?> videoRouteSettings() {
-        com.particlesdevs.photoncamera.settings.SettingsManager manager =
-                PhotonCamera.getSettingsManagerStatic();
-        if (manager == null) throw new IllegalStateException("Video settings unavailable");
-        if (manager.getDefaultPreferences() == null) {
-            throw new IllegalStateException("Video preference snapshot unavailable");
-        }
-        Map<String, Object> settings = new java.util.HashMap<>(manager.getDefaultPreferences().getAll());
-        settings.remove(PreferenceKeys.Key.CAMERA_ID.mValue);
-        return settings;
-    }
-
-    private VideoRouteGuard.Key targetVideoRoute(String selection) {
-        String device = selection, output = selection;
-        if (isVideoLogicalActive()) {
-            String[] member = LogicalCameraResolver.splitMemberId(selection);
-            device = member == null ? PreferenceKeys.getVideoLogicalId() : member[0];
-            output = member != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.R ? member[1] : device;
-        } else if (selection.contains("-")) {
-            String[] ids = selection.split("-", 2);
-            device = ids[0];
-            output = ids[1];
-        }
-        return new VideoRouteGuard.Key(device, output, selection, videoRouteSettings());
-    }
-
-    private VideoRouteGuard.Key actualVideoRoute(CameraDevice device) {
-        String selection = isVideoLogicalActive() && mActiveLogicalMemberId != null
-                ? mActiveLogicalMemberId : PreferenceKeys.getCameraID();
-        String output = getSessionStreamPhysicalId();
-        return new VideoRouteGuard.Key(device.getId(), output == null ? device.getId() : output,
-                selection, videoRouteSettings());
-    }
-
-    private void recordVideoRejection(VideoAttempt attempt, String reason) {
-        if (attempt.input.trial != null) return; // Never blacklist the user's actual settings.
-        if (DiagnosticWriteScope.ownedBy(this)) {
-            Log.w(TAG, "UNKNOWN diagnostic rejection: " + reason + "; ordinary route cache unchanged");
-            return;
-        }
-        if (attempt.routeKey == null) {
-            Log.e(TAG, "Video rejection has no captured route/settings; not caching it");
-            return;
-        }
-        videoRouteGuard.recordRejected(attempt.routeKey, reason);
-        Log.w(TAG, "VIDEO_ROUTE_REJECTED device=" + attempt.routeKey.device
-                + ";output=" + attempt.routeKey.output + ";selection=" + attempt.routeKey.selection
-                + ";reason=" + reason + ";decoded_support=UNKNOWN;scope=current_controller_backend");
     }
 
     private boolean ownsVideoLocked(VideoAttempt attempt) {
@@ -4238,9 +4180,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
                 return;
             }
-            recordVideoRejection(attempt, "record session rejected");
+            attempt.configureFailed = true;
             finishVideoLocked(attempt, false, "record session rejected");
-            showToast(usesPrivateVideoOutput(attempt.input)
+            if (!attempt.fallingBack) showToast(usesPrivateVideoOutput(attempt.input)
                     ? "Video output was rejected; private temporary cleanup started"
                     : "Video output with current preview/settings was rejected; output retained");
         }
@@ -4282,10 +4224,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return thread;
             });
     private long mCloseDeadlineMs = 3000;
+    /** A session that never configured need not report its close; the camera itself is fine. */
+    private static final long FAILED_SESSION_CLOSE_MS = 300;
 
     private void armCloseDeadline(VideoAttempt attempt) {
         CLOSE_DEADLINE.schedule(() -> finishWithoutCloseCallback(attempt),
-                mCloseDeadlineMs, TimeUnit.MILLISECONDS);
+                attempt.configureFailed ? Math.min(FAILED_SESSION_CLOSE_MS, mCloseDeadlineMs) : mCloseDeadlineMs,
+                TimeUnit.MILLISECONDS);
     }
 
     /** Stops the recorder when the camera has not reported its session closed, then resets it. */
@@ -4298,6 +4243,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (attempt.session != null && mCaptureSession == attempt.session) replaceCaptureSession(null);
             attempt.session = null;
             attempt.configurationPending = false;
+            if (attempt.configureFailed) {
+                finishVideoLocked(attempt, false, "failed session closed");
+                return;
+            }
             attempt.deviceClosed = true;
             wedged = attempt.device;
             finishVideoLocked(attempt, attempt.successful, "close deadline");
@@ -4376,7 +4325,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (!attempt.closing) {
             Log.w(TAG, "Finishing video attempt " + attempt.generation + ": " + reason);
             attempt.closing = true;
-            if (attempt.startedMs != 0 && ("camera paused".equals(reason)
+            if (!success && !attempt.fallingBack && VIDEO_START_FAILURES.contains(reason))
+                attempt.fallingBack = scheduleVideoFallback(attempt.wanted, reason);
+            if (attempt.startedMs != 0 && !attempt.fallingBack && ("camera paused".equals(reason)
                     || "camera resources replaced".equals(reason) || "camera unavailable".equals(reason)
                     || "record request failed".equals(reason)))
                 showToast("Recording stopped: " + reason);
@@ -8014,7 +7965,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         final int sessionToken = openToken.get();
         cancelLogicalZoom();
-        boolean submittingVideoSession = false;
         try {
             SensorConfigInjector.applyToSensor(getTunablePhysicalId(), this);
             mBuildingIdleDual = false;
@@ -8363,12 +8313,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         if (burstCallback != null) burstCallback.submissionFailed(e, false);
                         Log.e(TAG, Log.getStackTraceString(e));
                         if (recordingAttempt != null) {
-                            if (!recordingAttempt.closing
-                                    && (e instanceof CameraAccessException || e instanceof IllegalArgumentException)) {
-                                recordVideoRejection(recordingAttempt, "capture request rejected");
-                            }
                             finishVideoLocked(recordingAttempt, false, "record request failed");
-                            showToast("Video recording request failed");
+                            if (!recordingAttempt.fallingBack) showToast("Video recording request failed");
                             return;
                         }
                         if (safePreviewWithoutRaw && isBurstSession) {
@@ -8485,7 +8431,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     throw new IllegalStateException("Camera provider rejected the maximum-resolution stream combination");
                 }
                 if (recordingAttempt != null) recordingAttempt.configurationPending = true;
-                submittingVideoSession = recordingAttempt != null;
                 try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
                         CameraBootTiming.SESSION_CREATE_API, sessionToken)) {
                     mCameraDevice.createCaptureSession(configuration);
@@ -8493,7 +8438,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
             } else {
                 if (recordingAttempt != null) recordingAttempt.configurationPending = true;
-                submittingVideoSession = recordingAttempt != null;
                 try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
                         CameraBootTiming.SESSION_CREATE_API, sessionToken)) {
                     mCameraDevice.createCaptureSession(surfaces, stateCallback, mBackgroundHandler);
@@ -8518,13 +8462,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return;
             }
             if (recordingAttempt != null) {
-                if (submittingVideoSession
-                        && (e instanceof CameraAccessException || e instanceof IllegalArgumentException)) {
-                    recordVideoRejection(recordingAttempt, "session creation rejected");
-                }
                 recordingAttempt.configurationPending = false;
                 finishVideoLocked(recordingAttempt, false, "record setup failed");
-                showToast("Video recording unsupported: " + e.getMessage());
+                if (!recordingAttempt.fallingBack) showToast("Video recording unsupported: " + e.getMessage());
             } else {
                 onPreviewSessionFailed(sessionToken, isBurstSession);
             }
@@ -8767,9 +8707,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 VideoLab.Request request = ownedAttempt.input.labRequest;
                 String characteristicsId = getSessionStreamPhysicalId();
                 if (request.hdr()) {
-                    VideoRouteGuard.Key route = ownedAttempt.routeKey;
-                    if (route == null || mCameraDevice != ownedAttempt.device
-                            || !Objects.equals(route.output, getSessionStreamPhysicalId())) {
+                    if (mCameraDevice != ownedAttempt.device
+                            || !Objects.equals(ownedAttempt.streamId, getSessionStreamPhysicalId())) {
                         throw new IllegalStateException("Video Lab actual routed camera changed after admission");
                     }
                     CameraCharacteristics chars = mCameraCharacteristicsMap == null ? null
@@ -8777,9 +8716,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     if (chars == null) {
                         throw new IllegalArgumentException("Video Lab routed camera characteristics unavailable");
                     }
-                    mPendingVideoDynamicRange = VideoLab.requireDynamicRange(request,
-                            hasTenBitCapability(chars), chars.get(
-                                    CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES));
+                    try {
+                        mPendingVideoDynamicRange = VideoLab.requireDynamicRange(request,
+                                hasTenBitCapability(chars), chars.get(
+                                        CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES));
+                    } catch (IllegalArgumentException unlisted) {
+                        // The session itself decides; a refusal falls back like any other failed start.
+                        Log.w(TAG, "trying unlisted HDR input: " + unlisted.getMessage());
+                        mPendingVideoDynamicRange = request.dynamicRange();
+                    }
                 }
                 Log.w(TAG, "EXPERIMENTAL_VIDEO_LAB exact "
                         + (request.hdr() ? "HDR" : "SDR") + " input="
@@ -14776,13 +14721,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         VideoModeSupport.SlowMotionCapability camera =
                 VideoModeSupport.slowMotionCapability(getVideoModeCharacteristics());
         if (!camera.available()) return camera;
-        if (SLOW_MOTION_HAL_BROKEN) {
-            return new VideoModeSupport.SlowMotionCapability(
-                    false, null, camera.advertised(), camera.captureOwner(),
-                    camera.playbackOwner(),
-                    "Camera HAL selects a 10-15 fps sensor mode for high-speed sessions "
-                            + "(ExtIFEAcquireResourceFailure); 120/240 fps cannot be recorded on this firmware");
-        }
         if (!isDirectVideoCameraRoute()) {
             return new VideoModeSupport.SlowMotionCapability(
                     false, null, camera.advertised(), camera.captureOwner(),
@@ -14816,9 +14754,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 camera.playbackOwner(),
                 "Camera route is available, but the AVC recorder is not: " + cached);
     }
-
-    // Proven on device (ids 2 and 3, one and two surfaces): CamX never picks an HFR sensor mode.
-    private static final boolean SLOW_MOTION_HAL_BROKEN = true;
 
     // The encoder capability scan is device-constant; the mode picker asks on every rebuild.
     private static final java.util.concurrent.ConcurrentHashMap<String, String>
@@ -14917,18 +14852,134 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private static final Set<String> VIDEO_START_FAILURES = Set.of("record session rejected",
+            "record request failed", "record setup failed", "recorder start failed", "recording admission failed");
+    private static final long EARLY_CAMERA_FAULT_MS = 3000, FALLBACK_WAIT_MS = 8000;
+    /** How many alternatives already failed, per lens and requested combination. */
+    private final Map<String, Integer> videoStartFailures = new HashMap<>();
+    private Object videoFallback;
+    private String videoFallbackLens;
+
+    private VideoRules videoRules() {
+        String member = seamlessVideoLensId();
+        return new VideoRules(VideoProfile.current(), Build.FINGERPRINT, member != null ? member
+                : isDirectVideoCameraRoute() ? getVideoModeCameraId() : null, (combo, recordOnly) -> false);
+    }
+
+    /** The saved video settings as one combination; slow motion and derived modes have their own rules. */
+    private static Combo requestedVideoCombo() {
+        boolean lab = PreferenceKeys.isVideoLab(), hevc = PreferenceKeys.isVideoHevc();
+        boolean apv = PreferenceKeys.isVideoApv()
+                && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable();
+        String size = PreferenceKeys.getVideoResolution();
+        String color = lab ? PreferenceKeys.getVideoLabColor()
+                : !apv && hevc && PreferenceKeys.isVideoHdr()
+                ? "pq".equalsIgnoreCase(PreferenceKeys.getVideoHdrTransfer()) ? "hdr10" : "hlg10" : "sdr8";
+        int fps = lab ? Integer.parseInt(PreferenceKeys.getVideoLabFps())
+                : VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode());
+        return new Combo(VideoCodecSupport.isEightKOutput(size) ? VideoCodecSupport.EIGHT_K_OUTPUT : size,
+                fps == 0 ? VideoProfile.current().defaultFps() : fps, apv && "sdr8".equals(color) ? "sdr10" : color,
+                apv ? "apv" : hevc ? "hevc" : "avc", PreferenceKeys.getVideoBitrateMbps());
+    }
+
+    private String videoStartKey(Combo wanted) {
+        return getVideoModeCameraId() + "|" + wanted;
+    }
+
+    private boolean wantsRecordOnly(Combo wanted) {
+        return VideoRules.hdr(wanted.color) && (PreferenceKeys.isVideoLabRecordOnlyHdr()
+                || videoRules().evaluate(wanted).recordOnly());
+    }
+
+    /** What to start instead of the saved settings: null unless they conflict or already failed. */
+    private VideoTrial plannedVideoStart(Combo wanted) {
+        VideoRules rules = videoRules();
+        int failed = videoStartFailures.getOrDefault(videoStartKey(wanted), 0);
+        if (failed > 0) {
+            List<VideoTrial> others = rules.fallbacks(wanted, wantsRecordOnly(wanted));
+            if (failed <= others.size()) return others.get(failed - 1);
+            videoStartFailures.remove(videoStartKey(wanted));
+        }
+        if (PreferenceKeys.isVideoLab() || rules.evaluate(wanted).verdict() != VideoRules.Verdict.CONFLICT) return null;
+        Combo fitted = rules.fit(wanted, com.particlesdevs.photoncamera.processing.encoder.VideoPickResolver.Dimension.RESOLUTION);
+        return rules.trial(fitted, rules.evaluate(fitted).recordOnly());
+    }
+
+    /** Chooses the next alternative after a failed start and begins it once the camera is ready again. */
+    private boolean scheduleVideoFallback(Combo wanted, String reason) {
+        if (wanted == null || mMainHandler == null || !isCameraResumed) return false;
+        List<VideoTrial> others = videoRules().fallbacks(wanted, wantsRecordOnly(wanted));
+        int failed = videoStartFailures.merge(videoStartKey(wanted), 1, Integer::sum);
+        if (failed > others.size()) {
+            videoStartFailures.remove(videoStartKey(wanted));
+            return false;
+        }
+        VideoTrial next = others.get(failed - 1);
+        Log.w(TAG, "VIDEO_FALLBACK wanted=" + wanted + " failed=" + failed + " reason=" + reason + " next=" + next);
+        UserMessages.info("This video mode did not start. Trying " + describeVideo(next) + ".");
+        Object token = new Object();
+        videoFallback = token;
+        videoFallbackLens = getVideoModeCameraId();
+        awaitVideoFallback(token, wanted, next, SystemClock.elapsedRealtime() + FALLBACK_WAIT_MS);
+        return true;
+    }
+
+    private static String describeVideo(VideoTrial trial) {
+        return trial.size() + " " + trial.fps() + " fps " + trial.color() + " " + trial.codec();
+    }
+
+    private void awaitVideoFallback(Object token, Combo wanted, VideoTrial next, long deadline) {
+        mMainHandler.postDelayed(() -> {
+            synchronized (mVideoLock) {
+                if (videoFallback != token) return;
+                if (!isVideoMode() || !isCameraResumed || !Objects.equals(videoFallbackLens, getVideoModeCameraId())) {
+                    videoFallback = null;
+                    return;
+                }
+                if (videoStartSlotAvailable() && mCaptureSession != null) {
+                    videoFallback = null;
+                    startVideo(false, wanted, next);
+                    return;
+                }
+                if (SystemClock.elapsedRealtime() > deadline) {
+                    videoFallback = null;
+                    showToast("Camera or previous recording is not ready");
+                    return;
+                }
+            }
+            awaitVideoFallback(token, wanted, next, deadline);
+        }, 150);
+    }
+
+    /** New settings, or the same ones picked again, are tried from the start. */
+    public void clearVideoStartFailures() {
+        synchronized (mVideoLock) {
+            videoStartFailures.clear();
+            videoFallback = null;
+        }
+    }
+
     public boolean VideoStart() {
-        return startVideo(false);
+        synchronized (mVideoLock) {
+            if (videoFallback != null) {
+                // The shutter was pressed while another mode was about to start: that means stop.
+                videoFallback = null;
+                return false;
+            }
+            return startVideo(false, null, null);
+        }
     }
 
     /** Hold-to-record admission: generation of the attempt admitted now, or 0. Never defers to a consent retry. */
     public int VideoStartHold() {
         synchronized (mVideoLock) {
-            return startVideo(true) ? activeVideoGeneration() : 0;
+            videoFallback = null;
+            return startVideo(true, null, null) ? activeVideoGeneration() : 0;
         }
     }
 
-    private boolean startVideo(boolean hold) {
+    /** @param other what to record instead of the wanted settings, or null to start with those. */
+    private boolean startVideo(boolean hold, Combo wanted, VideoTrial other) {
         synchronized (mVideoLock) {
             VideoLogQualification qualification = mLogQualification;
             if (qualification != null && !qualification.ledger.active()) qualification = null;
@@ -14943,6 +14994,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 showToast("Camera or previous recording is not ready");
                 return false;
             }
+            boolean attempted = false;
             try {
                 VideoInput input;
                 VideoTrial trial = pendingTrial;
@@ -14952,7 +15004,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     Log.i(TAG, "VIDEO_TRIAL request " + trial + " camera=" + getVideoModeCameraId());
                     input = new VideoInput(this, false, trial);
                 } else try {
-                    input = new VideoInput(this, qualification != null);
+                    if (other == null && qualification == null && !PreferenceKeys.isHyperlapse()
+                            && !PreferenceKeys.isSuperSteady() && !PreferenceKeys.isAutoFrame()
+                            && !(PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoLabSlowMotion())) {
+                        wanted = requestedVideoCombo();
+                        other = plannedVideoStart(wanted);
+                    }
+                    input = new VideoInput(this, qualification != null, other);
                 } catch (IllegalArgumentException | IllegalStateException unsupported) {
                     // A saved 120/240 fps or slow-mo choice cannot run here: clamp it and retry once.
                     if (!PreferenceKeys.clampSavedHighSpeed()) throw unsupported;
@@ -14991,7 +15049,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         return false;
                     }
                 }
-                VideoRouteGuard.Key routeKey = actualVideoRoute(mCameraDevice);
                 DiagnosticDrainOwner.Obligation recorderCreation = qualification == null ? null
                         : qualification.ledger.expect(DiagnosticDrainOwner.Kind.RECORDER_RELEASE,
                                 new Object(), null);
@@ -15002,7 +15059,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mVideoAttempt = attempt;
                 if (qualification != null) qualification.bindAttempt(this, attempt, mCameraDevice,
                         attempt.generation, attempt.openToken, PhotonCamera.getSettings().selectedMode);
-                attempt.routeKey = routeKey;
+                // Releasing a held shutter must always stop what it started.
+                if (!hold) attempt.wanted = wanted;
+                attempt.instead = other;
+                attempted = true;
+                attempt.streamId = getSessionStreamPhysicalId();
                 mVideoAttempt = attempt;
                 mIsRecordingVideo = true;
                 UserMessages.clearBanner();
@@ -15013,13 +15074,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             } catch (Exception e) {
                 ScreenOffRecordingLease.cancelVisibleConsent(activity);
                 Log.e(TAG, "Video recording admission failed", e);
+                boolean fallingBack = attempted ? mVideoAttempt != null && mVideoAttempt.wanted != null
+                        : !hold && qualification == null && scheduleVideoFallback(wanted, "recording admission failed");
                 unwindVideoRecording("recording admission failed");
                 if (qualification != null && mVideoAttempt == null) {
                     qualification.ledger.beginRestoration(VideoQualificationContext.Reason.ABORT);
                     registerDiagnosticDeviceClose(qualification.device);
                     qualification.device.close();
                 }
-                showToast("Video recording unsupported: " + e.getMessage());
+                if (!fallingBack || videoFallback == null) showToast("Video recording unsupported: " + e.getMessage());
                 return false;
             }
         }
@@ -15522,14 +15585,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 wantHdr = false;
             } else {
                 try {
-                    int level = android.media.MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel4;
-                    if (videoSize.getWidth() >= 3840 || videoSize.getHeight() >= 2160) {
-                        level = android.media.MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel51;
-                    } else if (videoSize.getWidth() >= 1920 || videoSize.getHeight() >= 1080) {
-                        level = android.media.MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel4;
-                    } else {
-                        level = android.media.MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel31;
-                    }
+                    int level = VideoLab.inspect(new VideoLab.Request(videoSize.getWidth() + "x" + videoSize.getHeight(),
+                            Integer.toString(videoFrameRate), Integer.toString(Math.max(1, bitrateBps / 1_000_000)),
+                            "pq".equalsIgnoreCase(input.transfer) ? "hdr10" : "hlg10", true)).level;
                     mMediaRecorder.setVideoEncodingProfileLevel(
                             android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10, level);
                     Log.d(TAG, "video HDR10-bit Main10 requested, transfer=" + input.transfer);
@@ -15830,7 +15888,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
                 Log.e(TAG, "video record start failed: " + Log.getStackTraceString(error));
                 finishVideoLocked(attempt, false, "recorder start failed");
-                showToast(usesPrivateVideoOutput(attempt.input)
+                if (!attempt.fallingBack) showToast(usesPrivateVideoOutput(attempt.input)
                         ? "Video recording failed; temporary output removed"
                         : "Video recording start failed; output retained");
             }
@@ -15947,8 +16005,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private void startVideoRecTicker() {
         stopVideoRecTicker();
         mVideoRecordStartMs = SystemClock.elapsedRealtime();
-        VideoAttempt hikeAttempt = mVideoAttempt;
-        if (hikeAttempt != null && hikeAttempt.input.hike && activity != null) {
+        VideoAttempt started = mVideoAttempt;
+        if (started != null && started.input.hike && activity != null) {
             if (mHikeGyro != null) mHikeGyro.stop();
             mHikeGyro = HikeGyroLogger.start(activity.getApplicationContext(),
                     mVideoRecordStartMs * 1_000_000L);
@@ -15958,6 +16016,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             cameraEventsListener.onVideoRecordingStarted();
         } catch (Exception ignored) {
         }
+        if (started != null && started.instead != null)
+            UserMessages.info("Recording " + describeVideo(started.instead) + "; the selected mode cannot start.");
         try {
             if (mVideoRecTickHandler == null) {
                 mVideoRecTickHandler = new Handler(Looper.getMainLooper());

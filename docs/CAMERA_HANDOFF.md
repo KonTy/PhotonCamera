@@ -3,7 +3,7 @@
 ## HARD REQUIREMENT: menus never disable options (also in AGENTS.md)
 
 - Never disable, grey out or hide a menu option in any camera mode.
-- Picking a conflicting option (240 fps slow-mo, 8K60, 8K 4:2:2, ...) shows a confirmation dialog listing the exact changes. Yes: apply it and set every conflicting setting to the highest compatible value per `VideoCapabilityMatrix`. No: keep the previous selection.
+- Picking a conflicting option (240 fps slow-mo, 8K60, 8K 4:2:2, ...) shows a confirmation dialog listing the exact changes. Yes: apply it and set every conflicting setting to the highest compatible value per `VideoRules`. No: keep the previous selection.
 
 
 ## Device capability probing (row 42)
@@ -58,14 +58,14 @@
 
 ## 27617 capability matrix + confirm-and-switch (8K)
 
-- `VideoCapabilityMatrix` (processing/encoder) is the single source for 8K codec/fps limits: HEVC max 60, APV max 30 (APV 4:2:2 only; P010 input is converted internally, output always profile 1; harness ceiling ~1.85 Gpix/s so ~41 fps at 8K, 29.66 on the sensor), AVC unsupported. Normal-path 8K bitrate window is 30-200 Mbit/s.
+- `VideoRules` (processing/encoder) is the single evaluator for size, fps, color, codec and bitrate; its limits and measurements come from `app/video-profiles/*.json` (see the README there). On this phone APV and HEVC are both offered up to 60 fps at 8K. Unlisted or previously failed modes are tried at record time and fall back only after a real failure.
 - No option is ever disabled. A conflicting pick (FPS 60 while APV; codec APV while 60 fps) goes through `ConflictConfirm` (AlertDialog registered by `CameraFragment`): Yes applies it plus the compatible settings (HEVC, SDR 8-bit, bitrate clamped to 200 max), No changes nothing. Without a handler (tests) it applies directly.
 - Coverage: every disabled Video RES/FPS/COLOR/OUTPUT/BITRATE choice (including 120/240 fps slow-mo) is rendered as a selectable conflict choice and goes through `resolveVideoPick` and the confirm dialog (`CameraQuickSettings` choice list, `open.conflict`).
 
 ## APV live results (27753-27757)
 
 - 4K30 APV clip: apv 3840x2160, ~30 fps, ~350 Mbit/s (AUTO <=398M), 241 frames/8 s. 8K30 APV recorded earlier.
-- APV keeps its codec on a resolution or fps pick while fps <= 30 (`VideoCapabilityMatrix.apvKeepsCodec`). 4K60 APV is NOT possible: the camera throws "does not advertise 3840x2160 at 60 fps with SDR input" at record start, so the cap below 8K is 30 and an FPS 60 pick converts to HEVC through the confirm dialog.
+- APV keeps its codec on a resolution or fps pick up to the profile's `apvMax` (60 on this phone).
 - Lab + APV: the FPS chip shows the capped (30) fps instead of the stale lab value, since the recorder ignores lab fps above the APV limit (8K APV live clip: 7680x4320, ~29.7 fps, 971 Mbit/s, clean).
 - Lab-mode FPS pick now also writes the fps mode, which the APV recorder reads (lab fps alone gave 30 fps).
 

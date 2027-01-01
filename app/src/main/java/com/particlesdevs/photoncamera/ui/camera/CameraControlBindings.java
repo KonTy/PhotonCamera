@@ -52,11 +52,11 @@ final class CameraControlBindings {
             @Override public void activate() { fragment.launchSettings(); }
         });
         map.put(BindingKey.NIGHT_PRESET, new NightPreset());
-        map.put(BindingKey.CODEC, new Codec(fragment, quick));
+        map.put(BindingKey.CODEC, new Codec(quick));
         map.put(BindingKey.BITRATE, new Bitrate(quick));
         map.put(BindingKey.SPEED, new HyperlapseSpeed());
         map.put(BindingKey.SCREEN_OFF, new ScreenOff());
-        map.put(BindingKey.BIT_DEPTH, new BitDepth());
+        map.put(BindingKey.BIT_DEPTH, new BitDepth(quick));
         map.put(BindingKey.EV, new Manual(model, Kind.EV));
         map.put(BindingKey.ISO, new Manual(model, Kind.ISO));
         map.put(BindingKey.SHUTTER, new Manual(model, Kind.SHUTTER));
@@ -205,8 +205,11 @@ final class CameraControlBindings {
         return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoHdr() ? "hevc10" : "hevc";
     }
 
-    private static void setLabColor(String color) {
-        com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoLabColor(color);
+    /** The 10-bit color already in use, else plain 10-bit in Lab and the HDR transfer from Settings otherwise. */
+    private static String tenBitColor() {
+        String lab = PreferenceKeys.getVideoLabColor();
+        if (PreferenceKeys.isVideoLab()) return "sdr8".equals(lab) ? "sdr10" : lab;
+        return "pq".equalsIgnoreCase(PreferenceKeys.getVideoHdrTransfer()) ? "hdr10" : "hlg10";
     }
 
     private static boolean camera10Bit() {
@@ -221,19 +224,9 @@ final class CameraControlBindings {
 
     /** Codec picker listing only encoders the device reports; 10-bit also needs a 10-bit camera output. */
     private static final class Codec extends VideoPref {
-        private final CameraFragment fragment;
         private final CameraQuickSettings quick;
-        Codec(CameraFragment fragment, CameraQuickSettings quick) { this.fragment = fragment; this.quick = quick; }
+        Codec(CameraQuickSettings quick) { this.quick = quick; }
 
-        private void confirmCodec(String value, int mode) {
-            CaptureController camera = fragment.captureController;
-            if (camera == null || !camera.canEditCaptureConfiguration()) return;
-            PreferenceKeys.setFpsMode(mode);
-            if (!apply(value)) return;
-            com.particlesdevs.photoncamera.app.PhotonCamera.getSettings().loadCache();
-            camera.applyFpsRange();
-            if (fragment.getCameraUIView() instanceof CameraUIViewImpl ui) ui.refreshCaptureSettings();
-        }
         private final java.util.List<com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.Encoder> encoders =
                 com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.fromSystem();
         @Override public List<ControlOption> options() {
@@ -266,62 +259,14 @@ final class CameraControlBindings {
             return out;
         }
         @Override public boolean select(String value) {
-            // H.264 has fewer sizes and rates: the quick-settings path asks before changing them.
-            if ("avc".equals(value) && quick != null) return quick.select(CameraQuickSettings.Field.OUTPUT, value);
-            if (value.startsWith("measured:") && quick != null)
-                return quick.selectMeasured(com.particlesdevs.photoncamera.processing.encoder.VideoTrial.parse(value.substring(9)));
-            if ("apv".equals(value)) {
-                var profile = com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current();
-                int requested = PreferenceKeys.isVideoLab() ? Integer.parseInt(PreferenceKeys.getVideoLabFps())
-                        : com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode());
-                String size = PreferenceKeys.getVideoResolution();
-                int rate = requested == 0 ? profile.defaultFps() : requested;
-                int target = com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isEightKOutput(size)
-                        ? profile.eightKRate(rate, true) : Math.min(profile.framingFps(size, rate), profile.apvMax());
-                if (requested != target) {
-                    ConflictConfirm.ask("APV 4:2:2 at " + size + " uses " + target + " fps and Auto bitrate. Switch?",
-                            () -> confirmCodec(value, com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.modeForFps(target)));
-                    return false;
-                }
-                PreferenceKeys.setFpsMode(com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.modeForFps(target));
-                return apply(value);
-            }
-            if (!com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab()
-                    && com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isEightKOutput(
-                            com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoResolution())) {
-                int mode = com.particlesdevs.photoncamera.settings.PreferenceKeys.getFpsMode();
-                var r = com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.resolve(true,
-                        com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.Codec.HEVC,
-                        mode, com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.Changed.CODEC);
-                if (r.fpsMode != mode) {
-                    ConflictConfirm.ask("This option is only supported with other settings:\n- "
-                            + String.join("\n- ", r.notices) + "\nSwitch them?", () -> confirmCodec(value, r.fpsMode));
-                    return false;
-                }
-            }
-            return apply(value);
-        }
-        private boolean apply(String value) {
-            if (PreferenceKeys.isVideoApv() || "apv".equals(value)) {
-                com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit()
-                        .putString(PreferenceKeys.Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue, "0").apply();
-                if ("apv".equals(value)) setLabColor("sdr10");
-            }
+            if (quick == null) return false;
+            if (value.startsWith("measured:"))
+                return quick.selectApv(com.particlesdevs.photoncamera.processing.encoder.VideoTrial.parse(value.substring(9)));
             switch (value) {
-                case "apv": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(true);
-                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoBitrateMbps(0); return true;
-                case "avc": com.particlesdevs.photoncamera.settings.PreferenceKeys.leaveVideoLab();
-                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(false);
-                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(false);
-                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false); return true;
-                case "hevc": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(false);
-                    if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab()) setLabColor("sdr8");
-                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
-                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false); return true;
-                case "hevc10": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(false);
-                    if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab()) setLabColor("sdr10");
-                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
-                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(true); return true;
+                case "apv": return quick.pickCodec("apv", "sdr10");
+                case "avc": return quick.pickCodec("avc", "sdr8");
+                case "hevc": return quick.pickCodec("hevc", "sdr8");
+                case "hevc10": return quick.pickCodec("hevc", tenBitColor());
                 default: return false;
             }
         }
@@ -332,14 +277,13 @@ final class CameraControlBindings {
 
     /** Hyperlapse speed chip, shown only while Hyperlapse is on; 30x and up are battery-saving hike speeds. */
     private static final class HyperlapseSpeed extends VideoPref {
-        private static final int[] SPEEDS = {2, 4, 8, 16, 30, 60, 120};
         @Override public boolean available() {
             return com.particlesdevs.photoncamera.settings.PreferenceKeys.isHyperlapse();
         }
         @Override public List<ControlOption> options() {
             int now = com.particlesdevs.photoncamera.settings.PreferenceKeys.getHyperlapseSpeed();
             List<ControlOption> out = new java.util.ArrayList<>();
-            for (int s : SPEEDS)
+            for (int s : com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.allSpeeds())
                 out.add(new ControlOption(String.valueOf(s), s + "x" + (s >= 30 ? " hike" : ""), true, s == now));
             return out;
         }
@@ -393,10 +337,12 @@ final class CameraControlBindings {
         @Override public boolean select(String value) {
             try {
                 int target = Integer.parseInt(value);
-                if (quick != null && PreferenceKeys.isVideoApv() && !quick.acceptApvBitrate(target)) return false;
-                PreferenceKeys.setVideoBitrateMbps(target);
-                if (quick != null) quick.manualBitrateChanged();
-                return true;
+                if (target == 0) {
+                    PreferenceKeys.setVideoBitrateMbps(0);
+                    return true;
+                }
+                return quick != null && quick.pickVideo(
+                        com.particlesdevs.photoncamera.processing.encoder.VideoPickResolver.Dimension.BITRATE, target);
             } catch (NumberFormatException e) { return false; }
         }
         @Override public String label() {
@@ -415,6 +361,8 @@ final class CameraControlBindings {
 
     /** Bit depth chip; 10-bit switches HEVC to Main10 with a 10-bit camera output, 12-bit needs an encoder that reports it. */
     private static final class BitDepth extends VideoPref {
+        private final CameraQuickSettings quick;
+        BitDepth(CameraQuickSettings quick) { this.quick = quick; }
         private final java.util.List<com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.Encoder> encoders = com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.fromSystem();
         private boolean tenOk() { return camera10Bit() && com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.supportsTenBit(encoders); }
         private int depth() { return "hevc10".equals(codecId()) || "apv".equals(codecId()) ? 10 : 8; }
@@ -425,22 +373,11 @@ final class CameraControlBindings {
             return out;
         }
         @Override public boolean select(String value) {
-            if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab() && ("8".equals(value) || tenOk())) {
-                setLabColor("8".equals(value) ? "sdr8" : "sdr10");
-                return true;
-            }
-            if ("8".equals(value)) {
-                com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(false);
-                com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false);
-                return true;
-            }
-            if ("10".equals(value) && tenOk()) {
-                com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(false);
-                com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
-                com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(true);
-                return true;
-            }
-            return false;
+            if (quick == null || "10".equals(value) && !tenOk()) return false;
+            return "8".equals(value) ? quick.pickVideo(
+                    com.particlesdevs.photoncamera.processing.encoder.VideoPickResolver.Dimension.COLOR, "sdr8")
+                    : "10".equals(value) && quick.pickVideo(
+                    com.particlesdevs.photoncamera.processing.encoder.VideoPickResolver.Dimension.COLOR, tenBitColor());
         }
         @Override public String label() { return depth() + "-bit"; }
     }

@@ -4,9 +4,14 @@
   "boardsWithBrokenHighSpeed": ["canoe"],
   "brokenHighSpeed": true,
   "apvMax": 60,
-  "eightK": {"hevc":[24,25,30,60], "apv":[24,25,30,60], "minMbps":30, "maxMbps":200, "defaultFps":30},
-  "allowUnlistedEightK": true,
-  "frameLimits": {"4080x3064":30, "4096x3072":30, "3840x1608":60, "2580x1080":60},
+  "eightK": {"hevc":[24,25,30,50,60], "apv":[24,25,30,50,60], "minMbps":30, "maxMbps":200, "defaultFps":30},
+  "tryUnlisted": true,
+  "stockProviderCrash": {"cameras":["0","2","4"], "fallback":"3"},
+  "stills": [
+    {"camera":["2"],"size":["maxraw:16320x12256","max:8160x6128"],"action":"blocked","unless":"vendor.camera.lighthouse.fullres_raw"},
+    {"camera":["2"],"size":["max:8160x6128"],"action":"binFullRaw","when":"vendor.camera.lighthouse.fullres_raw","cell":4},
+    {"camera":["4"],"size":["maxraw:16384x12288"],"action":"blocked","replacement":"max:8160x6128"}
+  ],
   "firmware": "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys",
   "evidence": [
     {"result":"failed","camera":["2"],"size":["3840x2160"],"fps":[60],"codec":"hevc","color":["hlg10"],"route":"preview","mbps":[100]},
