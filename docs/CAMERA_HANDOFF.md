@@ -59,6 +59,7 @@
 ## 27617 capability matrix + confirm-and-switch (8K)
 
 - `VideoRules` (processing/encoder) is the single evaluator for size, fps, color, codec and bitrate; its limits and measurements come from `app/video-profiles/*.json` (see the README there). On this phone APV and HEVC are both offered up to 60 fps at 8K. Unlisted or previously failed modes are tried at record time and fall back only after a real failure.
+- Stills are processed later, one at a time, on `STILL_SAVE_QUEUE` (interval and handheld Night shots excepted). Each shot carries a `ShotSettings` copy, and `PhotonCamera.getSettings()` returns that copy on the thread processing it. New processing code must not read live camera state (`CaptureController.m*`, `IsoExpoSelector` statics); add it to `ShotSettings`. `ReaderHold` keeps the 50/200 MP reader open until its frames are read.
 - No option is ever disabled. A conflicting pick (FPS 60 while APV; codec APV while 60 fps) goes through `ConflictConfirm` (AlertDialog registered by `CameraFragment`): Yes applies it plus the compatible settings (HEVC, SDR 8-bit, bitrate clamped to 200 max), No changes nothing. Without a handler (tests) it applies directly.
 - Coverage: every disabled Video RES/FPS/COLOR/OUTPUT/BITRATE choice (including 120/240 fps slow-mo) is rendered as a selectable conflict choice and goes through `resolveVideoPick` and the confirm dialog (`CameraQuickSettings` choice list, `open.conflict`).
 

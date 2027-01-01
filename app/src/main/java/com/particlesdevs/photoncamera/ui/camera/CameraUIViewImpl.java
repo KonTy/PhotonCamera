@@ -894,7 +894,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 || cameraFragment.captureController.hasPanoramaCapture()
                 || cameraFragment.captureController.hasHyperlapseRender()
                 || cameraFragment.captureController.hasSuperSteadyRender()
-                || CaptureController.isProcessing || mBurstLocked || mDestroyed || mRecallTicket != 0
+                || cameraFragment.captureController.processingHoldsCamera() || mBurstLocked || mDestroyed || mRecallTicket != 0
                 || cameraFragment.captureController.isSavedModeRecallPending()
                 || com.particlesdevs.photoncamera.capture.RawCaptureOwner.busy();
     }

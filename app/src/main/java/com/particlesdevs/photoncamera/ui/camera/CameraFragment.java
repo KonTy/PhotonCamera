@@ -234,7 +234,7 @@ public class CameraFragment extends Fragment {
     /** One zoom step from a hardware key, with a tick where a lens starts. */
     void stepHardwareZoom(int direction) {
         if (captureController == null || lensZoomBarController == null
-                || CaptureController.isProcessing
+                || captureController.processingHoldsCamera()
                 || (manualModeConsole != null && manualModeConsole.isPanelVisible())) return;
         float from = captureController.getZoomRatio();
         float to = HardwareZoomStep.next(from, direction, captureController.getNativeZooms(),

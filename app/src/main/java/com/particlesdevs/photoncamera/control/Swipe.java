@@ -112,14 +112,14 @@ public class Swipe {
             @Override
             public boolean onScaleBegin(ScaleGestureDetector detector) {
                 requestedZoom = captureController.getZoomRatio();
-                return !manualModeConsole.isPanelVisible() && !CaptureController.isProcessing;
+                return !manualModeConsole.isPanelVisible() && !captureController.processingHoldsCamera();
             }
 
             @Override
             public boolean onScale(ScaleGestureDetector detector) {
                 // Ignore pinch while a burst/processing is active or the manual
                 // panel is open, to avoid fighting the manual controls.
-                if (manualModeConsole.isPanelVisible() || CaptureController.isProcessing) {
+                if (manualModeConsole.isPanelVisible() || captureController.processingHoldsCamera()) {
                     return true;
                 }
                 // Accumulate unsnapped intent so slow pinches can leave a lens detent.

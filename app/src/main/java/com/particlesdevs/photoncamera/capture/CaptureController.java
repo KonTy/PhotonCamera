@@ -201,6 +201,7 @@ import com.particlesdevs.photoncamera.processing.MultiCellCfa;
 import com.particlesdevs.photoncamera.processing.opengl.remosaic.RemosaicEngine;
 import com.particlesdevs.photoncamera.processing.ImageSaverSelector;
 import com.particlesdevs.photoncamera.processing.SaverImplementation;
+import com.particlesdevs.photoncamera.processing.ShotSettings;
 
 import static android.hardware.camera2.CameraMetadata.CONTROL_AE_MODE_ON;
 import static android.hardware.camera2.CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO;
@@ -5127,14 +5128,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mCameraDevice = null;
             }
             if (null != mImageReaderPreview) {
-                if (!isProcessing) {
+                if (!processingHoldsCamera()) {
                     mImageReaderPreview.close();
                     mImageReaderPreview = null;
                 }
             }
             closeHiResReader();
             if (null != mImageReaderRaw) {
-                if (!isProcessing || intervalCapture.pending()) {
+                if (!processingHoldsCamera() || intervalCapture.pending()) {
                     closeRawReader();
                 }
             }
@@ -6589,14 +6590,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mCameraDevice = null;
         }
         if (null != mImageReaderPreview) {
-            if (!isProcessing) {
+            if (!processingHoldsCamera()) {
                 mImageReaderPreview.close();
                 mImageReaderPreview = null;
             }
         }
         closeHiResReader();
         if (null != mImageReaderRaw) {
-            if (!isProcessing || intervalCapture.pending()) {
+            if (!processingHoldsCamera() || intervalCapture.pending()) {
                 closeRawReader();
             }
         }
@@ -10386,7 +10387,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     public int getIntervalCaptureUnavailableReason() {
         synchronized (mVideoLock) {
-            if (IntervalCaptureSequence.rawProcessingBusy()) return R.string.quick_busy;
+            if (IntervalCaptureSequence.rawProcessingBusy() || mUnsavedStills.get() > 0) return R.string.quick_busy;
             if (!canEditCaptureConfiguration() || mState != STATE_PREVIEW || mBackgroundHandler == null
                     || mPendingRawMeteringCallback != null)
                 return R.string.quick_busy;
@@ -11367,10 +11368,49 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private final java.util.concurrent.atomic.AtomicInteger mUnsavedStills =
             new java.util.concurrent.atomic.AtomicInteger();
 
+    /** Processes stills one at a time in order, off the threads that open the camera and take the next shot. */
+    private static final ExecutorService STILL_SAVE_QUEUE =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private boolean unsavedStillsFull() {
+        ImageReader raw = mImageReaderRaw;
+        boolean huge = raw != null && (long) raw.getWidth() * raw.getHeight() > 100_000_000L;
+        return mUnsavedStills.get() >= (huge ? 3 : 12);
+    }
+
+    /** Hands a still to the save queue; it counts as unsaved until the work is done. */
+    private void saveStill(Runnable save) {
+        mUnsavedStills.incrementAndGet();
+        try {
+            STILL_SAVE_QUEUE.execute(() -> {
+                try {
+                    save.run();
+                } finally {
+                    stillSaved();
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            stillSaved();
+            throw error;
+        }
+    }
+
+    private void stillSaved() {
+        mUnsavedStills.decrementAndGet();
+        takeQueuedHiResTap();
+    }
+
+    /** Processing that needs the camera left alone; a queued still owns its frames and settings. */
+    public boolean processingHoldsCamera() {
+        ImageSaver night = activeNightSaver;
+        return isProcessing && (onUnlimited || mUnsavedStills.get() == 0
+                || (night != null && night.hasPendingNightCapture()));
+    }
+
     private boolean takeSinglePicture() {
         com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.begin(android.os.SystemClock.elapsedRealtime());
         Log.d(TAG, "shutter: state=" + mState + " sensorBusy=" + (mHiResRawShot != null)
-                + " queued=" + mHiResQueuedTaps + " unsaved=" + mUnsavedStills.get());
+                + " queued=" + mHiResTaps + " unsaved=" + mUnsavedStills.get());
         if (activeNightSaver != null && activeNightSaver.hasPendingNightCapture()) {
             Log.w(TAG, "Night burst is still capturing/processing; shutter ignored");
             return false;
@@ -11389,9 +11429,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.w(TAG, "takePicture(): RAW-less recovery image is still draining");
             return false;
         }
-        ImageReader raw = mImageReaderRaw;
-        boolean huge = raw != null && (long) raw.getWidth() * raw.getHeight() > 100_000_000L;
-        if (mUnsavedStills.get() >= (huge ? 3 : 12)) {
+        if (unsavedStillsFull()) {
             showToast("Still saving earlier photos. Try again in a moment.");
             return false;
         }
@@ -11643,7 +11681,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void triggerZslCapture() {
-        if (mZslCapturing || CaptureController.isProcessing) {
+        if (mZslCapturing || processingHoldsCamera()) {
             Log.w(TAG, "ZSL: capture already in progress, ignoring");
             return;
         }
@@ -11748,14 +11786,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.d(TAG, "ZSL arrival pack: " + packedCount + "/" + actualCount);
         }
 
-        mImageSaver = new ImageSaver(cameraEventsListener);
-        mImageSaver.setFrameCount(actualCount);
-        mImageSaver.setImageFormat(CaptureController.RAW_FORMAT);
-        mImageSaver.selectImplementation(CaptureController.RAW_FORMAT);
-        mImageSaver.implementation.frameCount = actualCount;
-
-        SaverImplementation.IMAGE_BUFFER.clear();
-        SaverImplementation.IMAGE_BUFFER.addAll(selected);
+        final ImageSaver saver = new ImageSaver(cameraEventsListener);
+        mImageSaver = saver;
+        saver.keepOwnFrames();
+        saver.addPreparedRawFrames(selected);
+        saver.setImageFormat(CaptureController.RAW_FORMAT);
 
         mCaptureResult = mPreviewCaptureResult;
         mMeasuredFrameCnt = actualCount;
@@ -11778,26 +11813,31 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         PhotonCamera.getGyro().buildZslBurstShakiness(frameTimestamps, exposureTimeNs, BurstShakiness);
 
         // Populate fullpairs the same way setExpo() does for a normal burst
-        IsoExpoSelector.fullpairs.clear();
+        ArrayList<IsoExpoSelector.ExpoPair> pairs = new ArrayList<>();
         for (int i = 0; i < actualCount; i++) {
-            IsoExpoSelector.fullpairs.add(IsoExpoSelector.GenerateExpoPair(i, this));
+            pairs.add(IsoExpoSelector.GenerateExpoPair(i, this));
         }
+        saver.setShotSettings(ShotSettings.capture().withFrames(pairs));
 
         final int capturedCount = actualCount;
-        processExecutor.execute(() -> {
+        final CameraCharacteristics shotCharacteristics = mCameraCharacteristics;
+        final CaptureResult shotResult = mPreviewCaptureResult;
+        final CaptureRequest shotRequest = mPreviewCaptureRequest;
+        final ArrayList<GyroBurst> shotShakiness = new ArrayList<>(BurstShakiness);
+        final HashMap<Long, Double> shotExposures = mExposures;
+        final int shotRotation = cameraRotation;
+        PhotonCamera.getGyro().CompleteSequence();
+        Handler unlockH = mBackgroundHandler;
+        if (unlockH != null) unlockH.post(this::unlockFocus);
+        saveStill(() -> {
             try {
-                PhotonCamera.getGyro().CompleteSequence();
-                Handler unlockH = mBackgroundHandler;
-                if (unlockH != null) unlockH.post(this::unlockFocus);
                 if (capturedCount == 0) {
                     Log.w(TAG, "ZSL ring buffer was empty, no frames to process");
                     cameraEventsListener.onProcessingFinished("ZSL buffer empty");
                     return;
                 }
-                mImageSaver.implementation.bufferLock = false;
-                mImageSaver.updateFrameCount(capturedCount);
-                mImageSaver.runRaw(mCameraCharacteristics, mPreviewCaptureResult, mPreviewCaptureRequest,
-                        new ArrayList<>(BurstShakiness), cameraRotation, mExposures);
+                saver.runRaw(shotCharacteristics, shotResult, shotRequest,
+                        shotShakiness, shotRotation, shotExposures);
             } catch (Exception e) {
                 Log.e(TAG, "ZSL runRaw: " + Log.getStackTraceString(e));
                 cameraEventsListener.onProcessingError(e.getLocalizedMessage());
@@ -11877,7 +11917,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (mHiResSaver != null || mHiResRawShot != null || mHiResBracket != null || mHiResBracketBusy
                     || mHiResFramesHeld.get() >= 2) {
                 // The sensor is still busy: remember the tap instead of dropping it.
-                if (mHiResQueuedTaps < 3) mHiResQueuedTaps++;
+                if (mHiResTaps < 3) mHiResTaps++;
                 else showToast("Saving previous photo\u2026");
                 cameraEventsListener.onShutterFree();
                 return;
@@ -12226,6 +12266,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     && PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO) {
                 shotSaver.keepOwnFrames();
             }
+            if (shotRawOwner == null)
+                shotSaver.setShotSettings(ShotSettings.capture());
             if (shotRawOwner != null) {
                 shotSaver.prepareContinuous(CameraMode.RAWVIDEO);
                 shotSaver.setContinuousFailureHandler(error -> failRawCapture(shotRawOwner, error));
@@ -12599,7 +12641,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                         return;
                                     }
                                     shotSaver.updateFrameCount(shotSaver.bufferSize());
-                                    if (shotSaver.bufferSize() != 0)
+                                    if (intervalTicket == 0 && !handheldNight) {
+                                        saveStill(() -> {
+                                            try {
+                                                shotSaver.runRaw(shotCharacteristics, stillResult, stillRequest,
+                                                        new ArrayList<>(shotShakiness), shotRotation, shotExposures);
+                                            } catch (Exception error) {
+                                                Log.e(TAG, "runRaw:" + Log.getStackTraceString(error));
+                                                cameraEventsListener.onProcessingError(error.getLocalizedMessage());
+                                            }
+                                        });
+                                    } else if (shotSaver.bufferSize() != 0)
                                         shotSaver.runRaw(shotCharacteristics,
                                                 intervalTicket != 0 ? lastIntervalResult
                                                         : handheldNight ? lastNightResult : stillResult,
@@ -12632,11 +12684,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                 try {
                                     processStill.run();
                                 } finally {
-                                    mUnsavedStills.decrementAndGet();
+                                    stillSaved();
                                 }
                             });
                         } catch (java.util.concurrent.RejectedExecutionException error) {
-                            mUnsavedStills.decrementAndGet();
+                            stillSaved();
                             if (intervalCompletion == null) throw error;
                             Log.e(TAG, "Interval processing executor retired", error);
                             shotSaver.abortPendingStillCapture();
@@ -13307,6 +13359,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 ImageReader reader = ImageReader.newInstance(size[0], size[1], UltraHdrOutput.JPEG_R, 1);
                 reader.setOnImageAvailableListener(this::onHiResImageAvailable, mBackgroundHandler);
                 mImageReaderHiRes = reader;
+                mHiResHold = new ReaderHold(reader::close);
                 Log.d(TAG, "ULTRA_HDR reader " + size[0] + "x" + size[1]);
             } catch (RuntimeException | OutOfMemoryError e) {
                 Log.e(TAG, "Ultra HDR reader allocation failed", e);
@@ -13339,6 +13392,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     raw ? ImageFormat.RAW_SENSOR : ImageFormat.JPEG, raw ? 2 : 1);
             reader.setOnImageAvailableListener(this::onHiResImageAvailable, mBackgroundHandler);
             mImageReaderHiRes = reader;
+            mHiResHold = new ReaderHold(reader::close);
         } catch (RuntimeException | OutOfMemoryError e) {
             Log.e(TAG, "Hi-res reader allocation failed", e);
             disableHiRes("reader allocation failed: " + e);
@@ -13346,22 +13400,23 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void closeHiResReader() {
-        ImageReader reader = mImageReaderHiRes;
+        ReaderHold hold = mHiResHold;
+        mHiResHold = null;
         mImageReaderHiRes = null;
         mHiResSaver = null;
         mHiResBinned = false;
         synchronized (mVideoLock) {
+            mHiResTaps = 0;
             if (mHiResBracket != null) abortHiResBracket(mHiResBracket, "reader closed");
             if (mHiResRawShot != null) {
                 if (mHiResRawShot.image != null) mHiResRawShot.image.close();
                 mHiResRawShot = null;
-                mHiResQueuedTaps = 0;
                 burst = false;
             }
         }
-        if (reader != null) {
+        if (hold != null) {
             try {
-                reader.close();
+                hold.close();
             } catch (RuntimeException e) {
                 Log.w(TAG, "Hi-res reader close failed", e);
             }
@@ -13377,6 +13432,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         showToast(PhotonCamera.getStringStatic(R.string.photo_hires_fallback));
     }
 
+    private ReaderHold mHiResHold;
     private ImageSaver mHiResSaver;
     private HiResRawShot mHiResRawShot;
     /** The hi-res RAW reader feeds a 2x2-binned frame into the normal RAW pipeline. */
@@ -13389,12 +13445,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final int orientation;
         final boolean binned;
         final int cell;
+        final ReaderHold hold;
+        final ShotSettings settings;
         /** Bracket frames: the reader slot of this image has been given back. */
         boolean slotReleased;
         Image image;
         TotalCaptureResult result;
 
-        HiResRawShot(CameraCharacteristics characteristics, int orientation, boolean binned, int cell) {
+        HiResRawShot(CameraCharacteristics characteristics, int orientation, boolean binned, int cell,
+                     ReaderHold hold, ShotSettings settings) {
+            this.hold = hold;
+            this.settings = settings;
             this.characteristics = characteristics;
             this.orientation = orientation;
             this.binned = binned;
@@ -13417,8 +13478,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 HiResBracket bracket = mHiResBracket;
                 if (bracket != null) abortHiResBracket(bracket, "image handling failed: " + error);
             }
-            showToast("Hi-res capture failed: " + error.getMessage());
             cameraEventsListener.onProcessingError("Hi-res capture failed: " + error.getMessage());
+            takeQueuedHiResTap();
         }
     }
 
@@ -13471,6 +13532,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.e(TAG, "Hi-res JPEG save failed", e);
             cameraEventsListener.onProcessingError("Hi-res save failed: " + e);
         }
+        takeQueuedHiResTap();
     }
 
     /** Maximum pixel mode uses its own active-array coordinates, including for a tap override. */
@@ -13494,27 +13556,35 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         return scaled;
     }
 
-    /** Single-frame maximum-resolution JPEG. Returns false when the normal path must run. */
-    private volatile int mHiResQueuedTaps;
+    /** Shutter presses made while the sensor was busy with a hi-res frame; changed under mVideoLock. */
+    private volatile int mHiResTaps;
     /** Sensor frames waiting to be binned; the reader holds two. */
     private final java.util.concurrent.atomic.AtomicInteger mHiResFramesHeld =
             new java.util.concurrent.atomic.AtomicInteger();
     private static final ExecutorService HIRES_BIN_QUEUE =
             java.util.concurrent.Executors.newSingleThreadExecutor();
-    /** Processes 50 MP shots in order without holding up the threads that prepare the next one. */
-    private static final ExecutorService HIRES_SAVE_QUEUE =
-            java.util.concurrent.Executors.newSingleThreadExecutor();
 
+    /** Runs after every event that frees the sensor or memory, so a remembered press is never stranded. */
     private void takeQueuedHiResTap() {
         Handler handler = mBackgroundHandler;
-        if (handler == null) return;
+        if (handler == null || mHiResTaps == 0) return;
         handler.post(() -> {
-            if (mHiResQueuedTaps <= 0 || mHiResRawShot != null || mHiResSaver != null) return;
-            mHiResQueuedTaps--;
-            captureStillPicture();
+            synchronized (mVideoLock) {
+                if (mHiResTaps == 0 || burst || mHiResRawShot != null || mHiResSaver != null
+                        || mHiResBracket != null || mHiResBracketBusy || mHiResFramesHeld.get() >= 2
+                        || unsavedStillsFull()) return;
+                if (PhotonCamera.getSettings().selectedMode != CameraMode.PHOTO || mImageReaderHiRes == null
+                        || mCaptureSession == null || hasIntervalCapture()) {
+                    mHiResTaps = 0;
+                    return;
+                }
+                mHiResTaps--;
+                captureStillPicture();
+            }
         });
     }
 
+    /** Single-frame maximum-resolution photo or bracket. Returns false when the normal path must run. */
     private boolean captureHiResStill() {
         final ImageReader reader = mImageReaderHiRes;
         if (reader == null || mCameraDevice == null || mCaptureSession == null
@@ -13558,15 +13628,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             final HiResRawShot raw;
             if (reader.getImageFormat() == ImageFormat.RAW_SENSOR) {
-                raw = new HiResRawShot(mCameraCharacteristics, cameraRotation, mHiResBinned, mHiResCell);
+                raw = new HiResRawShot(mCameraCharacteristics, cameraRotation, mHiResBinned, mHiResCell,
+                        mHiResHold, ShotSettings.capture());
                 mHiResRawShot = raw;
-                mBackgroundHandler.postDelayed(() -> {
-                    synchronized (mVideoLock) {
-                        if (mHiResRawShot != raw) return;
-                        disableHiRes("RAW frame or metadata timed out");
-                        cameraEventsListener.onCaptureSequenceCompleted(null);
-                    }
-                }, 15_000);
             } else {
                 raw = null;
                 ImageSaver saver = new ImageSaver(cameraEventsListener);
@@ -13574,6 +13638,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mImageSaver = saver;
                 mHiResSaver = saver;
             }
+            final ImageSaver pendingSaver = mHiResSaver;
+            mBackgroundHandler.postDelayed(() -> {
+                synchronized (mVideoLock) {
+                    if (raw != null ? mHiResRawShot != raw
+                            : pendingSaver == null || mHiResSaver != pendingSaver) return;
+                    disableHiRes("image or metadata timed out");
+                    burst = false;
+                    cameraEventsListener.onCaptureSequenceCompleted(null);
+                }
+            }, 15_000);
             mMeasuredFrameCnt = 1;
             final ImageReader shotReader = reader;
             cameraEventsListener.onCaptureStillPictureStarted("CaptureStarted!");
@@ -13597,6 +13671,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                      }
                     burst = false;
                     cameraEventsListener.onCaptureSequenceCompleted(null);
+                    takeQueuedHiResTap();
                 }
 
                 @Override
@@ -13633,6 +13708,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 image.close();
                 throw new IllegalStateException("RAW image did not match capture metadata");
             }
+            mUnsavedStills.incrementAndGet();
+            shot.hold.retain();
             if (shot.binned) {
                 mHiResFramesHeld.incrementAndGet();
                 HIRES_BIN_QUEUE.execute(() -> processBinnedRawShot(shot, image));
@@ -13679,9 +13756,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         try { Files.deleteIfExists(temporary); }
                         catch (IOException error) { Log.w(TAG, "DNG temporary could not be removed", error); }
                     }
+                    shot.hold.release();
                     burst = false;
                     cameraEventsListener.onCaptureSequenceCompleted(null);
-                    takeQueuedHiResTap();
+                    stillSaved();
                 }
             });
         } catch (RuntimeException error) {
@@ -13689,6 +13767,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             burst = false;
             cameraEventsListener.onProcessingError(error.getMessage());
             cameraEventsListener.onCaptureSequenceCompleted(null);
+            takeQueuedHiResTap();
         }
     }
 
@@ -13784,6 +13863,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 frame = binnedFrame(shot, image);
             } finally {
                 image.close();
+                shot.hold.release();
                 mHiResFramesHeld.decrementAndGet();
                 takeQueuedHiResTap();
             }
@@ -13793,22 +13873,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             ArrayList<TotalCaptureResult> results = new ArrayList<>();
             results.add(shot.result);
             frame = null;
-            mUnsavedStills.incrementAndGet();
-            HIRES_SAVE_QUEUE.execute(() -> {
-                try {
-                    runPreparedRawFrames(shot, frames, results);
-                } catch (RuntimeException | OutOfMemoryError error) {
-                    Log.e(TAG, "Binned 50 MP processing failed", error);
-                    cameraEventsListener.onProcessingError("50 MP processing failed: " + error);
-                } finally {
-                    mUnsavedStills.decrementAndGet();
-                }
-            });
+            saveStill(() -> runPreparedRawFrames(shot, frames, results));
         } catch (RuntimeException | OutOfMemoryError error) {
             Log.e(TAG, "Binned 50 MP processing failed", error);
             cameraEventsListener.onProcessingError("50 MP processing failed: " + error);
         } finally {
             if (frame != null) frame.close();
+            stillSaved();
         }
     }
 
@@ -13858,7 +13929,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /** Runs prepared 50 MP frames (capture order, frame 0 metered) through the normal RAW pipeline. */
     private void runPreparedRawFrames(HiResRawShot shot, ArrayList<ImageFrame> frames,
                                       ArrayList<TotalCaptureResult> results) {
-        IsoExpoSelector.fullpairs.clear();
+        ArrayList<IsoExpoSelector.ExpoPair> pairs = new ArrayList<>();
         HashMap<Long, Double> exposures = new HashMap<>();
         ArrayList<GyroBurst> shakiness = new ArrayList<>();
         for (int i = 0; i < frames.size(); i++) {
@@ -13867,18 +13938,23 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
             long time = exposure == null ? 0 : exposure;
             int sensitivity = iso == null ? 0 : iso;
-            IsoExpoSelector.fullpairs.add(new IsoExpoSelector.ExpoPair(time, time, time,
+            pairs.add(new IsoExpoSelector.ExpoPair(time, time, time,
                     sensitivity, sensitivity, sensitivity, sensitivity));
             exposures.put(frames.get(i).getTimestamp(), Math.max(1e-9, time * (double) Math.max(1, sensitivity)));
             shakiness.add(new GyroBurst(1));
         }
         TotalCaptureResult reference = results.get(0);
-        ImageSaver saver = new ImageSaver(cameraEventsListener);
-        mImageSaver = saver;
-        saver.keepOwnFrames();
-        saver.addPreparedRawFrames(frames);
-        saver.runRaw(shot.characteristics, reference, reference.getRequest(), shakiness,
-                shot.orientation, exposures);
+        try {
+            ImageSaver saver = new ImageSaver(cameraEventsListener);
+            saver.keepOwnFrames();
+            saver.addPreparedRawFrames(frames);
+            saver.setShotSettings(shot.settings.withFrames(pairs));
+            saver.runRaw(shot.characteristics, reference, reference.getRequest(), shakiness,
+                    shot.orientation, exposures);
+        } catch (RuntimeException | OutOfMemoryError error) {
+            Log.e(TAG, "50 MP processing failed", error);
+            cameraEventsListener.onProcessingError("50 MP processing failed: " + error);
+        }
     }
 
     private HiResBracket mHiResBracket;
@@ -13905,6 +13981,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         /** Under mVideoLock: images acquired and not yet closed, and arrivals waiting for a slot. */
         int held, deferredArrivals;
         ImageReader reader;
+        final ReaderHold hold;
+        final ShotSettings settings;
         String debugBase;
         // Worker-thread state.
         final ArrayList<ImageFrame> binnedFrames = new ArrayList<>();
@@ -13916,7 +13994,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         int width, height;
 
         HiResBracket(CameraCharacteristics characteristics, int orientation, boolean binned, int cell,
-                     double[] planned) {
+                     double[] planned, ReaderHold hold,
+                     ShotSettings settings) {
+            this.hold = hold;
+            this.settings = settings;
             this.characteristics = characteristics;
             this.orientation = orientation;
             this.binned = binned;
@@ -13926,7 +14007,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
 
         HiResRawShot shot(Image image, TotalCaptureResult result) {
-            HiResRawShot shot = new HiResRawShot(characteristics, orientation, binned, cell);
+            HiResRawShot shot = new HiResRawShot(characteristics, orientation, binned, cell, hold, settings);
             shot.image = image;
             shot.result = result;
             return shot;
@@ -13971,7 +14052,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             requests.add(b.build());
         }
-        final HiResBracket bracket = new HiResBracket(chars, cameraRotation, mHiResBinned, mHiResCell, planned);
+        final HiResBracket bracket = new HiResBracket(chars, cameraRotation, mHiResBinned, mHiResCell, planned,
+                mHiResHold, ShotSettings.capture());
         bracket.reader = reader;
         Log.d(TAG, "HIRES_BRACKET frames=" + n + " binned=" + bracket.binned + " plan=" + Arrays.deepToString(plan));
         final ImageReader shotReader = reader;
@@ -14045,10 +14127,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
         cameraEventsListener.onFrameCaptureCompleted(new TimerFrameCountViewModel.FrameCntTime(
                 bracket.delivered, bracket.frames, exposure == null ? 100 : exposure));
+        bracket.hold.retain();
         try {
             bracket.worker.submit(() -> processBracketFrame(bracket, shot, index));
         } catch (RuntimeException e) {
             image.close();
+            bracket.hold.release();
             abortHiResBracket(bracket, "bracket worker rejected frame: " + e);
             return;
         }
@@ -14075,6 +14159,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mHiResBracketBusy = false;
                 burst = false;
                 cameraEventsListener.onCaptureSequenceCompleted(null);
+                takeQueuedHiResTap();
             });
             bracket.worker.shutdown();
         } catch (RuntimeException alreadyFinishing) {
@@ -14197,6 +14282,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         synchronized (mVideoLock) {
             if (shot.slotReleased) return;
             shot.slotReleased = true;
+            bracket.hold.release();
             bracket.held = Math.max(0, bracket.held - 1);
             if (bracket.deferredArrivals > 0 && mBackgroundHandler != null) {
                 bracket.deferredArrivals--;
@@ -14220,7 +14306,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 burst = false;
                 cameraEventsListener.onCaptureSequenceCompleted(null);
                 completed = true;
-                runPreparedRawFrames(shot, frames, bracket.ordered);
+                saveStill(() -> runPreparedRawFrames(shot, frames, bracket.ordered));
                 return;
             }
             com.particlesdevs.photoncamera.processing.render.Parameters parameters =
@@ -14254,6 +14340,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 burst = false;
                 cameraEventsListener.onCaptureSequenceCompleted(null);
             }
+            takeQueuedHiResTap();
         }
     }
 

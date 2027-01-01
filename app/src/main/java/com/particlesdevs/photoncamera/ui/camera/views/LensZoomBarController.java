@@ -119,7 +119,7 @@ public class LensZoomBarController {
         slider.setValueFrom(0f);
         slider.setValueTo(SLIDER_MAX);
         slider.addOnChangeListener((seekBar, value, fromUser) -> {
-            if (!fromUser || !expanded || CaptureController.isProcessing) return;
+            if (!fromUser || !expanded || captureController.processingHoldsCamera()) return;
             float zoom = ZoomSliderMapper.progressToZoom(Math.round(value), SLIDER_MAX,
                     captureController.getMinZoom(), captureController.getMaxZoom());
             // The slider is smooth: it skips the pinch detent snap and
