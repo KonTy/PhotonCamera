@@ -29,9 +29,10 @@ public final class IntervalCaptureSequence {
 
     public static void beginRawProcessing(boolean interval) {
         synchronized (PROCESS) {
-            // Shots wait their turn: a tap during processing must not lose the photo.
+            // Shots wait their turn, also for an interval capture that started meanwhile:
+            // a photo already taken must not be lost.
             boolean interrupted = false;
-            while (rawProcessing) {
+            while (rawProcessing || (!interval && owner != null)) {
                 try {
                     PROCESS.wait();
                 } catch (InterruptedException e) {
@@ -39,8 +40,6 @@ public final class IntervalCaptureSequence {
                 }
             }
             if (interrupted) Thread.currentThread().interrupt();
-            if (!interval && owner != null)
-                throw new IllegalStateException("A RAW saver still owns shared processing resources");
             rawProcessing = true;
         }
     }
@@ -65,7 +64,9 @@ public final class IntervalCaptureSequence {
     private void releaseProcessIfIdle() {
         if (active || pending != 0) return;
         synchronized (PROCESS) {
-            if (owner == this) owner = null;
+            if (owner != this) return;
+            owner = null;
+            PROCESS.notifyAll();
         }
     }
 

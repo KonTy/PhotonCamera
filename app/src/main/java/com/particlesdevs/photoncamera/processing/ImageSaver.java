@@ -207,6 +207,11 @@ public class ImageSaver {
     }
 
     private ArrayList<ImageFrame> shotFrames;
+    private ShotSettings shotSettings;
+
+    public void setShotSettings(ShotSettings settings) {
+        shotSettings = settings;
+    }
 
     /** Call before the first frame of an ordinary still: its frames then survive later shots. */
     public synchronized void keepOwnFrames() {
@@ -312,8 +317,10 @@ public class ImageSaver {
     public void runRaw(CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, ArrayList<GyroBurst> burstShakiness, int cameraRotation, HashMap<Long, Double> exposures) {
         com.particlesdevs.photoncamera.control.IntervalCaptureSequence.beginRawProcessing(intervalOutputName != null);
         try {
+            if (shotSettings != null) shotSettings.begin(captureResult);
             runRawOwned(characteristics, captureResult, captureRequest, burstShakiness, cameraRotation, exposures);
         } finally {
+            ShotSettings.end();
             com.particlesdevs.photoncamera.control.IntervalCaptureSequence.endRawProcessing();
             releaseOwnFrames();
         }

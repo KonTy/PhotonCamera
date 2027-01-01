@@ -28,6 +28,7 @@ import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.annotations.Tunable;
 import com.particlesdevs.photoncamera.util.Allocator;
 import com.particlesdevs.photoncamera.util.BufferUtils;
+import com.particlesdevs.photoncamera.processing.ShotSettings;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -406,8 +407,7 @@ public class PostPipeline extends GLBasePipeline {
         mSettings = PhotonCamera.getSettings();
         Point rawSliced = parameters.rawSize;
         cropSize = new Point(parameters.rawSize);
-        boolean zoomed = PhotonCamera.getCaptureController() != null
-                && PhotonCamera.getCaptureController().zoomController.isZoomed();
+        boolean zoomed = ShotSettings.zoomed();
         if (PhotonCamera.getSettings().aspect169 && !zoomed && parameters.registrationCrop == null) {
             if (rawSliced.x > rawSliced.y) {
                 rawSliced = new Point(rawSliced.x & ~3, (rawSliced.x * 9 / 16) & ~3);
@@ -744,8 +744,7 @@ public class PostPipeline extends GLBasePipeline {
         mSettings = PhotonCamera.getSettings();
         Point rawSliced = parameters.rawSize;
         cropSize = new Point(parameters.rawSize);
-        boolean zoomed = PhotonCamera.getCaptureController() != null
-                && PhotonCamera.getCaptureController().zoomController.isZoomed();
+        boolean zoomed = ShotSettings.zoomed();
         if (PhotonCamera.getSettings().aspect169 && !zoomed && parameters.registrationCrop == null) {
             if (rawSliced.x > rawSliced.y) {
                 rawSliced = new Point(rawSliced.x & ~3, (rawSliced.x * 9 / 16) & ~3);

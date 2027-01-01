@@ -181,4 +181,28 @@ public class IntervalCaptureSequenceTest {
             }
         }
     }
+
+    @Test public void stillTakenBeforeAnIntervalIsProcessedAfterItInsteadOfLost() throws Exception {
+        IntervalCaptureSequence sequence = new IntervalCaptureSequence();
+        sequence.start(2, 1000, 0);
+        assertTrue(sequence.acquireProcess());
+        Thread still = new Thread(() -> {
+            IntervalCaptureSequence.beginRawProcessing(false);
+            IntervalCaptureSequence.endRawProcessing();
+        });
+        try {
+            still.start();
+            still.join(200);
+            assertTrue(still.isAlive());
+            IntervalCaptureSequence.beginRawProcessing(true);
+            IntervalCaptureSequence.endRawProcessing();
+            still.join(100);
+            assertTrue(still.isAlive());
+        } finally {
+            sequence.stop();
+        }
+        still.join(5000);
+        assertFalse(still.isAlive());
+        assertFalse(IntervalCaptureSequence.rawProcessingBusy());
+    }
 }

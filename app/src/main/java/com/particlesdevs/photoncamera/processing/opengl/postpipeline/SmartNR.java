@@ -9,7 +9,7 @@ import com.particlesdevs.photoncamera.processing.opengl.GLFormat;
 import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
-import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.processing.ShotSettings;
 import static android.opengl.GLES20.GL_CLAMP_TO_EDGE;
 import static android.opengl.GLES20.GL_LINEAR;
 
@@ -31,8 +31,8 @@ public class SmartNR extends Node {
         LumaDenoiseLevel*=basePipeline.mSettings.noiseRstr;
         ChromaDenoiseLevel*=basePipeline.mSettings.noiseRstr;
         float str = ((float)basePipeline.mSettings.noiseRstr)/16.f;
-        Log.d("PostNode:" + Name, "LumaDenoiseLevel:" + LumaDenoiseLevel + " iso:" + CaptureController.mCaptureResult.get(CaptureResult.SENSOR_SENSITIVITY));
-        Log.d("PostNode:" + Name, "ChromaDenoiseLevel:" + ChromaDenoiseLevel + " iso:" + CaptureController.mCaptureResult.get(CaptureResult.SENSOR_SENSITIVITY));
+        Log.d("PostNode:" + Name, "LumaDenoiseLevel:" + LumaDenoiseLevel + " iso:" + ShotSettings.captureResult().get(CaptureResult.SENSOR_SENSITIVITY));
+        Log.d("PostNode:" + Name, "ChromaDenoiseLevel:" + ChromaDenoiseLevel + " iso:" + ShotSettings.captureResult().get(CaptureResult.SENSOR_SENSITIVITY));
 
         //glProg.useAssetProgram("nlmeans);
 

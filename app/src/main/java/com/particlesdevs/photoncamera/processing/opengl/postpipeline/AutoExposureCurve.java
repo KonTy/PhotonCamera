@@ -415,7 +415,7 @@
             } else {
                 // Noisy is better than black: never save darker than the viewfinder showed.
                 ceiling = Math.max(ceiling, Math.min(gainMax,
-                        com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector.previewMatchGain));
+                        com.particlesdevs.photoncamera.processing.ShotSettings.previewMatchGain()));
             }
             com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.lastGainCapReason =
                     mpy > ceiling ? (ceiling < Math.max(gainMax, NIGHT_HARD_MAX) - 1.0e-3f ? "noiseLimit" : "gainMax") : "target";
