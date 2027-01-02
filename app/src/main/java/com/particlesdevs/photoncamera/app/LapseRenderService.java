@@ -141,7 +141,10 @@ public final class LapseRenderService extends Service {
         return plugged != 0;
     }
 
+    private int lastStartId;
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStartId = startId;
         if (!gate.begin()) return START_NOT_STICKY;
         NotificationManager saved = getSystemService(NotificationManager.class);
         if (saved != null) saved.cancel(NOTIFICATION_ID + 1);
@@ -180,7 +183,8 @@ public final class LapseRenderService extends Service {
                         startWorker();
                     } else {
                         stopForeground(STOP_FOREGROUND_REMOVE);
-                        stopSelf();
+                        // Not the bare stopSelf(): a start already on its way must survive.
+                        stopSelf(lastStartId);
                     }
                 });
             }
