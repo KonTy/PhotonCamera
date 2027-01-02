@@ -200,6 +200,7 @@ import java.nio.ShortBuffer;
 import com.particlesdevs.photoncamera.processing.MultiCellCfa;
 import com.particlesdevs.photoncamera.processing.opengl.remosaic.RemosaicEngine;
 import com.particlesdevs.photoncamera.processing.ImageSaverSelector;
+import com.particlesdevs.photoncamera.processing.StillMemory;
 import com.particlesdevs.photoncamera.processing.SaverImplementation;
 import com.particlesdevs.photoncamera.processing.ShotSettings;
 
@@ -2111,7 +2112,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (bgH == null) return;
                 bgH.post(() -> {
                     synchronized (mVideoLock) {
-                        if (!hasIntervalCapture() && reader == mImageReaderRaw && mImageSaver == saver)
+                        // A later shot may own mImageSaver by now; the saver routes by timestamp.
+                        if (!hasIntervalCapture() && reader == mImageReaderRaw)
                             saver.initProcess(reader);
                     }
                 });
@@ -5680,7 +5682,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Called by the UI thread and, during a glide or pull, by the frame thread. */
     private void applyRecordingZoom(float ratio, float focusX, float focusY) {
+        synchronized (mVideoLock) {
+            applyRecordingZoomLocked(ratio, focusX, focusY);
+        }
+    }
+
+    private void applyRecordingZoomLocked(float ratio, float focusX, float focusY) {
         VideoAttempt recording = mVideoAttempt;
         if (recording == null || !mIsRecordingVideo || !recording.started || recording.closing
                 || recording.input.qualification || recording.session != mCaptureSession
@@ -5743,11 +5752,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Runs on the frame thread: a hop to the UI thread makes frames repeat a zoom, then leap. */
     private void stepZoomRamp(ZoomRamp ramp, long timestampNs) {
-        if (mZoomRamp != ramp) return;
-        mZoomRampStep.accept(ramp.advance(timestampNs));
-        if (mZoomRamp == ramp && ramp.done()) {
-            mZoomRamp = null;
-            if (mZoomRampEnd != null) mMainHandler.post(mZoomRampEnd);
+        synchronized (mVideoLock) {
+            // A cancel cannot land between this check and the step.
+            if (mZoomRamp != ramp) return;
+            mZoomRampStep.accept(ramp.advance(timestampNs));
+            if (mZoomRamp == ramp && ramp.done()) {
+                mZoomRamp = null;
+                if (mZoomRampEnd != null) mMainHandler.post(mZoomRampEnd);
+            }
         }
     }
 
@@ -9021,7 +9033,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mMainHandler.post(this::cancelLogicalZoom);
                 return;
             }
-            mZoomRamp = null;
+            synchronized (mVideoLock) {
+                mZoomRamp = null;
+            }
         } catch (Exception e) {
             Log.w(TAG, "cancelLogicalZoom failed", e);
         }
@@ -11365,7 +11379,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     /** Stills captured and not yet saved; their RAW frames stay in memory meanwhile. */
-    private final java.util.concurrent.atomic.AtomicInteger mUnsavedStills =
+    private static final java.util.concurrent.atomic.AtomicInteger mUnsavedStills =
             new java.util.concurrent.atomic.AtomicInteger();
 
     /** Processes stills one at a time in order, off the threads that open the camera and take the next shot. */
@@ -11375,7 +11389,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private boolean unsavedStillsFull() {
         ImageReader raw = mImageReaderRaw;
         boolean huge = raw != null && (long) raw.getWidth() * raw.getHeight() > 100_000_000L;
-        return mUnsavedStills.get() >= (huge ? 3 : 12);
+        int unsaved = mUnsavedStills.get();
+        // With nothing queued a shot is always taken, so the shutter can never stay blocked.
+        if (unsaved == 0) return false;
+        return unsaved >= (huge ? 3 : 12) || !StillMemory.admits(activity, nextStillBytes());
+    }
+
+    /** Native memory the frames of the next still need while they wait to be saved. */
+    private long nextStillBytes() {
+        ImageReader hiRes = mImageReaderHiRes;
+        if (hiRes != null && hiResWanted()) {
+            return StillMemory.frameBytes(hiRes.getWidth(), hiRes.getHeight(),
+                    PreferenceKeys.getBracketingMode() > 0 ? 3 : 1);
+        }
+        ImageReader raw = mImageReaderRaw;
+        if (raw == null) return 0;
+        Settings settings = PhotonCamera.getSettings();
+        return StillMemory.frameBytes(raw.getWidth(), raw.getHeight(),
+                settings == null ? 1 : Math.max(1, settings.frameCount));
     }
 
     /** Hands a still to the save queue; it counts as unsaved until the work is done. */
@@ -12261,11 +12292,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             shotSaver.setNightPolicy(nightPolicy);
             shotSaver.setFrameCount(frameCount);
-            if (intervalTicket == 0 && !handheldNight && shotRawOwner == null
+            final boolean ordinaryStill = intervalTicket == 0 && !handheldNight && shotRawOwner == null
                     && PhotonCamera.getSettings().selectedMode != CameraMode.UNLIMITED
-                    && PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO) {
-                shotSaver.keepOwnFrames();
-            }
+                    && PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO;
+            if (ordinaryStill) shotSaver.keepOwnFrames();
             if (shotRawOwner == null)
                 shotSaver.setShotSettings(ShotSettings.capture());
             if (shotRawOwner != null) {
@@ -12422,6 +12452,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     if (shotRawOwner != null && !ownsRawCapture(session, request)) return;
                     if (handheldNight && (!ownsNightCapture(session) || !shotRequests.contains(request))) return;
                     if (intervalTicket != 0 && (!ownsIntervalCapture(session) || !shotRequests.contains(request))) return;
+                    if (ordinaryStill) shotSaver.expectFrame(timestamp);
                     if (intervalTicket != 0) {
                         try {
                             shotSaver.intervalCaptureStarted(timestamp);
@@ -13406,7 +13437,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         mHiResSaver = null;
         mHiResBinned = false;
         synchronized (mVideoLock) {
-            mHiResTaps = 0;
+            dropQueuedHiResTaps();
             if (mHiResBracket != null) abortHiResBracket(mHiResBracket, "reader closed");
             if (mHiResRawShot != null) {
                 if (mHiResRawShot.image != null) mHiResRawShot.image.close();
@@ -13564,6 +13595,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private static final ExecutorService HIRES_BIN_QUEUE =
             java.util.concurrent.Executors.newSingleThreadExecutor();
 
+    /** Under mVideoLock: the sensor mode these presses were for is gone. */
+    private void dropQueuedHiResTaps() {
+        int dropped = mHiResTaps;
+        if (dropped == 0) return;
+        mHiResTaps = 0;
+        UserMessages.info(dropped == 1 ? "1 queued photo was not taken."
+                : dropped + " queued photos were not taken.");
+    }
+
     /** Runs after every event that frees the sensor or memory, so a remembered press is never stranded. */
     private void takeQueuedHiResTap() {
         Handler handler = mBackgroundHandler;
@@ -13575,7 +13615,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         || unsavedStillsFull()) return;
                 if (PhotonCamera.getSettings().selectedMode != CameraMode.PHOTO || mImageReaderHiRes == null
                         || mCaptureSession == null || hasIntervalCapture()) {
-                    mHiResTaps = 0;
+                    dropQueuedHiResTaps();
                     return;
                 }
                 mHiResTaps--;
@@ -14943,7 +14983,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             "record request failed", "record setup failed", "recorder start failed", "recording admission failed");
     private static final long EARLY_CAMERA_FAULT_MS = 3000, FALLBACK_WAIT_MS = 8000;
     /** How many alternatives already failed, per lens and requested combination. */
-    private final Map<String, Integer> videoStartFailures = new HashMap<>();
+    private final VideoStartFailures videoStartFailures = new VideoStartFailures();
     private Object videoFallback;
     private String videoFallbackLens;
 
@@ -14981,7 +15021,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /** What to start instead of the saved settings: null unless they conflict or already failed. */
     private VideoTrial plannedVideoStart(Combo wanted) {
         VideoRules rules = videoRules();
-        int failed = videoStartFailures.getOrDefault(videoStartKey(wanted), 0);
+        int failed = videoStartFailures.count(videoStartKey(wanted), SystemClock.elapsedRealtime());
         if (failed > 0) {
             List<VideoTrial> others = rules.fallbacks(wanted, wantsRecordOnly(wanted));
             if (failed <= others.size()) return others.get(failed - 1);
@@ -14996,7 +15036,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private boolean scheduleVideoFallback(Combo wanted, String reason) {
         if (wanted == null || mMainHandler == null || !isCameraResumed) return false;
         List<VideoTrial> others = videoRules().fallbacks(wanted, wantsRecordOnly(wanted));
-        int failed = videoStartFailures.merge(videoStartKey(wanted), 1, Integer::sum);
+        int failed = videoStartFailures.add(videoStartKey(wanted), SystemClock.elapsedRealtime());
         if (failed > others.size()) {
             videoStartFailures.remove(videoStartKey(wanted));
             return false;
@@ -15103,6 +15143,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     if (!PreferenceKeys.clampSavedHighSpeed()) throw unsupported;
                     PhotonCamera.getSettings().loadCache();
                     showToast("High-speed video is unsupported on this firmware. Using regular video.");
+                    wanted = null;
+                    other = null;
                     input = new VideoInput(this, qualification != null);
                 }
                 if (input.screenOffRecordOnly
@@ -16091,6 +16133,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      */
     private void startVideoRecTicker() {
         stopVideoRecTicker();
+        mSampledBrightest = -1;
+        mBrightestAskedAtMs = 0;
         mVideoRecordStartMs = SystemClock.elapsedRealtime();
         VideoAttempt started = mVideoAttempt;
         if (started != null && started.input.hike && activity != null) {
@@ -16226,11 +16270,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mSampledCharging = batteryCharging();
             mSampledThermal = ScreenOffRecordingGuard.thermalStatus(activity);
         }
-        sampleBrightest();
+        // A take without a preview leaves a stale or empty viewfinder, which says nothing about the file.
+        boolean seen = !recording.input.recordOnly();
+        if (seen) sampleBrightest();
         var verdict = recording.health.check(
                 new com.particlesdevs.photoncamera.processing.encoder.RecordingHealth.Sample(
                         elapsedMs, writtenBytes, frameAge, availableBytes, mSampledBattery,
-                        mSampledCharging, mSampledThermal, amplitude, mSampledBrightest));
+                        mSampledCharging, mSampledThermal, amplitude, seen ? mSampledBrightest : -1));
         for (String warning : verdict.warnings()) {
             Log.w(TAG, "RECORDING_HEALTH " + warning);
             showToast(warning);

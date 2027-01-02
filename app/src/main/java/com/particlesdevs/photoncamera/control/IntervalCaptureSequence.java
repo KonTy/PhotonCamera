@@ -6,6 +6,8 @@ public final class IntervalCaptureSequence {
     private static final Object PROCESS = new Object();
     private static IntervalCaptureSequence owner;
     private static boolean rawProcessing;
+    /** How long a still waits for an interval capture before it is processed beside it. */
+    static long ownerWaitMillis = 30_000;
     private boolean active;
     private int completed, total;
     private long serial, pending, origin, period, due, lastStarted;
@@ -32,9 +34,11 @@ public final class IntervalCaptureSequence {
             // Shots wait their turn, also for an interval capture that started meanwhile:
             // a photo already taken must not be lost.
             boolean interrupted = false;
-            while (rawProcessing || (!interval && owner != null)) {
+            long deadline = System.nanoTime() + ownerWaitMillis * 1_000_000L;
+            while (rawProcessing || (!interval && owner != null && System.nanoTime() < deadline)) {
                 try {
-                    PROCESS.wait();
+                    if (rawProcessing) PROCESS.wait();
+                    else PROCESS.wait(Math.max(1, (deadline - System.nanoTime()) / 1_000_000L));
                 } catch (InterruptedException e) {
                     interrupted = true;
                 }

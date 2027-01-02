@@ -205,4 +205,19 @@ public class IntervalCaptureSequenceTest {
         assertFalse(still.isAlive());
         assertFalse(IntervalCaptureSequence.rawProcessingBusy());
     }
+
+    @Test public void aQueuedStillDoesNotWaitForeverForAnIntervalCapture() {
+        long usual = IntervalCaptureSequence.ownerWaitMillis;
+        IntervalCaptureSequence.ownerWaitMillis = 20;
+        IntervalCaptureSequence sequence = new IntervalCaptureSequence();
+        try {
+            sequence.startOneShot(0);
+            assertTrue(sequence.acquireProcess());
+            IntervalCaptureSequence.beginRawProcessing(false);
+            IntervalCaptureSequence.endRawProcessing();
+        } finally {
+            sequence.stop();
+            IntervalCaptureSequence.ownerWaitMillis = usual;
+        }
+    }
 }

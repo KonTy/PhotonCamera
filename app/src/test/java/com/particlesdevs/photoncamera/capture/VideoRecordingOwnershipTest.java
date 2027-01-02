@@ -1117,11 +1117,11 @@ public class VideoRecordingOwnershipTest {
         invoke("onVideoConfigureFailed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
         assertTrue((Boolean) get(attempt, "fallingBack"));
         assertNotNull(get(controller, "videoFallback"));
-        assertEquals(1, ((java.util.Map<?, ?>) get(controller, "videoStartFailures")).size());
+        assertEquals(1, ((VideoStartFailures) get(controller, "videoStartFailures")).size());
         assertFalse(controller.VideoStart());
         assertNull(get(controller, "videoFallback"));
         controller.clearVideoStartFailures();
-        assertTrue(((java.util.Map<?, ?>) get(controller, "videoStartFailures")).isEmpty());
+        assertEquals(0, ((VideoStartFailures) get(controller, "videoStartFailures")).size());
     }
 
     @Test public void foreignConfigureFailureCannotAcknowledgePendingCurrentConfiguration() throws Exception {
@@ -1142,7 +1142,7 @@ public class VideoRecordingOwnershipTest {
         invoke("onVideoConfigureFailed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
         verify(session).close();
         verify(recorder, never()).release();
-        assertTrue(((java.util.Map<?, ?>) get(controller, "videoStartFailures")).isEmpty());
+        assertEquals(0, ((VideoStartFailures) get(controller, "videoStartFailures")).size());
         invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
         verify(recorder).release();
         verify(output, never()).delete();

@@ -39,6 +39,16 @@ public class ImageSaver {
 
     public static final ImageSaverSettings SETTINGS = new ImageSaverSettings();
 
+    /** Which still each not yet delivered RAW frame belongs to, by sensor timestamp. */
+    private static final java.util.Map<Long, ImageSaver> EXPECTED =
+            new java.util.LinkedHashMap<Long, ImageSaver>() {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<Long, ImageSaver> eldest) {
+                    return size() > 128;
+                }
+            };
+    private volatile boolean framesReleased;
+
     public SaverImplementation implementation;
     private final ImageSaverSelector selector;
     private int imageFormat;
@@ -265,29 +275,44 @@ public class ImageSaver {
         TunableInjector.inject(SETTINGS);
     }
 
-    public synchronized void initProcess(ImageReader mReader) {
-        Log.v(TAG, "initProcess()");
-        if (intervalOutputName != null) {
-            initIntervalImage(mReader);
+    /** The frame with this timestamp is this still's, even if a later shot is current on arrival. */
+    public void expectFrame(long timestamp) {
+        synchronized (EXPECTED) {
+            EXPECTED.put(timestamp, this);
+        }
+    }
+
+    public void initProcess(ImageReader mReader) {
+        Image image;
+        synchronized (this) {
+            if (intervalOutputName != null) {
+                initIntervalImage(mReader);
+                return;
+            }
+        }
+        try {
+            image = mReader.acquireNextImage();
+        } catch (Exception ignored) {
             return;
         }
-        if (stillAborted || nightFailed || nightProcessing) {
-            Image image = mReader.acquireNextImage();
-            if (image != null) image.close();
+        if (image == null) return;
+        ImageSaver owner;
+        synchronized (EXPECTED) {
+            owner = EXPECTED.remove(image.getTimestamp());
+        }
+        (owner == null ? this : owner).add(image, mReader.getImageFormat());
+    }
+
+    private synchronized void add(Image mImage, int readerFormat) {
+        Log.v(TAG, "initProcess()");
+        if (framesReleased || stillAborted || nightFailed || nightProcessing) {
+            mImage.close();
             return;
         }
         if((frameCounter < desiredFrameCount) || desiredFrameCount == -1) {
             Log.v(TAG, "initProcess() : called from \"" + Thread.currentThread().getName() + "\" Thread");
-            Image mImage;
-            try {
-                mImage = mReader.acquireNextImage();
-            } catch (Exception ignored) {
-                return;
-            }
-            if (mImage == null)
-                return;
             int format = mImage.getFormat();
-            imageFormat = mReader.getImageFormat();
+            imageFormat = readerFormat;
             if (!continuousPrepared) selectImplementation(format);
             implementation.nightPolicy = nightPolicy;
             Log.d(TAG,"Implementation:" + implementation);
@@ -301,14 +326,6 @@ public class ImageSaver {
                 continuousFailure.accept(error);
             }
         } else {
-            Image mImage;
-            try {
-                mImage = mReader.acquireNextImage();
-            } catch (Exception ignored) {
-                return;
-            }
-            if (mImage == null)
-                return;
             mImage.close();
         }
         frameCounter++;
@@ -329,6 +346,10 @@ public class ImageSaver {
     /** Frames the processor did not take are freed now; each holds native memory. */
     private synchronized void releaseOwnFrames() {
         if (shotFrames == null) return;
+        framesReleased = true;
+        synchronized (EXPECTED) {
+            EXPECTED.values().removeIf(owner -> owner == this);
+        }
         for (ImageFrame frame : frames()) {
             if (frame != null) frame.close();
         }
