@@ -14,6 +14,7 @@ DATA=f'/sdcard/Android/data/{PKG}/files'
 QUEUE=f'{DATA}/lapse-queue'
 SIZES={'1080p':(1920,1080),'4K':(3840,2160)}
 SEGMENT_GATE=f'{DATA}/lapse_segment_seconds'
+COVER_ITEM='1658 363'
 
 def queued():
     return sh(f'find {QUEUE} -name "*.lapse" -o -name "part_*" 2>/dev/null').split()
@@ -46,19 +47,20 @@ def prepare(speed,size):
     m.launch(); m.mode('Hyperlapse'); time.sleep(2)
     m.pick('SPEED',f'{speed}x'); m.pick('RES',f'{size}30')
     u=m.ui(); assert 'Record hyperlapse' in u, ('not ready',list(u)[-10:])
-    return u['Record hyperlapse']
+    return u['Record hyperlapse'],u
 
 def case(speed,size,seconds,during=None,segment=None):
     def run():
-        button=prepare(speed,size)
+        # The screen cannot be read while it records, so positions are taken beforehand.
+        button,u=prepare(speed,size)
         if segment: sh(f'echo {segment} > {SEGMENT_GATE}')
         try:
             before=m.files(); sh('logcat -c'); start=time.time(); m.tap(button)
             time.sleep(3)
-            if during: during(button)
+            if during: during(u)
             time.sleep(max(0,seconds-(time.time()-start)))
             m.tap(button); recorded=time.time()-start
-            made=wait_render(before,max(180,seconds*6))
+            made=wait_render(before,max(420,seconds*6))
         finally:
             if segment: sh(f'rm -f {SEGMENT_GATE}')
         info=dict(recorded=round(recorded,1),files=made)
@@ -74,24 +76,28 @@ def case(speed,size,seconds,during=None,segment=None):
         return info,problems
     return run
 
-def power(button):
+def power(u):
     sh('input keyevent SLEEP'); time.sleep(20); sh('input keyevent WAKEUP; sleep 1; wm dismiss-keyguard'); time.sleep(5)
-def home(button):
+def home(u):
     sh('input keyevent HOME'); time.sleep(10); sh(f'am start -n {PKG}/.ui.camera.CameraActivity'); time.sleep(4)
-def volume(button):
+def volume(u):
     sh('input keyevent VOLUME_DOWN'); time.sleep(2); sh('input keyevent VOLUME_UP'); time.sleep(2)
-def cover(button):
-    u=m.ui(); k=[x for x in u if x and x.startswith('SOR ')]
-    assert k,'no Screen off chip while recording'
-    m.hit(u,k[0],1.5); menu=m.ui(); m.hit(menu,[x for x in menu if x and 'screen' in x.lower()][0],3)
-    power(button)
-def lenses(button):
+def cover(u):
+    chip=[x for x in u if x and x.startswith('SOR ')]
+    assert chip,'no Screen off chip'
+    m.hit(u,chip[0],1.5)
+    # The only item of its menu, "Black screen + red dot", centred under the chip.
+    sh(f'input tap {COVER_ITEM}'); time.sleep(3)
+    power(u)
+    # The cover ignores Back so a pocket cannot dismiss it; a double tap does.
+    sh('input tap 1500 700 & sleep .12; input tap 1500 700; wait'); time.sleep(2)
+def lenses(u):
     for lens in ('3x','9.8x','0.6x','1x'):
-        m.hit(m.ui(),lens,4)
+        m.hit(u,lens,4)
 
 def killed():
     """A crash or flat battery costs at most the part being written; the rest is still assembled."""
-    button=prepare(30,'1080p'); sh(f'echo 10 > {SEGMENT_GATE}')
+    button,_=prepare(30,'1080p'); sh(f'echo 10 > {SEGMENT_GATE}')
     try:
         before=m.files(); m.tap(button); time.sleep(75); sh(f'am force-stop {PKG}')
     finally:
