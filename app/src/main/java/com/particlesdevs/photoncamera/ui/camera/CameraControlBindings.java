@@ -118,10 +118,12 @@ final class CameraControlBindings {
                 @Override public android.graphics.drawable.Drawable icon() { return on().icon(); }
                 @Override public void activate() { if (!PreferenceKeys.isHyperlapse()) on().activate(); }
                 @Override public java.util.List<ControlOption> options() {
-                    return PreferenceKeys.isHyperlapse() ? new java.util.ArrayList<>() : on().options();
+                    return PreferenceKeys.isHyperlapse() ? lapseSizes() : on().options();
                 }
                 @Override public boolean select(String v) {
-                    return !PreferenceKeys.isHyperlapse() && on().select(v);
+                    if (!PreferenceKeys.isHyperlapse()) return on().select(v);
+                    PreferenceKeys.setLapseResolution(v);
+                    return true;
                 }
             });
             map.put(BindingKey.ASPECT, new Quick(quick, CameraQuickSettings.Field.ASPECT, null));
@@ -154,6 +156,15 @@ final class CameraControlBindings {
             });
         }
         return map;
+    }
+
+    private static java.util.List<ControlOption> lapseSizes() {
+        String now = PreferenceKeys.getLapseResolution();
+        java.util.List<ControlOption> out = new java.util.ArrayList<>();
+        for (String size : com.particlesdevs.photoncamera.capture.LapseResolution.OPTIONS)
+            out.add(new ControlOption(size,
+                    com.particlesdevs.photoncamera.capture.LapseResolution.label(size), true, size.equals(now)));
+        return out;
     }
 
     private static boolean videoColor() {

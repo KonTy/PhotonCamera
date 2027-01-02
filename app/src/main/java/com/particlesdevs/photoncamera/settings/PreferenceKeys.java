@@ -1216,6 +1216,11 @@ public class PreferenceKeys {
                         SCOPE_GLOBAL, "pref_lapse_resolution", "1920x1080"));
     }
 
+    public static void setLapseResolution(String value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, "pref_lapse_resolution",
+                com.particlesdevs.photoncamera.capture.LapseResolution.normalize(value));
+    }
+
     public static boolean isLapseFinishLater() {
         return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, "pref_lapse_finish_later", false);
