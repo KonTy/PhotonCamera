@@ -68,6 +68,22 @@ def over_budget(name, values, budgets=None):
     return problems
 
 
+def hyperlapse_problems(got, recorded_seconds, speed, size):
+    """The movie plays at 30 fps and lasts the recording divided by the speed, at the chosen size."""
+    problems = []
+    if sorted((got['width'], got['height'])) != sorted(size):
+        problems.append(f"size {got['width']}x{got['height']}, chose {size[0]}x{size[1]}")
+    want = recorded_seconds * 30 / speed
+    # Start and stop take about a second of recording each.
+    slack = max(3, want * 0.1) + 60 / speed
+    if abs(got['frames'] - want) > slack:
+        problems.append(f"{got['frames']} frames, expected about {want:.0f}")
+    fps = got['frames'] / got['duration'] if got['duration'] else 0
+    if not 28 <= fps <= 32:
+        problems.append(f'plays at {fps:.1f} fps, not 30')
+    return problems
+
+
 def restarted(before, after):
     """Services that lost a process; a new extra process or a new order is not a restart."""
     return [f'{name} restarted {before[name]}->{after.get(name, "")}' for name in before

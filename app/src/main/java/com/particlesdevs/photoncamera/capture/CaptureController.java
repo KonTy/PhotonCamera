@@ -2471,10 +2471,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 owner.showToast("Recording APV SDR. For HDR choose APV HDR10 PQ in CODEC.");
             transfer = qualification ? "sdr" : PreferenceKeys.getVideoHdrTransfer();
             colorRange = qualification ? "limited" : PreferenceKeys.getVideoColorRange();
-            bitrateMbps = trial != null ? trial.mbps() : qualification ? 20 : hike
-                    ? Math.min(PreferenceKeys.getVideoBitrateMbps(), HyperlapseCaptureSpec.HIKE_SOURCE_MAX_MBPS)
-                    : hyperlapse
-                    ? Math.min(PreferenceKeys.getVideoBitrateMbps(), HyperlapseCaptureSpec.SOURCE_MAX_MBPS)
+            bitrateMbps = trial != null ? trial.mbps() : qualification ? 20 : hyperlapse
+                    ? Math.min(PreferenceKeys.getVideoBitrateMbps(), HyperlapseCaptureSpec.sourceCapMbps(
+                            PreferenceKeys.getHyperlapseSpeed(), LapseResolution.width(resolution),
+                            LapseResolution.height(resolution)))
                     : PreferenceKeys.getVideoBitrateMbps();
             audioKbps = PreferenceKeys.getAudioBitrateKbps();
             stereo = PreferenceKeys.isAudioStereo();

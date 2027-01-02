@@ -193,7 +193,7 @@ def scripts():
     """The speed and screen scripts drive the phone themselves, under this run's lock."""
     m.launch(); setup('Video','1x',[('RES','7680x4320')])
     failed=0
-    for name in ('ui-cues','flow','rates','modes','lockswipe','pullpanel','perf'):
+    for name in ('ui-cues','flow','hyperlapse','rates','modes','lockswipe','pullpanel','perf'):
         with open(f'{OUT}/handset-{name}.log','w') as log:
             try: code=sp.run([sys.executable,str(HERE/f'handset-{name}.py')],stdout=log,stderr=sp.STDOUT,timeout=7200).returncode
             except sp.TimeoutExpired: code='timeout'

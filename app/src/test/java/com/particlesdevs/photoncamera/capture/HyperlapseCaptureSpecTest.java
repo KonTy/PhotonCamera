@@ -36,6 +36,17 @@ public class HyperlapseCaptureSpecTest {
         assertTrue(TimelapseCaptureSpec.hyperlapse(3601, 1920, 1080, 30, 20_000_000, true).frameCount() > 600);
     }
 
+    @Test public void bitratesFollowSizeSoThe4kMovieIsNotStarved() {
+        assertEquals(12, HyperlapseCaptureSpec.sourceCapMbps(60, 1920, 1080));
+        assertEquals(30, HyperlapseCaptureSpec.sourceCapMbps(60, 3840, 2160));
+        assertEquals(24, HyperlapseCaptureSpec.sourceCapMbps(8, 1920, 1080));
+        assertEquals(60, HyperlapseCaptureSpec.sourceCapMbps(8, 3840, 2160));
+        assertEquals(20_000_000, new HyperlapseCaptureSpec(60, 10, 1920, 1080, 12_000_000, true)
+                .output().bitrateBps());
+        assertEquals(50_000_000, new HyperlapseCaptureSpec(60, 10, 3840, 2160, 30_000_000, true)
+                .outputBitrateBps());
+    }
+
     @Test public void speedIsRelativeToOutputFpsAtAnyCaptureFps() {
         for (int fps : new int[]{24, 30, 60, 120}) {
             HyperlapseCaptureSpec spec = new HyperlapseCaptureSpec(8, fps, 1920, 1080, 30_000_000, true);

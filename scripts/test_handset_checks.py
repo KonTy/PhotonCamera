@@ -53,6 +53,13 @@ class JudgingRules(unittest.TestCase):
         self.assertEqual(1, len(c.over_budget('shot', [], budgets)))
         self.assertEqual(1, len(c.over_budget('unknown', [0.1], budgets)))
 
+    def test_hyperlapse_length_size_and_rate(self):
+        good = dict(width=3840, height=2160, frames=60, duration=2.0)
+        self.assertEqual([], c.hyperlapse_problems(good, 60, 30, (3840, 2160)))
+        self.assertEqual(1, len(c.hyperlapse_problems(dict(good, frames=20, duration=0.67), 60, 30, (3840, 2160))))
+        self.assertEqual(1, len(c.hyperlapse_problems(good, 60, 30, (1920, 1080))))
+        self.assertEqual(1, len(c.hyperlapse_problems(dict(good, duration=6.0), 60, 30, (3840, 2160))))
+
     def test_only_a_lost_process_is_a_restart(self):
         self.assertEqual([], c.restarted({'a': '1 2'}, {'a': '2 1 3'}))
         self.assertEqual(1, len(c.restarted({'a': '1 2'}, {'a': '1 4'})))

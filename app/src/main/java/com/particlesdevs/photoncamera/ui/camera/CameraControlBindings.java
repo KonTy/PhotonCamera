@@ -347,10 +347,11 @@ final class CameraControlBindings {
         }
         @Override public String label() {
             if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isHyperlapse()) {
-                int cap = com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.isHikeSpeed(
-                        com.particlesdevs.photoncamera.settings.PreferenceKeys.getHyperlapseSpeed())
-                        ? com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.HIKE_SOURCE_MAX_MBPS
-                        : com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.SOURCE_MAX_MBPS;
+                String size = PreferenceKeys.getLapseResolution();
+                int cap = com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.sourceCapMbps(
+                        PreferenceKeys.getHyperlapseSpeed(),
+                        com.particlesdevs.photoncamera.capture.LapseResolution.width(size),
+                        com.particlesdevs.photoncamera.capture.LapseResolution.height(size));
                 return Math.min(com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps(), cap) + " Mbit/s";
             }
             return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto()
