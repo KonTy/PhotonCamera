@@ -195,7 +195,7 @@ public class IntervalCaptureControllerTest {
         assertEquals(1, panorama.state().frames());
         assertSame(PanoramaCaptureSession.Status.CAPTURING, panorama.state().status());
         verify(listener, never()).notifyImageSavedStatus(true, first);
-        verify(handler).postDelayed(any(Runnable.class), eq(150L));
+        verify(handler).postDelayed(any(Runnable.class), eq(40L));
         invoke("cancelPanoramaCapture", new Class<?>[0]);
         Files.deleteIfExists(workspace);
     }

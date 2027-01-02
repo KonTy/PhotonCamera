@@ -10,7 +10,7 @@ public final class AiDenoiseNcnn implements AiDenoiseTiler.TileModel, AutoClosea
     private static final String MODEL_PARAM = "models/nafnet_sidd32.ncnn.param";
 
     static {
-        System.loadLibrary("ncnnMl");
+        NcnnLibrary.load();
     }
 
     private long handle;

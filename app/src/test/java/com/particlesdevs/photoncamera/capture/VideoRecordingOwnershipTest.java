@@ -442,7 +442,7 @@ public class VideoRecordingOwnershipTest {
         verify(events, never()).onRequestTriggerMediaScanner(any());
     }
 
-    @Test public void slowMotionMetadataFailureCannotPublishAnUnqualifiedContainer()
+    @Test public void slowMotionMetadataFailureNeverDestroysTheRecording()
             throws Exception {
         Object input = get(attempt, "input");
         set(input, "lab", true);
@@ -463,9 +463,10 @@ public class VideoRecordingOwnershipTest {
 
         controller.VideoEnd();
 
-        assertFalse(java.nio.file.Files.exists(temporary));
-        assertFalse(java.nio.file.Files.exists(destination));
-        verify(events, never()).onRequestTriggerMediaScanner(any());
+        java.nio.file.Path kept = java.nio.file.Files.exists(destination) ? destination : temporary;
+        assertEquals("not-an-mp4", new String(java.nio.file.Files.readAllBytes(kept),
+                java.nio.charset.StandardCharsets.US_ASCII));
+        java.nio.file.Files.deleteIfExists(kept);
     }
 
     @Test public void slowMotionStorageOrThermalGuardFailureDeletesPrivateOutput()

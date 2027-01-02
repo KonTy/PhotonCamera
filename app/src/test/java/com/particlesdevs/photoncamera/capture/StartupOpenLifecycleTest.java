@@ -227,6 +227,10 @@ public class StartupOpenLifecycleTest {
                 }
             };
             set(controller, "mBackgroundThread", callbacks);
+            // An ordinary restart keeps the callback thread; a pending RAW callback owner forces teardown.
+            Field owner = CaptureController.class.getDeclaredField("mRawCallbackOwner");
+            owner.setAccessible(true);
+            owner.set(controller, mock(owner.getType()));
             doNothing().when(controller).startBackgroundThread();
             doAnswer(call -> {
                 // Fail before joining on the old implementation, rather than hanging the test.
