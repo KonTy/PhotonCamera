@@ -38,8 +38,7 @@ public final class RockerPullView extends LinearLayout {
     private final TextView readout;
     private final TextView markA, markB;
     private float a = Float.NaN, b = Float.NaN;
-    private volatile boolean running;
-    private volatile int generation;
+    private final StepLoop loop;
 
     public RockerPullView(Context c, PullTarget target, RampController.Settings settings, Runnable onClose) {
         super(c);
@@ -49,6 +48,7 @@ public final class RockerPullView extends LinearLayout {
         if (settings.rate == 0f) settings.rate = target.defaultRate();
         PullSettings.load(c, target.name(), settings);
         ramp = new RampController(new RampController.Target(target.min(), target.max(), target.log()), settings, target.get());
+        loop = new StepLoop(target::schedule, this::step, ramp::active);
         setOrientation(HORIZONTAL);
         int pad = dp(8);
         setPadding(pad, pad, pad, pad);
@@ -213,24 +213,16 @@ public final class RockerPullView extends LinearLayout {
     private long now() { return target.clockNanos(System.nanoTime()); }
 
     private void start() {
-        if (running) return;
-        running = true;
-        schedule(++generation);
+        loop.start();
     }
 
     private void stop() {
-        generation++;
+        loop.stop();
         ramp.stop();
-        running = false;
-    }
-
-    private void schedule(int owner) {
-        target.schedule(() -> step(owner));
     }
 
     /** May run off the UI thread, so the readout is posted back. */
-    private void step(int owner) {
-        if (owner != generation) return;
+    private void step() {
         float v = ramp.tick(target.clockNanos(System.nanoTime()));
         target.set(v);
         String nextText = titlePrefix + target.format(v);
@@ -238,8 +230,6 @@ public final class RockerPullView extends LinearLayout {
             lastReadoutText = nextText;
             readout.post(() -> readout.setText(nextText));
         }
-        if (ramp.active()) schedule(owner);
-        else running = false;
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -254,7 +244,8 @@ public final class RockerPullView extends LinearLayout {
 
         Rocker(Context c) {
             super(c);
-            setContentDescription("Zoom speed");
+            String name = target.name();
+            setContentDescription(Character.toUpperCase(name.charAt(0)) + name.substring(1) + " speed");
             setHapticFeedbackEnabled(com.particlesdevs.photoncamera.settings.PreferenceKeys.isDialHaptics());
         }
 
