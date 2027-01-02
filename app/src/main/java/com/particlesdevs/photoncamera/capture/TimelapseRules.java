@@ -12,6 +12,11 @@ public final class TimelapseRules {
 
     private TimelapseRules() {}
 
+    /** Auto is -1 before a knob was ever used and 0 after it was put back; only positive is manual. */
+    public static boolean manualExposure(long shutterNs, int iso) {
+        return shutterNs > 0 || iso > 0;
+    }
+
     /** Only a single shot may use the hi-res output; it replaces the streams sequences capture from. */
     public static boolean singleShot(int sequenceCount) {
         return sequenceCount <= 1;

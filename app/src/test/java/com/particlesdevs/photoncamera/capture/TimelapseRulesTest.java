@@ -5,6 +5,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TimelapseRulesTest {
+    @Test public void aKnobPutBackToAutoIsNotManual() {
+        org.junit.Assert.assertFalse(TimelapseRules.manualExposure(-1, -1));
+        org.junit.Assert.assertFalse(TimelapseRules.manualExposure(0, 0));
+        org.junit.Assert.assertTrue(TimelapseRules.manualExposure(1_000_000_000L, 0));
+        org.junit.Assert.assertTrue(TimelapseRules.manualExposure(0, 800));
+    }
+
     @Test public void sequencesNeverUseTheHiResOutput() {
         org.junit.Assert.assertTrue(TimelapseRules.singleShot(1));
         org.junit.Assert.assertFalse(TimelapseRules.singleShot(2));

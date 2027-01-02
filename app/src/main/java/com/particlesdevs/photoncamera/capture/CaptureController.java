@@ -10354,7 +10354,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     PhotonCamera.getSettings().isHeicSave());
             TimelapseAdmission.require(spec, mode, PhotonCamera.getSettings().frameCount,
                     ImageFormatConfig.isRawOnly(saveMode));
-            if (spec.nightSky() && (paramController.SHUTTER != -1 || paramController.ISO != -1)) {
+            if (spec.nightSky() && TimelapseRules.manualExposure(paramController.SHUTTER, paramController.ISO)) {
                 showToast("Night-sky timelapse needs shutter and ISO on Auto");
                 throw new IllegalStateException("Night-sky timelapse cannot stack with manual shutter or ISO");
             }
