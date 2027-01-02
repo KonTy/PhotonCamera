@@ -4513,16 +4513,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         screenOffDetached = false;
         screenOffPreviewSurface = null;
-        if ((attempt.input.screenOffRecordOnly || screenOffLease) && !attempt.cleanupFailed) {
-            screenOffLease = false;
-            ScreenOffRecordingLease.stop(activity);
-        }
         mVideoAttempt = null;
         mVideoRecorderSurface = null;
         mVideoHdrActive = false;
         if (warnCadence && finalized)
             PhotonCamera.showToast(R.string.video_frame_cadence_warning);
-        boolean renderHyperlapse = finalized && attempt.input.hyperlapse
+        // Whatever ended the take (pause, error, call), a stopped recorder left a complete file.
+        boolean renderHyperlapse = HyperlapseRules.renders(attempt.input.hyperlapse, mediaFinalized)
                 && attempt.input.hyperlapseSpec != null && attempt.output != null;
         List<HyperlapseGyroPath.Sample> renderGyro = attempt.hyperlapseGyro;
         HikeGyroLogger hikeGyro = mHikeGyro;
@@ -4562,6 +4559,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                 + error.getMessage());
             }
         }
+        if ((attempt.input.screenOffRecordOnly || screenOffLease) && !attempt.cleanupFailed) {
+            screenOffLease = false;
+            ScreenOffRecordingLease.stop(activity);
+        }
         boolean renderSuperSteady = finalized && attempt.input.superSteady
                 && attempt.input.superSteadySpec != null && attempt.output != null;
         if (renderSuperSteady) {
@@ -4576,7 +4577,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
         }
         final boolean scan = (finalized
-                || (mediaFinalized && attempt.input.superSteady))
+                || (mediaFinalized && (attempt.input.superSteady || attempt.input.hyperlapse))
+                || (stopFailed && attempt.input.hyperlapse))
                 && !renderHyperlapse && !renderSuperSteady;
         if (mediaFinalized && attempt.startedMs != 0 && attempt.output != null
                 && !attempt.input.qualification && !attempt.input.hyperlapse && !isSlowMotionInput(attempt.input)) {
