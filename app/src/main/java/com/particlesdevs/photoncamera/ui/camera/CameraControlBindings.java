@@ -592,7 +592,8 @@ final class CameraControlBindings {
         }
 
         @Override public String label() {
-            if (button != null && button.getId() == com.particlesdevs.photoncamera.R.id.grid_toggle_button) {
+            if (button != null && (button.getId() == com.particlesdevs.photoncamera.R.id.grid_toggle_button
+                    || button.getId() == com.particlesdevs.photoncamera.R.id.flash_button)) {
                 int current = index.getAsInt();
                 List<String> names = labels.get();
                 if (current >= 0 && current < names.size()) return names.get(current);

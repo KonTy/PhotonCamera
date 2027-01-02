@@ -77,7 +77,7 @@ def require_scene(allow_dark):
     dark=scene_dark()
     if dark and not allow_dark: sys.exit('The preview is dark: light the scene, or pass --dark to skip picture judging')
     os.environ['PHOTON_DARK']='1' if dark else '0'
-def chips(u): return [k for k in u if k and re.match(r'(RES|FORMAT|CODEC|ASPECT|STEADY|RANGE|FPS|BITRATE|FRAMES|BRACKET) ',k)]
+def chips(u): return [k for k in u if k and re.match(r'(RES|FORMAT|CODEC|FLASH|ASPECT|STEADY|RANGE|FPS|BITRATE|FRAMES|BRACKET) ',k)]
 def pick(name,label):
     """Choose through the top bar like a user; returns a note when the app adjusted something."""
     u=ui(); k=[x for x in u if x and x.startswith(name+' ')]

@@ -14,13 +14,13 @@ public final class ControlLayoutConfig {
 
     private static final List<String> R4 = Arrays.asList("overflow", "ev", "iso", "shutter", "aperture", "focus", "histogram");
     /** Less-used controls behind the R4 overflow cell. */
-    private static final List<String> OVERFLOW = Arrays.asList("wb", "flash", "grid");
+    private static final List<String> OVERFLOW = Arrays.asList("wb", "grid");
     /**
      * Chips shared by the modes come first so they keep their place; FORMAT and CODEC share a slot
      * (stills and video). Mode-specific chips follow.
      */
     private static final List<String> OVERLAY = Arrays.asList(
-            "resolution", "format", "codec", "aspect", "focus_area", "stabilization", "range", "timer",
+            "resolution", "format", "codec", "aspect", "focus_area", "stabilization", "flash", "range", "timer",
             "frames", "bracket", "fps", "quad", "bit_depth", "bitrate", "night_preset", "speed", "stealth");
 
     /** Always visible at the overlay end; never scrolls. */

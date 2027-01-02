@@ -13,6 +13,14 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class CameraControlRegistryTest {
+    @Test public void aLitTorchShowsOnTheTopBarInEveryMode() {
+        for (ControlDescriptor.Mode mode : ControlDescriptor.Mode.values())
+            org.junit.Assert.assertTrue(ControlLayoutConfig
+                    .resolve(ControlDescriptor.Slot.OVERLAY, mode, ControlLayoutConfig.Orientation.LANDSCAPE)
+                    .stream().anyMatch(d -> d.id.equals("flash")));
+        org.junit.Assert.assertFalse(ControlLayoutConfig.overflow().contains("flash"));
+    }
+
     @Test
     public void everyLayoutIdExistsInRegistryAndMatchesSlot() {
         for (Orientation o : Orientation.values()) {
