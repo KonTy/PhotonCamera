@@ -47,8 +47,12 @@ ffprobe -v error -select_streams v -show_entries packet=pts_time -of csv=p=0 "$J
  END{printf "pts: frames=%d min_dt=%.4f max_dt=%.4f nonmonotonic=%d (PASS if nonmonotonic=0 and max_dt<=2*min_dt)\n",NR,min,max,bad}'
 ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$J" | grep -c audio | xargs echo "audio streams:"; } 2>&1 | tee "$OUT/join_analysis.txt"
 # 2. Timelapse frame gaps (phone may lie still)
+# stop ends capture early and still renders the frames taken (2 or more), so stop only after all shots.
+before2=$($A shell ls $D | sort)
 dbg --es mode timelapse --ez pwr false --ei tlCount 12 --ei tlPeriod 2
-startrec timelapse && { sleep 40; dbg --es cmd stop; sleep 90; }
+startrec timelapse && { for i in $(seq 180); do sleep 1; grep -q "TimelapseOutput saved" "$OUT/live.log" && break; done; dbg --es cmd stop; }
+grep "TimelapseOutput saved" "$OUT/live.log" | tail -1
+new2=$(comm -13 <(echo "$before2") <(echo "$($A shell ls $D | sort)"))
 grep "TimelapseEncodeFrameGaps" "$OUT/live.log" | tail -5 | tee "$OUT/frame_gaps.txt"
 echo "stalls>0 during encode => processExecutor blocks the camera => move encode into LapseRenderService."
 # 3. GUIDED PAN (user): record hyperlapse; hold 10 s, yaw left/right 10 s each, pitch up/down 10 s each.
@@ -56,7 +60,7 @@ echo "stalls>0 during encode => processExecutor blocks the camera => move encode
 grep -i "lapse\|hyperlapse\|MediaRecorder\|rollover\|segment" "$OUT/live.log" | grep -v "^$" > "$OUT/lapse_events.txt"
 # cleanup (analysis already saved in $OUT/*.txt): delete device clips and host scratch copies
 rm -f "$OUT"/VID_*.mp4 "$OUT"/HYPERLAPSE_*.mp4
-for f in $new; do $A shell rm -f "$D/$f"; done
+for f in $new $new2; do $A shell rm -f "$D/$f"; done
 dbg --es mode hyperlapse --ez pwr false --ez finishLater false --ei tlCount 1 --ei tlPeriod 30
 $A shell "rm -f /sdcard/Android/data/$PKG/files/lapse_segment_seconds"
 $A shell settings put system screen_off_timeout 60000; $A shell svc power stayon false
