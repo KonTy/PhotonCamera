@@ -5,19 +5,77 @@ black or missing frames, gaps, silent audio and crashes. Uses the top bar like a
 Usage: handset-matrix.py {video|modes|slowmo|photo|stability|zoom} [...]   (phone unlocked, landscape)
 MATRIX_DIR sets where files are pulled for checking; long clips need tens of GB.
 """
-import struct,sys,time,fcntl,json,re,os,tempfile,pathlib,subprocess as sp
+import struct,sys,time,fcntl,json,re,os,tempfile,pathlib,contextlib,subprocess as sp
 from fractions import Fraction
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'tools/video-lab'))
 from edges import UI,PKG,sh,ui,hit
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
+from handset_checks import DARK_PREVIEW_LUMA,PROBLEM_LOG,black,exit_code,scene_is_dark,setting_kept,verdict
+MEDIA=('VID_','IMG_','HYPERLAPSE_','SUPER_STEADY_')
+LOCK='/tmp/oppo-device.lock'
+NOTES=[]  # findings a dark scene made impossible to judge, for the case in progress
 D=tempfile.mkdtemp(prefix='photon-matrix-',dir=os.environ.get('MATRIX_DIR')); CAM='/sdcard/DCIM/Camera'
 MODES={'Video':808,'Photo':1085,'Night':1362}
 def files(): return set(sh(f'ls {CAM}').split())
+@contextlib.contextmanager
+def device_lock():
+    """One owner for the phone; scripts started by an owner share its lock."""
+    if os.environ.get('PHOTON_LOCK_HELD'): yield; return
+    with open(LOCK,'a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX); os.environ['PHOTON_LOCK_HELD']='1'
+        try: yield
+        finally: del os.environ['PHOTON_LOCK_HELD']
+def new_media(before):
+    return sorted(f for f in files()-before if f.startswith(MEDIA))
+def clean_case(before,problems,notes):
+    """Delete what this case made once it passed; keep and name it otherwise."""
+    made=new_media(before)
+    if problems or notes:
+        if made: print('     kept on the phone for a look:',made,flush=True)
+        return made
+    for name in made: sh(f'rm "{CAM}/{name}"')
+    return []
+def crash_lines():
+    """Crashes of any buffer and save or recorder errors since the last logcat clear."""
+    return sh(f"logcat -d -b main,crash | grep -E '{PROBLEM_LOG}' | tail -3 | cut -c1-220")
+def centre(box): return (box[0]+box[2])//2,(box[1]+box[3])//2
+def tap(box,wait=0.0):
+    x,y=centre(box); sh(f'input tap {x} {y}'); time.sleep(wait)
+def find_tile(name):
+    """The mode's entry on screen, opening More until it shows."""
+    for attempt in range(8):
+        u=ui()
+        found=[k for k in u if k and (k==name or k.startswith(name+', '))]
+        if found: return u,found[0]
+        if 'Unlimited' in u: raise RuntimeError(f'More has no {name} tile')
+        if attempt%2: sh('input swipe 3085 500 3085 1000 500'); time.sleep(2)
+        else: sh('input tap 3100 258'); time.sleep(1.5)
+    raise RuntimeError('More does not open')
 def launch():
     sh('input keyevent WAKEUP; sleep .3; wm dismiss-keyguard'); sh(f'am force-stop {PKG}'); sh(f'am start -W -n {PKG}/.ui.camera.CameraActivity'); time.sleep(3.5)
-def mode(m):
-    sh(f'input tap 3085 {MODES[m]}'); time.sleep(3.5); u=ui()
-    want='Record video' if m=='Video' else 'Take photo'
-    assert want in u, ('mode',m,list(u)[-12:]); return u
+def mode(name):
+    """Choose any mode like a user: on the side bar, else in More."""
+    if name in MODES:
+        sh(f'input tap 3085 {MODES[name]}'); time.sleep(3.5); u=ui()
+        assert ('Record video' if name=='Video' else 'Take photo') in u, ('mode',name,list(u)[-12:])
+        return u
+    u,found=find_tile(name)
+    hit(u,found,3.5); u=ui()
+    if 'button1' in u: hit(u,'button1',3.5); u=ui()
+    return u
+def scene_dark():
+    """Judge the light from the live preview, without making a file."""
+    launch(); sh('screencap -p /sdcard/photon-scene.png'); shot=f'{D}/scene.png'
+    UI['adb']('pull','/sdcard/photon-scene.png',shot); sh('rm /sdcard/photon-scene.png')
+    out=sp.run(['ffmpeg','-v','error','-i',shot,'-vf','crop=iw/2:ih/2,scale=1:1,format=gray','-f','rawvideo','-'],capture_output=True,check=True).stdout
+    os.remove(shot)
+    return out[0]<DARK_PREVIEW_LUMA
+def require_scene(allow_dark):
+    """Fix the light once for the whole run; child scripts inherit it."""
+    if 'PHOTON_DARK' in os.environ: return
+    dark=scene_dark()
+    if dark and not allow_dark: sys.exit('The preview is dark: light the scene, or pass --dark to skip picture judging')
+    os.environ['PHOTON_DARK']='1' if dark else '0'
 def chips(u): return [k for k in u if k and re.match(r'(RES|FORMAT|CODEC|ASPECT|STEADY|RANGE|FPS|BITRATE|FRAMES|BRACKET) ',k)]
 def pick(name,label):
     """Choose through the top bar like a user; returns a note when the app adjusted something."""
@@ -25,6 +83,8 @@ def pick(name,label):
     if not k: raise RuntimeError(f'no {name} chip: {chips(u)}')
     if k[0][len(name)+1:].split(',')[0]==label: return
     hit(u,k[0],1.5); menu=ui()
+    if set(chips(menu))==set(chips(u)) and not any(x and x.startswith('\u2713') for x in menu):
+        time.sleep(1.5); hit(ui(),k[0],1.5); menu=ui()  # the first tap fell into an animation
     for i in range(5):
         m=[x for x in menu if x and x.lstrip('\u2713 ')==label] or [x for x in menu if x and x.lstrip('\u2713 ').startswith(label)]
         if m: break
@@ -37,17 +97,17 @@ def pick(name,label):
     if 'button1' in u:
         msg=sh("uiautomator dump /data/local/tmp/m.xml >/dev/null; grep -o 'text=\"[^\"]*\"[^>]*id/message' /data/local/tmp/m.xml | head -1")
         print('    dialog:',msg[:160]); hit(u,'button1',3)
-def luma(path):
-    out=sp.run(['ffmpeg','-v','error','-xerror','-i',path,'-map','0:v:0','-vf','scale=192:108,format=yuv420p,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-','-fps_mode','passthrough','-enc_time_base:v','demux','-f','null','-'],capture_output=True,text=True,timeout=900)
+def luma(path,timeout=900):
+    out=sp.run(['ffmpeg','-v','error','-xerror','-i',path,'-map','0:v:0','-vf','scale=192:108,format=yuv420p,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-','-fps_mode','passthrough','-enc_time_base:v','demux','-f','null','-'],capture_output=True,text=True,timeout=timeout)
     return [float(x) for x in re.findall(r'YAVG=([\d.]+)',out.stdout)], out.returncode, out.stderr[-300:]
 def analyze(name,want_fps=None,seconds=None,audio=True):
     p=f'{D}/{name}'; problems=[]
     info=json.loads(sp.check_output(['ffprobe','-v','error','-show_streams','-of','json',p]))['streams']
     v=[s for s in info if s['codec_type']=='video'][0]; a=[s for s in info if s['codec_type']=='audio']
-    y,rc,err=luma(p)
+    y,rc,err=luma(p,7200)
     if rc or err.strip(): problems.append('decode error '+err.strip()[:150])
-    black=sum(1 for x in y if x<22)
-    if black: problems.append(f'{black}/{len(y)} near-black frames')
+    dark=sum(1 for x in y if x<22)
+    if dark: problems+=black(f'{dark}/{len(y)} near-black frames',NOTES)
     pts=sorted(float(x.strip(',')) for x in sp.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',p],text=True).split() if x.strip(','))
     if len(set(pts))!=len(pts): problems.append(f'{len(pts)-len(set(pts))} duplicate timestamps')
     dur=pts[-1]-pts[0] if len(pts)>1 else 0; fps=(len(pts)-1)/dur if dur else 0
@@ -79,11 +139,15 @@ def record(case,seconds=8,want_fps=None,audio=True,during=None,inspect=None):
     if not new: return dict(chips=shown),['NO FILE '+log]
     name=sorted(new)[-1]; UI['adb']('pull',f'{CAM}/{name}',f'{D}/{name}')
     info,problems=analyze(name,want_fps,seconds,audio); info['file']=name; info['chips']=shown
+    asked=re.search(r'RES (\d+)x(\d+)',' '.join(shown))
+    if asked and sorted(map(int,asked.groups()))!=sorted(map(int,info['size'].split('x'))):
+        problems.append(f"recorded {info['size']} with {asked[0]} chosen")
+    if re.search(PROBLEM_LOG,log): problems.append(log)
     if len(new)>1: problems.append(f'{len(new)} files')
     if problems or log: info['log']=log
     if inspect: problems+=inspect(f'{D}/{name}')
     # a clip with black frames is kept for a look at what was black
-    if not any('near-black' in p for p in problems): os.remove(f'{D}/{name}')
+    if not any('near-black' in p for p in problems+NOTES): os.remove(f'{D}/{name}')
     return info,problems
 def rescales(path):
     """Zoom factor of each frame over the one before, found by trying scaled copies."""
@@ -138,6 +202,10 @@ def photo(case,wait=14):
         prev=None
         while (size:=sh(f'stat -c %s {CAM}/{name}'))!=prev: prev=size; time.sleep(4)
     info=dict(chips=shown,files=[]); problems=[]
+    form=next((c[7:] for c in shown if c.startswith('FORMAT ')),'')
+    for wanted in (('.dng',) if 'RAW' in form else ())+(('.jpg',) if 'JPEG' in form else ()):
+        if not any(n.lower().endswith(wanted) for n in new): problems.append(f'no {wanted} for {form}')
+    if re.search(PROBLEM_LOG,log): problems.append(log)
     for name in sorted(new):
         UI['adb']('pull',f'{CAM}/{name}',f'{D}/{name}'); p=f'{D}/{name}'; size=os.path.getsize(p)
         if name.lower().endswith('.dng'):
@@ -151,32 +219,35 @@ def photo(case,wait=14):
                     raw.seek(offsets[i]); samples+=raw.read(min(counts[i],4096))
                 values=struct.unpack('<%dH'%(len(samples)//2),samples)
                 info['files'].append(f'{name} {tags[256][0]}x{tags[257][0]} max {max(values)}')
-                if max(values)-min(values)<16: problems.append(f'{name}: flat/black raw')
+                if max(values)-min(values)<16: problems+=black(f'{name}: flat/black raw',NOTES)
         else:
             y,rc,err=luma(p)
             dims=sp.run(['ffprobe','-v','error','-show_entries','stream=width,height','-of','csv=p=0',p],capture_output=True,text=True).stdout.split()
             info['files'].append(f'{name} {dims[0] if dims else "?"} luma {y[0] if y else None}')
             if rc or not y: problems.append(f'{name}: unreadable {err[:100]}')
-            elif y[0]<22: problems.append(f'{name}: BLACK photo')
+            elif y[0]<22: problems+=black(f'{name}: BLACK photo',NOTES)
         os.remove(p)
     if log: info['log']=log
     return info,problems
 def run(cases,out):
     res=[]
-    with open('/tmp/oppo-device.lock','a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX); sh('logcat -b crash -c'); launch()
+    with device_lock():
+        launch()
         for case,fn in cases:
-            t=time.time()
+            t=time.time(); NOTES.clear(); sh('logcat -c -b main,crash'); before=files()
             try: info,problems=fn()
             except Exception as e:
                 info,problems={},[f'HARNESS/UI {type(e).__name__}: {str(e)[:300]}']; launch()
-            crash=sh('logcat -d -b crash | grep -E "Exception:|Fatal signal" | grep -v "^---" | tail -3')
-            if crash: problems.append('APP CRASH '+crash[-300:]); sh('logcat -b crash -c'); launch()
-            res.append(dict(case=case,info=info,problems=problems))
-            print(('PASS' if not problems else 'FAIL'),case,'|',{k:v for k,v in info.items() if k not in ('chips','log','file')},'|',problems,flush=True)
+            crash=crash_lines()
+            if crash: problems.append('APP CRASH '+crash[-300:])
+            clean_case(before,problems,NOTES)
+            if problems: launch()
+            res.append(dict(case=case,info=info,problems=problems,not_judged=list(NOTES)))
+            print(verdict(problems,NOTES),case,'|',{k:v for k,v in info.items() if k not in ('chips','log','file')},'|',problems,flush=True)
             if problems: print('     chips',info.get('chips'),'\n     log',info.get('log'))
             json.dump(res,open(out,'w'),indent=1)
         sh('input keyevent HOME; input keyevent SLEEP')
+    return sum(bool(r['problems']) for r in res)
 
 def suite_video():
     def vid(lens,settings,fps,seconds=8,**kw):
@@ -332,13 +403,10 @@ def suite_photo():
     return cases
 
 def suite_stability():
-    def center(box): x,y,r,b=box; return (x+r)//2,(y+b)//2
-    def tap(box,wait=0.0):
-        x,y=center(box); sh(f'input tap {x} {y}'); time.sleep(wait)
     def switch(m,wait): sh(f'input tap 3085 {MODES[m]}'); time.sleep(wait)
     def pss():
         m=re.search(r'TOTAL PSS:\s+(\d+)',sh(f'dumpsys meminfo {PKG}')); return int(m[1])//1024 if m else None
-    def new_media(before,ext):
+    def added(before,ext):
         return sorted(f for f in files()-before if f.lower().endswith(ext) and not f.startswith('.'))
     def cold_starts():
         slow=[]; times=[]
@@ -366,13 +434,13 @@ def suite_stability():
     def shot_on_switch():
         switch('Video',3); before=files(); u=mode('Photo'); box=u['Take photo']
         switch('Video',3); switch('Photo',.5); tap(box,25)
-        new=new_media(before,('.jpg','.dng','.heic'))
+        new=added(before,('.jpg','.dng','.heic'))
         assert 'Take photo' in ui()
         return dict(saved=len(new)),([] if new else ['shot tapped right after a mode switch was lost'])
     def short_takes():
         u=mode('Video'); hit(u,'1x',3); box=ui()['Record video']; before=files()
         for i in range(15): tap(box,2.5); tap(box,3)
-        time.sleep(8); new=new_media(before,'.mp4'); bad=[]
+        time.sleep(8); new=added(before,'.mp4'); bad=[]
         for name in new:
             UI['adb']('pull',f'{CAM}/{name}',f'{D}/{name}')
             _,problems=analyze(name,None,None); os.remove(f'{D}/{name}')
@@ -384,11 +452,12 @@ def suite_stability():
         for i in range(5): tap(box,.3); tap(box,3)
         time.sleep(8); assert 'Record video' in ui()
         broken=[]
-        for name in new_media(before,'.mp4'):
+        for name in added(before,'.mp4'):
             UI['adb']('pull',f'{CAM}/{name}',f'{D}/{name}')
             if sp.run(['ffprobe','-v','error',f'{D}/{name}'],capture_output=True).returncode: broken.append(name)
             os.remove(f'{D}/{name}')
-        return dict(saved=len(new_media(before,'.mp4'))),([f'unplayable files {broken}'] if broken else [])
+        saved=len(added(before,'.mp4'))
+        return dict(saved=saved),([] if saved else ['no take saved at all'])+([f'unplayable files {broken}'] if broken else [])
     def away_and_back(name,leave):
         def f():
             mode('Photo'); start=pss()
@@ -422,9 +491,6 @@ def suite_stability():
 def suite_zoom():
     """Lens changes must be seamless: the take never stops, refuses or breaks."""
     LENSES=('0.6x','1x','3x','9.8x')
-    def middle(box): x,y,r,b=box; return (x+r)//2,(y+b)//2
-    def tap(box,wait=0.0):
-        x,y=middle(box); sh(f'input tap {x} {y}'); time.sleep(wait)
     def ratio():
         found=re.findall(r'android\.control\.zoomRatio \([^\n]*\n\s*\[([\d.]+)',sh('dumpsys media.camera'))
         return float(found[0]) if found else None
@@ -496,7 +562,7 @@ def suite_zoom():
         u,pos=setup(base); hit(u,'Zoom pull',2); panel=ui(); hit(panel,'✕',1)
         reached=[]
         def held(name):
-            x,y=middle(panel[name]); sh(f'input swipe {x} {y} {x} {y} 9000'); reached.append(ratio())
+            x,y=centre(panel[name]); sh(f'input swipe {x} {y} {x} {y} 9000'); reached.append(ratio())
         def during():
             tap(u['Zoom pull'],1.5); held('+'); held('−'); tap(panel['✕'],1)
         info,problems=record('pull through lenses',3,None,during=during)
@@ -513,6 +579,8 @@ def suite_zoom():
             found.extend([rising,falling])
             wrong=[(i,round(f,3)) for i,f in enumerate(factors)
                    if (i<middle_frame and f<0.975) or (i>=middle_frame and f>1.025)]
+            if scene_is_dark():
+                NOTES.append('zoom direction: scene too dark to measure'); return []
             if rising<5 or falling<5: return [f'zoom not seen in the frames ({rising} in, {falling} out); use a detailed scene']
             return [f'picture zoomed backwards at (frame, factor) {wrong[:6]}'] if wrong else []
         def during():
@@ -520,10 +588,7 @@ def suite_zoom():
         info,problems=record('never backwards',2,None,during=during,inspect=look)
         return info,handover(info,problems)+refusals()
     def concert():
-        launch(); mode('Video'); u=ui()
-        name=[k for k in u if k and k.startswith('Concert')]
-        if not name: return {},['Concert preset not on the mode bar']
-        sh('logcat -c'); hit(u,name[0],8); u=ui()
+        launch(); sh('logcat -c'); u=mode('Concert 8K'); time.sleep(4); u=ui()
         shown=chips(u); pos={k:u[k] for k in LENSES if k in u}
         def during():
             for k in ('3x','1x'):
@@ -560,8 +625,10 @@ def suite_zoom():
     return cases
 
 if __name__=='__main__':
-    names=sys.argv[1:] or ['video','modes','slowmo','photo','stability','zoom']
+    allow_dark='--dark' in sys.argv; names=[a for a in sys.argv[1:] if a!='--dark'] or ['video','modes','slowmo','photo','stability','zoom']
     suites={n:globals()['suite_'+n] for n in ('video','modes','slowmo','photo','stability','zoom')}
     if any(n not in suites for n in names): sys.exit(__doc__)
-    for n in names: run(suites[n](),f'{D}/{n}.json')
-    print('results in',D)
+    with device_lock():
+        require_scene(allow_dark)
+        failed=sum(run(suites[n](),f'{D}/{n}.json') for n in names)
+    print('results in',D); sys.exit(exit_code(failed))

@@ -30,7 +30,9 @@ def run():
                 if 'button1' in u: m.sh('input keyevent BACK'); time.sleep(1); problems.append('asks to change other settings')
                 else:
                     before=m.files(); f.tap(u['Record video'],5); f.tap(u['Record video'],8)
-                    for name in f.new_files(before):
+                    made=f.new_files(before)
+                    if len(made)!=1 or not made[0].endswith('.mp4'): problems.append(f'expected one video, got {made}')
+                    for name in made:
                         m.UI['adb']('pull',f'{m.CAM}/{name}',str(f.work/name))
                         width,got=rate(name)
                         if width!=7680 or abs(got-fps)>2: problems.append(f'recorded {width} wide at {got:.1f} fps')
@@ -40,8 +42,8 @@ def run():
             failures+=bool(problems)
             print(f'{"FAIL" if problems else "PASS"} 8K{fps} {lens} {problems or ""}',flush=True)
     print(f'{8-failures}/8 passed; kept for a look: {[k.name for k in f.work.iterdir()]}')
+    return failures
 
 if __name__=='__main__':
-    import fcntl
-    with open('/tmp/oppo-device.lock','a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX); run()
+    with m.device_lock():
+        m.require_scene(False); sys.exit(m.exit_code(run()))

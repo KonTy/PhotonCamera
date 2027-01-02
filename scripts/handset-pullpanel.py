@@ -29,8 +29,7 @@ def run():
     u=m.ui(); back=drag(u,start[0]-pushed[0],start[1]-pushed[1]); close(m.ui())
     print(f'edge gap at first: {gap} px; restored {back} (was {start})')
     print('PASS pull panel' if not problems else f'FAIL pull panel {problems}')
+    return len(problems)
 
 if __name__=='__main__':
-    import fcntl
-    with open('/tmp/oppo-device.lock','a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX); run()
+    with m.device_lock(): sys.exit(1 if run() else 0)

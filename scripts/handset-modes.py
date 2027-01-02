@@ -31,13 +31,8 @@ def circuit(names):
     return path[::-1]
 
 def choose(name):
-    for attempt in range(8):
-        u=m.ui()
-        if any(k and (k==name or k.startswith(name+', ')) for k in u): break
-        if 'Unlimited' in u: raise RuntimeError(f'More has no {name} tile')
-        if attempt%2: m.sh('input swipe 3085 500 3085 1000 500'); time.sleep(2)
-        else: m.sh('input tap 3100 258'); time.sleep(1.5)
-    else: raise RuntimeError('More does not open')
+    """The screen after choosing the mode, or None when it explains why it is unavailable."""
+    u,_=m.find_tile(name)
     if name not in u:
         why=[k for k in u if k and k.startswith(name+', ')]
         f.tap(u[why[0]],1.5); u=m.ui()
@@ -93,8 +88,8 @@ def run():
         previous=name
     kept=[k.name for k in f.work.iterdir()]
     print(f'{len(order)-len(failures)}/{len(order)} switches passed; free space {start} -> {f.free()} MB; kept for a look: {kept}')
+    return len(failures)
 
 if __name__=='__main__':
-    import fcntl
-    with open('/tmp/oppo-device.lock','a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX); run()
+    with m.device_lock():
+        m.require_scene(False); sys.exit(m.exit_code(run()))

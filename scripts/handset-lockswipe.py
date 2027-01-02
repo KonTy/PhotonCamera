@@ -11,7 +11,7 @@ spec=importlib.util.spec_from_file_location('flow',pathlib.Path(__file__).with_n
 f=importlib.util.module_from_spec(spec); sys.argv=['x']; spec.loader.exec_module(f); m=f.m
 POSE=f'am broadcast -a {m.PKG}.UI_ORIENTATION_TEST --ei degrees'
 
-def locked(): return 'mIsShowing=true' in m.sh('dumpsys window | grep mIsShowing')
+def locked(): return 'isKeyguardShowing=true' in m.sh('dumpsys window | grep isKeyguardShowing || true')
 def camera(): return m.PKG in m.sh('dumpsys window | grep mCurrentFocus')
 
 def lock_and_open(degrees):
@@ -36,6 +36,12 @@ def run():
         except Exception as e: problems=[f'{type(e).__name__}: {str(e)[:200]}']
         results.append(not problems)
         print(f'{"FAIL" if problems else "PASS"} {name} {problems or ""}',flush=True)
+    try: cases(case)
+    finally: m.sh(f'{POSE} -1')
+    print(f'{sum(results)}/{len(results)} passed; kept for a look: {[k.name for k in f.work.iterdir()]}')
+    return len(results)-sum(results)
+
+def cases(case):
     for degrees in (0,180):
         def leaves():
             lock_and_open(degrees); swipe(degrees,up=False)
@@ -47,18 +53,15 @@ def run():
         lock_and_open(0); m.hit(m.ui(),'1x',2)
         m.sh('input tap 3085 808'); time.sleep(4)
         u=m.ui(); before=m.files(); f.tap(u['Record video'],4)
-        swipe(0); stayed=locked() and camera()
-        f.tap(u['Record video'],8)
+        try: swipe(0); stayed=locked() and camera()
+        finally: f.tap(u['Record video'],8)
         made=f.new_files(before)
         problems=[p for n in made for p in f.check(n)]
         if not stayed: problems.append('left while recording')
         if len(made)!=1: problems.append(f'{len(made)} video files')
         return problems
     case('a take is not ended by the swipe',recording)
-    m.sh(f'{POSE} -1')
-    print(f'{sum(results)}/{len(results)} passed; kept for a look: {[k.name for k in f.work.iterdir()]}')
 
 if __name__=='__main__':
-    import fcntl
-    with open('/tmp/oppo-device.lock','a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX); run()
+    with m.device_lock():
+        m.require_scene(False); sys.exit(m.exit_code(run()))

@@ -3,7 +3,7 @@
 
 Usage: handset-ui-cues.py   (phone unlocked, landscape, leave it alone; takes no photos or video)
 """
-import importlib.util,sys,time,re,fcntl,pathlib
+import importlib.util,sys,time,re,pathlib
 spec=importlib.util.spec_from_file_location('m',pathlib.Path(__file__).resolve().parent/'handset-matrix.py')
 m=importlib.util.module_from_spec(spec); sys.argv=['x']; spec.loader.exec_module(m)
 LENS=re.compile(r'(0\.6|1|3|9\.8)x')
@@ -13,8 +13,7 @@ def nodes():
     return [dict(re.findall(r'([\w-]+)="([^"]*)"',n)) for n in re.findall(r'<node [^>]*>',x)]
 def lenses(n):
     return {a['text']:a for a in n if LENS.fullmatch(a.get('text',''))}
-def tap(a):
-    x,y,r,b=map(int,re.findall(r'\d+',a['bounds'])); m.sh(f'input tap {(x+r)//2} {(y+b)//2}')
+def tap(a): m.tap(list(map(int,re.findall(r'\d+',a['bounds']))))
 
 def check(problems,mode,lens,when):
     n=nodes(); lit=[t for t,a in lenses(n).items() if a['selected']=='true']
@@ -42,5 +41,4 @@ def main():
     return 1 if problems else 0
 
 if __name__=='__main__':
-    with open('/tmp/oppo-device.lock','a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX); m.launch(); sys.exit(main())
+    with m.device_lock(): m.launch(); sys.exit(main())

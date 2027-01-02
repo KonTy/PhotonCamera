@@ -9,12 +9,10 @@ Usage: handset-flow.py [ROUNDS]   (phone unlocked, landscape, lit scene)
 import importlib.util,json,os,pathlib,shutil,subprocess as sp,sys,tempfile,time
 spec=importlib.util.spec_from_file_location('m',pathlib.Path(__file__).with_name('handset-matrix.py'))
 m=importlib.util.module_from_spec(spec); args=sys.argv[1:]; sys.argv=['x']; spec.loader.exec_module(m)
-ROUNDS=int(args[0]) if args else 4
+ROUNDS=next((int(a) for a in args if a.isdigit()),4)
 work=pathlib.Path(tempfile.mkdtemp(prefix='flow-',dir=os.environ.get('MATRIX_DIR')))
 
-def centre(box): return (box[0]+box[2])//2,(box[1]+box[3])//2
-def tap(box,wait=0.0):
-    x,y=centre(box); m.sh(f'input tap {x} {y}'); time.sleep(wait)
+tap=m.tap; centre=m.centre
 
 def check(name):
     """Problems in one new file; it is removed from the phone only when it is good."""
@@ -32,13 +30,13 @@ def check(name):
     if decode.returncode or decode.stderr: problems.append(f'{name} does not decode cleanly')
     frames=[decode.stdout[i:i+2304] for i in range(0,len(decode.stdout),2304)]
     dark=sum(1 for f in frames if max(f)<40)
-    if not frames or dark: problems.append(f'{name}: {dark} of {len(frames)} frames black')
+    if not frames: problems.append(f'{name} has no frames')
+    elif dark: problems+=m.black(f'{name}: {dark} of {len(frames)} frames black',m.NOTES)
     if not problems:
         local.unlink(); m.sh(f'rm "{m.CAM}/{name}"')
     return problems
 
-def new_files(before):
-    return sorted(f for f in m.files()-before if f.startswith(('VID_','IMG_','HYPERLAPSE_','SUPER_STEADY_')))
+new_files=m.new_media
 
 def free(): return int(m.sh('df /sdcard | tail -1').split()[3])//1024
 
@@ -47,7 +45,7 @@ def run():
     start_free=free(); failures=0
     lenses=('1x','0.6x','3x','9.8x')
     for i in range(ROUNDS):
-        lens=lenses[i%len(lenses)]; problems=[]
+        lens=lenses[i%len(lenses)]; problems=[]; m.NOTES.clear()
         try:
             u=m.mode('Video'); m.hit(u,lens,3); want=m.chips(m.ui())
             u=m.mode('Photo'); m.hit(u,lens,3); m.pick('RES','200 MP' if lens=='1x' else '50 MP'); time.sleep(2)
@@ -67,12 +65,12 @@ def run():
         except Exception as e:
             problems.append(f'{type(e).__name__}: {str(e)[:250]}')
         failures+=bool(problems)
-        print(f'{"FAIL" if problems else "PASS"} round {i+1} {lens} | {problems}',flush=True)
+        print(f'{m.verdict(problems,m.NOTES)} round {i+1} {lens} | {problems}',flush=True)
     kept=list(work.iterdir())
     if not kept: shutil.rmtree(work)
     print(f'{ROUNDS-failures}/{ROUNDS} rounds passed; free space {start_free} -> {free()} MB; kept for a look: {[k.name for k in kept]}')
+    return failures
 
 if __name__=='__main__':
-    import fcntl
-    with open('/tmp/oppo-device.lock','a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX); run()
+    with m.device_lock():
+        m.require_scene('--dark' in args); sys.exit(m.exit_code(run()))

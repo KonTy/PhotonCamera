@@ -8,11 +8,15 @@ import pathlib
 import re
 import struct
 import subprocess as sp
+import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 from itertools import pairwise
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from handset_checks import safe_to_repeat
 
 PKG = "com.particlesdevs.photoncamera"
 SERIAL = "3B164H00N0900000"
@@ -27,9 +31,22 @@ ERRORS = re.compile(
 
 
 def adb(*args):
-    return sp.check_output(
-        ADB + list(args), timeout=600 if args[0] == "pull" else 45, stdin=sp.DEVNULL
-    )
+    def attempt():
+        return sp.check_output(
+            ADB + list(args), timeout=600 if args[0] == "pull" else 45, stdin=sp.DEVNULL
+        )
+
+    try:
+        return attempt()
+    except sp.CalledProcessError:
+        # The phone drops off USB briefly now and then; only that is worth a second try,
+        # and only for commands that change nothing.
+        if not safe_to_repeat(args) or sp.run(
+            ADB + ["get-state"], capture_output=True, timeout=20
+        ).returncode == 0:
+            raise
+        sp.check_call(ADB + ["wait-for-device"], timeout=60)
+        return attempt()
 
 
 def sh(cmd):

@@ -9,7 +9,7 @@ size of both processes to show leaks. Photos and videos created by the run are
 deleted at the end, after checking that the videos open; do not use the camera
 while it runs. Turn vibration off first if the phone is on a table.
 """
-import collections, fcntl, json, os, pathlib, random, runpy, subprocess as sp, sys, tempfile, time
+import collections, json, os, pathlib, random, runpy, subprocess as sp, sys, tempfile, time
 
 M = runpy.run_path(str(pathlib.Path(__file__).with_name('handset-matrix.py')))
 UI, PKG, sh, ui, CAM = M['UI'], M['PKG'], M['sh'], M['ui'], M['CAM']
@@ -265,16 +265,20 @@ def clean(before):
     new = sorted(f for f in M['files']() - before if f.startswith(('IMG_', 'VID_')))
     broken = []
     for name in new:
-        if name.endswith('.mp4'):
-            UI['adb']('pull', f'{CAM}/{name}', f'{D}/{name}')
-            if sp.run(['ffprobe', '-v', 'error', f'{D}/{name}'], capture_output=True).returncode:
-                broken.append(name)  # kept on the phone and here for a look
-                continue
-            os.remove(f'{D}/{name}')
+        UI['adb']('pull', f'{CAM}/{name}', f'{D}/{name}')
+        probe = (['ffprobe', '-v', 'error'] if name.endswith('.mp4')
+                 else ['ffmpeg', '-v', 'error', '-xerror', '-i'] if not name.endswith('.dng') else None)
+        tail = ['-f', 'null', '-'] if probe and probe[0] == 'ffmpeg' else []
+        bad = (sp.run(probe + [f'{D}/{name}'] + tail, capture_output=True).returncode if probe
+               else os.path.getsize(f'{D}/{name}') < 100_000)
+        if bad:
+            broken.append(name)  # kept on the phone and here for a look
+            continue
+        os.remove(f'{D}/{name}')
     for name in new:
         if name not in broken:
             sh(f'rm "{CAM}/{name}"')
-    print(f'{len(new)} files made, unplayable videos: {broken}', flush=True)
+    print(f'{len(new)} files made, unreadable files: {broken}', flush=True)
     if broken:
         events.append(dict(kind='unplayable', files=broken))
 
@@ -283,8 +287,7 @@ if __name__ == '__main__':
     args = sys.argv[1:]
     if not args or args[0] not in ('storm', 'chaos'):
         sys.exit(__doc__)
-    with open('/tmp/oppo-device.lock', 'a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with M['device_lock']():
         sh('logcat -c -b crash')
         before = M['files']()
         try:
@@ -298,3 +301,4 @@ if __name__ == '__main__':
             sh('input keyevent HOME; input keyevent SLEEP')
             crashes = collections.Counter(e['kind'] for e in events if e['kind'] != 'usage')
             print('summary', dict(crashes), 'log', f'{D}/{args[0]}.json', flush=True)
+    sys.exit(1 if crashes else 0)
