@@ -4782,6 +4782,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         this.activity = activity;
         this.cameraEventsListener = cameraEventsListener;
+        sCurrentController = new java.lang.ref.WeakReference<>(this);
         this.screenOffRecordingRequested = PreferenceKeys.isVideoScreenOffRecording();
         this.mTextureView = activity.findViewById(R.id.texture);
         this.previewBlackout = activity.findViewById(R.id.preview_blackout);
@@ -11379,6 +11380,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     /** Stills captured and not yet saved; their RAW frames stay in memory meanwhile. */
+    private static volatile java.lang.ref.WeakReference<CaptureController> sCurrentController =
+            new java.lang.ref.WeakReference<>(null);
     private static final java.util.concurrent.atomic.AtomicInteger mUnsavedStills =
             new java.util.concurrent.atomic.AtomicInteger();
 
@@ -11428,7 +11431,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private void stillSaved() {
         mUnsavedStills.decrementAndGet();
-        takeQueuedHiResTap();
+        // A queued press belongs to the controller on screen, which may have replaced this one.
+        CaptureController current = sCurrentController.get();
+        (current != null ? current : this).takeQueuedHiResTap();
     }
 
     /** Processing that needs the camera left alone; a queued still owns its frames and settings. */

@@ -1263,8 +1263,8 @@ public class CameraUIViewImpl implements CameraUIView {
 
     private boolean switchToMode(String id, CameraMode cameraMode, long request) {
         pendingSwitch().cancelOthers(id);
-        // Choosing another mode overrides the way back from a hold recording.
-        if (!QuickModeOrder.idFor(CameraMode.VIDEO).equals(id)) holdReturn().cancel();
+        // Choosing a mode overrides the way back from a hold recording; the hold's own switch does not.
+        if (!(mHoldFromPhoto && QuickModeOrder.idFor(CameraMode.VIDEO).equals(id))) holdReturn().cancel();
         if (externalImageCaptureSession()) {
             restoreModePickerSelection();
             return false;
