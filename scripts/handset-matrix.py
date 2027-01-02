@@ -11,7 +11,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'tools/video-l
 from edges import UI,PKG,sh,ui,hit
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
 from handset_checks import DARK_PREVIEW_LUMA,PROBLEM_LOG,black,exit_code,scene_is_dark,setting_kept,verdict
-MEDIA=('VID_','IMG_','HYPERLAPSE_','SUPER_STEADY_')
+MEDIA=('VID_','IMG_','HYPERLAPSE_','TIMELAPSE_','SUPER_STEADY_')
 LOCK='/tmp/oppo-device.lock'
 NOTES=[]  # findings a dark scene made impossible to judge, for the case in progress
 D=tempfile.mkdtemp(prefix='photon-matrix-',dir=os.environ.get('MATRIX_DIR')); CAM='/sdcard/DCIM/Camera'
