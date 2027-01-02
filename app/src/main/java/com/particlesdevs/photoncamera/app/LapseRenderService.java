@@ -19,6 +19,7 @@ import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
 
 import com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec;
+import com.particlesdevs.photoncamera.capture.TimelapseRules;
 import com.particlesdevs.photoncamera.processing.ImagePath;
 import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseMoviePipeline;
 import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue;
@@ -128,7 +129,13 @@ public final class LapseRenderService extends Service {
     }
 
     /** Resumes leftovers at launch: always when processing right after stop, else only while charging. */
+    private static boolean failedRequeued;
+
     public static void resumeIfDue(Context context) {
+        if (!failedRequeued) {
+            failedRequeued = true;
+            HyperlapseRenderQueue.requeueFailedSegments(sidecarDir(context));
+        }
         boolean orphanParts = recordingSession == null && Files.isDirectory(partsDir(context));
         if (pendingCount(context) == 0 && !orphanParts) return;
         if (!PreferenceKeys.isLapseFinishLater() || charging(context) || orphanParts) start(context);
@@ -222,9 +229,15 @@ public final class LapseRenderService extends Service {
                         continue;
                     }
                     try {
+                        if (HyperlapseRenderQueue.retry(
+                                sidecar, TimelapseRules.MAX_RENDER_ATTEMPTS)) {
+                            // Tried again on the next round of the queue.
+                            continue;
+                        }
                         HyperlapseRenderQueue.markFailed(sidecar);
                         queueChanged();
                     } catch (java.io.IOException ignored) {
+                        deferred.add(sidecar);
                     }
                     notify(notification("Hyperlapse failed; original video kept", 0, 0));
                 }
@@ -275,8 +288,10 @@ public final class LapseRenderService extends Service {
             }
             return;
         }
+        boolean failed = HyperlapseRenderQueue.failedSessions(sidecarDir(this)).contains(session);
+        if (failed) notify(notification("A hyperlapse part failed; originals kept in DCIM/Camera", 0, 0));
         if (!LapseSegments.readyToConcat(session.equals(recordingSession),
-                pendingBySession.getOrDefault(session, java.util.Set.of()), parts.size())) return;
+                pendingBySession.getOrDefault(session, java.util.Set.of()), failed, parts.size())) return;
         Path output = ImagePath.newHyperlapseFilePath(speed);
         boolean published = false;
         try {

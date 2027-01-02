@@ -44,9 +44,10 @@ public class LapseSegmentsTest {
     }
 
     @Test public void crashKeepsCompletedSegments() {
-        assertFalse(LapseSegments.readyToConcat(true, Set.of(), 2));
-        assertFalse(LapseSegments.readyToConcat(false, Set.of(2), 2));
-        assertTrue(LapseSegments.readyToConcat(false, Set.of(), 2));
-        assertFalse(LapseSegments.readyToConcat(false, Set.of(), 0));
+        assertFalse(LapseSegments.readyToConcat(true, Set.of(), false, 2));
+        assertFalse(LapseSegments.readyToConcat(false, Set.of(2), false, 2));
+        assertTrue(LapseSegments.readyToConcat(false, Set.of(), false, 2));
+        assertFalse(LapseSegments.readyToConcat(false, Set.of(), true, 2));
+        assertFalse(LapseSegments.readyToConcat(false, Set.of(), false, 0));
     }
 }

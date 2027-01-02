@@ -32,10 +32,10 @@ public class HyperlapseRulesTest {
     }
 
     @Test public void partsStayUnderFourGigabytes() {
-        assertEquals(450_000_000L, HyperlapseRules.partBytes(true, 12_000_000, 300_000));
-        assertEquals(8L << 20, HyperlapseRules.partBytes(true, 1_000_000, 10_000));
-        assertTrue(HyperlapseRules.partBytes(true, 200_000_000, 300_000) < 4_294_967_295L);
-        assertTrue(HyperlapseRules.partBytes(false, 24_000_000, 300_000) < 4_294_967_295L);
+        assertEquals(450_000_000L, HyperlapseRules.partBytes(12_000_000, 300_000));
+        assertEquals(8L << 20, HyperlapseRules.partBytes(1_000_000, 10_000));
+        assertTrue(HyperlapseRules.partBytes(200_000_000, 300_000) < 4_294_967_295L);
+        assertTrue(HyperlapseRules.partBytes(24_000_000, 300_000) < 4_294_967_295L);
         assertFalse(HyperlapseRules.parted(false, 0));
         assertTrue(HyperlapseRules.parted(false, 1));
         assertTrue(HyperlapseRules.parted(true, 0));

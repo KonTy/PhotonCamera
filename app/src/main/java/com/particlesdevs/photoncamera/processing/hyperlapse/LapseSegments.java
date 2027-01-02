@@ -80,7 +80,8 @@ public final class LapseSegments {
      * A session is joined once nothing is recording it and none of its segments is still waiting to render.
      * After a crash no segment is marked last, so the segments that finished are joined and none is lost.
      */
-    public static boolean readyToConcat(boolean recording, Set<Integer> pendingSegments, int renderedCount) {
-        return !recording && pendingSegments.isEmpty() && renderedCount > 0;
+    public static boolean readyToConcat(boolean recording, Set<Integer> pendingSegments,
+                                        boolean failedSegment, int renderedCount) {
+        return !recording && pendingSegments.isEmpty() && !failedSegment && renderedCount > 0;
     }
 }

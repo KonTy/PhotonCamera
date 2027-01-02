@@ -28,9 +28,11 @@ public final class HyperlapseRules {
         return hike || processWhileRecording;
     }
 
-    /** File size at which the recorder rolls over to the next part. */
-    public static long partBytes(boolean live, long bitrateBps, long segmentMs) {
-        if (!live) return MAX_PART_BYTES;
+    /**
+     * File size at which the recorder rolls over to the next part. Every take rolls, live or not,
+     * so that a killed app loses only the unfinished part and not an unindexed hours-long file.
+     */
+    public static long partBytes(long bitrateBps, long segmentMs) {
         return Math.min(MAX_PART_BYTES, Math.max(8L << 20, bitrateBps / 8L * segmentMs / 1000L));
     }
 

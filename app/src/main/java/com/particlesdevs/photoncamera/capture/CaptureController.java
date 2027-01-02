@@ -4553,7 +4553,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 boolean enqueued = attempt.lapseSession != null
                         && HyperlapseRules.parted(attempt.lapseLive, attempt.lapseSegment)
                         ? enqueueHyperlapse(attempt.output.toPath(), attempt.input.hyperlapseSpec, renderGyro,
-                                attempt.lapseSession, attempt.lapseSegment, true)
+                                attempt.lapseSession, attempt.lapseSegment, true,
+                                !attempt.lapseLive && PreferenceKeys.isLapseFinishLater())
                         : enqueueHyperlapse(attempt.output.toPath(), attempt.input.hyperlapseSpec, renderGyro);
                 if (!enqueued) {
                     startHyperlapseRender(attempt.output.toPath(), attempt.input.hyperlapseSpec,
@@ -10212,16 +10213,18 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      */
     private boolean enqueueHyperlapse(Path source, HyperlapseCaptureSpec spec,
                                       List<HyperlapseGyroPath.Sample> gyro) {
-        return enqueueHyperlapse(source, spec, gyro, "", 0, true);
+        return enqueueHyperlapse(source, spec, gyro, "", 0, true,
+                PreferenceKeys.isLapseFinishLater());
     }
 
     private boolean enqueueHyperlapse(Path source, HyperlapseCaptureSpec spec,
                                       List<HyperlapseGyroPath.Sample> gyro,
-                                      String session, int segment, boolean last) {
+                                      String session, int segment, boolean last,
+                                      boolean deferred) {
         boolean live = !session.isEmpty();
         if (activity == null || source == null || spec == null) return false;
         Path dir;
-        Path moved;
+        Path moved = null;
         try {
             dir = com.particlesdevs.photoncamera.app.LapseRenderService.sidecarDir(activity);
             moved = com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.moveSource(
@@ -10235,14 +10238,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.write(dir, base, entry);
         } catch (IOException | RuntimeException error) {
             Log.e(TAG, "Hyperlapse sidecar could not be written", error);
+            // The fallback render reads the recording where the recorder left it.
+            if (moved != null) {
+                try {
+                    Files.move(moved, source);
+                } catch (IOException restore) {
+                    Log.e(TAG, "Hyperlapse source stays at " + moved, restore);
+                }
+            }
             return false;
         }
         cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(source.toFile()));
         cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(moved.toFile()));
         com.particlesdevs.photoncamera.app.LapseRenderService.queueChanged();
-        if (!live && PreferenceKeys.isLapseFinishLater()) {
-            PhotonCamera.showToast("Saved in DCIM/Camera to finish later");
-            com.particlesdevs.photoncamera.app.LapseRenderService.notifySavedForLater(activity);
+        if (deferred) {
+            if (last) {
+                PhotonCamera.showToast("Saved in DCIM/Camera to finish later");
+                com.particlesdevs.photoncamera.app.LapseRenderService.notifySavedForLater(activity);
+            }
         } else {
             com.particlesdevs.photoncamera.app.LapseRenderService.start(activity);
         }
@@ -15846,7 +15859,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             PreferenceKeys.isLapseProcessWhileRecording());
                     // setNextOutputFile only rolls over on the file-size limit, never on the duration limit.
                     mMediaRecorder.setMaxFileSize(HyperlapseRules.partBytes(
-                            attempt.lapseLive, bitrateBps, lapseSegmentMs()));
+                            bitrateBps, lapseSegmentMs()));
                 }
             } else if (input.superSteady && input.superSteadySpec != null)
                 mMediaRecorder.setMaxDuration(
@@ -16235,7 +16248,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         armNextLapseSegment(attempt);
         HyperlapseCaptureSpec spec = attempt.input.hyperlapseSpec;
         String session = attempt.lapseSession;
-        processExecutor.submit(() -> enqueueHyperlapse(finished.toPath(), spec, slice, session, segment, false));
+        // Only a live take renders while it records.
+        boolean deferred = !attempt.lapseLive;
+        processExecutor.submit(() -> enqueueHyperlapse(
+                finished.toPath(), spec, slice, session, segment, false, deferred));
     }
 
     /**
