@@ -39,7 +39,7 @@ final class ModeChipPolicy {
         } else if (video || mode == CameraMode.RAWVIDEO) {
             fields = new ArrayList<>(Arrays.asList(Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT,
                     Field.COLOR, Field.FPS, Field.ASPECT, Field.FOCUS, Field.AF_AREA,
-                    Field.STABILIZATION, Field.BITRATE));
+                    Field.METERING, Field.STABILIZATION, Field.BITRATE));
             if (mode == CameraMode.RAWVIDEO) fields.add(Field.BRACKET);
             if (video) {
                 fields.add(Field.SCREEN_OFF);
