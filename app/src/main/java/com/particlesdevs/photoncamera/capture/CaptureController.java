@@ -4405,14 +4405,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         + " finalized_request=" + finalized + " decodable_clip=UNKNOWN effect=UNKNOWN");
             }
         } catch (RuntimeException e) {
-            stopFailed = true;
-            Log.e(TAG, "Video finalization failed; retaining owned media for cleanup", e);
-            if (qualification != null) Log.e(TAG, "VIDEO_LOG_QUALIFICATION STOP UNKNOWN effect=UNKNOWN", e);
-            String why = e.getMessage() != null && e.getMessage().contains("-1007")
-                    ? " (no valid frames: recording too short or camera stalled)" : "";
-            showToast((isSlowMotionInput(attempt.input)
-                    ? "Slow motion finalization failed"
-                    : "Video finalization failed; check the retained file before recording again") + why);
+            if (com.particlesdevs.photoncamera.processing.encoder.PlayableMovie.check(attempt.output)) {
+                mediaFinalized = true;
+                finalized = attempt.successful;
+                Log.w(TAG, "video recorder.stop failed but the file is complete", e);
+            } else {
+                stopFailed = true;
+                Log.e(TAG, "Video finalization failed; retaining owned media for cleanup", e);
+                if (qualification != null) Log.e(TAG, "VIDEO_LOG_QUALIFICATION STOP UNKNOWN effect=UNKNOWN", e);
+                String why = e.getMessage() != null && e.getMessage().contains("-1007")
+                        ? " (no valid frames: recording too short or camera stalled)" : "";
+                showToast((isSlowMotionInput(attempt.input)
+                        ? "Slow motion finalization failed"
+                        : "Video finalization failed; check the retained file before recording again") + why);
+            }
         }
         boolean warnCadence = finalized && !attempt.input.qualification
                 && attempt.input.highSpeedFps == null && attempt.cadence.hasSignificantCadenceLoss();
