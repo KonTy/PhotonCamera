@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.processing.opengl.postpipeline;
 
+import com.particlesdevs.photoncamera.processing.ShotSettings;
 import android.graphics.Point;
 import android.hardware.camera2.CaptureResult;
 import com.particlesdevs.photoncamera.util.Log;
@@ -9,8 +10,6 @@ import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.processing.opengl.GLFormat;
 import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
-import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
-import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.annotations.Tunable;
 
 import static android.opengl.GLES20.GL_CLAMP_TO_EDGE;
@@ -95,7 +94,7 @@ public class Sharpen2 extends Node {
         glProg.setDefine("NOISEO",basePipeline.noiseO);
         glProg.useAssetProgram("sharpening/lsharpening3");
         tileProgram = glProg.mCurrentProgramActive;
-        float sharpness = Math.max(PreferenceKeys.getSharpnessValue(), 0.0f);
+        float sharpness = Math.max(ShotSettings.sharpness(), 0.0f);
         if (basePipeline.mParameters.isCropped) {
             // Unsharp masks tuned for native detail overshoot on interpolated
             // pixels; the kernelnet reconstruction carries the acutance here.

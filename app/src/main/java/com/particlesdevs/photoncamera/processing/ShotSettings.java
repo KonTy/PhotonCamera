@@ -7,6 +7,7 @@ import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.processing.render.SpecificSettingSensor;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
+import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,12 +22,16 @@ public final class ShotSettings {
     private final Settings settings;
     private final SpecificSettingSensor sensor;
     private final boolean zoomed, hdr, tripod;
-    private final float previewMatchGain;
+    private final float previewMatchGain, sharpness;
+    private final double isoMultiplier;
     private final List<IsoExpoSelector.ExpoPair> pairs;
     private CaptureResult result;
 
     private ShotSettings(Settings settings, SpecificSettingSensor sensor, boolean zoomed, boolean hdr,
-                         boolean tripod, float previewMatchGain, List<IsoExpoSelector.ExpoPair> pairs) {
+                         boolean tripod, float previewMatchGain, float sharpness, double isoMultiplier,
+                         List<IsoExpoSelector.ExpoPair> pairs) {
+        this.sharpness = sharpness;
+        this.isoMultiplier = isoMultiplier;
         this.settings = settings;
         this.sensor = sensor;
         this.zoomed = zoomed;
@@ -41,12 +46,14 @@ public final class ShotSettings {
         Settings live = PhotonCamera.getSettings();
         return new ShotSettings(live == null ? null : live.copy(), liveSensor(), liveZoomed(),
                 IsoExpoSelector.HDR, IsoExpoSelector.useTripod, IsoExpoSelector.previewMatchGain,
+                liveSharpness(), IsoExpoSelector.getMPY(),
                 new ArrayList<>(IsoExpoSelector.fullpairs));
     }
 
     /** The same shot with the exposures its frames really had, taken at the preview's brightness. */
     public ShotSettings withFrames(List<IsoExpoSelector.ExpoPair> frames) {
-        return new ShotSettings(settings, sensor, zoomed, hdr, tripod, 1.f, new ArrayList<>(frames));
+        return new ShotSettings(settings, sensor, zoomed, hdr, tripod, 1.f, sharpness, isoMultiplier,
+                new ArrayList<>(frames));
     }
 
     void begin(CaptureResult captureResult) {
@@ -87,6 +94,25 @@ public final class ShotSettings {
     public static float previewMatchGain() {
         ShotSettings shot = PROCESSING.get();
         return shot == null ? IsoExpoSelector.previewMatchGain : shot.previewMatchGain;
+    }
+
+    public static float sharpness() {
+        ShotSettings shot = PROCESSING.get();
+        return shot == null ? liveSharpness() : shot.sharpness;
+    }
+
+    /** ISO-100 basis of the sensor that took the shot. */
+    public static double isoMultiplier() {
+        ShotSettings shot = PROCESSING.get();
+        return shot == null ? IsoExpoSelector.getMPY() : shot.isoMultiplier;
+    }
+
+    private static float liveSharpness() {
+        try {
+            return PreferenceKeys.getSharpnessValue();
+        } catch (RuntimeException unavailable) {
+            return 0;
+        }
     }
 
     public static List<IsoExpoSelector.ExpoPair> pairs() {

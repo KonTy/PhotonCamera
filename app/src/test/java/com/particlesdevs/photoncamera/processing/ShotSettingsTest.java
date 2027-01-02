@@ -68,6 +68,18 @@ public class ShotSettingsTest {
         assertFalse(ShotSettings.hdr());
     }
 
+    @Test public void sharpeningUsesTheValuesOfTheShot() {
+        try (var keys = mockStatic(com.particlesdevs.photoncamera.settings.PreferenceKeys.class)) {
+            keys.when(com.particlesdevs.photoncamera.settings.PreferenceKeys::getSharpnessValue).thenReturn(0.5f);
+            ShotSettings shot = ShotSettings.capture();
+            keys.when(com.particlesdevs.photoncamera.settings.PreferenceKeys::getSharpnessValue).thenReturn(-1f);
+            shot.withFrames(List.of(pair(50))).begin(null);
+            assertEquals(0.5f, ShotSettings.sharpness(), 0);
+            ShotSettings.end();
+            assertEquals(-1f, ShotSettings.sharpness(), 0);
+        }
+    }
+
     @Test public void onlyTheProcessingThreadSeesTheShot() throws Exception {
         ShotSettings.capture().begin(null);
         Settings[] seen = {live};
