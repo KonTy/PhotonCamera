@@ -29,11 +29,9 @@
     <string name="pref_video_lab_record_only_hdr_key" translatable="false">pref_video_lab_record_only_hdr</string>
     <string name="pref_hide_8k_preview_warning_key" translatable="false">pref_hide_8k_preview_warning</string>
     <string name="pref_r4_collapsed_key" translatable="false">pref_r4_collapsed</string>
-    <string name="eight_k_preview_warning_title">8K recording without live preview</string>
-    <string name="eight_k_preview_warning_message">This mode pauses the preview while recording. Preview resumes after you stop. The video keeps the selected resolution and color mode.</string>
     <string name="eight_k_preview_warning_hide">Don\'t show again</string>
-    <string name="eight_k_preview_warning_setting">Hide 8K preview warning</string>
-    <string name="eight_k_preview_warning_setting_summary">Turn off to show the preview-pause warning again.</string>
+    <string name="eight_k_preview_warning_setting">Hide video mode notices</string>
+    <string name="eight_k_preview_warning_setting_summary">Turn off to show every hidden notice again.</string>
     <string name="pref_video_lab_slow_motion_key" translatable="false">pref_video_lab_slow_motion</string>
     <string name="pref_video_lab_regular_slow_motion_key" translatable="false">pref_video_lab_regular_slow_motion</string>
     <string name="video_lab_slow_motion_detail">Experimental AVC: request 240fps capture / silent 30fps playback (8x slow). Actual sensor rate unverified.</string>
@@ -257,11 +255,6 @@
     <string name="eis_horizon_lock">Horizon lock</string>
     <string name="eis_auto_frame">Auto framing</string>
     <string name="eis_toggle_text">Image Stabilization</string>
-    <string name="fps_60_toggle_text">Frame rate</string>
-    <string name="fps_auto" translatable="false">AUTO</string>
-    <string name="fps_24" translatable="false">24fps</string>
-    <string name="fps_30" translatable="false">30fps</string>
-    <string name="fps_60" translatable="false">60fps</string>
     <string name="quad_bayer_toggle_text">Quad Bayer Res. (48/64 MP)</string>
     <string name="backup_restore">Backup/Restore Settings</string>
     <string name="reset">Reset All</string>
@@ -293,21 +286,11 @@
     <string name="mode_photo">Photo</string>
     <string name="mode_night">Night</string>
     <string name="mode_video">Video</string>
-    <string name="countdown_timer">Countdown Timer</string>
-    <string name="flash">Flash</string>
     <string name="torch">Torch</string>
-    <string name="on">On</string>
     <string name="auto">Auto</string>
-    <string name="t_3s">3s</string>
-    <string name="t_10s">10s</string>
-    <string name="raw_string" translatable="false">RAW</string>
     <string name="save_heic">Save HEIC</string>
     <string name="save_heic_summary">Use HEIC instead of JPEG — smaller files at the same quality</string>
     <string name="heic_failed_saved_jpeg">HEIC encoding failed — saved JPEG instead</string>
-    <string name="raw_plus_jpg" translatable="false">RAW + JPEG</string>
-    <string name="raw_plus_heic" translatable="false">HEIC + DNG</string>
-    <string name="heic_only" translatable="false">HEIC</string>
-    <string name="jpg_only" translatable="false">JPEG</string>
     <string name="off">Off</string>
     <string name="golden_ratio">Golden Ratio</string>
     <string name="diag_triangle">Diag. Triangles</string>
@@ -332,11 +315,9 @@
     <string name="ae_metering_center">Center Weighted</string>
     <string name="ae_metering_average">Frame Average</string>
     <string name="ae_metering_spot">Spot Metering</string>
-    <string name="ae_metering_std">AE Metering</string>
     <string name="pref_ae_metering_std_key" translatable="false">pref_ae_metering_std_mode_key</string>
 
     <!-- Bracketing mode strings -->
-    <string name="exposure_bracketing">Exposure Bracketing</string>
     <string name="quick_range">Range</string>
     <string name="quick_hold_still">hold still</string>
     <string name="quick_frames_needs_sdr">Ultra HDR takes one picture. Switch RANGE to SDR?</string>

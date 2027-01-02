@@ -69,8 +69,8 @@ public class CameraActivity extends BaseActivity {
     private static final int CODE_REQUEST_AUDIO = 3;
     private static final int EXTERNAL_THUMBNAIL_MAX_DIMENSION = 320;
     private static final String[] PERMISSIONS = {
-            Manifest.permission.CAMERA,
-            Manifest.permission.INTERNET
+            // Never list INTERNET here: a ROM may withhold it, and the camera must still open.
+            Manifest.permission.CAMERA
     };
     private static final String[] AUDIO_PERMISSIONS = {
             Manifest.permission.RECORD_AUDIO
@@ -704,6 +704,10 @@ public class CameraActivity extends BaseActivity {
         getSystemService(DisplayManager.class).registerDisplayListener(displayListener, null);
         updateCameraDisplay();
         viewfinderBrightness.start();
+        getWindow().getDecorView().post(() -> {
+            if (getSupportFragmentManager().findFragmentById(R.id.container) instanceof CameraFragment camera)
+                excludeUprightBottomEdge(camera.uiRotationDegrees());
+        });
         // If the user unlocked while we were paused, leave the secure session so the
         // gallery thumbnail and settings become available without a restart.
         if (secureSession && !SecureCameraHelper.isDeviceLocked(this)) {
@@ -712,7 +716,62 @@ public class CameraActivity extends BaseActivity {
         }
     }
 
+    private float swipeDownX, swipeDownY;
+    private boolean swipeWatched;
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN -> {
+                swipeDownX = event.getRawX();
+                swipeDownY = event.getRawY();
+                swipeWatched = isKeyguardShowing();
+            }
+            case android.view.MotionEvent.ACTION_POINTER_DOWN -> swipeWatched = false;
+            case android.view.MotionEvent.ACTION_UP -> {
+                if (swipeWatched && leaveLockScreenCamera(event.getRawX(), event.getRawY())) {
+                    event.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean isKeyguardShowing() {
+        android.app.KeyguardManager keyguard = getSystemService(android.app.KeyguardManager.class);
+        return keyguard != null && keyguard.isKeyguardLocked();
+    }
+
+    private boolean leaveLockScreenCamera(float x, float y) {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+        if (!(fragment instanceof CameraFragment camera)) return false;
+        com.particlesdevs.photoncamera.capture.CaptureController controller =
+                PhotonCamera.getCaptureController();
+        // Leaving would end a take.
+        if (controller != null && controller.hasOwnedVideoAttempt()) return false;
+        android.view.View decor = getWindow().getDecorView();
+        if (!UprightSwipe.leaves(camera.uiRotationDegrees(), swipeDownX, swipeDownY, x, y,
+                decor.getWidth(), decor.getHeight())) return false;
+        android.app.KeyguardManager keyguard = getSystemService(android.app.KeyguardManager.class);
+        // With a PIN the lock screen itself is shown, upright; without one, unlock straight away.
+        if (keyguard != null && !keyguard.isDeviceSecure()) keyguard.requestDismissKeyguard(this, null);
+        moveTaskToBack(true);
+        return true;
+    }
+
+    /** Keeps the system's side gesture off the edge that is at the bottom while upright. */
+    void excludeUprightBottomEdge(int rotation) {
+        android.view.View decor = getWindow().getDecorView();
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return;
+        int width = decor.getWidth(), height = decor.getHeight();
+        decor.setSystemGestureExclusionRects(Math.abs(rotation) != 90 || !isKeyguardShowing()
+                ? java.util.List.of()
+                : java.util.List.of(rotation == 90 ? new android.graphics.Rect(0, 0, 120, height)
+                        : new android.graphics.Rect(width - 120, 0, width, height)));
+    }
+
     @Override protected void onPause() {
+        hardwareShutter.reset();
         com.particlesdevs.photoncamera.util.UserMessages.setBanner(null);
         viewfinderBrightness.stop();
         getSystemService(DisplayManager.class).unregisterDisplayListener(displayListener);
@@ -820,7 +879,7 @@ public class CameraActivity extends BaseActivity {
         setShowWhenLocked(true);
         com.particlesdevs.photoncamera.capture.CaptureController cc0 = PhotonCamera.getCaptureController();
         if (cc0 != null && cc0.mIsRecordingVideo && !cc0.isRecorderOnlyScreenOffRecording()
-                && !cc0.screenOffLease && cc0.setScreenOffPreviewDetached(true)) {
+                && cc0.setScreenOffPreviewDetached(true) && !cc0.screenOffLease) {
             if (com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.grantVisibleConsent(this, true))
                 cc0.screenOffLease = com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.start(this, true);
         }
@@ -866,6 +925,19 @@ public class CameraActivity extends BaseActivity {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.isLongPress()) hideScreenOff();
             return true;
         }
+        com.particlesdevs.photoncamera.capture.CaptureController hiking = PhotonCamera.getCaptureController();
+        if (hiking != null && com.particlesdevs.photoncamera.capture.HyperlapseRules.swallowsKey(
+                event.getKeyCode(), hiking.isRecordingHikeHyperlapse())) {
+            return true;
+        }
+        if (dispatchCameraZoomKey(event, this::performCameraHardwareZoom)) {
+            return true;
+        }
+        if (event.getKeyCode() == KeyEvent.KEYCODE_CAMERA) {
+            hardwareShutter.onKey(event.getAction() == KeyEvent.ACTION_DOWN,
+                    event.getRepeatCount(), event.isCanceled());
+            return true;
+        }
         if (dispatchCameraHardwareKey(event, this::performCameraHardwareShutter,
                 this::performCameraHardwareFocus)) {
             return true;
@@ -901,6 +973,51 @@ public class CameraActivity extends BaseActivity {
             default:
                 return false;
         }
+    }
+
+    /** KEYCODE_ZOOM_IN and KEYCODE_ZOOM_OUT: one step per press, from a zoom strip or a remote. */
+    static boolean dispatchCameraZoomKey(KeyEvent event, java.util.function.IntConsumer zoom) {
+        int keyCode = event.getKeyCode();
+        if (keyCode != KeyEvent.KEYCODE_ZOOM_IN && keyCode != KeyEvent.KEYCODE_ZOOM_OUT) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            zoom.accept(keyCode == KeyEvent.KEYCODE_ZOOM_IN ? 1 : -1);
+        }
+        return true;
+    }
+
+    private void performCameraHardwareZoom(int direction) {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+        if (fragment instanceof CameraFragment camera) camera.stepHardwareZoom(direction);
+    }
+
+    private final HardwareShutterKey hardwareShutter = new HardwareShutterKey(
+            new HardwareShutterKey.Host() {
+                @Override public void postDelayed(Runnable r, long delayMillis) {
+                    getWindow().getDecorView().postDelayed(r, delayMillis);
+                }
+
+                @Override public void remove(Runnable r) {
+                    getWindow().getDecorView().removeCallbacks(r);
+                }
+
+                @Override public void takeShot() {
+                    performCameraHardwareShutter();
+                }
+
+                @Override public boolean startHold() {
+                    CameraFragment camera = hardwareCamera();
+                    return camera != null && camera.startHardwareHold();
+                }
+
+                @Override public void endHold() {
+                    CameraFragment camera = hardwareCamera();
+                    if (camera != null) camera.endHardwareHold();
+                }
+            });
+
+    private CameraFragment hardwareCamera() {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+        return fragment instanceof CameraFragment camera ? camera : null;
     }
 
     private void performCameraHardwareShutter() {

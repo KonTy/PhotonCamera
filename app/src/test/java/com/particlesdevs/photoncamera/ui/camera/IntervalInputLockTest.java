@@ -142,7 +142,6 @@ public class IntervalInputLockTest {
             ui.setDummyAspectRatio("3:4");
             binding.setUimodel(ui);
             binding.executePendingBindings();
-            binding.settingsBar.setVisibility(View.GONE);
             activity.get().setContentView(root);
             android.hardware.camera2.CameraCharacteristics metadata =
                     mock(android.hardware.camera2.CameraCharacteristics.class);

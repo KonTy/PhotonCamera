@@ -34,7 +34,7 @@ public class CameraOrientationLifecycleTest {
         }
     }
 
-    @Test public void actualActivityUsesSensorOrientationAndHandlesConfigurationWithoutRecreation() {
+    @Test public void actualActivityLocksLandscapeWindowAndHandlesConfigurationWithoutRecreation() {
         assumeManifestDeclaresCameraActivity();
         try (MockedStatic<PhotonCamera> app = mockStatic(PhotonCamera.class)) {
             app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(
@@ -44,7 +44,7 @@ public class CameraOrientationLifecycleTest {
                 ActivityController<CameraActivity> lifecycle = Robolectric.buildActivity(CameraActivity.class).setup();
                 try {
                     CameraActivity activity = lifecycle.get();
-                    assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR, activity.getRequestedOrientation());
+                    assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, activity.getRequestedOrientation());
                     for (int orientation : new int[]{Configuration.ORIENTATION_LANDSCAPE,
                             Configuration.ORIENTATION_PORTRAIT, Configuration.ORIENTATION_LANDSCAPE,
                             Configuration.ORIENTATION_PORTRAIT}) {
@@ -55,11 +55,11 @@ public class CameraOrientationLifecycleTest {
                         lifecycle.configurationChange(next);
                         assertSame(activity, lifecycle.get());
                         assertFalse(activity.isDestroyed());
-                        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR, activity.getRequestedOrientation());
+                        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, activity.getRequestedOrientation());
                     }
                     lifecycle.pause().resume();
                     assertSame(activity, lifecycle.get());
-                    assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR, activity.getRequestedOrientation());
+                    assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, activity.getRequestedOrientation());
                 } finally {
                     lifecycle.pause().stop().destroy();
                 }

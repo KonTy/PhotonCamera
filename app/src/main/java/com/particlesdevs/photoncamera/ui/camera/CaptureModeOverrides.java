@@ -94,7 +94,9 @@ final class CaptureModeOverrides {
                 || PreferenceKeys.isVideoScreenOffRecording()) commit(edit);
         if (CaptureModeIds.TIMELAPSE.equals(id) || CaptureModeIds.NIGHT_TIMELAPSE.equals(id)) {
             int count = CaptureModeIds.NIGHT_TIMELAPSE.equals(id)
-                    ? nightSky.recommendedFrameCount() : Math.max(2, PreferenceKeys.getIntervalCaptureCount());
+                    ? nightSky.recommendedFrameCount()
+                    : com.particlesdevs.photoncamera.capture.TimelapseRules.frameCount(
+                    PreferenceKeys.getIntervalCaptureCount());
             commit(settings.edit().putString(Key.KEY_INTERVAL_CAPTURE_COUNT.mValue, Integer.toString(count)));
             if (CaptureModeIds.NIGHT_TIMELAPSE.equals(id)) {
                 commit(settings.edit().putString(Key.KEY_ASTROPHOTOGRAPHY.mValue, "1")

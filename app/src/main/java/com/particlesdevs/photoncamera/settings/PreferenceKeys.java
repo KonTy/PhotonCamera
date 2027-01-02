@@ -96,9 +96,11 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_VIDEO_OIS.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SCREEN_OFF.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SCREEN_OFF_INDICATOR.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_STOP_BLACK.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_USE_LOGICAL_ID.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_SEAMLESS_LENSES.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_LOGICAL_ID.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_LOGICAL_LENSES.mValue);
         // Audio settings are global like video.
@@ -175,6 +177,7 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_OIS, resources.getBoolean(R.bool.pref_video_ois_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF_INDICATOR, true);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_STOP_BLACK, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HYPERLAPSE, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HYPERLAPSE_SPEED,
                 resources.getString(R.string.pref_hyperlapse_speed_default));
@@ -184,6 +187,7 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR_SESSION_TYPE, resources.getString(R.string.video_session_type_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SDR_SESSION_TYPE, resources.getString(R.string.video_session_type_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_USE_LOGICAL_ID, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SEAMLESS_LENSES, true);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LOGICAL_ID, resources.getString(R.string.video_logical_id_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LOGICAL_LENSES, resources.getString(R.string.video_logical_lenses_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_AUDIO_BITRATE, resources.getString(R.string.audio_bitrate_default));
@@ -659,29 +663,23 @@ public class PreferenceKeys {
 
     public static int getFpsMode() {
         int mode = preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_FPS_PREVIEW);
-        return apv8kFpsCap(mode);
-    }
-
-    /** Preserve exact measured rates before applying the conservative size/codec fallback. */
-    private static boolean measuredLabRate(int rate) {
-        if (!isVideoLab() || isVideoLabSlowMotion()) return false;
-        int mbps = preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, 0);
-        return com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current().measured(
-                android.os.Build.FINGERPRINT, getCameraID(), getVideoResolution(), rate,
-                isVideoApv() ? "apv" : isVideoHevc() ? "hevc" : "avc",
-                getVideoLabColor(), isVideoLabRecordOnlyHdr(), mbps);
-    }
-
-    private static int apv8kFpsCap(int mode) {
         try {
-            if (PhotonCamera.getSettings().selectedMode == com.particlesdevs.photoncamera.api.CameraMode.VIDEO) {
-                int fallback = com.particlesdevs.photoncamera.processing.encoder.EightKResolver.capFpsMode(getVideoResolution(), mode, isVideoApv());
-                if (mode == fallback || mode <= 0) return fallback;
-                return measuredLabRate(com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(mode)) ? mode : fallback;
-            }
+            if (mode > 0 && PhotonCamera.getSettings().selectedMode == com.particlesdevs.photoncamera.api.CameraMode.VIDEO)
+                return com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.modeForFps(configuredFps(
+                        com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(mode)));
         } catch (RuntimeException ignored) {
         }
         return mode;
+    }
+
+    /** A stored rate, limited only where the device profile limits its size and codec. */
+    private static int configuredFps(int fps) {
+        String size = getVideoResolution();
+        return com.particlesdevs.photoncamera.processing.encoder.VideoRules.capFps(
+                com.particlesdevs.photoncamera.processing.encoder.VideoProfile.current(),
+                com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isEightKOutput(size)
+                        ? com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.EIGHT_K_OUTPUT : size,
+                isVideoApv() ? "apv" : isVideoHevc() ? "hevc" : "avc", fps);
     }
 
     /** Saved 120/240 fps or slow motion cannot run where high-speed sessions crash: fall back to 60 fps. Returns true if changed. */
@@ -789,7 +787,10 @@ public class PreferenceKeys {
     }
 
     public static String getPhotoResolution() {
-        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_PHOTO_RESOLUTION, "native");
+        // A value saved by an earlier build may name an output that now crashes the camera provider.
+        return com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard.withoutProviderCrash(
+                getCameraID(), preferenceKeys.settingsManager.getString(
+                        SCOPE_GLOBAL, Key.KEY_PHOTO_RESOLUTION, "native"));
     }
 
     public static void rememberStillResolution() {
@@ -1009,7 +1010,10 @@ public class PreferenceKeys {
             if (v > 0) return v;
         } catch (NumberFormatException ignored) {
         }
-        int fps = com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(getFpsMode());
+        // An exact recording carries its own rate and colour; the menu values are stale then.
+        boolean exact = isVideoLab() && !isVideoLabSlowMotion();
+        int fps = exact ? Integer.parseInt(getVideoLabFps())
+                : com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(getFpsMode());
         int w = 1920, h = 1080;
         try {
             String[] wh = getVideoResolution().split("x");
@@ -1019,7 +1023,9 @@ public class PreferenceKeys {
         }
         if (isVideoApv() && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable())
             return com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.apvAutoBitrateMbps(w, h, fps);
-        return com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.autoBitrateMbps(w, h, fps, isVideoHevc(), isVideoHevc() && isVideoHdr());
+        boolean hdr = exact ? com.particlesdevs.photoncamera.processing.encoder.VideoRules.hdr(getVideoLabColor())
+                : isVideoHdr();
+        return com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.autoBitrateMbps(w, h, fps, isVideoHevc(), isVideoHevc() && hdr);
     }
 
 
@@ -1028,19 +1034,6 @@ public class PreferenceKeys {
         // refuse to record, so it always uses the ordinary recorder.
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB, false)
                 && (isVideoHevc() || isVideoApv() || isVideoLabSlowMotion());
-    }
-
-    /** Switches to the ordinary recorder, keeping the frame rate chosen in Lab mode. */
-    public static void leaveVideoLab() {
-        if (!preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB, false)) return;
-        int fps = Integer.parseInt(getVideoLabFps());
-        preferenceKeys.settingsManager.getDefaultPreferences().edit()
-                .putString(Key.KEY_VIDEO_LAB.mValue, "0")
-                .putString(Key.KEY_VIDEO_LAB_SLOW_MOTION.mValue, "0")
-                .putString(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION.mValue, "0")
-                .putString(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue, "0").apply();
-        if (fps > 0) setFpsMode(
-                com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.modeForFps(fps));
     }
 
     public static String getVideoLabBitrate() {
@@ -1054,15 +1047,12 @@ public class PreferenceKeys {
         }
         String fps = preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
         try {
+            // An exact request is limited by nothing but its size; slow motion has its own table.
             int requested = Integer.parseInt(fps);
-            int fallback = com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix
-                    .framingFps(getVideoResolution(), requested);
-            return requested == fallback || measuredLabRate(requested) ? fps : Integer.toString(fallback);
+            Integer limit = isVideoLabSlowMotion() ? null : com.particlesdevs.photoncamera.processing.encoder
+                    .VideoProfile.current().frameLimits().get(getVideoResolution());
+            return limit == null || requested <= limit ? fps : Integer.toString(limit);
         } catch (NumberFormatException invalid) { return "30"; }
-    }
-
-    public static void setVideoLabColor(String color) {
-        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_COLOR, color);
     }
 
     public static String getVideoLabColor() {
@@ -1100,13 +1090,24 @@ public class PreferenceKeys {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_R4_COLLAPSED, collapsed);
     }
 
-    public static boolean isEightKPreviewWarningHidden() {
-        return preferenceKeys.settingsManager.getBoolean(
-                SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, false);
+    private static final String HIDDEN_NOTICES = "pref_hidden_video_notices";
+
+    private static String hiddenNotices() {
+        // The switch alone used to stand for the preview notice.
+        return preferenceKeys.settingsManager.getDefaultPreferences().getString(HIDDEN_NOTICES, ",preview_pauses,");
     }
 
-    public static void setEightKPreviewWarningHidden(boolean hidden) {
-        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, hidden);
+    /** True when the user turned this explanation off; the switch in Settings shows all of them again. */
+    public static boolean isNoticeHidden(String topic) {
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, false)
+                && hiddenNotices().contains("," + topic + ",");
+    }
+
+    public static void hideNotice(String topic) {
+        boolean some = preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, false);
+        preferenceKeys.settingsManager.getDefaultPreferences().edit()
+                .putString(HIDDEN_NOTICES, (some ? hiddenNotices() : ",") + topic + ",").apply();
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, true);
     }
 
     public static void applyVideoLabPreset(String value) {
@@ -1153,10 +1154,6 @@ public class PreferenceKeys {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_APV);
     }
 
-    public static void setVideoApv(boolean value) {
-        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_APV, value);
-    }
-
     public static boolean isVideoHdr() {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR);
     }
@@ -1201,6 +1198,11 @@ public class PreferenceKeys {
                 SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF_INDICATOR, true);
     }
 
+    public static boolean isStopWhenBlack() {
+        return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_VIDEO_STOP_BLACK, false);
+    }
+
     /** Managed switch stored through SettingsManager (string-backed), never via raw SharedPreferences.getBoolean. */
     public static boolean isDialHaptics() {
         return preferenceKeys == null || preferenceKeys.settingsManager.getBoolean(
@@ -1212,6 +1214,11 @@ public class PreferenceKeys {
         return com.particlesdevs.photoncamera.capture.LapseResolution.normalize(
                 preferenceKeys == null ? null : preferenceKeys.settingsManager.getString(
                         SCOPE_GLOBAL, "pref_lapse_resolution", "1920x1080"));
+    }
+
+    public static void setLapseResolution(String value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, "pref_lapse_resolution",
+                com.particlesdevs.photoncamera.capture.LapseResolution.normalize(value));
     }
 
     public static boolean isLapseFinishLater() {
@@ -1272,6 +1279,15 @@ public class PreferenceKeys {
 
     public static void setVideoSdrSessionType(String value) {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_SDR_SESSION_TYPE, value);
+    }
+
+    /** Video records through the logical camera, so lenses change without stopping. */
+    public static boolean isVideoSeamlessLenses() {
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_SEAMLESS_LENSES);
+    }
+
+    public static void setVideoSeamlessLenses(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_SEAMLESS_LENSES, value);
     }
 
     public static boolean isVideoUseLogicalId() {
@@ -1444,9 +1460,11 @@ public class PreferenceKeys {
         KEY_VIDEO_OIS(R.string.pref_video_ois_key),
         KEY_VIDEO_SCREEN_OFF(R.string.pref_video_screen_off_key),
         KEY_VIDEO_SCREEN_OFF_INDICATOR(R.string.pref_video_screen_off_indicator_key),
+        KEY_VIDEO_STOP_BLACK(R.string.pref_video_stop_black_key),
         KEY_VIDEO_HDR_SESSION_TYPE(R.string.pref_video_hdr_session_type_key),
         KEY_VIDEO_SDR_SESSION_TYPE(R.string.pref_video_sdr_session_type_key),
         KEY_VIDEO_USE_LOGICAL_ID(R.string.pref_video_use_logical_id_key),
+        KEY_VIDEO_SEAMLESS_LENSES(R.string.pref_video_seamless_lenses_key),
         KEY_VIDEO_LOGICAL_ID(R.string.pref_video_logical_id_key),
         KEY_VIDEO_LOGICAL_LENSES(R.string.pref_video_logical_lenses_key),
         KEY_AUDIO_BITRATE(R.string.pref_audio_bitrate_key),

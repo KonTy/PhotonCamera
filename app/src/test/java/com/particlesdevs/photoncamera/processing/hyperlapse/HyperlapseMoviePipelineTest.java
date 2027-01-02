@@ -26,6 +26,14 @@ public class HyperlapseMoviePipelineTest {
         assertEquals(40d, scaled.ty(), 1e-9);
     }
 
+    @Test public void portraitSourcesGivePortraitOutput() {
+        var render = new HyperlapseMoviePipeline.Output(1920, 1080, 30, 8_000_000, true);
+        assertEquals(1080, HyperlapseMoviePipeline.oriented(render, 90).width());
+        assertEquals(1920, HyperlapseMoviePipeline.oriented(render, 270).height());
+        assertSame(render, HyperlapseMoviePipeline.oriented(render, 0));
+        assertSame(render, HyperlapseMoviePipeline.oriented(render, 180));
+    }
+
     @Test public void selectedFramesAndCorrectionsOwnTheStabilizedEncoderHandoff()
             throws Exception {
         FakeDecoder decoder = new FakeDecoder(5_000_000);

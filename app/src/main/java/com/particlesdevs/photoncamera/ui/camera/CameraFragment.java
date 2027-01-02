@@ -66,7 +66,6 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.widget.AppCompatCheckBox;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -116,7 +115,6 @@ import com.particlesdevs.photoncamera.ui.camera.viewmodel.*;
 import com.particlesdevs.photoncamera.ui.camera.views.LensZoomBarController;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.ViewfinderEdgeBlurController;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.MainRenderer;
-import com.particlesdevs.photoncamera.ui.camera.views.settingsbar.SettingsBarLayout;
 import com.particlesdevs.photoncamera.util.BlurSupport;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.GLPreview;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.SurfaceViewOverViewfinder;
@@ -200,7 +198,6 @@ public class CameraFragment extends Fragment {
     private NotificationManagerCompat notificationManager;
     private SettingsManager settingsManager;
     private SupportedDevice supportedDevice;
-    private SettingsBarEntryProvider settingsBarEntryProvider;
     private ManualModeConsole manualModeConsole;
     public float displayAspectRatio;
     private HorizonIndicatorView mHorizonIndicatorView;
@@ -222,6 +219,33 @@ public class CameraFragment extends Fragment {
 
     public TouchFocus getTouchFocus() {
         return mTouchFocus;
+    }
+
+    boolean startHardwareHold() {
+        return mCameraUIView instanceof CameraUIViewImpl ui && ui.startHardwareHold();
+    }
+
+    void endHardwareHold() {
+        if (mCameraUIView instanceof CameraUIViewImpl ui) ui.endHardwareHold();
+    }
+
+    /** One zoom step from a hardware key, with a tick where a lens starts. */
+    void stepHardwareZoom(int direction) {
+        if (captureController == null || lensZoomBarController == null
+                || captureController.processingHoldsCamera()
+                || (manualModeConsole != null && manualModeConsole.isPanelVisible())) return;
+        float from = captureController.getZoomRatio();
+        float to = HardwareZoomStep.next(from, direction, captureController.getNativeZooms(),
+                captureController.getMinZoom(), captureController.getMaxZoom());
+        if (to == from) return;
+        captureController.setZoom(to, 0.5f, 0.5f, false);
+        float ratio = captureController.getZoomRatio();
+        cameraFragmentViewModel.setZoomRatio(ratio);
+        cameraFragmentViewModel.setZoomOffNative(!captureController.isZoomOnNative(ratio));
+        lensZoomBarController.onPinchGesture();
+        if (captureController.isZoomOnNative(ratio) && getView() != null) {
+            getView().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        }
     }
 
     public boolean processHardwareFocus() {
@@ -277,6 +301,7 @@ public class CameraFragment extends Fragment {
         android.util.Log.i("PhotonUiOrientation", "labels rotation=" + degrees + " deviceQuarter="
                 + uiOrientation.deviceQuarter() + " display=" + currentDisplayRotation()
                 + " windowReverse=" + windowOrientation.isReverse());
+        if (activity instanceof CameraActivity host) host.excludeUprightBottomEdge(degrees);
         CameraFragmentModel model = cameraFragmentViewModel.getCameraFragmentModel();
         model.setDuration(animate ? 220 : 0);
         model.setOrientation(degrees);
@@ -387,7 +412,6 @@ public class CameraFragment extends Fragment {
             }
         };
         ((ManualModeConsoleImpl) manualModeConsole).getManualModeModel().addObserver(manualPanelObserver);
-        settingsBarEntryProvider = new ViewModelProvider(this).get(SettingsBarEntryProvider.class);
         auxButtonsViewModel = new ViewModelProvider(this).get(AuxButtonsViewModel.class);
         surfaceView = cameraFragmentBinding.layoutViewfinder.surfaceView;
         textureView = cameraFragmentBinding.texture;
@@ -510,7 +534,6 @@ public class CameraFragment extends Fragment {
      * {@link CustomBinding}:
      * <ul>
      * <li>{@code uimodel.dummyAspectRatio} -&gt; {@code dummy_reference_view} aspect ratio</li>
-     * <li>{@code uimodel.settingsBarVisibility == false} -&gt; settings bar hidden</li>
      * <li>{@code uimodel.screenAspectRatio} -&gt; topbar notch margin and camera container anchor</li>
      * </ul>
      * The layout editor preview never runs fragments, viewmodels or data binding,
@@ -531,11 +554,6 @@ public class CameraFragment extends Fragment {
             params.height = 0;
             params.dimensionRatio = "3:4";
             viewfinder.setLayoutParams(params);
-        }
-        // settingsBarVisibility defaults to false -> the settings bar is hidden
-        View settingsBar = rootLayout.findViewById(R.id.settings_bar);
-        if (settingsBar != null) {
-            settingsBar.setVisibility(View.INVISIBLE);
         }
         // screenAspectRatio (the device display ratio) drives the topbar notch
         // margin and the camera container's top anchor via the same binding
@@ -623,11 +641,7 @@ public class CameraFragment extends Fragment {
                         CameraFragmentModel model = (CameraFragmentModel) sender;
                         if (propertyId == BR._all || propertyId == BR.zoomRatio) {
                             lensZoomBarController.onZoomChanged(model.getZoomRatio());
-                        }
-                        if (propertyId == BR._all || propertyId == BR.settingsBarVisibility) {
-                            lensZoomBarController.setSettingsHidden(model.isSettingsBarVisibility());
-                            scheduleManualDomeHeight();
-                            updateBackIntercept();
+                            updateLensHighlight();
                         }
                     }
                 });
@@ -679,40 +693,39 @@ public class CameraFragment extends Fragment {
         cameraFragmentBinding.dummyReferenceView.addOnLayoutChangeListener(
                 (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                         scheduleManualDomeHeight());
-        cameraFragmentBinding.settingsBar.addOnLayoutChangeListener(
-                (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
-                        scheduleManualDomeHeight());
         scheduleManualDomeHeight();
         textureView.postOnAnimation(panelBlurTracker);
         view.getViewTreeObserver().addOnPreDrawListener(lensOffsetCorrection);
-        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
-                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_SETTINGS_BAR_BEGIN);
-        initSettingsBar();
-        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
-                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_SETTINGS_BAR_READY);
         applySecureSessionUI();
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_FRAGMENT_VIEW_READY);
     }
 
-    private void initSettingsBar() {
-        settingsBarEntryProvider.createEntries();
-        settingsBarEntryProvider.addObserver(mCameraUIEventsListener);
-        settingsBarEntryProvider.addEntries(cameraFragmentBinding.settingsBar);
+    /** While video runs on one camera for several lens buttons, the highlight follows the zoom. */
+    private void updateLensHighlight() {
+        CaptureController camera = captureController;
+        if (camera == null || cameraFragmentBinding == null || cameraFragmentViewModel == null
+                || cameraFragmentViewModel.getCameraFragmentModel() == null) return;
+        // Camera open callbacks and model changes also arrive on background threads.
+        if (!android.os.Looper.getMainLooper().isCurrentThread()) {
+            cameraFragmentBinding.auxButtonsContainer.post(this::updateLensHighlight);
+            return;
+        }
+        boolean follow = camera.isVideoLogicalActive() || camera.mIsRecordingVideo;
+        cameraFragmentBinding.auxButtonsContainer.followZoom(
+                cameraFragmentViewModel.getCameraFragmentModel().getZoomRatio(),
+                follow ? camera.zoomController::lensRatio : null);
     }
 
-    public void updateSettingsBar(){
-        settingsBarEntryProvider.updateAllEntries();
+    public void refreshCameraControls() {
         if (lapseBadge == null) installLapseBadge();
         refreshLapseBadge();
-        settingsBarEntryProvider.addEntries(cameraFragmentBinding.settingsBar);
         this.mCameraUIView.refresh(CaptureController.isProcessing);
     }
 
-    void refreshCaptureSettingsEntries() {
+    void refreshCaptureSettingsViews() {
         if (lapseBadge == null) installLapseBadge();
         refreshLapseBadge();
-        settingsBarEntryProvider.refreshEntries(cameraFragmentBinding.settingsBar);
         cameraFragmentBinding.invalidateAll();
     }
 
@@ -750,20 +763,39 @@ public class CameraFragment extends Fragment {
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_BEGIN);
         super.onResume();
-        ConflictConfirm.setHandler((message, yesLabel, yes) -> {
-            Activity a = getActivity();
-            if (a == null || a.isFinishing()) return;
-            new android.app.AlertDialog.Builder(a)
-                    .setMessage(message)
-                    .setPositiveButton(yesLabel != null ? yesLabel : getString(android.R.string.yes),
-                            (d, w) -> yes.run())
-                    .setNegativeButton(android.R.string.no, null)
-                    .show();
+        ConflictConfirm.setHandler(new ConflictConfirm.Handler() {
+            @Override public void ask(String message, String yesLabel, Runnable yes) {
+                Activity a = getActivity();
+                if (a != null && !a.isFinishing()) dialog(a, message, yesLabel, yes).show();
+            }
+
+            @Override public void askOnce(String topic, String message, Runnable yes) {
+                if (PreferenceKeys.isNoticeHidden(topic)) {
+                    yes.run();
+                    return;
+                }
+                Activity a = getActivity();
+                if (a == null || a.isFinishing()) return;
+                android.widget.CheckBox hide = new android.widget.CheckBox(a);
+                hide.setText(R.string.eight_k_preview_warning_hide);
+                dialog(a, message, null, () -> {
+                    if (hide.isChecked()) PreferenceKeys.hideNotice(topic);
+                    yes.run();
+                }).setView(hide).show();
+            }
+
+            private android.app.AlertDialog.Builder dialog(Activity a, String message, String yesLabel, Runnable yes) {
+                return new android.app.AlertDialog.Builder(a)
+                        .setMessage(message)
+                        .setPositiveButton(yesLabel != null ? yesLabel : getString(android.R.string.yes),
+                                (d, w) -> yes.run())
+                        .setNegativeButton(android.R.string.no, null);
+            }
         });
         final int resourceGeneration = ++resumeResourceGeneration;
-        updateSettingsBar();
+        refreshCameraControls();
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
-                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_SETTINGS_BAR_READY);
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_CONTROLS_READY);
         lensZoomBarController.applyPosition(PreferenceKeys.getLensBarPosition(), true);
         edgeBlurController.setEnabled(PreferenceKeys.isBlurViewfinderEdgesOn());
         textureView.setRoundCorners(PreferenceKeys.isRoundEdgeOn());
@@ -839,7 +871,8 @@ public class CameraFragment extends Fragment {
         }
         boolean retainScreenOffRecording = captureController.pauseForScreenOffRecording();
         if (!retainScreenOffRecording) captureController.closeCamera();
-        textureView.onPause();
+        // A retained hike take keeps its preview texture so the finder returns after wake.
+        if (!captureController.retainsHikeRecording()) textureView.onPause();
         surfaceView.clear();
         if (mViewfinderHudView != null) mViewfinderHudView.clear();
 //        stopBackgroundThread();
@@ -934,11 +967,10 @@ public class CameraFragment extends Fragment {
     /** Scratch/applied spec lists so the renderer only receives real changes. */
     private final List<MainRenderer.PanelBlurSpec> scratchBlurSpecs = new ArrayList<>(8);
     private List<MainRenderer.PanelBlurSpec> appliedBlurSpecs;
-    private boolean settingsBarScrimActive;
 
     /**
      * Keeps the preview's live blur regions aligned with every visible panel
-     * (settings bar, lens/zoom pills, manual bar, knob wheel). Panels are
+     * (lens/zoom pills, manual bar, knob wheel). Panels are
      * scaled/translated/rotated by their show-hide animations, the orientation
      * listener and predictive-back progress, so geometry is recomputed per frame.
      */
@@ -1040,8 +1072,6 @@ public class CameraFragment extends Fragment {
             }
         }
         if (textureView.isAvailable()) {
-            addRoundedBlurSpec(cameraFragmentBinding.settingsBar, camPanelCornerPx,
-                    cameraFragmentBinding.settingsBar.getAlpha());
             addPillBlurSpec(cameraFragmentBinding.zoomSliderContainer);
             addPillBlurSpec(cameraFragmentBinding.zoomIndicator);
             addPillBlurSpec(cameraFragmentBinding.zoomLockPill);
@@ -1054,12 +1084,6 @@ public class CameraFragment extends Fragment {
                 float manualAlpha = manualPanelRoot.getAlpha();
                 addPaletteBlurSpec(manualPanelBar, manualAlpha);
             }
-        }
-        boolean settingsScrim = textureView.isAvailable()
-                && cameraFragmentBinding.settingsBar.getVisibility() == View.VISIBLE;
-        if (settingsBarScrimActive != settingsScrim) {
-            cameraFragmentBinding.settingsBar.setBlurActive(settingsScrim);
-            settingsBarScrimActive = settingsScrim;
         }
         if (sameBlurSpecs(scratchBlurSpecs, appliedBlurSpecs)) {
             return;
@@ -1165,16 +1189,6 @@ public class CameraFragment extends Fragment {
         int previewHeight = cameraFragmentBinding.dummyReferenceView.getHeight();
         if (previewHeight <= 0) {
             return;
-        }
-        // The quick settings bar overlays the preview from the bottom; while it
-        // is open the disc must fit the viewfinder that stays visible above it,
-        // otherwise it reads ~1/4 taller than a third of what is on screen.
-        if (cameraFragmentBinding.getUimodel() != null
-                && cameraFragmentBinding.getUimodel().isSettingsBarVisibility()) {
-            int visibleTop = cameraFragmentBinding.settingsBar.getTop();
-            if (visibleTop > 0 && visibleTop < previewHeight) {
-                previewHeight = visibleTop;
-            }
         }
         float domePx = Math.max(previewHeight / 5.75f,
                 getResources().getDimension(R.dimen.manual_dome_min_height));
@@ -1314,8 +1328,7 @@ public class CameraFragment extends Fragment {
      * surface; otherwise the dispatcher falls through to the activity.
      */
     private static final int BACK_TARGET_NONE = 0;
-    private static final int BACK_TARGET_SETTINGS_BAR = 1;
-    private static final int BACK_TARGET_MANUAL_PANEL = 2;
+    private static final int BACK_TARGET_MANUAL_PANEL = 1;
 
     private int backProgressTarget = BACK_TARGET_NONE;
 
@@ -1326,9 +1339,7 @@ public class CameraFragment extends Fragment {
             backProgressTarget = BACK_TARGET_NONE;
             if (mCameraUIView != null && (mCameraUIView.areQuickControlsVisible()
                     || mCameraUIView.isControlAdjusterOpen())) return;
-            if (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible()) {
-                backProgressTarget = BACK_TARGET_SETTINGS_BAR;
-            } else if (manualModeConsole != null && manualModeConsole.isPanelVisible()) {
+            if (manualModeConsole != null && manualModeConsole.isPanelVisible()) {
                 backProgressTarget = BACK_TARGET_MANUAL_PANEL;
             }
         }
@@ -1341,9 +1352,7 @@ public class CameraFragment extends Fragment {
             if (target == null) {
                 return;
             }
-            if (backProgressTarget == BACK_TARGET_SETTINGS_BAR && target instanceof SettingsBarLayout) {
-                ((SettingsBarLayout) target).setBackProgress(progress);
-            } else if (backProgressTarget == BACK_TARGET_MANUAL_PANEL) {
+            if (backProgressTarget == BACK_TARGET_MANUAL_PANEL) {
                 // Map the gesture onto the same reveal/hide transform as the
                 // panel animation: fade + slide + option-bar collapse.
                 float slide = target.getResources().getDimension(R.dimen.manual_panel_slide);
@@ -1360,9 +1369,7 @@ public class CameraFragment extends Fragment {
         public void handleOnBackCancelled() {
             // API 34+: restore the fully-open transform.
             View target = backTargetView();
-            if (target instanceof SettingsBarLayout && backProgressTarget == BACK_TARGET_SETTINGS_BAR) {
-                ((SettingsBarLayout) target).cancelBackProgress();
-            } else if (target != null && backProgressTarget == BACK_TARGET_MANUAL_PANEL) {
+            if (target != null && backProgressTarget == BACK_TARGET_MANUAL_PANEL) {
                 target.animate().setDuration(Motion.durationMedium2(target.getContext()))
                         .setInterpolator(Motion.emphasized(target.getContext()))
                         .alpha(1f).translationY(0f).start();
@@ -1401,9 +1408,6 @@ public class CameraFragment extends Fragment {
                 mCameraUIView.closeQuickControls();
                 return;
             }
-            if (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible()) {
-                cameraFragmentViewModel.setSettingsBarVisible(false);
-            }
             if (manualModeConsole != null && mSwipe != null && manualModeConsole.isPanelVisible()) {
                 mSwipe.SwipeDown();
                 return;
@@ -1415,9 +1419,6 @@ public class CameraFragment extends Fragment {
     private View backTargetView() {
         if (cameraFragmentBinding == null) {
             return null;
-        }
-        if (backProgressTarget == BACK_TARGET_SETTINGS_BAR) {
-            return cameraFragmentBinding.settingsBar;
         }
         if (backProgressTarget == BACK_TARGET_MANUAL_PANEL) {
             return cameraFragmentBinding.manualMode;
@@ -1433,7 +1434,6 @@ public class CameraFragment extends Fragment {
                 || (captureController != null && captureController.isSuperSteadyBackOwned())
                 || (mCameraUIView != null && mCameraUIView.areQuickControlsVisible())
                 || (mCameraUIView != null && mCameraUIView.isControlAdjusterOpen())
-                || (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible())
                 || (manualModeConsole != null && manualModeConsole.isPanelVisible());
         if (cameraBackCallback != null) cameraBackCallback.setEnabled(intercept);
     }
@@ -1448,30 +1448,10 @@ public class CameraFragment extends Fragment {
     }
 
     private Observer manualPanelObserver;
-    private AlertDialog eightKPreviewWarning;
-
-    void showEightKPreviewWarning() {
-        if (PreferenceKeys.isEightKPreviewWarningHidden()
-                || (eightKPreviewWarning != null && eightKPreviewWarning.isShowing())) return;
-        AppCompatCheckBox hide = new AppCompatCheckBox(requireContext());
-        hide.setId(R.id.eight_k_preview_warning_hide);
-        hide.setText(R.string.eight_k_preview_warning_hide);
-        eightKPreviewWarning = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.eight_k_preview_warning_title)
-                .setMessage(R.string.eight_k_preview_warning_message)
-                .setView(hide)
-                .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        PreferenceKeys.setEightKPreviewWarningHidden(hide.isChecked()))
-                .show();
-    }
 
     @Override
     public void onDestroyView() {
         ConflictConfirm.setHandler(null);
-        if (eightKPreviewWarning != null) {
-            eightKPreviewWarning.dismiss();
-            eightKPreviewWarning = null;
-        }
         if (cameraFragmentBinding != null) cameraFragmentBinding.textureHolder.setOrientationLayoutChanged(null);
         if (manualPanelRoot != null) manualPanelRoot.removeCallbacks(manualDomeResize);
         manualPanelRoot = null;
@@ -1521,7 +1501,6 @@ public class CameraFragment extends Fragment {
                 break;
             }
         }
-        settingsBarEntryProvider.removeObserver(mCameraUIEventsListener);
         if (manualModeConsole != null && manualPanelObserver != null) {
             ((ManualModeConsoleImpl) manualModeConsole).getManualModeModel().deleteObserver(manualPanelObserver);
             manualPanelObserver = null;
@@ -2253,11 +2232,6 @@ public class CameraFragment extends Fragment {
             settingsButton.setVisibility(secureSession ? View.GONE : View.VISIBLE);
             settingsButton.setEnabled(!secureSession);
         }
-        if (cameraFragmentBinding.settingsBar != null) {
-            cameraFragmentBinding.settingsBar.setChildVisibility(
-                    R.id.settings_bar_settings_button_container,
-                    secureSession ? View.GONE : View.VISIBLE);
-        }
     }
 
     public void launchSettings() {
@@ -2453,8 +2427,11 @@ public class CameraFragment extends Fragment {
             if (mCameraUIView != null) {
                 mCameraUIView.setVideoRecordingInfoVisible(true);
             }
+            // A recording can also start without a shutter press, after another mode failed.
             if (activity != null) activity.runOnUiThread(() -> {
                 if (getView() != null) updateBackIntercept();
+                if (getView() != null && mCameraUIView != null && captureController != null
+                        && captureController.mIsRecordingVideo) mCameraUIView.setShutterRecording(true);
                 if (getView() != null && captureController != null
                         && captureController.isRecorderOnlyEightKRecording()) {
                     // Never cover the Stop button with a dialog during an active take.
@@ -2517,12 +2494,12 @@ public class CameraFragment extends Fragment {
         @Override
         public void onFpsModeCorrected() {
             // The fps pref was corrected (e.g. 60 -> 30): refresh the top-bar
-            // icon and quick-settings entries to the actual mode.
+            // icon and chips to the actual mode.
             try {
                 if (activity != null) {
-                    activity.runOnUiThread(() -> updateSettingsBar());
+                    activity.runOnUiThread(() -> refreshCameraControls());
                 } else {
-                    updateSettingsBar();
+                    refreshCameraControls();
                 }
             } catch (Exception e) {
                 Log.e(TAG, "onFpsModeCorrected sync failed", e);
@@ -2746,6 +2723,12 @@ public class CameraFragment extends Fragment {
             timerFrameCountViewModel.clearFrameTimeCnt();
             mCameraUIView.resetCaptureProgressBar();
             mCameraUIView.lockUIForBurst(false);
+            // The frames are in: take the next photo now, even while this one waits to be saved.
+            var settings = PhotonCamera.getSettings();
+            if (settings != null && (settings.selectedMode == CameraMode.PHOTO
+                    || settings.selectedMode == CameraMode.MOTION)) {
+                mCameraUIView.activateShutterButton(true);
+            }
             mCameraUIView.setVideoRecordingInfoVisible(false);
             textureView.post(() -> textureView.setAlpha(1f));
         }
@@ -2775,6 +2758,17 @@ public class CameraFragment extends Fragment {
         public void onOpenCamera(CameraManager cameraManager) {
             initCameraIDLists(cameraManager);
             refreshLensPillAndZoomModel();
+            updateLensHighlight();
+        }
+
+        @Override
+        public void onShutterFree() {
+            if (mCameraUIView != null) mCameraUIView.activateShutterButton(true);
+        }
+
+        @Override
+        public void onRecordingZoom(float ratio) {
+            if (cameraFragmentViewModel != null) cameraFragmentViewModel.setZoomRatio(ratio);
         }
 
         /**
@@ -2854,6 +2848,7 @@ public class CameraFragment extends Fragment {
                     captureController.resetZoom();
                 }
                 cameraFragmentViewModel.setZoomRatio(captureController.getZoomRatio());
+                updateLensHighlight();
                 cameraFragmentViewModel.setZoomOffNative(
                         !captureController.isZoomOnNative(captureController.getZoomRatio()));
                 if (lensZoomBarController != null) lensZoomBarController.refreshZoomRange();

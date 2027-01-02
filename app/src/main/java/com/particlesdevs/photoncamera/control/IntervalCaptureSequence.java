@@ -6,6 +6,8 @@ public final class IntervalCaptureSequence {
     private static final Object PROCESS = new Object();
     private static IntervalCaptureSequence owner;
     private static boolean rawProcessing;
+    /** How long a still waits for an interval capture before it is processed beside it. */
+    static long ownerWaitMillis = 30_000;
     private boolean active;
     private int completed, total;
     private long serial, pending, origin, period, due, lastStarted;
@@ -29,14 +31,28 @@ public final class IntervalCaptureSequence {
 
     public static void beginRawProcessing(boolean interval) {
         synchronized (PROCESS) {
-            if (rawProcessing || (!interval && owner != null))
-                throw new IllegalStateException("A RAW saver still owns shared processing resources");
+            // Shots wait their turn, also for an interval capture that started meanwhile:
+            // a photo already taken must not be lost.
+            boolean interrupted = false;
+            long deadline = System.nanoTime() + ownerWaitMillis * 1_000_000L;
+            while (rawProcessing || (!interval && owner != null && System.nanoTime() < deadline)) {
+                try {
+                    if (rawProcessing) PROCESS.wait();
+                    else PROCESS.wait(Math.max(1, (deadline - System.nanoTime()) / 1_000_000L));
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
             rawProcessing = true;
         }
     }
 
     public static void endRawProcessing() {
-        synchronized (PROCESS) { rawProcessing = false; }
+        synchronized (PROCESS) {
+            rawProcessing = false;
+            PROCESS.notifyAll();
+        }
     }
 
     public boolean anotherProcessOwner() {
@@ -52,7 +68,9 @@ public final class IntervalCaptureSequence {
     private void releaseProcessIfIdle() {
         if (active || pending != 0) return;
         synchronized (PROCESS) {
-            if (owner == this) owner = null;
+            if (owner != this) return;
+            owner = null;
+            PROCESS.notifyAll();
         }
     }
 
@@ -102,6 +120,18 @@ public final class IntervalCaptureSequence {
         if (saved) completed++;
         if (!saved || completed == total) active = false;
         due = next;
+        releaseProcessIfIdle();
+        return true;
+    }
+
+    /** A lost shot: it is not counted, and the sequence goes on at the next slot. */
+    public synchronized boolean skip(long ticket, long now) {
+        if (ticket == 0 || pending != ticket) return false;
+        if (active && period > 0) {
+            long elapsed = Math.max(now, lastStarted) - origin;
+            due = Math.addExact(origin, Math.multiplyExact(elapsed / period + 1, period));
+        }
+        pending = 0;
         releaseProcessIfIdle();
         return true;
     }

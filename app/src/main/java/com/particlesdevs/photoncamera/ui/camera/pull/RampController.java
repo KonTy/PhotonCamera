@@ -54,10 +54,10 @@ public final class RampController {
     }
 
     public float value() { return value; }
-    public boolean active() { return pulling || heldDirection != 0f || rockerDeflection != 0f || Math.abs(velocity) > 1e-5f; }
+    public synchronized boolean active() { return pulling || heldDirection != 0f || rockerDeflection != 0f || Math.abs(velocity) > 1e-5f; }
 
     /** Starts an eased move to {@code to}; duration scales with the fraction of the full range covered. */
-    public void pullTo(float to, long nowNs) {
+    public synchronized void pullTo(float to, long nowNs) {
         pullFrom = value;
         pullTo = target.clamp(to);
         pullStartNs = nowNs;
@@ -70,13 +70,13 @@ public final class RampController {
     }
 
     /** Hold-to-move: direction -1, 0 or +1 at the full-span rate. */
-    public void hold(int direction) {
+    public synchronized void hold(int direction) {
         heldDirection = Integer.signum(direction);
         if (heldDirection != 0f) { pulling = false; rockerDeflection = 0f; }
     }
 
     /** Rocker deflection in -1..1; release by passing 0. */
-    public void rocker(float deflection) {
+    public synchronized void rocker(float deflection) {
         rockerDeflection = deflection < -1f ? -1f : Math.min(deflection, 1f);
         if (rockerDeflection != 0f) { pulling = false; heldDirection = 0f; }
     }
@@ -89,12 +89,12 @@ public final class RampController {
         return Math.signum(deflection) * curve.apply(Math.min(t, 1f));
     }
 
-    public void jumpTo(float v) {
+    public synchronized void jumpTo(float v) {
         value = target.clamp(v);
         stop();
     }
 
-    public void stop() {
+    public synchronized void stop() {
         pulling = false; heldDirection = 0f; rockerDeflection = 0f;
         velocity = 0f; releaseStartVelocity = 0f; releaseProgress = 1f;
         lastNs = -1;
@@ -103,7 +103,7 @@ public final class RampController {
     public float rate() { return settings.rate > 0 ? settings.rate : target.span() / Math.max(0.05f, settings.fullSpanSeconds); }
 
     /** Advances to {@code nowNs} and returns the value to put on the next request; speed is accel-limited, never positional. */
-    public float tick(long nowNs) {
+    public synchronized float tick(long nowNs) {
         float dt = lastNs < 0 ? 0f : Math.max(0f, Math.min(MAX_DT, (nowNs - lastNs) / 1e9f));
         lastNs = nowNs;
         if (pulling) {
@@ -123,10 +123,13 @@ public final class RampController {
                 releaseStartVelocity = velocity;
                 releaseProgress = 0f;
             }
-            releaseProgress = Math.min(1f, releaseProgress + dt / easeSec);
-            float power = 1f + 2.5f * settings.curve.easeOut;
-            next = releaseProgress >= 1f ? 0f
-                    : releaseStartVelocity * (float) Math.pow(1f - releaseProgress, power);
+            // The Out curve sets how long the glide lasts and how softly it lands: linear stops
+            // short and evenly, cinema coasts for four times as long and settles gently.
+            float soft = settings.curve.easeOut;
+            releaseProgress = Math.min(1f, releaseProgress + dt / (easeSec * (1f + 3f * soft)));
+            float p = releaseProgress;
+            float shaped = p + (p * p * (3f - 2f * p) - p) * soft;
+            next = releaseProgress >= 1f ? 0f : releaseStartVelocity * (1f - shaped);
         } else {
             releaseProgress = 1f;
             releaseStartVelocity = 0f;

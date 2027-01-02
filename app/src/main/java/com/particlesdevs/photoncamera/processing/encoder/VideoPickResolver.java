@@ -5,14 +5,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-/**
- * Resolves a video menu pick against the current combo. Options are never disabled: an
- * incompatible pick moves the other settings to the highest compatible verified values, or,
- * when no verified combo exists, offers Video Lab with the highest advertised values.
- */
+/** One combination of video settings and the search for another one; {@link VideoRules} judges them. */
 public final class VideoPickResolver {
     public enum Dimension { RESOLUTION, FPS, COLOR, CODEC, BITRATE }
-    public enum Kind { DIRECT, VERIFIED, LAB }
 
     public static final class Combo {
         public final String resolution, color, codec;
@@ -55,18 +50,6 @@ public final class VideoPickResolver {
         }
     }
 
-    public static final class Result {
-        public final Kind kind;
-        public final Combo combo;
-        public final List<String> changes;
-
-        Result(Kind kind, Combo combo, List<String> changes) {
-            this.kind = kind;
-            this.combo = combo;
-            this.changes = changes;
-        }
-    }
-
     private VideoPickResolver() {}
 
     public static Combo with(Combo base, Dimension dimension, Object value) {
@@ -79,19 +62,8 @@ public final class VideoPickResolver {
         }
     }
 
-    /** @param verified combos known to record correctly; @param advertised combos the camera advertises. */
-    public static Result resolve(Combo current, Dimension dimension, Object value, Options options,
-                                 Predicate<Combo> verified, Predicate<Combo> advertised) {
-        Combo picked = with(current, dimension, value);
-        if (verified.test(picked)) return new Result(Kind.DIRECT, picked, new ArrayList<>());
-        Combo best = highest(picked, dimension, options, verified);
-        if (best != null) return new Result(Kind.VERIFIED, best, describe(picked, best));
-        Combo lab = highest(picked, dimension, options, advertised);
-        if (lab == null) lab = picked;
-        return new Result(Kind.LAB, lab, describe(picked, lab));
-    }
-
-    private static Combo highest(Combo picked, Dimension dimension, Options o, Predicate<Combo> ok) {
+    /** Highest ranked combination that keeps the picked setting and passes, or null. */
+    static Combo highest(Combo picked, Dimension dimension, Options o, Predicate<Combo> ok) {
         for (String r : dimension == Dimension.RESOLUTION ? List.of(picked.resolution) : o.resolutions)
             for (int f : dimension == Dimension.FPS ? List.of(picked.fps) : o.fps)
                 for (String c : dimension == Dimension.COLOR ? List.of(picked.color) : o.colors)
@@ -103,7 +75,7 @@ public final class VideoPickResolver {
         return null;
     }
 
-    private static List<String> describe(Combo picked, Combo result) {
+    public static List<String> describe(Combo picked, Combo result) {
         List<String> out = new ArrayList<>();
         if (!java.util.Objects.equals(picked.resolution, result.resolution)) out.add("Resolution: " + result.resolution);
         if (picked.fps != result.fps) out.add("FPS: " + result.fps);

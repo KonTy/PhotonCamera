@@ -11,9 +11,11 @@ public record VideoProfile(List<String> sizes, List<String> labSizes, String wid
                            List<String> codecs, List<Integer> bitrates, int highSpeedMbps,
                            int apvMax, List<Integer> hevcRates, List<Integer> apvRates,
                            int minMbps, int maxMbps, int defaultFps, Map<String,Integer> frameLimits,
-                           boolean allowUnlistedEightK, boolean brokenHighSpeed, String firmware,
+                           boolean tryUnlisted, boolean brokenHighSpeed, String firmware,
                            List<Rule> rules, int steadyMax, List<Probe> probes,
-                           List<Integer> labRates, List<Integer> labBitrates) {
+                           List<Integer> labRates, List<Integer> labBitrates,
+                           List<SlowMotion> slowMotion, List<StillRule> stills,
+                           List<String> stockCrashCameras, String stockCrashFallback) {
     private record Active(String model, VideoProfile profile) {}
     private static volatile Active active;
 
@@ -25,6 +27,18 @@ public record VideoProfile(List<String> sizes, List<String> labSizes, String wid
         }
         return selected.profile;
     }
+
+    /** Profile measured on this exact firmware, whatever the model name; null when there is none. */
+    public static VideoProfile forFirmware(String fingerprint) {
+        return GeneratedVideoProfiles.forFirmware(fingerprint);
+    }
+
+    /** Slow-motion sizes tried at one rate, best first. */
+    public record SlowMotion(int fps, List<String> sizes) {}
+
+    /** A maximum-resolution still that must not be requested, or is binned from the full RAW frame. */
+    public record StillRule(List<String> cameras, List<String> sizes, boolean blocked, String property,
+                            boolean whenSet, String replacement, int cell) {}
 
     public enum Evidence { UNKNOWN, SUPPORTED, FAILED }
 
@@ -52,17 +66,20 @@ public record VideoProfile(List<String> sizes, List<String> labSizes, String wid
         return result;
     }
 
-    public int framingFps(String size, int requested) {
-        Integer limit = size == null ? null : frameLimits.get(size);
-        return limit == null ? requested : Math.min(limit, requested);
-    }
-
     /** Exact fixed-rate overrides do not qualify a different lens, transfer or bitrate. */
     public boolean measured(String fingerprint, String camera, String size, int fps, String codec,
                             String color, boolean recordOnly, int mbps) {
         if (mbps <= 0 || mbps > Integer.MAX_VALUE / 1_000_000) return false;
         return evidence(fingerprint, camera, size, fps, codec, color, recordOnly, mbps * 1_000_000)
                 == Evidence.SUPPORTED;
+    }
+
+    /** Highest configured 8K rate that does not exceed the requested one, else the lowest. */
+    int eightKRate(int fps, boolean apv) {
+        List<Integer> rates = apv ? apvRates : hevcRates;
+        int best = Collections.min(rates);
+        for (int rate : rates) if (rate <= fps && rate > best) best = rate;
+        return best;
     }
 
     /** Prefer a working preview, otherwise offer the measured recorder-only alternative. */
@@ -89,19 +106,12 @@ public record VideoProfile(List<String> sizes, List<String> labSizes, String wid
         return null;
     }
 
-    /** Camera2 reports nanoseconds rounded to an integer; allow a one-nanosecond ceiling. */
-    public int framingRate(String size, int requested, long period) {
-        int max = Math.min(regularMax, framingFps(size, requested));
-        for (int rate : rates) {
-            if (rate <= max && period <= (1_000_000_000L + rate - 1) / rate) return rate;
-        }
-        return 0;
-    }
-
-    public int eightKRate(int requested, boolean apv) {
-        List<Integer> rates = apv ? apvRates : hevcRates;
-        int best = Collections.min(rates);
-        for (int rate : rates) if (rate <= requested && rate > best) best = rate;
-        return best;
+    /** True when some rate or bitrate recorded with this lens, size, codec and color over this route. */
+    boolean routeRecorded(String fingerprint, String camera, String size, String codec, String color,
+                          boolean recordOnly) {
+        if (firmware == null || !firmware.equals(fingerprint) || camera == null) return false;
+        for (Rule r : rules) if (!r.failed && r.recordOnly == recordOnly && r.codec.equals(codec)
+                && r.cameras.contains(camera) && r.sizes.contains(size) && r.colors.contains(color)) return true;
+        return false;
     }
 }

@@ -314,7 +314,7 @@ public class CameraLayout extends ConstraintLayout {
             frame.bottomToBottom = LayoutParams.PARENT_ID;
             frame.baselineToBottom = UNSET;
         }
-        for (int id : new int[]{R.id.manual_mode, R.id.settings_bar, R.id.open_close_manual}) {
+        for (int id : new int[]{R.id.manual_mode, R.id.open_close_manual}) {
             LayoutParams panel = edit(id);
             panel.bottomToTop = UNSET;
             panel.bottomToBottom = LayoutParams.PARENT_ID;

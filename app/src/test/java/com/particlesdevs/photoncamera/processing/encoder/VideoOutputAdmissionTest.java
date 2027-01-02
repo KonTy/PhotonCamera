@@ -16,27 +16,6 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 public class VideoOutputAdmissionTest {
-    @Test public void exactEightKSettingsAreAccepted() {
-        VideoCodecSupport.requireEightKSettings(true, false, 2, 0, 80);
-    }
-
-    @Test public void noImplicitCodecHdrFpsSessionOrBitrateFallback() {
-        assertThrows(IllegalArgumentException.class,
-                () -> VideoCodecSupport.requireEightKSettings(false, false, 2, 0, 80));
-        assertThrows(IllegalArgumentException.class,
-                () -> VideoCodecSupport.requireEightKSettings(true, true, 2, 0, 80));
-        for (int fps : new int[]{0, 4, 5, 6, 7}) {
-            assertThrows(IllegalArgumentException.class,
-                    () -> VideoCodecSupport.requireEightKSettings(true, false, fps, 0, 80));
-        }
-        assertThrows(IllegalArgumentException.class,
-                () -> VideoCodecSupport.requireEightKSettings(true, false, 2, 32768, 80));
-        for (int bitrate : new int[]{29, 201}) {
-            assertThrows(IllegalArgumentException.class,
-                    () -> VideoCodecSupport.requireEightKSettings(true, false, 2, 0, bitrate));
-        }
-    }
-
     @Test public void oneCompleteSurfaceMainFormatIsRequired() {
         checkFormat(true, true, true, true, true, true);
     }

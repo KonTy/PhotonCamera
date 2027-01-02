@@ -39,6 +39,7 @@ import com.particlesdevs.photoncamera.processing.parameters.CommonRawCrop;
 import com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy;
 import com.particlesdevs.photoncamera.processing.render.Parameters;
 import com.particlesdevs.photoncamera.util.Allocator;
+import com.particlesdevs.photoncamera.processing.ShotSettings;
 
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
@@ -406,7 +407,7 @@ public class HdrxProcessor extends ProcessorBase {
         mImageFramesToProcess.sort(Comparator.comparingLong(ImageFrame::getTimestamp));
         // EV bracket: frame 0 is the metered (0 EV) frame, so the merge and the development stay at
         // the metered exposure; otherwise frames normalise to the darkest one.
-        final boolean evBracket = IsoExpoSelector.HDR && nightPolicy == null
+        final boolean evBracket = ShotSettings.hdr() && nightPolicy == null
                 && mImageFramesToProcess.size() > 1;
         double[] frameExposures = new double[mImageFramesToProcess.size()];
         for (int i = 0; i < frameExposures.length; i++)
@@ -433,7 +434,7 @@ public class HdrxProcessor extends ProcessorBase {
                 frame.pair = new IsoExpoSelector.ExpoPair(actualTime, actualTime, actualTime,
                         actualIso, actualIso, actualIso, actualIso);
             } else {
-                frame.pair = IsoExpoSelector.fullpairs.get(i);
+                frame.pair = ShotSettings.pairs().get(i);
                 frame.number = i;
             }
             frame.pair.layerMpy = (float) layerMultipliers[i];
@@ -510,7 +511,7 @@ public class HdrxProcessor extends ProcessorBase {
 
         final int framesBeforeRejection = images.size();
         if ((nightPolicy != null || (PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
-                && !IsoExpoSelector.useTripod)) && images.size() >= NightHandheldPolicy.MIN_FRAMES_FOR_REJECTION) {
+                && !ShotSettings.tripod())) && images.size() >= NightHandheldPolicy.MIN_FRAMES_FOR_REJECTION) {
             float[] shake = new float[images.size()];
             for (int i = 0; i < shake.length; i++) shake[i] = images.get(i).frameGyro.shakiness;
             int keep = NightHandheldPolicy.keepCount(shake);
@@ -809,7 +810,9 @@ public class HdrxProcessor extends ProcessorBase {
             processingEventsListener.onProcessingChanged(new NightStackResult(
                     contributors > 1, contributors,
                     esd4d == null ? java.util.List.of(reference.timestamp)
-                            : esd4d.admittedTimestamps));
+                            : esd4d.admittedTimestamps,
+                    reference.nightCaptureResult.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                    reference.nightCaptureResult.get(CaptureResult.SENSOR_SENSITIVITY)));
             processingEventsListener.onProcessingChanged(
                     com.particlesdevs.photoncamera.processing.ProcessingStage.merging(contributors));
         }
@@ -818,6 +821,23 @@ public class HdrxProcessor extends ProcessorBase {
                 ? ImageFormatConfig.normalize(saveRAW)
                 : ImageFormatConfig.resolve(saveRAW, PhotonCamera.getSettings().isHeicSave());
         boolean useHeic = ImageFormatConfig.usesHeic(saveMode);
+        // Weak sensor defects show as coloured dots once a dark frame is brightened. Clean the merge
+        // before it is saved, so the DNG and the JPEG both get it, on every Night or high-ISO shot.
+        int warmPixels = 0;
+        if (output != null && outputF16 && (nightPolicy != null || ISO >= 1600
+                || PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT)) {
+            try {
+                var nm = processingParameters.noiseModeler.baseModel;
+                long wt = System.currentTimeMillis();
+                warmPixels = com.particlesdevs.photoncamera.processing.parameters.NightWarmPixelScrub.scrub(output,
+                        width, height, (nm[0].first + nm[1].first + nm[2].first) / 3.0,
+                        (nm[0].second + nm[1].second + nm[2].second) / 3.0);
+                Log.d(TAG, "warmPixelsReplaced=" + warmPixels + " night=" + (nightPolicy != null ? "handheld" : "standard")
+                        + " iso=" + ISO + " ms=" + (System.currentTimeMillis() - wt));
+            } catch (RuntimeException e) {
+                Log.w(TAG, "warm pixel scrub skipped: " + e);
+            }
+        }
         if (useHeic && !HeicSupport.isHeicEncodeSupported()) {
             Log.e(TAG, "HEIC save mode on unsupported device; JPEG fallback");
             useHeic = false;
@@ -871,7 +891,8 @@ public class HdrxProcessor extends ProcessorBase {
                 int pw = commonCrop != null ? commonCrop.retained().width() : width;
                 int ph = commonCrop != null ? commonCrop.retained().height() : height;
                 NightHandheldPolicy.lastNoiseProbe = NightNoiseProbe.measure(output, pw, ph, sh, rd).toString()
-                        + " sqrtN=" + String.format(java.util.Locale.US, "%.2f", Math.sqrt(streamKept));
+                        + " sqrtN=" + String.format(java.util.Locale.US, "%.2f", Math.sqrt(streamKept))
+                        + " warmPixelsReplaced=" + warmPixels;
             } catch (RuntimeException e) {
                 NightHandheldPolicy.lastNoiseProbe = "mergeNoiseRatio=n/a";
             }
@@ -881,11 +902,6 @@ public class HdrxProcessor extends ProcessorBase {
                 var nm = processingParameters.noiseModeler.baseModel;
                 int pw = commonCrop != null ? commonCrop.retained().width() : width;
                 int ph = commonCrop != null ? commonCrop.retained().height() : height;
-                long wt = System.currentTimeMillis();
-                int warm = com.particlesdevs.photoncamera.processing.parameters.NightWarmPixelScrub.scrub(output, pw, ph,
-                        (nm[0].first + nm[1].first + nm[2].first) / 3.0, (nm[0].second + nm[1].second + nm[2].second) / 3.0);
-                Log.i("NightStream", "warmPixelsReplaced=" + warm + " ms=" + (System.currentTimeMillis() - wt));
-                NightHandheldPolicy.lastNoiseProbe += " warmPixelsReplaced=" + warm;
                 if (NightHandheldPolicy.experimental()) {
                     double[] dsig = new double[1];
                     long ct = System.currentTimeMillis();
@@ -989,7 +1005,7 @@ public class HdrxProcessor extends ProcessorBase {
             }
             Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup
                     + " stageMeans=" + NightHandheldPolicy.lastStageMeans + String.format(java.util.Locale.US, ",u8:%.1f,predicted:%.1f", cleanup.meanBefore, NightHandheldPolicy.lastPredictedMean));
-            Log.i("NightStream", "preset=" + NightHandheldPolicy.routeName(IsoExpoSelector.useTripod) + " refExposureNs=" + images.get(0).pair.exposure + " refIso=" + images.get(0).pair.iso + " captured=" + streamCaptured
+            Log.i("NightStream", "preset=" + NightHandheldPolicy.routeName(ShotSettings.tripod()) + " refExposureNs=" + images.get(0).pair.exposure + " refIso=" + images.get(0).pair.iso + " captured=" + streamCaptured
                     + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
                     + " " + NightHandheldPolicy.lastNoiseProbe + " linearDenoise=" + NightHandheldPolicy.linearDenoise() + " " + com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.log() + " activeSet[sigmaClip=" + com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.enabled() + " ai=" + aiDenoise + " linear=" + NightHandheldPolicy.linearDenoise() + " longStack=" + NightHandheldPolicy.longStack() + " 3mp=" + night3mp + "] night3mp=" + night3mp + " longStack=" + NightHandheldPolicy.longStack() + "(" + NightHandheldPolicy.lastStillness + ")" + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
                     + " integrationMs=" + String.format(java.util.Locale.US, "%.0f", streamIntegrationMs)

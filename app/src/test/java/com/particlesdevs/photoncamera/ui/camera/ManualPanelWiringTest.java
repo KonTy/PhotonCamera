@@ -27,7 +27,6 @@ public class ManualPanelWiringTest {
         String fragment = source("app/src/main/java/com/particlesdevs/photoncamera/ui/camera/CameraFragment.java");
         String callbacks = fragment.substring(fragment.indexOf("dummyReferenceView.addOnLayoutChangeListener("),
                 fragment.indexOf("textureView.postOnAnimation(panelBlurTracker);"));
-        assertTrue(callbacks.contains("settingsBar.addOnLayoutChangeListener("));
         assertFalse(callbacks.contains("applyManualDomeHeight()"));
         assertTrue(callbacks.contains("scheduleManualDomeHeight();"));
         assertTrue(fragment.contains("ManualPaletteLayout.resize(manualPanelBar, manualKnobContainer, domePx)"));
@@ -35,6 +34,14 @@ public class ManualPanelWiringTest {
         assertTrue(fragment.contains("manualDomeHeightPx = -1f;"));
         assertTrue(fragment.contains("return syncManualTogglePosition();"));
         assertFalse(fragment.contains("reserveRotationSpace"));
+    }
+
+    @Test public void noSlideOutPanelRemains() throws Exception {
+        String layout = source("app/src/main/res/layout/camera_fragment.xml");
+        assertFalse(layout.contains("settings_bar"));
+        assertFalse(layout.contains("settingsBar"));
+        String swipe = source("app/src/main/java/com/particlesdevs/photoncamera/control/Swipe.java");
+        assertFalse(swipe.contains("SettingsBar"));
     }
 
     @Test public void noGestureCanOpenLegacyManualPanel() throws Exception {

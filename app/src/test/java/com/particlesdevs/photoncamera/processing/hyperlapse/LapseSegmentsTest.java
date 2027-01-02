@@ -10,6 +10,12 @@ import org.junit.Test;
 public class LapseSegmentsTest {
     private static final long SEG = LapseSegments.SEGMENT_MS * 1000L;
 
+    @Test public void onlyAnEmptyArmedPartIsRemovable() {
+        org.junit.Assert.assertTrue(LapseSegments.isUnusedPart("VID_1798866587849_92341.mp4", 0));
+        org.junit.Assert.assertFalse(LapseSegments.isUnusedPart("VID_1798866587849_92341.mp4", 10));
+        org.junit.Assert.assertFalse(LapseSegments.isUnusedPart("VID_20270101_210947_21050.mp4", 0));
+    }
+
     @Test public void rotationPlanner() {
         assertEquals(0, LapseSegments.indexAt(0));
         assertEquals(0, LapseSegments.indexAt(SEG - 1));
@@ -44,9 +50,10 @@ public class LapseSegmentsTest {
     }
 
     @Test public void crashKeepsCompletedSegments() {
-        assertFalse(LapseSegments.readyToConcat(true, Set.of(), 2));
-        assertFalse(LapseSegments.readyToConcat(false, Set.of(2), 2));
-        assertTrue(LapseSegments.readyToConcat(false, Set.of(), 2));
-        assertFalse(LapseSegments.readyToConcat(false, Set.of(), 0));
+        assertFalse(LapseSegments.readyToConcat(true, Set.of(), false, 2));
+        assertFalse(LapseSegments.readyToConcat(false, Set.of(2), false, 2));
+        assertTrue(LapseSegments.readyToConcat(false, Set.of(), false, 2));
+        assertFalse(LapseSegments.readyToConcat(false, Set.of(), true, 2));
+        assertFalse(LapseSegments.readyToConcat(false, Set.of(), false, 0));
     }
 }

@@ -25,6 +25,12 @@
   "apvMax": 30,
   "eightK": {"hevc":[24,25,30,60], "apv":[24,25,30], "minMbps":30, "maxMbps":200, "defaultFps":30},
   "frameLimits": {},
-  "allowUnlistedEightK": false,
+  "tryUnlisted": false,
+  "slowMotion": [
+    {"fps":480,"sizes":["1280x720"]},
+    {"fps":240,"sizes":["1920x1080","1280x720"]},
+    {"fps":120,"sizes":["3840x2160","1920x1080","1280x720"]}
+  ],
+  "stills": [],
   "brokenHighSpeed": false
 }

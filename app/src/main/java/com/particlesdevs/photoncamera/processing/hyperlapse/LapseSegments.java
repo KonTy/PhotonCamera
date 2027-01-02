@@ -12,6 +12,11 @@ public final class LapseSegments {
 
     private LapseSegments() {}
 
+    /** The file armed for the next part stays empty when the app is killed; only that one matches. */
+    public static boolean isUnusedPart(String name, long length) {
+        return length == 0 && name.matches("VID_\\d{13}_\\d+\\.mp4");
+    }
+
     /** Recording time, in microseconds, at which segment index starts. */
     public static long startUs(int index) {
         return index * SEGMENT_MS * 1000L;
@@ -80,7 +85,8 @@ public final class LapseSegments {
      * A session is joined once nothing is recording it and none of its segments is still waiting to render.
      * After a crash no segment is marked last, so the segments that finished are joined and none is lost.
      */
-    public static boolean readyToConcat(boolean recording, Set<Integer> pendingSegments, int renderedCount) {
-        return !recording && pendingSegments.isEmpty() && renderedCount > 0;
+    public static boolean readyToConcat(boolean recording, Set<Integer> pendingSegments,
+                                        boolean failedSegment, int renderedCount) {
+        return !recording && pendingSegments.isEmpty() && !failedSegment && renderedCount > 0;
     }
 }

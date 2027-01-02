@@ -442,7 +442,7 @@ public class VideoRecordingOwnershipTest {
         verify(events, never()).onRequestTriggerMediaScanner(any());
     }
 
-    @Test public void slowMotionMetadataFailureCannotPublishAnUnqualifiedContainer()
+    @Test public void slowMotionMetadataFailureNeverDestroysTheRecording()
             throws Exception {
         Object input = get(attempt, "input");
         set(input, "lab", true);
@@ -463,9 +463,10 @@ public class VideoRecordingOwnershipTest {
 
         controller.VideoEnd();
 
-        assertFalse(java.nio.file.Files.exists(temporary));
-        assertFalse(java.nio.file.Files.exists(destination));
-        verify(events, never()).onRequestTriggerMediaScanner(any());
+        java.nio.file.Path kept = java.nio.file.Files.exists(destination) ? destination : temporary;
+        assertEquals("not-an-mp4", new String(java.nio.file.Files.readAllBytes(kept),
+                java.nio.charset.StandardCharsets.US_ASCII));
+        java.nio.file.Files.deleteIfExists(kept);
     }
 
     @Test public void slowMotionStorageOrThermalGuardFailureDeletesPrivateOutput()
@@ -1106,6 +1107,23 @@ public class VideoRecordingOwnershipTest {
         assertFalse(controller.hasOwnedVideoAttempt());
     }
 
+    @Test public void rejectedModeQueuesAnotherOneAndTheShutterCancelsIt() throws Exception {
+        set(attempt, "configurationPending", true);
+        set(attempt, "wanted", new com.particlesdevs.photoncamera.processing.encoder.VideoPickResolver.Combo(
+                "7680x4320", 30, "hdr10", "hevc", 200));
+        set(controller, "mMainHandler", mock(android.os.Handler.class));
+        set(controller, "isCameraResumed", true);
+        when(session.getDevice()).thenReturn(device);
+        invoke("onVideoConfigureFailed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
+        assertTrue((Boolean) get(attempt, "fallingBack"));
+        assertNotNull(get(controller, "videoFallback"));
+        assertEquals(1, ((VideoStartFailures) get(controller, "videoStartFailures")).size());
+        assertFalse(controller.VideoStart());
+        assertNull(get(controller, "videoFallback"));
+        controller.clearVideoStartFailures();
+        assertEquals(0, ((VideoStartFailures) get(controller, "videoStartFailures")).size());
+    }
+
     @Test public void foreignConfigureFailureCannotAcknowledgePendingCurrentConfiguration() throws Exception {
         set(attempt, "configurationPending", true);
         CameraCaptureSession foreign = mock(CameraCaptureSession.class);
@@ -1119,15 +1137,12 @@ public class VideoRecordingOwnershipTest {
 
     @Test public void cancelledConfigureFailureClosesButIsNotCachedAsUnsupportedMode() throws Exception {
         set(attempt, "configurationPending", true);
-        VideoRouteGuard.Key key = new VideoRouteGuard.Key("0", "2", "0-2",
-                java.util.Collections.singletonMap("fps", "30"));
-        set(attempt, "routeKey", key);
         when(session.getDevice()).thenReturn(device);
         controller.VideoEnd();
         invoke("onVideoConfigureFailed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
         verify(session).close();
         verify(recorder, never()).release();
-        assertNull(((VideoRouteGuard) get(controller, "videoRouteGuard")).rejection(key));
+        assertEquals(0, ((VideoStartFailures) get(controller, "videoStartFailures")).size());
         invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
         verify(recorder).release();
         verify(output, never()).delete();
@@ -1142,31 +1157,6 @@ public class VideoRecordingOwnershipTest {
             assertFalse(controller.VideoStart());
             assertTrue(newRecorders.constructed().isEmpty());
         }
-    }
-
-    @Test public void exactCachedRouteRejectsSwitchButUnknownLensOrChangedFpsDoesNot() throws Exception {
-        set(controller, "mVideoAttempt", null);
-        controller.mIsRecordingVideo = false;
-        controller = spy(controller);
-        doReturn(false).when(controller).isVideoLogicalActive();
-        com.particlesdevs.photoncamera.settings.SettingsManager manager =
-                mock(com.particlesdevs.photoncamera.settings.SettingsManager.class);
-        android.content.SharedPreferences prefs = mock(android.content.SharedPreferences.class);
-        java.util.Map<String, Object> settings = new java.util.HashMap<>();
-        settings.put("lab_fps", "60");
-        settings.put("advertised_size_rate", false);
-        when(manager.getDefaultPreferences()).thenReturn(prefs);
-        when(prefs.getAll()).thenAnswer(call -> new java.util.HashMap<>(settings));
-        app.when(PhotonCamera::getSettingsManagerStatic).thenReturn(manager);
-        assertTrue(controller.allowCameraChange("0-2"));
-        VideoRouteGuard guard = (VideoRouteGuard) get(controller, "videoRouteGuard");
-        guard.recordRejected(new VideoRouteGuard.Key("0", "2", "0-2", settings), "session rejected");
-        assertFalse(controller.allowCameraChange("0-2"));
-        assertTrue(controller.allowCameraChange("0-3"));
-        settings.put("lab_fps", "500");
-        assertTrue(controller.allowCameraChange("0-2"));
-        verifyNoInteractions(recorder);
-        preferences.verify(() -> PreferenceKeys.setCameraID(anyString()), never());
     }
 
     private VideoCaptureCadence prepareCadence() throws Exception {

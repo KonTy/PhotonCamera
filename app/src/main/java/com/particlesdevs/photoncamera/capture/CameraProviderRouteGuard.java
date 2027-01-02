@@ -4,82 +4,75 @@ import android.os.Build;
 
 import androidx.annotation.Nullable;
 
-/**
- * Process-independent route exceptions proven unsafe by real provider crashes.
- */
-public final class CameraProviderRouteGuard {
-    static final String CPH2841_FINGERPRINT =
-            "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/"
-                    + "B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys";
-    static final String CPH2841_SAFE_WIDE_FALLBACK = "3";
+import com.particlesdevs.photoncamera.processing.encoder.VideoProfile;
 
+/** Camera routes the device profile marks as unsafe or as needing another capture path. */
+public final class CameraProviderRouteGuard {
     private CameraProviderRouteGuard() {}
 
-    static final String CPH2841_BUILD_ID = "BP2A.250605.015";
-    static final String CPH2841_INCREMENTAL = "B.R4T2.29f5fc9-54e8c2-574b37";
-
     /**
-     * The self-built LineageOS image spoofs the stock CPH2841 fingerprint but has a
-     * working camera provider. Its real Build.ID / incremental differ from the
-     * fingerprint segments (apps cannot read ro.lineage.* under SELinux), so only a
-     * runtime whose own build identity matches the stock fingerprint is guarded.
+     * True unless this is the stock build the profile was measured on. A self-built image may carry
+     * the stock fingerprint, but its own Build.ID or incremental differs from the fingerprint's
+     * segments (apps cannot read ro.lineage.* under SELinux) and its camera provider works.
      */
-    static boolean isLineageRuntime() {
+    static boolean isLineageRuntime(@Nullable String fingerprint) {
         String id = Build.ID;
         String incremental = Build.VERSION.INCREMENTAL;
-        return id != null && incremental != null
-                && (!CPH2841_BUILD_ID.equals(id)
-                || !CPH2841_INCREMENTAL.equals(incremental));
+        if (fingerprint == null || id == null || incremental == null) return false;
+        String[] parts = fingerprint.split("/");
+        return parts.length != 6 || !parts[3].equals(id)
+                || !parts[4].startsWith(incremental + ":");
     }
 
     public static boolean hasKnownProviderFailure(
             @Nullable String fingerprint, @Nullable String cameraId) {
-        return hasKnownProviderFailure(fingerprint, cameraId, isLineageRuntime());
+        return hasKnownProviderFailure(fingerprint, cameraId, isLineageRuntime(fingerprint));
     }
 
     static boolean hasKnownProviderFailure(
             @Nullable String fingerprint, @Nullable String cameraId, boolean lineage) {
-        return !lineage && CPH2841_FINGERPRINT.equals(fingerprint)
-                && ("0".equals(cameraId)
-                || "2".equals(physicalCameraId(cameraId))
-                || "4".equals(physicalCameraId(cameraId)));
+        VideoProfile profile = lineage ? null : VideoProfile.forFirmware(fingerprint);
+        return profile != null && cameraId != null && (profile.stockCrashCameras().contains(cameraId)
+                || profile.stockCrashCameras().contains(physicalCameraId(cameraId)));
     }
 
-    /** Main-camera maximum-resolution failures reproduced on the Lighthouse PMA110. */
+    /** Maximum-resolution stills the profile blocks because requesting them crashes the camera. */
     public static boolean hasKnownMaximumStillFailure(String cameraId, String resolution) {
-        return isLighthouseMain(cameraId)
-                && knownMaximumStillFailure(resolution, hasFullResolutionRawPath());
+        return stillRule(cameraId, resolution, true) != null;
     }
 
-    /**
-     * With the full-resolution RAW path, 200 MP DNG works and 50 MP is binned from it; the native
-     * 8160x6128 YUV/JPEG route still crashes CamX (libcamxtintlessalgo), so it is never requested.
-     */
-    static boolean knownMaximumStillFailure(String resolution, boolean fullResolutionRaw) {
-        return !fullResolutionRaw && (MAX_RAW_200MP.equals(resolution) || BINNED_50MP.equals(resolution));
+    /** The output to use instead of one that kills the camera provider; the same value when it is safe. */
+    public static String withoutProviderCrash(String cameraId, String resolution) {
+        VideoProfile.StillRule rule = stillRule(cameraId, resolution, true);
+        return rule == null || rule.replacement() == null ? resolution : rule.replacement();
     }
 
-    /** 50 MP stills captured as one 200 MP RAW frame and 2x2 same-colour binned in the app. */
+    /** Stills captured as one full-resolution RAW frame and 2x2 same-colour binned in the app. */
     public static boolean binsMaximumStillFromFullRaw(String cameraId, String resolution) {
-        return isLighthouseMain(cameraId) && hasFullResolutionRawPath() && BINNED_50MP.equals(resolution);
+        return stillRule(cameraId, resolution, false) != null;
     }
 
     /** Colour cell size of the full-resolution RAW (4 = 16-cell CFA, needs remosaic), 1 for Bayer. */
     public static int fullResolutionRawCell(String cameraId) {
-        return isLighthouseMain(cameraId) && hasFullResolutionRawPath() ? 4 : 1;
+        VideoProfile.StillRule rule = stillRule(cameraId, null, false);
+        return rule == null ? 1 : rule.cell();
     }
 
-    static final String MAX_RAW_200MP = "maxraw:16320x12256";
-    static final String BINNED_50MP = "max:8160x6128";
-
-    private static boolean isLighthouseMain(String cameraId) {
-        return isLineageRuntime() && CPH2841_FINGERPRINT.equals(Build.FINGERPRINT)
-                && "PMA110".equals(Build.MODEL) && "2".equals(physicalCameraId(cameraId));
+    private static VideoProfile.StillRule stillRule(String cameraId, @Nullable String resolution, boolean blocked) {
+        VideoProfile profile = VideoProfile.forFirmware(Build.FINGERPRINT);
+        if (profile == null || !isLineageRuntime(Build.FINGERPRINT)) return null;
+        return stillRule(profile, cameraId, resolution, blocked,
+                property -> "1".equals(systemProperty(property)));
     }
 
-    /** Lighthouse images whose CamX lets 16320-wide QCFA frames through the snapshot pipeline. */
-    static boolean hasFullResolutionRawPath() {
-        return "1".equals(systemProperty("vendor.camera.lighthouse.fullres_raw"));
+    static VideoProfile.StillRule stillRule(VideoProfile profile, String cameraId, @Nullable String resolution,
+                                            boolean blocked, java.util.function.Predicate<String> propertySet) {
+        String lens = physicalCameraId(cameraId);
+        for (VideoProfile.StillRule rule : profile.stills())
+            if (rule.blocked() == blocked && rule.cameras().contains(lens)
+                    && (resolution == null || rule.sizes().contains(resolution))
+                    && (rule.property() == null || propertySet.test(rule.property()) == rule.whenSet())) return rule;
+        return null;
     }
 
     private static String systemProperty(String key) {
@@ -95,7 +88,7 @@ public final class CameraProviderRouteGuard {
     public static String safeColdOpenFallback(
             @Nullable String fingerprint, @Nullable String cameraId) {
         return hasKnownProviderFailure(fingerprint, cameraId)
-                ? CPH2841_SAFE_WIDE_FALLBACK : null;
+                ? VideoProfile.forFirmware(fingerprint).stockCrashFallback() : null;
     }
 
     @Nullable

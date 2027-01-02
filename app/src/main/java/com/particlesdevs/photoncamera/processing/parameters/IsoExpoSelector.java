@@ -25,10 +25,18 @@ public class IsoExpoSelector {
     private static final String TAG = "IsoExpoSelector";
     public static boolean HDR = false;
     public static boolean useTripod = false;
+    private static volatile Boolean burstTripod;
+
+    /** Holds the tripod state for one burst so its frames share one exposure policy; null releases it. */
+    public static void latchTripod(Boolean tripod) {
+        burstTripod = tripod;
+    }
     public static final int patternSize = 3;
     public static ArrayList<ExpoPair> pairs = new ArrayList<>();
     public static ArrayList<ExpoPair> fullpairs = new ArrayList<>();
     public static long lastSelectedExposure = 0;
+    /** Digital gain that makes the last capture as bright as the viewfinder showed it. */
+    public static volatile float previewMatchGain = 1.f;
 
     // ---- Shutter-Priority / Dynamic Low-Light AE Curve ----
     // Instead of letting stock 3A pick a fast shutter + high ISO, we keep the SAME
@@ -65,6 +73,18 @@ public class IsoExpoSelector {
         if(step == 0) fullpairs.clear();
         ExpoPair pair = GenerateExpoPair(step,captureController);
         fullpairs.add(pair);
+        if (step == 0) {
+            CaptureResult preview = CaptureController.mPreviewCaptureResult;
+            Integer boost = preview == null ? null
+                    : preview.get(CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST);
+            previewMatchGain = currentManExpForCap(captureController) != 0
+                    || (captureController.getParamController() != null
+                    && captureController.getParamController().getCurrentISOValue() != 0)
+                    ? 1.f
+                    : previewMatchGain(captureController.mPreviewExposureTime, captureController.mPreviewIso,
+                    boost == null ? 100 : boost, Math.pow(2.0, PhotonCamera.getSettings().exposureCompensation),
+                    pair.exposure, pair.iso);
+        }
         Log.v(TAG, "IsoSelected:" + pair.iso +
                 " ExpoSelected:" + ExposureIndex.sec2string(ExposureIndex.time2sec(pair.exposure)) + " sec step:" + step + " HDR:" + HDR + " total exposure:" + ExposureIndex.time2sec(pair.exposure)*pair.iso);
 
@@ -73,6 +93,13 @@ public class IsoExpoSelector {
         builder.set(CaptureRequest.SENSOR_SENSITIVITY, (int)pair.iso);
         lastSelectedExposure = pair.exposure;
     }
+    static float previewMatchGain(long previewNs, int previewIso, int previewBoost,
+                                  double compensation, long captureNs, int captureIso) {
+        if (previewNs <= 0 || previewIso <= 0 || captureNs <= 0 || captureIso <= 0) return 1.f;
+        double wanted = (double) previewNs * previewIso * (previewBoost / 100.0) * compensation;
+        return (float) Math.max(1.0, wanted / ((double) captureNs * captureIso));
+    }
+
     public static ExpoPair GenerateExpoPair(int step, CaptureController captureController) {
         return GenerateExpoPair(step, captureController,
                 PreferenceKeys.isAstrophotographyEnabled());
@@ -115,7 +142,10 @@ public class IsoExpoSelector {
         }
 
         // Dynamically update tripod state from gyro to avoid stale exposure caching across modes
-        if (PhotonCamera.getGyro() != null) {
+        Boolean latched = burstTripod;
+        if (latched != null) {
+            useTripod = latched;
+        } else if (PhotonCamera.getGyro() != null) {
             useTripod = PhotonCamera.getGyro().getTripod();
         }
 
@@ -129,13 +159,13 @@ public class IsoExpoSelector {
         long capStart, capEnd;
         boolean longStack = useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
                 && NightHandheldPolicy.longStack();
-        if (longStack) {
-            capEnd = NightHandheldPolicy.longStackExposureNs(getEXPHIGH());
-            capStart = capEnd / 2;
-        } else if (astro) {
-            capEnd = AstroExposurePolicy.trailSafeExposureNs(
+        if (astro) {
+            capEnd = AstroExposurePolicy.stillExposureNs(
                     getEffectiveFocalLengthMm(), getEXPHIGH());
             capStart = AstroExposurePolicy.trailRampStartNs(capEnd, TRIPOD_CAP_START);
+        } else if (longStack) {
+            capEnd = NightHandheldPolicy.longStackExposureNs(getEXPHIGH());
+            capStart = capEnd / 2;
         } else if (useTripod) {
             capStart = TRIPOD_CAP_START;
             capEnd = TRIPOD_CAP_END;
@@ -191,9 +221,8 @@ public class IsoExpoSelector {
 
         if (!useTripod && currentManExpForCap(captureController) == 0
                 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO) {
-            double wantedEnergy = (double) pair.exposure * pair.iso;
             pair.capExposurePreservingEnergy(capEnd);
-            pair.extendWhenIsoSaturated(wantedEnergy, ExposureIndex.sec / 30);
+            pair.extendWhenIsoSaturated(energyBeforeCurve, ExposureIndex.sec / 30);
         }
         if (useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT && !astro
                 && currentManExpForCap(captureController) == 0) {
@@ -209,6 +238,10 @@ public class IsoExpoSelector {
         }
         if (pair.normalizedIso() >= 12700.0/mpy1) {
             pair.ReduceIso();
+            // ReduceIso lengthens the shutter; tripod Night keeps its trail and motion ceiling.
+            if ((astro || longStack) && currentManExpForCap(captureController) == 0) {
+                pair.capExposurePreservingEnergy(capEnd);
+            }
         }
         if (useTripod) {
             // pair.UseIso(Math.max(pair.isoanalog/6.0,101)); // Replaced by applyShutterPriorityCurve
@@ -257,6 +290,24 @@ public class IsoExpoSelector {
                     pair.isIsoManualOverLimit = true;
                 }
             }
+        }
+
+        if (!useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
+                && currentManExp == 0 && currentManISO == 0 && captureController != null
+                && NightHandheldPolicy.mayBrighten(PhotonCamera.getSettings().exposureCompensation,
+                        captureController.getParamController() == null
+                                ? 0 : captureController.getParamController().EV)
+                && NightHandheldPolicy.darkerThanMetering(captureController.mPreviewExposureTime,
+                        captureController.mPreviewIso, getISOAnalog())
+                && NightHandheldPolicy.gyroRmsDps() <= NightHandheldPolicy.STEADY_DPS
+                && captureController.exposureBalanceShutterLimit <= 0
+                && captureController.exposureBalanceShutterLimit != -2.0f
+                && captureController.exposureBalanceIsoLimit == -1) {
+            capEnd = Math.min(NightHandheldPolicy.DARK_CEILING_NS, pair.exposurehigh);
+            pair.exposure = Math.max(pair.exposure, capEnd);
+            pair.iso = Math.max(pair.iso, (int) (NightHandheldPolicy.DARK_ISO * getMPY()));
+            Log.d(TAG, "NightExposure dark exposureMs=" + pair.exposure / 1_000_000
+                    + " iso=" + (int) (pair.iso / getMPY()));
         }
 
         pair.curlayer = ExpoPair.exposureLayer.Normal;

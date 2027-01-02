@@ -18,6 +18,9 @@ public final class HyperlapseVideoSource implements AutoCloseable {
     interface Decoder extends AutoCloseable {
         long durationUs() throws IOException;
 
+        /** Clockwise display rotation of the source frames. */
+        default int rotationDegrees() { return 0; }
+
         int[] argbAtTime(long timestampUs, int width, int height) throws IOException;
 
         void writeJpeg(long timestampUs, int width, int height, Path output,
@@ -142,6 +145,10 @@ public final class HyperlapseVideoSource implements AutoCloseable {
         if (frames.size() < 2)
             throw new IOException("Hyperlapse source did not yield two sampled frames");
         return new Sample(frames, timestamps);
+    }
+
+    int rotationDegrees() {
+        return decoder.rotationDegrees();
     }
 
     public VideoPlan plan(long intervalUs, int analysisWidth, int analysisHeight,

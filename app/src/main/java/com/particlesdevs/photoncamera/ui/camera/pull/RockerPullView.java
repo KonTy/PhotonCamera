@@ -6,7 +6,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
-import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -19,11 +18,18 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 /**
- * Opaque pull panel shared by focus and zoom: hold NEAR/FAR buttons, a spring-loaded rocker whose deflection sets
- * the speed, A/B marks with an eased PULL, and a settings button. All motion goes through one {@link RampController}.
+ * Opaque pull panel shared by focus and zoom: hold NEAR/FAR buttons, a vertical spring control whose deflection sets the speed, A/B marks with an eased PULL, and a settings button. All motion goes through one {@link RampController}.
  */
-public final class RockerPullView extends LinearLayout implements Choreographer.FrameCallback {
+public final class RockerPullView extends LinearLayout {
+    /** Where the panel is dragged; distances are on screen, whatever way the panel is turned. */
+    public interface Mover {
+        void moveBy(float dx, float dy);
+        void moved();
+    }
+
     private static final int MANUAL = 0xFFFFD60A;
+    private Mover mover;
+    private float dragX, dragY;
     private final PullTarget target;
     private final RampController ramp;
     private final RampController.Settings settings;
@@ -32,7 +38,7 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
     private final TextView readout;
     private final TextView markA, markB;
     private float a = Float.NaN, b = Float.NaN;
-    private boolean running;
+    private final StepLoop loop;
 
     public RockerPullView(Context c, PullTarget target, RampController.Settings settings, Runnable onClose) {
         super(c);
@@ -42,7 +48,8 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         if (settings.rate == 0f) settings.rate = target.defaultRate();
         PullSettings.load(c, target.name(), settings);
         ramp = new RampController(new RampController.Target(target.min(), target.max(), target.log()), settings, target.get());
-        setOrientation(VERTICAL);
+        loop = new StepLoop(target::schedule, this::step, ramp::active);
+        setOrientation(HORIZONTAL);
         int pad = dp(8);
         setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
@@ -50,22 +57,22 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         bg.setCornerRadius(dp(16));
         setBackground(bg);
 
+        // Options sit left of the vertical control, which stays at the screen edge under the thumb.
+        LinearLayout options = new LinearLayout(c);
+        options.setOrientation(VERTICAL);
+        options.setGravity(Gravity.CENTER_VERTICAL);
+
         LinearLayout top = new LinearLayout(c);
         top.setGravity(Gravity.CENTER_VERTICAL);
         lastReadoutText = titlePrefix + target.format(target.get());
         readout = text(lastReadoutText, 16, true);
+        TextView grip = text("\u2630  ", 16, false);
+        grip.setContentDescription("Move panel");
+        top.addView(grip);
         top.addView(readout, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         top.addView(button("\u2699", v -> SettingsDialog.show(c, target.name(), settings)));
         top.addView(button("\u2715", v -> { stop(); onClose.run(); }));
-        addView(top);
-
-        LinearLayout mid = new LinearLayout(c);
-        mid.setGravity(Gravity.CENTER_VERTICAL);
-        mid.addView(holdButton("\u2212", -1));
-        Rocker rocker = new Rocker(c);
-        mid.addView(rocker, new LayoutParams(0, dp(48), 1f));
-        mid.addView(holdButton("+", 1));
-        addView(mid);
+        options.addView(top);
 
         LinearLayout marks = new LinearLayout(c);
         marks.setGravity(Gravity.CENTER);
@@ -73,20 +80,46 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         markA.setOnClickListener(v -> { a = ramp.value(); markA.setTextColor(MANUAL); });
         markB = button("B", null);
         markB.setOnClickListener(v -> { b = ramp.value(); markB.setTextColor(MANUAL); });
-        marks.addView(markA);
-        marks.addView(markB);
-        marks.addView(button("PULL A\u2192B", v -> pull()));
-        marks.addView(button("PULL B\u2192A", v -> pullBack()));
-        addView(marks);
+        marks.addView(markA, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        marks.addView(markB, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        options.addView(marks);
+        options.addView(button("PULL A\u2192B", v -> pull()));
+        options.addView(button("PULL B\u2192A", v -> pullBack()));
 
-        LinearLayout curves = new LinearLayout(c);
-        curves.setGravity(Gravity.CENTER_VERTICAL);
-        curves.setPadding(dp(4), dp(4), dp(4), 0);
-        curves.addView(text("In", 12, true));
-        curves.addView(curveDropdown(c, true), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
-        curves.addView(text("Out", 12, true));
-        curves.addView(curveDropdown(c, false), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
-        addView(curves);
+        for (boolean easeIn : new boolean[]{true, false}) {
+            LinearLayout curve = new LinearLayout(c);
+            curve.setGravity(Gravity.CENTER_VERTICAL);
+            curve.setPadding(dp(4), dp(4), dp(4), 0);
+            curve.addView(text(easeIn ? "In" : "Out", 12, true), new LayoutParams(dp(32), LayoutParams.WRAP_CONTENT));
+            curve.addView(curveDropdown(c, easeIn), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            options.addView(curve);
+        }
+        addView(options, new LayoutParams(dp(216), LayoutParams.MATCH_PARENT));
+
+        LinearLayout column = new LinearLayout(c);
+        column.setOrientation(VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        column.addView(holdButton("+", 1));
+        column.addView(new Rocker(c), new LayoutParams(dp(56), dp(208)));
+        column.addView(holdButton("\u2212", -1));
+        addView(column, new LayoutParams(dp(64), LayoutParams.WRAP_CONTENT));
+    }
+
+    public void setMover(Mover value) { mover = value; }
+
+    /** Any part of the panel that is not a control drags it. */
+    @SuppressLint("ClickableViewAccessibility")
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (mover == null) return super.onTouchEvent(e);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN -> { }
+            case MotionEvent.ACTION_MOVE -> mover.moveBy(e.getRawX() - dragX, e.getRawY() - dragY);
+            case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> mover.moved();
+            default -> { }
+        }
+        dragX = e.getRawX();
+        dragY = e.getRawY();
+        return true;
     }
 
     private Spinner curveDropdown(Context c, boolean easeIn) {
@@ -177,30 +210,26 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         }
     }
 
-    private static long now() { return System.nanoTime(); }
+    private long now() { return target.clockNanos(System.nanoTime()); }
 
     private void start() {
-        if (running) return;
-        running = true;
-        Choreographer.getInstance().postFrameCallback(this);
+        loop.start();
     }
 
     private void stop() {
+        loop.stop();
         ramp.stop();
-        running = false;
-        Choreographer.getInstance().removeFrameCallback(this);
     }
 
-    @Override public void doFrame(long frameTimeNanos) {
-        float v = ramp.tick(frameTimeNanos);
+    /** May run off the UI thread, so the readout is posted back. */
+    private void step() {
+        float v = ramp.tick(target.clockNanos(System.nanoTime()));
         target.set(v);
         String nextText = titlePrefix + target.format(v);
         if (!nextText.equals(lastReadoutText)) {
             lastReadoutText = nextText;
-            readout.setText(nextText);
+            readout.post(() -> readout.setText(nextText));
         }
-        if (ramp.active()) Choreographer.getInstance().postFrameCallback(this);
-        else running = false;
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -208,14 +237,15 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         super.onDetachedFromWindow();
     }
 
-    /** Spring-loaded bar: the thumb follows the finger and snaps to the centre on release. */
+    /** Vertical spring control: up moves in, the further the faster; released, it glides to a stop. */
     private final class Rocker extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float deflection;
-        private boolean atEnd;
 
         Rocker(Context c) {
             super(c);
+            String name = target.name();
+            setContentDescription(Character.toUpperCase(name.charAt(0)) + name.substring(1) + " speed");
             setHapticFeedbackEnabled(com.particlesdevs.photoncamera.settings.PreferenceKeys.isDialHaptics());
         }
 
@@ -224,37 +254,30 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     getParent().requestDisallowInterceptTouchEvent(true);
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     // fall through
                 case MotionEvent.ACTION_MOVE: {
-                    float half = (getWidth() - getHeight()) / 2f;
-                    deflection = Math.max(-1f, Math.min(1f, (e.getX() - getWidth() / 2f) / half));
-                    boolean end = Math.abs(deflection) >= 1f;
-                    if (end && !atEnd) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    atEnd = end;
-                    ramp.rocker(deflection);
-                    start();
+                    float half = (getHeight() - getWidth()) / 2f;
+                    deflection = Math.max(-1f, Math.min(1f, (getHeight() / 2f - e.getY()) / half));
                     break;
                 }
                 default:
                     deflection = 0f;
-                    atEnd = false;
-                    ramp.rocker(0f);
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    break;
             }
+            ramp.rocker(deflection);
+            start();
             invalidate();
             return true;
         }
 
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), r = h / 2f;
+            float w = getWidth(), h = getHeight(), r = w / 2f;
             p.setColor(0xFF3A3A3C);
-            c.drawRoundRect(0, h * 0.3f, w, h * 0.7f, r, r, p);
+            c.drawRoundRect(w * 0.3f, 0, w * 0.7f, h, r, r, p);
             p.setColor(0xFF8E8E93);
-            c.drawRect(w / 2f - dp(1), h * 0.15f, w / 2f + dp(1), h * 0.85f, p);
-            float x = w / 2f + deflection * (w - h) / 2f;
+            c.drawRect(w * 0.15f, h / 2f - dp(1), w * 0.85f, h / 2f + dp(1), p);
             p.setColor(deflection == 0f ? Color.WHITE : MANUAL);
-            c.drawCircle(x, h / 2f, r * 0.8f, p);
+            c.drawCircle(w / 2f, h / 2f - deflection * (h - w) / 2f, r * 0.8f, p);
         }
     }
 }

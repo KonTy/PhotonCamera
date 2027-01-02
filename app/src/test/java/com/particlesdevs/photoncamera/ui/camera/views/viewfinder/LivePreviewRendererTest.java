@@ -197,19 +197,19 @@ public class LivePreviewRendererTest extends WarmPreviewAspectTest {
         assertFalse(android.view.SurfaceView.class.isAssignableFrom(grid.getClass()));
     }
 
-    @Test public void requestInvalidationBetweenSelectionAndSubmissionSerializesAfterSharpDraw() throws Exception {
+    @Test public void requestInvalidationDuringDrawIsNotBlockedAndKeepsTheSwitchPending() throws Exception {
         assertMidDrawOwnershipChange(0);
     }
 
-    @Test public void rapidReversalBetweenSelectionAndSubmissionSerializesAfterSharpDraw() throws Exception {
+    @Test public void rapidReversalDuringDrawIsNotBlockedAndKeepsTheSwitchPending() throws Exception {
         assertMidDrawOwnershipChange(1);
     }
 
-    @Test public void consumerRetirementBetweenSelectionAndSubmissionCannotReleaseInUseTexture() throws Exception {
+    @Test public void retirementDuringDrawIsNotBlockedAndReleaseFollowsOnTheGlThread() throws Exception {
         assertMidDrawOwnershipChange(2);
     }
 
-    @Test public void rotationBetweenSelectionAndSubmissionSerializesAfterSharpDraw() throws Exception {
+    @Test public void rotationDuringDrawIsNotBlocked() throws Exception {
         assertMidDrawOwnershipChange(3);
     }
 
@@ -263,7 +263,7 @@ public class LivePreviewRendererTest extends WarmPreviewAspectTest {
             try {
                 if (change == 0) renderer.invalidateLiveImageAdmission(generation);
                 else if (change == 1) nextGeneration.set(renderer.beginLiveImageChange(0, 1440, 1920));
-                else if (change == 2) renderer.releaseConsumers();
+                else if (change == 2) renderer.retireLivePreview();
                 else renderer.setDisplayOrientation(90, 1);
                 order.add("mutated");
             } catch (Throwable error) {
@@ -275,13 +275,11 @@ public class LivePreviewRendererTest extends WarmPreviewAspectTest {
             assertTrue(selected.await(5, TimeUnit.SECONDS));
             changing.start();
             assertTrue(mutationStarted.await(5, TimeUnit.SECONDS));
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (changing.getState() != Thread.State.BLOCKED && changing.isAlive()
-                    && System.nanoTime() < deadline) Thread.yield();
-            assertEquals(Thread.State.BLOCKED, changing.getState());
-            assertEquals(MainRenderer.class.getName(), changing.getStackTrace()[0].getClassName());
+            // The UI thread must never wait for the GPU: the change completes mid-draw.
+            changing.join(5000);
+            assertFalse(changing.isAlive());
+            assertTrue(order.contains("mutated"));
             assertFalse(order.contains("sharp"));
-            assertFalse(order.contains("mutated"));
             verify(photo, never()).release();
             verify(video, never()).release();
         } finally {
@@ -293,9 +291,10 @@ public class LivePreviewRendererTest extends WarmPreviewAspectTest {
         assertFalse(changing.isAlive());
         if (failure.get() != null) throw new AssertionError("Concurrent renderer operation failed", failure.get());
         assertTrue(order.indexOf("sharp") >= 0);
-        assertTrue(order.indexOf("sharp") < order.indexOf("mutated"));
         assertTrue(order.contains("callback"));
         if (change == 2) {
+            // GLPreview queues the release on the GL thread, so it cannot overlap a draw.
+            renderer.releaseConsumers();
             verify(photo).release();
             verify(video).release();
             assertNull(renderer.getmSTexture());

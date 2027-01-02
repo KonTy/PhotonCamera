@@ -7,7 +7,23 @@ public final class AstroExposurePolicy {
     static final double MIN_SECONDS = 0.1;
     static final double MAX_SECONDS = 30.0;
 
+    /** Stills: longer frames record visible trails on phone sensors. */
+    static final long STILL_MAX_FRAME_NS = 16 * SECOND_NS;
+    static final long STILL_TOTAL_NS = 120 * SECOND_NS;
+    static final int STILL_MIN_FRAMES = 6;
+
     private AstroExposurePolicy() {}
+
+    public static long stillExposureNs(double equivalentFocalLengthMm, long sensorMaximumNs) {
+        return Math.min(STILL_MAX_FRAME_NS,
+                trailSafeExposureNs(equivalentFocalLengthMm, sensorMaximumNs));
+    }
+
+    /** As many frames as fit the total wait; short exposures keep the full stack. */
+    public static int stillFrames(long exposureNs, int maxFrames) {
+        long fit = STILL_TOTAL_NS / Math.max(1L, exposureNs);
+        return (int) Math.max(Math.min(STILL_MIN_FRAMES, maxFrames), Math.min(maxFrames, fit));
+    }
 
     public static long trailSafeExposureNs(double equivalentFocalLengthMm,
                                            long sensorMaximumNs) {

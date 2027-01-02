@@ -62,8 +62,6 @@ public class LandscapeCameraLayoutTest {
         model.setDummyAspectRatio("3:4");
         binding.setUimodel(model);
         binding.executePendingBindings();
-        binding.settingsBar.animate().cancel();
-        binding.settingsBar.setVisibility(View.INVISIBLE);
     }
 
     @After public void close() {
@@ -541,10 +539,8 @@ public class LandscapeCameraLayoutTest {
             View frame = binding.getRoot().findViewById(R.id.viewfinder_frame);
             Rect image = bounds(R.id.viewfinder_frame);
             Rect container = bounds(R.id.camera_container);
-            binding.settingsBar.setVisibility(View.VISIBLE);
-            binding.settingsBar.setScaleX(1);
-            binding.settingsBar.setScaleY(1);
-            binding.settingsBar.layout(image.left - container.left, image.top - container.top,
+            binding.zoomSliderContainer.setVisibility(View.VISIBLE);
+            binding.zoomSliderContainer.layout(image.left - container.left, image.top - container.top,
                     image.right - container.left, image.bottom - container.top);
             new QuickControlsViewport().update(binding.textureHolder);
             View scroll = (View) fn.getParent();
@@ -566,10 +562,10 @@ public class LandscapeCameraLayoutTest {
             back.handleOnBackPressed();
             assertFalse(ui.areQuickControlsVisible());
             assertEquals(View.GONE, scroll.getVisibility());
-            assertEquals(View.VISIBLE, binding.settingsBar.getVisibility());
+            assertEquals(View.VISIBLE, binding.zoomSliderContainer.getVisibility());
             assertEquals(frameBefore, bounds(R.id.viewfinder_frame));
             fn.setVisibility(View.VISIBLE);
-            binding.settingsBar.setVisibility(View.INVISIBLE);
+            binding.zoomSliderContainer.setVisibility(View.GONE);
             new QuickControlsViewport().update(binding.textureHolder);
             settle(640, 360);
             assertEquals(View.VISIBLE, scroll.getVisibility());

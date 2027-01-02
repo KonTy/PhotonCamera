@@ -46,6 +46,7 @@ import com.particlesdevs.photoncamera.util.Log;
 import com.particlesdevs.photoncamera.util.SimpleStorageHelper;
 import com.particlesdevs.photoncamera.util.ObjectLoader;
 import com.particlesdevs.photoncamera.util.log.ActivityLifecycleMonitor;
+import com.particlesdevs.photoncamera.processing.ShotSettings;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -98,8 +99,10 @@ public class PhotonCamera extends Application {
         return sPhotonCamera.mainThreadHandler;
     }
 
+    /** The live settings; on a thread that processes a still, the ones it was taken with. */
     public static Settings getSettings() {
-        return sPhotonCamera.mSettings;
+        Settings shot = ShotSettings.processingSettings();
+        return shot != null ? shot : sPhotonCamera.mSettings;
     }
 
     public static Gravity getGravity() {
@@ -244,6 +247,9 @@ public class PhotonCamera extends Application {
         try {
             com.particlesdevs.photoncamera.processing.parameters.NightTestDefaults.migrate(
                     androidx.preference.PreferenceManager.getDefaultSharedPreferences(this));
+            com.particlesdevs.photoncamera.settings.SaveBothDefault.migrate(
+                    androidx.preference.PreferenceManager.getDefaultSharedPreferences(this),
+                    getSharedPreferences("saved_camera_modes", MODE_PRIVATE));
         } catch (RuntimeException ignored) {
         }
 

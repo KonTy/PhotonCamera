@@ -16,14 +16,20 @@ public final class NightSkyTimelapseDeflicker {
             throw new IllegalArgumentException("Night-sky deflicker requires at least two frames");
         double[] result = new double[meanLuma.length];
         double reference = meanLuma[0];
-        if (!Double.isFinite(reference) || reference <= 0 || reference > 1) {
+        if (!Double.isFinite(reference) || reference < 0 || reference > 1) {
             throw new IllegalArgumentException("Night-sky mean luma is invalid");
         }
         result[0] = 1.0;
         for (int index = 1; index < meanLuma.length; index++) {
             double current = meanLuma[index];
-            if (!Double.isFinite(current) || current <= 0 || current > 1)
+            if (!Double.isFinite(current) || current < 0 || current > 1)
                 throw new IllegalArgumentException("Night-sky mean luma is invalid");
+            // A black frame is left alone rather than failing the whole movie.
+            if (current < MINIMUM_MEAN_LUMA) {
+                result[index] = 1.0;
+                continue;
+            }
+            if (reference < MINIMUM_MEAN_LUMA) reference = current;
             reference = REFERENCE_WEIGHT * reference
                     + (1.0 - REFERENCE_WEIGHT) * current;
             double gain = reference / Math.max(MINIMUM_MEAN_LUMA, current);

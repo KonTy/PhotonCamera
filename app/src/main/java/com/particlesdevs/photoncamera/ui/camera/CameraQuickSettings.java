@@ -29,13 +29,12 @@ import com.particlesdevs.photoncamera.control.AutoFocusStateLabel;
 import com.particlesdevs.photoncamera.processing.encoder.HeicSupport;
 import com.particlesdevs.photoncamera.processing.eis.SuperSteadyResolver;
 import com.particlesdevs.photoncamera.processing.encoder.VideoFraming;
-import com.particlesdevs.photoncamera.processing.encoder.EightKResolver;
-import com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoPickResolver;
 import com.particlesdevs.photoncamera.settings.FocusSettings;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoProfile;
+import com.particlesdevs.photoncamera.processing.encoder.VideoRules;
 import com.particlesdevs.photoncamera.processing.encoder.VideoTrial;
 import com.particlesdevs.photoncamera.settings.LabRollback;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
@@ -73,6 +72,8 @@ final class CameraQuickSettings {
         final boolean enabled;
         /** Selectable, but needs other settings changed (confirmed by the user) or Video Lab. */
         boolean conflict;
+        /** How a video choice is expected to behave; null for everything else. */
+        VideoRules.Ruling ruling;
         Choice(String value, String label, boolean enabled) {
             this.value = value;
             this.label = label;
@@ -217,10 +218,6 @@ final class CameraQuickSettings {
     private static final String LEDGER_SEEDED = "seeded";
     private static final String PHOTO_LEDGER = "PHOTO", VIDEO_LEDGER = "VIDEO";
     private final VideoProfile PROFILE = VideoProfile.current();
-    private record WideSelection(String resolution, int fpsMode, int labFps, boolean lab,
-                                 boolean apv, String color, int adjustedRate, int bitrate, boolean autoBitrate) {}
-    private final Map<String, WideSelection> wideSelections = new LinkedHashMap<>();
-
     private SharedPreferences ledgerPrefs() {
         SharedPreferences ledger = context.getSharedPreferences(LEDGER_FILE, Context.MODE_PRIVATE);
         if (!ledger.getBoolean(LEDGER_SEEDED, false)) {
@@ -277,17 +274,31 @@ final class CameraQuickSettings {
                 || camera.getVideoModeCameraId() == null) return;
         List<String> resolutions = new ArrayList<>();
         for (Choice c : safeEntry(Field.RESOLUTION).choices) resolutions.add(c.value);
-        resolutions.sort((a, b) -> pixels(b) - pixels(a));
+        resolutions.sort((a, b) -> VideoRules.pixels(b) - VideoRules.pixels(a));
         List<Integer> rates = new ArrayList<>();
         for (int rate : PROFILE.rates()) if (rate <= PROFILE.regularMax()) rates.add(rate);
-        VideoPickResolver.Combo best = BestSpecDefaults.bestVideo(resolutions, rates, currentVideoCombo(),
-                c -> comboOk(c, true));
+        VideoPickResolver.Combo now = currentVideoCombo();
+        VideoRules rules = rules();
+        // A default has to be known to work; untried modes stay the user's choice.
+        VideoPickResolver.Combo best = BestSpecDefaults.bestVideo(resolutions, rates, now, c -> {
+            VideoRules.Ruling ruling = rules.evaluate(c);
+            return !ruling.recordOnly() && (ruling.verdict() == VideoRules.Verdict.PROVEN
+                    || ruling.verdict() == VideoRules.Verdict.LISTED);
+        });
         settleBestSpec();
-        if (best != null && !best.equals(currentVideoCombo())) applyVideoCombo(camera, best, false);
+        if (best == null || best.equals(now)) return;
+        applyVideo(camera, now, best, VideoPickResolver.Dimension.RESOLUTION,
+                rules.evaluate(best), false, PreferenceKeys.isVideoBitrateAuto(), false);
+        // A default is not a size change the next pick should undo.
+        PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit().remove(RESIZE_MEMORY).apply();
     }
 
     private VideoPickResolver.Combo currentVideoCombo() {
-        return new VideoPickResolver.Combo(PreferenceKeys.getVideoResolution(), fps(),
+        String size = VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())
+                ? VideoCodecSupport.EIGHT_K_OUTPUT : PreferenceKeys.getVideoResolution();
+        // Slow motion forces H.264; leaving it returns to the ordinary codec.
+        if (slowMotion()) return new VideoPickResolver.Combo(size, fps(), "sdr8", "hevc", bitrate() / 1_000_000);
+        return new VideoPickResolver.Combo(size, fps(),
                 "sdr8".equals(color()) && PreferenceKeys.isVideoApv() ? "sdr10" : color(),
                 PreferenceKeys.isVideoApv() ? "apv" : PreferenceKeys.isVideoHevc() ? "hevc" : "avc",
                 bitrate() / 1_000_000);
@@ -311,28 +322,19 @@ final class CameraQuickSettings {
             problems.add(text(Field.PIPELINE.title) + " (" + current.name() + ")");
             return problems;
         }
-        boolean measuredApv = current == CameraMode.VIDEO && PreferenceKeys.isVideoApv()
-                && measuredHere(PreferenceKeys.getVideoResolution(), fps(), "apv", color(),
-                        PreferenceKeys.isVideoLabRecordOnlyHdr(), bitrate() / 1_000_000);
-        if (!measuredApv) requireSavedChoice(problems, Field.RESOLUTION);
-        if (current != CameraMode.PANORAMA && !measuredApv) requireSavedChoice(problems, Field.OUTPUT);
+        // The FORMAT chip has no APV entry; the codec chip owns it.
+        boolean apv = current == CameraMode.VIDEO && PreferenceKeys.isVideoApv();
+        requireSavedChoice(problems, Field.RESOLUTION);
+        if (current != CameraMode.PANORAMA && !apv) requireSavedChoice(problems, Field.OUTPUT);
         // A DNG-only still has no developed image. Keep the dormant colour preference
         // for JPEG without treating its unavailable control as a failed RAW recall.
-        if (!measuredApv && (video() || rawVideo() || panorama() || PreferenceKeys.isSaveRaw() != 2))
+        if ((video() || rawVideo() || panorama() || PreferenceKeys.isSaveRaw() != 2))
             requireSavedChoice(problems, Field.COLOR);
-        if (current != CameraMode.PANORAMA && !measuredApv) requireSavedChoice(problems, Field.FPS);
+        if (current != CameraMode.PANORAMA) requireSavedChoice(problems, Field.FPS);
         if (current == CameraMode.VIDEO) {
-            requireSavedChoice(problems, Field.STABILIZATION);
-            if (!measuredApv) requireSavedChoice(problems, Field.BITRATE);
-            int[] optical = characteristics() == null ? null
-                    : characteristics().get(
-                            CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
-            if (PreferenceKeys.isVideoOisOn() && optical != null
-                    && !contains(optical, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
-                    && (fragment.captureController == null
-                    || !fragment.captureController.hasConfirmedOpticalStabilization())) {
-                problems.add(text(Field.STABILIZATION.title) + " (optical)");
-            }
+            // Stabilization is not checked: lenses differ (the ultra-wide has no optical
+            // stabilizer) and the recording applies whatever this lens supports.
+            requireSavedChoice(problems, Field.BITRATE);
         }
         if (current == CameraMode.VIDEO && PreferenceKeys.isHyperlapse())
             requireSavedChoice(problems, Field.HYPERLAPSE_SPEED);
@@ -373,7 +375,9 @@ final class CameraQuickSettings {
         try {
             Entry entry = entry(field);
             boolean supported = entry.choices.stream()
-                    .anyMatch(choice -> choice.value.equals(entry.value) && choice.enabled && !choice.conflict);
+                    .anyMatch(choice -> choice.value.equals(entry.value) && choice.enabled
+                            && (choice.ruling == null ? !choice.conflict
+                            : choice.ruling.verdict() != VideoRules.Verdict.CONFLICT));
             if (!supported) problems.add(label + " (" + entry.label() + ")");
         } catch (IllegalArgumentException | IllegalStateException | ClassCastException error) {
             String detail = error.getMessage();
@@ -413,7 +417,7 @@ final class CameraQuickSettings {
                 break;
             case HYPERLAPSE_SPEED:
                 value = Integer.toString(PreferenceKeys.getHyperlapseSpeed());
-                for (int speed : new int[]{2, 4, 8, 16, 30, 60, 120})
+                for (int speed : com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.allSpeeds())
                     choices.add(choice(Integer.toString(speed),
                             context.getString(speed == 2 ? R.string.hyperlapse_speed_2
                                     : speed == 4 ? R.string.hyperlapse_speed_4
@@ -429,10 +433,9 @@ final class CameraQuickSettings {
                 choices.add(new Choice(
                         SuperSteadyCaptureSpec.HIKE_RUN_PRESET,
                         text(R.string.super_steady_hike_run),
-                        advertisedVideo(
-                                SuperSteadyCaptureSpec.SOURCE_SIZE.toString(),
-                                SuperSteadyCaptureSpec.FRAMES_PER_SECOND,
-                                "sdr8", true, bitrate(), VideoModeSupport.modeForFps(30))));
+                        rules().evaluate(new VideoPickResolver.Combo(SuperSteadyCaptureSpec.SOURCE_SIZE.toString(),
+                                SuperSteadyCaptureSpec.FRAMES_PER_SECOND, "sdr8", "hevc", bitrate() / 1_000_000)).verdict()
+                                != VideoRules.Verdict.CONFLICT));
                 detail = text(R.string.super_steady_preset_detail);
                 break;
             case INTERVAL:
@@ -501,10 +504,17 @@ final class CameraQuickSettings {
                     choices.add(choice("quarter", text(R.string.rawvideo_downscale_4x)));
                 } else if (video()) {
                     value = PreferenceKeys.getVideoResolution();
+                    // Slow motion records at the size this lens offers for the chosen rate.
+                    if (PreferenceKeys.isVideoLabSlowMotion() && !PreferenceKeys.isVideoLabRegularSlowMotion()
+                            && fragment.captureController != null) {
+                        VideoModeSupport.HighSpeedRange route = VideoModeSupport.slowMotionRoute(
+                                VideoModeSupport.constrainedHighSpeedRanges(
+                                        fragment.captureController.getVideoModeCharacteristics()),
+                                Integer.parseInt(PreferenceKeys.getVideoLabFps()));
+                        if (route != null) value = route.size().toString();
+                    }
                     for (String size : videoSizes()) {
-                        boolean eightK = PROFILE.allowUnlistedEightK() && VideoCodecSupport.isEightKOutput(size) && !PreferenceKeys.isVideoLab();
-                        choices.add(new Choice(size, size, eightK || advertisedVideo(size, fps(), color(),
-                                PreferenceKeys.isVideoHevc(), bitrate())));
+                        choices.add(choice(size, size));
                     }
                 } else if (panorama()) {
                     value = "jpeg0";
@@ -537,15 +547,18 @@ final class CameraQuickSettings {
                     choices.add(choice(PreferenceKeys.CONTAINER_MCRAW, text(R.string.rawvideo_container_mcraw)));
                 } else if (video()) {
                     value = PreferenceKeys.isVideoHevc() ? "hevc" : "avc";
-                    choices.add(new Choice("avc", "AVC / H.264", "sdr8".equals(color())
-                            && VideoModeSupport.hasOrdinarySelection(fps())
-                            && advertisedVideo(PreferenceKeys.getVideoResolution(),
-                            fps(), "sdr8", false, bitrate())));
-                    choices.add(new Choice("hevc", "HEVC / H.265", advertisedVideo(
-                            PreferenceKeys.getVideoResolution(), fps(), color(), true, bitrate())));
+                    choices.add(choice("avc", "AVC / H.264"));
+                    choices.add(choice("hevc", "HEVC / H.265"));
                 } else {
                     value = PreferenceKeys.isSaveRaw() == 2 ? "jpeg2"
                             : (PreferenceKeys.isHeicSave() ? "heic" : "jpeg") + PreferenceKeys.isSaveRaw();
+                    // The large sizes save one file type whatever the setting says; show that one.
+                    String size = PreferenceKeys.getPhotoResolution();
+                    if (PhotoResolutionOptions.requiresDng(size)) value = "jpeg2";
+                    else if (PhotoResolutionOptions.parse(size).maxRes
+                            && !com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard
+                                    .binsMaximumStillFromFullRaw(PreferenceKeys.getCameraID(), size))
+                        value = "jpeg0";
                     boolean raw = fragment.captureController != null
                             && fragment.captureController.getCaptureFormat() == CaptureController.RAW_FORMAT;
                     choices.add(choice("jpeg0", "JPEG"));
@@ -568,9 +581,7 @@ final class CameraQuickSettings {
                     if ("sdr8".equals(value) && PreferenceKeys.isVideoApv()) value = "sdr10";
                     for (int index = PROFILE.colors().size() - 1; index >= 0; index--) {
                         String color = PROFILE.colors().get(index);
-                        choices.add(new Choice(color, videoColorLabel(color), advertisedVideo(
-                                PreferenceKeys.getVideoResolution(), fps(), color,
-                                !"sdr8".equals(color) || PreferenceKeys.isVideoHevc(), bitrate())));
+                        choices.add(choice(color, videoColorLabel(color)));
                     }
                     choices.add(new Choice("olog2", "O-Log2 (unavailable)", false));
                     detail += "\n" + text(R.string.quick_olog_unavailable);
@@ -584,49 +595,27 @@ final class CameraQuickSettings {
                 }
                 break;
             case FPS:
-                value = video() && PreferenceKeys.isVideoLab()
-                        ? PreferenceKeys.getVideoLabFps() : Integer.toString(
-                        !video() && PreferenceKeys.getFpsMode() >= 4 ? 0 : video()
-                                ? com.particlesdevs.photoncamera.processing.encoder.EightKResolver.capFpsMode(
-                                        PreferenceKeys.getVideoResolution(), PreferenceKeys.getFpsMode(), PreferenceKeys.isVideoApv())
-                                : PreferenceKeys.getFpsMode());
-                if (video() && PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion()
-                        && PreferenceKeys.isVideoApv()) {
-                    // The APV recorder runs at the capped fps; the chip shows what is recorded.
-                    int labFps = Integer.parseInt(value);
-                    boolean eightK = VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution());
-                    if (!measuredHere(PreferenceKeys.getVideoResolution(), labFps, "apv", color(),
-                            PreferenceKeys.isVideoLabRecordOnlyHdr(), bitrate() / 1_000_000))
-                        value = Integer.toString(eightK ? PROFILE.eightKRate(labFps, true) : Math.min(labFps, PROFILE.apvMax()));
-                }
-                if (video() && PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion()) {
+                value = video() && PreferenceKeys.isVideoLab() ? PreferenceKeys.getVideoLabFps()
+                        : Integer.toString(!video() && PreferenceKeys.getFpsMode() >= 4 ? 0 : PreferenceKeys.getFpsMode());
+                if (video() && exactRecorder()) {
                     for (int index = PROFILE.rates().size() - 1; index >= 0; index--) {
-                        if (!VideoModeSupport.offered(PROFILE.rates().get(index))) continue;
-                        String fps = PROFILE.rates().get(index).toString();
-                        choices.add(new Choice(fps, fps + " fps", advertisedVideo(
-                                PreferenceKeys.getVideoResolution(), Integer.parseInt(fps), color(),
-                                PreferenceKeys.isVideoHevc(), bitrate())));
+                        int rate = PROFILE.rates().get(index);
+                        if (VideoModeSupport.offered(rate)) choices.add(choice(Integer.toString(rate), rate + " fps"));
                     }
                 } else {
-                    choices.add(new Choice("0", "Auto", !video() || advertisedVideo(
-                            PreferenceKeys.getVideoResolution(), 30, color(),
-                            PreferenceKeys.isVideoHevc(), bitrate(), 0)));
+                    choices.add(choice("0", "Auto"));
                     for (int i = 1; i < (video() ? VideoModeSupport.modeCount() : 4); i++) {
                         int rate = VideoModeSupport.fpsForMode(i);
                         if (video() && (!PROFILE.rates().contains(rate) || !VideoModeSupport.offered(rate))) continue;
-                        boolean fpsOk = video() ? (!PreferenceKeys.isVideoLab()
-                                && VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())
-                                || advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
-                                        color(), PreferenceKeys.isVideoHevc(), bitrate(), i)) : advertisedFps(rate);
-                        choices.add(new Choice(Integer.toString(i), rate + " fps"
-                                + (!fpsOk && rate >= 90 ? " (needs OS camera update)" : ""), fpsOk));
+                        choices.add(new Choice(Integer.toString(i), rate + " fps", video() || advertisedFps(rate)));
                     }
                     if (!rawVideo() && !video()) detail = text(R.string.quick_preview_fps);
                 }
                     if (video()) {
                         java.util.List<VideoModeSupport.HighSpeedRange> hs =
                                 VideoModeSupport.constrainedHighSpeedRanges(characteristics());
-                        for (int rate : new int[]{120, 240, 480}) {
+                        for (int i = PROFILE.slowMotion().size() - 1; i >= 0; i--) {
+                            int rate = PROFILE.slowMotion().get(i).fps();
                             if (com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.slowMotionBlocked())
                                 continue;
                             boolean ok = VideoModeSupport.slowMotionRoute(hs, rate) != null;
@@ -777,9 +766,7 @@ final class CameraQuickSettings {
                     // Encoder clamping can persist a supported rate between the preset steps.
                     for (int mbps : java.util.stream.IntStream.concat(PROFILE.bitrates().stream().mapToInt(Integer::intValue), java.util.stream.IntStream.of(selected))
                             .filter(rate -> rate > 0).distinct().sorted().toArray()) {
-                        choices.add(new Choice(Integer.toString(mbps), mbps + " Mbit/s",
-                                advertisedVideo(PreferenceKeys.getVideoResolution(), fps(), color(),
-                                        PreferenceKeys.isVideoHevc(), mbps * 1_000_000)));
+                        choices.add(choice(Integer.toString(mbps), mbps + " Mbit/s"));
                     }
                 } else choices.add(choice("raw", "Lossless RAW"));
                 break;
@@ -801,77 +788,76 @@ final class CameraQuickSettings {
                 detail = text(R.string.video_lab_slow_motion_detail) + "\n" + detail;
             else if (PreferenceKeys.isVideoLabRecordOnlyHdr())
                 detail = text(R.string.video_lab_record_only_hdr) + "\n" + detail;
-            else if (field == Field.COLOR && verifiedVideo(PreferenceKeys.getVideoResolution(),
-                    fps(), "hlg10", true, true))
+            else if (field == Field.COLOR && recordedWithoutPreview("hlg10"))
                 detail = text(R.string.quick_recorder_only_hdr_available) + "\n" + detail;
         }
         if (video() && !rawVideo() && (field == Field.RESOLUTION || field == Field.FPS
                 || field == Field.COLOR || field == Field.OUTPUT || field == Field.BITRATE)) {
-            for (int i = 0; i < choices.size(); i++) {
-                Choice c = choices.get(i);
-                boolean probeBlocked = c.enabled && (probeBlockedChoice(field, c.value) || knownFailedChoice(field, c.value));
-                if ((c.enabled && !probeBlocked) || "olog2".equals(c.value)) continue;
-                Choice open = new Choice(c.value, c.label.replace(" (needs OS camera update)", ""), true);
-                open.conflict = true;
-                choices.set(i, open);
+            for (Choice c : choices) {
+                if (!c.enabled || c.value.startsWith("slow")) continue;
+                c.ruling = rules().evaluate(VideoPickResolver.with(currentVideoCombo(), dimension(field), picked(field, c.value)));
+                c.conflict = !c.ruling.direct() || c.ruling.recordOnly() && !PreferenceKeys.isVideoLabRecordOnlyHdr();
             }
         }
         return new Entry(field, value == null ? text(R.string.quick_unknown) : value, detail, choices);
     }
 
-    /** The stored device probe says this exact combination does not work: keep it selectable, via the confirm dialog. */
-    private boolean probeBlockedChoice(Field field, String value) {
-        String resolution = PreferenceKeys.getVideoResolution();
-        int requestedFps = fps();
-        String codec = PreferenceKeys.isVideoApv() ? "apv" : PreferenceKeys.isVideoHevc() ? "hevc" : "avc";
-        boolean hdr = !"sdr8".equals(color()) && !"sdr10".equals(color());
-        try {
-            switch (field) {
-                case RESOLUTION: resolution = value; break;
-                case FPS:
-                    if (value.startsWith("slow")) return false;
-                    requestedFps = PreferenceKeys.isVideoLab() ? Integer.parseInt(value)
-                            : VideoModeSupport.fpsForMode(Integer.parseInt(value));
-                    if (requestedFps == 0) requestedFps = 30;
-                    break;
-                case COLOR: hdr = !"sdr8".equals(value) && !"sdr10".equals(value); break;
-                case OUTPUT: codec = value; break;
-                default: return false;
-            }
-        } catch (RuntimeException e) {
-            return false;
-        }
-        return com.particlesdevs.photoncamera.probe.ProbeGate.blockedNow(context, resolution, requestedFps, codec, hdr);
-    }
-
-    private boolean knownFailedChoice(Field field, String value) {
-        String resolution = PreferenceKeys.getVideoResolution(), requestedColor = color();
-        int requestedFps = fps(), requestedBitrate = bitrate();
-        boolean hevc = PreferenceKeys.isVideoHevc();
+    private static VideoPickResolver.Dimension dimension(Field field) {
         switch (field) {
-            case RESOLUTION: resolution = value; break;
-            case FPS:
-                if (value.startsWith("slow")) return false;
-                requestedFps = PreferenceKeys.isVideoLab() ? Integer.parseInt(value)
-                        : VideoModeSupport.fpsForMode(Integer.parseInt(value));
-                if (requestedFps == 0) return false;
-                break;
-            case COLOR:
-                requestedColor = value;
-                hevc = !"sdr8".equals(value) || hevc;
-                break;
-            case OUTPUT: hevc = "hevc".equals(value); break;
-            case BITRATE: requestedBitrate = Math.multiplyExact(Integer.parseInt(value), 1_000_000); break;
-            default: return false;
+            case RESOLUTION: return VideoPickResolver.Dimension.RESOLUTION;
+            case FPS: return VideoPickResolver.Dimension.FPS;
+            case COLOR: return VideoPickResolver.Dimension.COLOR;
+            case OUTPUT: return VideoPickResolver.Dimension.CODEC;
+            case BITRATE: return VideoPickResolver.Dimension.BITRATE;
+            default: return null;
         }
-        return knownFailedVideo(resolution, requestedFps, requestedColor, hevc, requestedBitrate);
     }
 
-    private boolean knownFailedVideo(String resolution, int fps, String color, boolean hevc, int bitrate) {
+    /** True while frame rates are stored as exact values rather than as menu indices. */
+    private static boolean exactRecorder() {
+        return PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion();
+    }
+
+    /** The setting a menu value stands for. */
+    private Object picked(Field field, String value) {
+        int number;
+        switch (field) {
+            case FPS:
+                number = Integer.parseInt(value);
+                int rate = exactRecorder() ? number : VideoModeSupport.fpsForMode(number);
+                return rate == 0 ? PROFILE.defaultFps() : rate;
+            case BITRATE:
+                number = Integer.parseInt(value);
+                return number == 0 ? bitrate() / 1_000_000 : number;
+            default: return value;
+        }
+    }
+
+    private static String measuredLens(CaptureController camera) {
+        String member = camera.seamlessVideoLensId();
+        if (member != null) return member;
+        return camera.isDirectVideoCameraRoute() ? camera.getVideoModeCameraId() : null;
+    }
+
+    private VideoRules rules() {
         CaptureController camera = fragment.captureController;
-        return camera != null && camera.isDirectVideoCameraRoute()
-                && PROFILE.evidence(Build.FINGERPRINT, camera.getVideoModeCameraId(), resolution, fps,
-                hevc ? "hevc" : "avc", color, PreferenceKeys.isVideoLabRecordOnlyHdr(), bitrate) == VideoProfile.Evidence.FAILED;
+        return new VideoRules(PROFILE, Build.FINGERPRINT, camera == null ? null : measuredLens(camera),
+                new VideoRules.Facts() {
+                    @Override public boolean listed(VideoPickResolver.Combo c, boolean recordOnly) {
+                        return advertised(c, recordOnly);
+                    }
+                    @Override public boolean probeFailed(VideoPickResolver.Combo c) {
+                        return com.particlesdevs.photoncamera.probe.ProbeGate.blockedNow(
+                                context, c.resolution, c.fps, c.codec, VideoRules.hdr(c.color));
+                    }
+                });
+    }
+
+    private boolean recordedWithoutPreview(String color) {
+        CaptureController camera = fragment.captureController;
+        return camera != null && PROFILE.evidence(Build.FINGERPRINT, measuredLens(camera),
+                PreferenceKeys.getVideoResolution(), fps(), "hevc", color, true, bitrate())
+                == VideoProfile.Evidence.SUPPORTED;
     }
 
     boolean select(Field field, String value) {
@@ -884,6 +870,7 @@ final class CameraQuickSettings {
         synchronized (camera.getPreviewRequestLock()) {
             if (field == Field.BITRATE && "0".equals(value) && video() && !PreferenceKeys.isVideoLab()) {
                 PreferenceKeys.setVideoBitrateMbps(0);
+                camera.clearVideoStartFailures();
                 PhotonCamera.getSettings().loadCache();
                 camera.beginPreviewModeChange();
                 camera.restartCamera();
@@ -913,6 +900,7 @@ final class CameraQuickSettings {
 
     /** A change requested while the session reconfigures is applied once idle; the latest request wins. */
     private void deferSelection(Field field, String value) {
+        pickRetry.cancel();
         pending.queue(field, value);
         pendingHandler.removeCallbacks(pendingRetry);
         pendingHandler.postDelayed(pendingRetry, 150);
@@ -924,10 +912,6 @@ final class CameraQuickSettings {
     private final java.util.List<String> infoNotices = new java.util.ArrayList<>();
 
     private boolean selectOwned(CaptureController camera, Field field, String value) {
-        return selectOwned(camera, field, value, null);
-    }
-
-    private boolean selectOwned(CaptureController camera, Field field, String value, WideSelection wide) {
         final String pickedValue = value;
         notices.clear();
         infoNotices.clear();
@@ -937,6 +921,7 @@ final class CameraQuickSettings {
             return false;
         }
         pending.clear();
+        pickRetry.cancel();
         Entry entry = safeEntry(field);
         Choice selected = null;
         for (Choice choice : entry.choices) if (choice.value.equals(value)) selected = choice;
@@ -951,24 +936,15 @@ final class CameraQuickSettings {
             return false;
         }
         if (value.equals(entry.value)) return true;
-        if (video() && !rawVideo() && field == Field.FPS) {
-            boolean slow = value.startsWith("slow");
-            int index = Integer.parseInt(slow ? value.substring(4) : value);
-            int rate = slow || (PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion())
-                    ? index : VideoModeSupport.fpsForMode(index);
-            if (rate > PROFILE.regularMax() && (slow
-                    ? com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.slowMotionBlocked()
-                    : VideoModeSupport.halHfrBroken())) {
-                int fallback = PROFILE.framingFps(PreferenceKeys.getVideoResolution(), PROFILE.regularMax());
-                if (PreferenceKeys.isVideoApv() && apvRoute(PreferenceKeys.getVideoResolution(), fallback, color()) == null)
-                    fallback = Math.min(fallback, PROFILE.apvMax());
-                String replacement = Integer.toString(PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion()
-                        ? fallback : VideoModeSupport.modeForFps(fallback));
-                ConflictConfirm.ask(rate + " fps cannot use this phone’s high-speed camera session. Use regular video at "
-                        + fallback + " fps instead?", () -> select(Field.FPS, replacement));
+        if (video() && field == Field.FPS && value.startsWith("slow")) {
+            if (com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.slowMotionBlocked()) {
+                int fallback = VideoRules.capFps(PROFILE, PreferenceKeys.getVideoResolution(),
+                        currentVideoCombo().codec, PROFILE.regularMax());
+                ConflictConfirm.ask(value.substring(4) + " fps cannot use this phone’s high-speed camera session. Use regular video at "
+                        + fallback + " fps instead?", () -> pickVideo(VideoPickResolver.Dimension.FPS, fallback));
                 return false;
             }
-            if (slow && selected.conflict) {
+            if (selected.conflict) {
                 PhotonCamera.showToast(R.string.quick_unavailable);
                 return false;
             }
@@ -1010,11 +986,7 @@ final class CameraQuickSettings {
                 PhotonCamera.showToast(R.string.quick_unavailable);
                 return false;
             }
-            WideSelection previous = "wide".equals(value) ? wideSelections.get(camera.getVideoModeCameraId()) : null;
-            if (previous != null && (!target.equals(previous.resolution) || previous.adjustedRate != fps()
-                    || previous.apv != PreferenceKeys.isVideoApv()
-                    || !previous.color.equals(color()))) previous = null;
-            return selectOwned(camera, Field.RESOLUTION, target, previous);
+            return selectOwned(camera, Field.RESOLUTION, target);
         }
         if (field == Field.ASPECT && (mode() == CameraMode.PHOTO || mode() == CameraMode.NIGHT)) {
             String current = PreferenceKeys.getPhotoResolution();
@@ -1030,33 +1002,8 @@ final class CameraQuickSettings {
             }
             if (!current.equals(target.id)) return selectOwned(camera, Field.RESOLUTION, target.id);
         }
-        boolean framed = video() && field == Field.RESOLUTION && !"wide".equals(VideoFraming.aspect(value));
-        if (video() && !rawVideo() && !PreferenceKeys.isVideoApv() && camera.isDirectVideoCameraRoute()
-                && (field == Field.COLOR || field == Field.RESOLUTION || field == Field.FPS && !value.startsWith("slow"))
-                && "hdr10".equals(field == Field.COLOR ? value : color())) {
-            String size = field == Field.RESOLUTION ? value : PreferenceKeys.getVideoResolution();
-            int rate = field == Field.FPS ? (PreferenceKeys.isVideoLab() ? Integer.parseInt(value)
-                    : VideoModeSupport.fpsForMode(Integer.parseInt(value))) : fps();
-            VideoTrial pq = PROFILE.measuredRoute(Build.FINGERPRINT, camera.getVideoModeCameraId(), size,
-                    rate, "hevc", "hdr10", bitrate() / 1_000_000);
-            if (pq != null && (pq.recordOnly() != PreferenceKeys.isVideoLabRecordOnlyHdr() || selected.conflict))
-                return selectMeasured(pq);
-            if (pq == null && (selected.conflict || framed)) {
-                VideoTrial apv = apvRoute(size, rate, "hdr10");
-                if (apv != null) return selectMeasured(apv);
-            }
-        }
-        if (video() && !rawVideo() && PreferenceKeys.isVideoApv() && (!framed || PreferenceKeys.isVideoLabRecordOnlyHdr())
-                && (field == Field.COLOR || field == Field.RESOLUTION || (field == Field.FPS && !value.startsWith("slow")))) {
-            String size = field == Field.RESOLUTION ? value : PreferenceKeys.getVideoResolution();
-            int rate = field == Field.FPS ? (PreferenceKeys.isVideoLab() ? Integer.parseInt(value)
-                    : VideoModeSupport.fpsForMode(Integer.parseInt(value))) : fps();
-            String transfer = field == Field.COLOR ? value : currentVideoCombo().color;
-            VideoTrial route = apvRoute(size, rate, transfer);
-            if (route != null) return selectMeasured(route);
-        }
-        WideSelection remember = null;
-        if (!framed && wide == null && selected.conflict && !confirmedConflict && video() && !rawVideo()) return resolveVideoPick(camera, field, pickedValue);
+        if (video() && dimension(field) != null && !value.startsWith("slow"))
+            return pickVideo(camera, dimension(field), picked(field, value), field == Field.FPS && "0".equals(value));
         if (field == Field.PIPELINE) return owner.selectMoreMode(CameraMode.valueOf(value));
         if (field == Field.FRAMES) return selectFrames(field, pickedValue);
         if (field == Field.STABILIZATION && !video() && !rawVideo()) {
@@ -1098,6 +1045,10 @@ final class CameraQuickSettings {
                     infoNotices.add(text(R.string.photo_max_jpeg_format));
                     changes.put(Key.KEY_SAVE_RAW, "0");
                     changes.put(Key.KEY_SAVE_HEIC, "0");
+                } else if (!video() && PhotoResolutionOptions.requiresDng(PreferenceKeys.getPhotoResolution())
+                        && PreferenceKeys.isSaveRaw() == 2) {
+                    // RAW only was forced by the size being left; do not let it stick.
+                    changes.put(Key.KEY_SAVE_RAW, "1");
                 }
                 if (mode() == CameraMode.PHOTO && PreferenceKeys.isUltraHdrSave()
                         && !UltraHdrOutput.compatible(value, CaptureController.ultraHdrSizes(characteristics()))) {
@@ -1107,62 +1058,8 @@ final class CameraQuickSettings {
                 if (!rawVideo() && !video() && !panorama() && mode() != CameraMode.UNLIMITED) {
                     changes.put(Key.KEY_WIDE169, PhotoResolutionOptions.impliesWide169(value) ? "1" : "0");
                 }
-                if (framed) {
-                    StreamConfigurationMap map = streams();
-                    Size output = Size.parseSize(value);
-                    if (map == null || map.getOutputSizes(MediaRecorder.class) == null
-                            || !Arrays.asList(map.getOutputSizes(MediaRecorder.class)).contains(output)) {
-                        PhotonCamera.showToast(R.string.quick_unavailable);
-                        return false;
-                    }
-                    long period = map.getOutputMinFrameDuration(MediaRecorder.class, output);
-                    int requested = fps();
-                    VideoPickResolver.Combo current = currentVideoCombo();
-                    int rate = PROFILE.framingRate(value, requested, period);
-                    if (rate != requested && camera.isDirectVideoCameraRoute()) {
-                        VideoTrial exact = PROFILE.measuredRoute(Build.FINGERPRINT, camera.getVideoModeCameraId(),
-                                value, requested, current.codec, current.color, current.mbps);
-                        if (exact != null && !exact.recordOnly()) {
-                            rate = requested;
-                            if (current.mbps != exact.mbps() || PreferenceKeys.isVideoBitrateAuto())
-                                infoNotices.add("Use " + exact.mbps() + " Mbit/s target for " + value + " at " + rate + " fps");
-                            changes.put(Key.KEY_VIDEO_LAB, "1");
-                            changes.put(Key.KEY_VIDEO_LAB_COLOR, current.color);
-                            changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(exact.mbps()));
-                            changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
-                            changes.put(Key.KEY_VIDEO_HDR_SESSION_TYPE, "0");
-                        }
-                    }
-                    if (rate == 0) {
-                        PhotonCamera.showToast(R.string.quick_unavailable);
-                        return false;
-                    }
-                    if (rate != requested) {
-                        infoNotices.add(value + " requires " + rate + " fps");
-                    }
-                    if (PreferenceKeys.isVideoLabSlowMotion() || PreferenceKeys.isVideoLabRecordOnlyHdr()) {
-                        infoNotices.add("Use regular video with preview");
-                        changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
-                        changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
-                        changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
-                    }
-                    changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(VideoModeSupport.modeForFps(rate)));
-                    changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(rate));
-                    String old = PreferenceKeys.getVideoResolution();
-                    if ("wide".equals(VideoFraming.aspect(old)) && PROFILE.sizes().contains(old)
-                            && !PreferenceKeys.isVideoLabSlowMotion() && !PreferenceKeys.isVideoLabRecordOnlyHdr()) {
-                        remember = new WideSelection(old, PreferenceKeys.getFpsMode(), requested,
-                                PreferenceKeys.isVideoLab(), PreferenceKeys.isVideoApv(), color(), rate,
-                                current.mbps, PreferenceKeys.isVideoBitrateAuto());
-                    }
-                } else if (wide != null) {
-                    changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(wide.fpsMode));
-                    changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(wide.labFps));
-                    changes.put(Key.KEY_VIDEO_LAB, wide.lab ? "1" : "0");
-                    changes.put(Key.KEY_VIDEO_BITRATE, wide.autoBitrate ? "0" : Integer.toString(wide.bitrate));
-                } else if (video() && !rawVideo() && !PreferenceKeys.isVideoLab()) resolveEightK(changes, value);
                 changes.put(rawVideo() ? Key.KEY_RAWVIDEO_DOWNSCALE_4X
-                        : video() ? Key.KEY_VIDEO_RESOLUTION : Key.KEY_PHOTO_RESOLUTION,
+                        : Key.KEY_PHOTO_RESOLUTION,
                         rawVideo() ? ("quarter".equals(value) ? "1" : "0") : value);
                 break;
             case RANGE:
@@ -1190,16 +1087,6 @@ final class CameraQuickSettings {
                 break;
             case OUTPUT:
                 if (rawVideo()) changes.put(Key.KEY_RAWVIDEO_CONTAINER, value);
-                else if (video()) {
-                    changes.put(Key.KEY_VIDEO_HEVC, "hevc".equals(value) ? "1" : "0");
-                    if ("avc".equals(value)) changes.put(Key.KEY_VIDEO_HDR, "0");
-                    if ("avc".equals(value) && PreferenceKeys.isVideoLab()) {
-                        changes.put(Key.KEY_VIDEO_LAB, "0");
-                        changes.put(Key.KEY_VIDEO_HDR, "0");
-                        changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(VideoModeSupport.modeForFps(fps())));
-                        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(bitrate() / 1_000_000));
-                    }
-                }
                 else {
                     if (mode() == CameraMode.PHOTO && PreferenceKeys.isUltraHdrSave())
                         infoNotices.add(text(R.string.quick_format_range_sdr));
@@ -1217,18 +1104,7 @@ final class CameraQuickSettings {
                 }
                 break;
             case COLOR:
-                if (!video()) changes.put(Key.KEY_COLOR_METHOD, value);
-                else if (PreferenceKeys.isVideoLab() || !"sdr8".equals(value)) {
-                    if (!PreferenceKeys.isVideoLab()) {
-                        changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(fps()));
-                        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(bitrate() / 1_000_000));
-                    }
-                    changes.put(Key.KEY_VIDEO_LAB, "1");
-                    changes.put(Key.KEY_VIDEO_HEVC, "1");
-                    changes.put(Key.KEY_VIDEO_LAB_COLOR, value);
-                    changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
-                    changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
-                } else changes.put(Key.KEY_VIDEO_HDR, "0");
+                changes.put(Key.KEY_COLOR_METHOD, value);
                 break;
             case FPS:
                 if (value.startsWith("slow")) {
@@ -1244,6 +1120,7 @@ final class CameraQuickSettings {
                                     VideoModeSupport.slowMotionPreset(route));
                     changes.put(Key.KEY_VIDEO_LAB, "1");
                     changes.put(Key.KEY_VIDEO_HEVC, "0");
+                    changes.put(Key.KEY_VIDEO_APV, "0");
                     changes.put(Key.KEY_VIDEO_RESOLUTION, p.resolution);
                     changes.put(Key.KEY_VIDEO_LAB_FPS, p.fps);
                     changes.put(Key.KEY_VIDEO_BITRATE, p.mbps);
@@ -1265,85 +1142,7 @@ final class CameraQuickSettings {
                         infoNotices.add("Bitrate set to " + p.mbps + " Mbit/s.");
                     break;
                 }
-                if (video() && PreferenceKeys.isVideoLabSlowMotion()) {
-                    changes.put(Key.KEY_VIDEO_LAB, "0");
-                    changes.put(Key.KEY_VIDEO_HEVC, "1");
-                    changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
-                    changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
-                    changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
-                    changes.put(Key.KEY_FPS_PREVIEW, value);
-                    break;
-                }
-                boolean labFps = false;
-                int pickedMode = -1;
-                try {
-                    int n = Integer.parseInt(value);
-                    pickedMode = PreferenceKeys.isVideoLab() && n >= 10 ? VideoModeSupport.modeForFps(n) : n;
-                } catch (IllegalArgumentException ignored) { }
-                int pickedFps = pickedMode > 0 ? VideoModeSupport.fpsForMode(pickedMode) : 0;
-                boolean fpsMovesRes = video() && !rawVideo() && !PreferenceKeys.isVideoLab() && pickedFps > PROFILE.regularMax();
-                if (fpsMovesRes) {
-                    java.util.List<int[]> hs = new java.util.ArrayList<>();
-                    for (VideoModeSupport.HighSpeedRange hr : VideoModeSupport.constrainedHighSpeedRanges(characteristics()))
-                        hs.add(new int[]{hr.size().getWidth(), hr.size().getHeight(), hr.lowerFps(), hr.upperFps()});
-                    String want = VideoCapabilityMatrix.highSpeedResolution(pickedFps, hs);
-                    String cur = PreferenceKeys.getVideoResolution();
-                    if (want == null && VideoCodecSupport.isEightKOutput(cur)) want = VideoCapabilityMatrix.resolutionForFps(pickedFps, hs);
-                    if (want != null && !want.equals(cur)) {
-                        changes.put(Key.KEY_VIDEO_RESOLUTION, want);
-                        infoNotices.add(pickedFps + " fps is only supported up to " + want + ". Resolution set to " + want + ".");
-                    }
-                    int mbps = bitrate() / 1_000_000;
-                    if (want != null && VideoCapabilityMatrix.highSpeedResolution(pickedFps, hs) != null
-                            && mbps > VideoCapabilityMatrix.HIGH_SPEED_MAX_MBPS) {
-                        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(VideoCapabilityMatrix.HIGH_SPEED_MAX_MBPS));
-                        infoNotices.add(pickedFps + " fps high-speed recording caps bitrate at "
-                                + VideoCapabilityMatrix.HIGH_SPEED_MAX_MBPS + " Mbit/s.");
-                    }
-                }
-                if (video() && !rawVideo() && pickedMode > 0 && !fpsMovesRes
-                        && (!PreferenceKeys.isVideoLab() || PreferenceKeys.isVideoApv())
-                        && VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())) {
-                    VideoCapabilityMatrix.Codec was = PreferenceKeys.isVideoApv() ? VideoCapabilityMatrix.Codec.APV
-                            : PreferenceKeys.isVideoHevc() ? VideoCapabilityMatrix.Codec.HEVC : VideoCapabilityMatrix.Codec.AVC;
-                    VideoCapabilityMatrix.Result r = VideoCapabilityMatrix.resolve(true, was,
-                            pickedMode, VideoCapabilityMatrix.Changed.FPS);
-                    value = Integer.toString(r.fpsMode);
-                    changes.put(Key.KEY_VIDEO_APV, r.codec == VideoCapabilityMatrix.Codec.APV ? "1" : "0");
-                    if (PreferenceKeys.isVideoLab()) {
-                        if (r.codec == VideoCapabilityMatrix.Codec.APV) labFps = true;
-                        else {
-                            changes.put(Key.KEY_VIDEO_LAB, "0");
-                            changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
-                            changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
-                            changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
-                        }
-                    }
-                    if (r.codec != VideoCapabilityMatrix.Codec.APV) {
-                        changes.put(Key.KEY_VIDEO_HEVC, "1");
-                        if (PreferenceKeys.isVideoHdr()) {
-                            changes.put(Key.KEY_VIDEO_HDR, "0");
-                            infoNotices.add("8K records 8-bit H.265. HDR switched off.");
-                        }
-                        changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
-                        int mbps = bitrate() / 1_000_000;
-                        if (mbps < EightKResolver.MIN_MBPS || mbps > EightKResolver.MAX_MBPS) {
-                            int fixed = Math.max(EightKResolver.MIN_MBPS, Math.min(EightKResolver.MAX_MBPS, mbps));
-                            changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(fixed));
-                            infoNotices.add("8K H.265 bitrate set to " + fixed + " Mbit/s.");
-                        }
-                    }
-                    infoNotices.addAll(r.notices);
-                }
-                if (labFps) changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(VideoModeSupport.fpsForMode(Integer.parseInt(value))));
-                changes.put(video() && PreferenceKeys.isVideoLab() && !changes.containsKey(Key.KEY_VIDEO_LAB) && !labFps
-                        ? Key.KEY_VIDEO_LAB_FPS : Key.KEY_FPS_PREVIEW, value);
-                if (video() && PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoApv()
-                        && changes.containsKey(Key.KEY_VIDEO_LAB_FPS) && !changes.containsKey(Key.KEY_FPS_PREVIEW)) {
-                    // The APV recorder reads the fps mode, not lab fps.
-                    int v = Integer.parseInt(value);
-                    changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(v >= 10 ? VideoModeSupport.modeForFps(v) : v));
-                }
+                changes.put(Key.KEY_FPS_PREVIEW, value);
                 break;
             case ASPECT:
                 changes.put(rawVideo() ? Key.KEY_RAWVIDEO_CROP_169 : Key.KEY_WIDE169, "wide".equals(value) ? "1" : "0");
@@ -1385,7 +1184,6 @@ final class CameraQuickSettings {
                 infoNotices.clear();
                 stabilizationToast = stabilizationSummary(stab, changes);
                 break;
-            case BITRATE: changes.put(PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_BITRATE : Key.KEY_VIDEO_BITRATE, value); break;
             case SCREEN_OFF:
                 changes.put(Key.KEY_VIDEO_SCREEN_OFF, "1".equals(value) ? "1" : "0");
                 break;
@@ -1397,38 +1195,12 @@ final class CameraQuickSettings {
                 break;
             default: throw new IllegalArgumentException("Control has no mutable setting");
         }
-        if (wide == null && video() && !PreferenceKeys.isVideoLab() && !framed
-                && !(field == Field.FPS && value.startsWith("slow"))
-                && !(field == Field.RESOLUTION && VideoCodecSupport.isEightKOutput(value))
-                && (field == Field.RESOLUTION
-                || field == Field.FPS || field == Field.COLOR || field == Field.OUTPUT
-                || field == Field.BITRATE)) {
-            String resolution = changes.getOrDefault(Key.KEY_VIDEO_RESOLUTION, PreferenceKeys.getVideoResolution());
-            int fpsMode = field == Field.FPS ? Integer.parseInt(value) : PreferenceKeys.getFpsMode();
-            int requestedFps = field == Field.FPS ? VideoModeSupport.fpsForMode(fpsMode) : fps();
-            String requestedColor = changes.getOrDefault(Key.KEY_VIDEO_LAB_COLOR, color());
-            boolean hevc = "1".equals(changes.getOrDefault(Key.KEY_VIDEO_HEVC,
-                    PreferenceKeys.isVideoHevc() ? "1" : "0"));
-            int requestedBitrate = field == Field.BITRATE
-                    ? Math.multiplyExact(Integer.parseInt(value), 1_000_000) : changes.containsKey(Key.KEY_VIDEO_BITRATE)
-                    ? Math.multiplyExact(Integer.parseInt(changes.get(Key.KEY_VIDEO_BITRATE)), 1_000_000) : bitrate();
-            if (verifiedVideo(resolution, requestedFps, requestedColor, hevc,
-                    PreferenceKeys.isVideoLabRecordOnlyHdr(), requestedBitrate)
-                    && !advertisedVideoOnly(resolution, requestedFps, requestedColor, hevc,
-                    requestedBitrate, fpsMode)) {
-                changes.remove(Key.KEY_FPS_PREVIEW);
-                changes.put(Key.KEY_VIDEO_LAB, "1");
-                changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(requestedFps));
-                changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(requestedBitrate / 1_000_000));
-                changes.put(Key.KEY_VIDEO_LAB_COLOR, requestedColor);
-                changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
-                changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
-                changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
-                changes.put(Key.KEY_VIDEO_HDR_SESSION_TYPE, "0");
-                changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR,
-                        PreferenceKeys.isVideoLabRecordOnlyHdr() ? "1" : "0");
-            }
-        }
+        return commit(camera, field, pickedValue, changes, false, () -> select(field, pickedValue));
+    }
+
+    /** Asks about side effects, stores the changes together and applies them, or puts everything back. */
+    private boolean commit(CaptureController camera, Field field, String value, Map<Key, String> changes,
+                           boolean restart, java.util.function.BooleanSupplier again) {
         if (field != Field.STABILIZATION && video()
                 && PreferenceKeys.isSuperSteadyEis()
                 && !SuperSteadyResolver.fits(resultingVideoSettings(changes))) {
@@ -1442,13 +1214,11 @@ final class CameraQuickSettings {
             infoNotices.clear();
             if (!confirmedConflict) {
                 notices.clear();
-                final Field f = field;
-                final String v = pickedValue;
                 final boolean[] applied = {false};
                 ConflictConfirm.ask("This option is only supported with other settings:\n- " + body
                         + "\nSwitch them?", () -> {
                     confirmedConflict = true;
-                    try { applied[0] = select(f, v); } finally { confirmedConflict = false; }
+                    try { applied[0] = again.getAsBoolean(); } finally { confirmedConflict = false; }
                     if (applied[0]) com.particlesdevs.photoncamera.util.UserMessages.info("Adjusted: " + body);
                 });
                 return applied[0];
@@ -1462,9 +1232,15 @@ final class CameraQuickSettings {
         Map<String, ?> before = prefs.getAll();
         boolean eisBefore = PreferenceKeys.isEisPhotoOn();
         boolean ultraHdrBefore = PreferenceKeys.isUltraHdrSave();
+        if (changes.containsKey(Key.KEY_VIDEO_LAB)) {
+            SharedPreferences rollback = PhotonCamera.getAppContext().getSharedPreferences(LabRollback.FILE, Context.MODE_PRIVATE);
+            if (!"1".equals(changes.get(Key.KEY_VIDEO_LAB))) LabRollback.clear(rollback);
+            else if (!PreferenceKeys.isVideoLab()) LabRollback.save(prefs, rollback, LabRollback.keys());
+        }
         SharedPreferences.Editor edit = prefs.edit();
         for (Map.Entry<Key, String> change : changes.entrySet()) edit.putString(change.getKey().mValue, change.getValue());
         edit.apply();
+        if (video()) camera.clearVideoStartFailures();
         try {
             PhotonCamera.getSettings().loadCache();
             if (field == Field.SUBJECT || field == Field.RESPONSE) camera.applySubjectFocusConfiguration();
@@ -1472,7 +1248,7 @@ final class CameraQuickSettings {
                 camera.applyFocusConfiguration(field == Field.FOCUS);
                 if (field == Field.AF_AREA) camera.applySubjectFocusConfiguration();
             }
-            else if (field == Field.FPS && changes.containsKey(Key.KEY_VIDEO_LAB_SLOW_MOTION)) {
+            else if (restart || field == Field.FPS && changes.containsKey(Key.KEY_VIDEO_LAB_SLOW_MOTION)) {
                 camera.beginPreviewModeChange();
                 camera.restartCamera();
             }
@@ -1505,19 +1281,6 @@ final class CameraQuickSettings {
                 com.particlesdevs.photoncamera.util.UserMessages.info(stabilizationToast);
                 stabilizationToast = null;
             }
-            if (video() && (field == Field.COLOR || field == Field.RESOLUTION || field == Field.FPS)
-                    && PreferenceKeys.isVideoLabRecordOnlyHdr()
-                    && VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())
-                    && verifiedVideo(PreferenceKeys.getVideoResolution(), fps(), color(),
-                    PreferenceKeys.isVideoHevc(), true)
-                    && !PreferenceKeys.isEightKPreviewWarningHidden()) {
-                fragment.showEightKPreviewWarning();
-            }
-            if (remember != null) wideSelections.put(camera.getVideoModeCameraId(), remember);
-            if (video() && (field == Field.FPS || field == Field.COLOR || field == Field.OUTPUT
-                    || field == Field.BITRATE || (field == Field.RESOLUTION && !framed))) {
-                wideSelections.remove(camera.getVideoModeCameraId());
-            }
             return true;
         } catch (IllegalArgumentException | IllegalStateException error) {
             SharedPreferences.Editor restore = prefs.edit();
@@ -1537,144 +1300,281 @@ final class CameraQuickSettings {
         }
     }
 
-    private boolean measuredHere(String size, int rate, String codec, String color, boolean recordOnly, int mbps) {
+    /** A video setting picked outside the Fn menu, in the same way as a menu pick. */
+    boolean pickVideo(VideoPickResolver.Dimension dimension, Object value) {
         CaptureController camera = fragment.captureController;
-        return camera != null && camera.isDirectVideoCameraRoute() && PROFILE.measured(Build.FINGERPRINT,
-                camera.getVideoModeCameraId(), size, rate, codec, color, recordOnly, mbps);
-    }
-
-    private VideoTrial apvRoute(String size, int rate, String color) {
-        CaptureController camera = fragment.captureController;
-        if (camera == null || !camera.isDirectVideoCameraRoute()) return null;
-        return PROFILE.measuredRoute(Build.FINGERPRINT, camera.getVideoModeCameraId(), size, rate,
-                "apv", color, bitrate() / 1_000_000);
-    }
-
-    List<VideoTrial> apvChoices() {
-        List<VideoTrial> result = new ArrayList<>();
-        if (!video() || rawVideo() || hyperlapse() || superSteady()) return result;
-        String size = PreferenceKeys.getVideoResolution();
-        int requested = fps();
-        for (int i = PROFILE.colors().size() - 1; i >= 0; i--) {
-            String color = PROFILE.colors().get(i);
-            if ("sdr8".equals(color)) continue;
-            VideoTrial route = apvRoute(size, requested, color);
-            // Offer a slower measured HDR route explicitly instead of dropping it from
-            // the menu when this lens falls short at the current rate.
-            if (route == null && !"sdr10".equals(color)) {
-                for (int candidate : PROFILE.rates()) {
-                    if (candidate >= requested) continue;
-                    route = apvRoute(size, candidate, color);
-                    if (route != null) break;
-                }
-            }
-            if (route != null) result.add(route);
+        if (camera == null || !camera.canEditCaptureConfiguration()) {
+            PhotonCamera.showToast(camera != null && camera.mIsRecordingVideo
+                    ? R.string.quick_stop_recording : R.string.quick_busy);
+            return false;
         }
-        return result;
+        synchronized (camera.getPreviewRequestLock()) {
+            notices.clear();
+            infoNotices.clear();
+            return pickVideo(camera, dimension, value, false);
+        }
     }
 
-    boolean acceptApvBitrate(int target) {
-        if (!PreferenceKeys.isVideoLab()) return true;
-        String size = PreferenceKeys.getVideoResolution();
-        int rate = fps();
-        String transfer = currentVideoCombo().color;
-        if (measuredHere(size, rate, "apv", transfer, PreferenceKeys.isVideoLabRecordOnlyHdr(), target)) return true;
-        if ("sdr10".equals(transfer) && VideoCapabilityMatrix.apvKeepsCodec(rate, VideoCodecSupport.isEightKOutput(size))) return true;
-        VideoTrial route = apvRoute(size, rate, transfer);
-        if (route != null) selectMeasured(route);
-        else PhotonCamera.showToast(R.string.quick_unavailable);
-        return false;
+    /** The codec chip picks a codec together with its bit depth. */
+    boolean pickCodec(String codec, String color) {
+        return whenEditable(camera -> pick(camera, new VideoPickResolver.Combo(PreferenceKeys.getVideoResolution(),
+                        fps(), color, codec, bitrate() / 1_000_000), "apv".equals(codec),
+                // As in a menu pick, Auto frame rate stays Auto.
+                !PreferenceKeys.isVideoLab() && PreferenceKeys.getFpsMode() == 0));
     }
 
-    void manualBitrateChanged() {
-        if (fragment.captureController != null) wideSelections.remove(fragment.captureController.getVideoModeCameraId());
+    /** One of the combinations listed by {@link #apvChoices}. */
+    boolean selectApv(VideoTrial route) {
+        return whenEditable(camera -> pick(camera, new VideoPickResolver.Combo(route.size(), route.fps(),
+                route.color(), route.codec(), route.mbps()), false, false));
     }
 
-    boolean selectMeasured(VideoTrial route) {
-        CaptureController camera = fragment.captureController;
-        if (camera == null || !camera.canEditCaptureConfiguration()) return false;
-        String lens = camera.getVideoModeCameraId();
-        boolean apv = "apv".equals(route.codec());
-        String description = (apv ? "APV 10-bit 4:2:2" : "H.265 Main10 4:2:0") + " · " + route.size() + " · " + route.fps() + " fps · "
-                + videoColorLabel(route.color()) + "\n" + route.mbps() + " Mbit/s target, not a limit."
-                + (apv ? " APV may use over 10 GB/min. Frame timing can vary." : "")
-                + (route.recordOnly() ? "\nLive preview pauses during recording." : "\nLive preview stays on.")
-                + (PreferenceKeys.getVideoStabilization() != PreferenceKeys.STABILIZATION_OFF ? "\nStabilization switches off." : "");
-        ConflictConfirm.ask(description + "\nUse these settings?", () -> {
-            if (fragment.captureController != camera || !camera.canEditCaptureConfiguration() || !video()
-                    || !java.util.Objects.equals(lens, camera.getVideoModeCameraId())
-                    || !measuredHere(route.size(), route.fps(), route.codec(), route.color(), route.recordOnly(), route.mbps())) return;
-            wideSelections.remove(lens);
-            applyVideoCombo(camera, new VideoPickResolver.Combo(route.size(), route.fps(), route.color(),
-                    route.codec(), route.mbps()), true, route.recordOnly(), true);
-        });
-        return false;
-    }
-
-    /** A pick that conflicts with the current combo: confirm the exact changes, or offer Lab. */
-    private boolean resolveVideoPick(CaptureController camera, Field field, String value) {
+    private boolean pick(CaptureController camera, VideoPickResolver.Combo picked, boolean autoBitrate,
+                         boolean autoFps) {
+        if (!video()) return false;
         VideoPickResolver.Combo now = currentVideoCombo();
-        if ("apv".equals(now.codec) && (field == Field.RESOLUTION || (field == Field.FPS && !value.startsWith("slow")))) {
-            // APV stays APV on a resolution or fps pick while the combination is within its fps limit.
-            boolean res = field == Field.RESOLUTION;
-            int n = res ? 0 : Integer.parseInt(value);
-            int nextFps = res ? now.fps : n >= 10 ? n : n == 0 ? 30 : VideoModeSupport.fpsForMode(n);
-            if (VideoCapabilityMatrix.apvKeepsCodec(nextFps,
-                    VideoCodecSupport.isEightKOutput(res ? value : now.resolution))) {
-                SharedPreferences.Editor e = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit();
-                if (res) e.putString(Key.KEY_VIDEO_RESOLUTION.mValue, value);
-                else {
-                    // The APV recorder reads the fps mode; lab fps keeps the chip in step.
-                    e.putString(Key.KEY_FPS_PREVIEW.mValue, Integer.toString(VideoModeSupport.modeForFps(nextFps)));
-                    e.putString(Key.KEY_VIDEO_LAB_FPS.mValue, Integer.toString(nextFps));
-                }
-                e.apply();
-                PhotonCamera.getSettings().loadCache();
-                camera.beginPreviewModeChange();
-                camera.restartCamera();
-                owner.refreshCaptureSettings();
-                return true;
+        notices.clear();
+        infoNotices.clear();
+        return pickVideo(camera, now, picked, VideoPickResolver.Dimension.CODEC, autoFps,
+                autoBitrate || PreferenceKeys.isVideoBitrateAuto() && picked.mbps == now.mbps, exactRecorder());
+    }
+
+    private final DeferredAction pickRetry = new DeferredAction(new DeferredAction.Host() {
+        @Override public long now() { return android.os.SystemClock.uptimeMillis(); }
+        @Override public void postDelayed(Runnable r, long delayMillis) { pendingHandler.postDelayed(r, delayMillis); }
+        @Override public void remove(Runnable r) { pendingHandler.removeCallbacks(r); }
+    }, PendingSelection.MAX_TRIES * DeferredAction.RETRY_MS);
+
+    /**
+     * Runs a codec or confirmed video pick now, or once the camera has finished reconfiguring.
+     * False when it did not run now.
+     */
+    private boolean whenEditable(java.util.function.Predicate<CaptureController> action) {
+        pending.clear();
+        pickRetry.cancel();
+        return runWhenEditable(action);
+    }
+
+    private boolean runWhenEditable(java.util.function.Predicate<CaptureController> action) {
+        CaptureController camera = fragment.captureController;
+        if (camera != null && camera.canEditCaptureConfiguration()) {
+            synchronized (camera.getPreviewRequestLock()) {
+                return action.test(camera);
             }
         }
-        VideoPickResolver.Dimension dimension;
-        Object picked;
-        switch (field) {
-            case RESOLUTION: dimension = VideoPickResolver.Dimension.RESOLUTION; picked = value; break;
-            case COLOR: dimension = VideoPickResolver.Dimension.COLOR; picked = value; break;
-            case OUTPUT: dimension = VideoPickResolver.Dimension.CODEC; picked = value; break;
-            case BITRATE: dimension = VideoPickResolver.Dimension.BITRATE; picked = Integer.parseInt(value); break;
-            default:
-                dimension = VideoPickResolver.Dimension.FPS;
-                int n = Integer.parseInt(value);
-                picked = PreferenceKeys.isVideoLab() ? n : n == 0 ? 30 : VideoModeSupport.fpsForMode(n);
+        if (camera != null && camera.mIsRecordingVideo) PhotonCamera.showToast(R.string.quick_stop_recording);
+        else if (camera == null || !pickRetry.retryLater("video", () -> runWhenEditable(action)))
+            PhotonCamera.showToast(R.string.quick_busy);
+        return false;
+    }
+
+    private boolean pickVideo(CaptureController camera, VideoPickResolver.Dimension dimension, Object value,
+                              boolean autoFps) {
+        VideoPickResolver.Combo now = currentVideoCombo();
+        VideoPickResolver.Combo picked = VideoPickResolver.with(now, dimension, value);
+        boolean keepAutoFps = autoFps || dimension != VideoPickResolver.Dimension.FPS
+                && !PreferenceKeys.isVideoLab() && PreferenceKeys.getFpsMode() == 0;
+        boolean autoBitrate = dimension != VideoPickResolver.Dimension.BITRATE && PreferenceKeys.isVideoBitrateAuto();
+        Remembered back = dimension == VideoPickResolver.Dimension.RESOLUTION ? remembered(now) : null;
+        if (back != null && !((String) value).equals(now.resolution)) {
+            picked = back.restore(picked, now);
+            keepAutoFps |= back.autoFps && picked.fps == back.before.fps;
+            autoBitrate |= back.autoBitrate && picked.mbps == back.before.mbps;
         }
-        java.util.List<String> resolutions = new java.util.ArrayList<>();
-        for (Choice c : safeEntry(Field.RESOLUTION).choices) resolutions.add(c.value);
-        resolutions.sort((a, b) -> pixels(b) - pixels(a));
+        return pickVideo(camera, now, picked, dimension, keepAutoFps, autoBitrate, exactRecorder() && (back == null || back.lab));
+    }
+
+    private boolean pickVideo(CaptureController camera, VideoPickResolver.Combo now, VideoPickResolver.Combo picked,
+                              VideoPickResolver.Dimension dimension, boolean autoFps, boolean autoBitrate,
+                              boolean keepLab) {
+        VideoRules.Plan plan = rules().plan(picked, dimension, options(now, dimension));
+        VideoPickResolver.Combo target = plan.combo();
+        VideoRules.Ruling ruling = plan.ruling();
+        boolean pausesPreview = ruling.recordOnly() && !PreferenceKeys.isVideoLabRecordOnlyHdr();
+        List<String> changed = VideoPickResolver.describe(picked, target);
+        final boolean[] applied = {false};
+        Runnable apply = () -> whenEditable(current -> {
+            if (!video()) return false;
+            applied[0] = applyVideo(current, now, target, dimension, ruling,
+                    autoFps && target.fps == picked.fps, autoBitrate && target.mbps == picked.mbps, keepLab);
+            if (applied[0] && !changed.isEmpty()) com.particlesdevs.photoncamera.util.UserMessages.info(
+                    "Adjusted: " + android.text.TextUtils.join(", ", changed));
+            return applied[0];
+        });
+        if (changed.isEmpty() && ruling.direct() && !pausesPreview) {
+            apply.run();
+            return applied[0];
+        }
+        StringBuilder message = new StringBuilder();
+        boolean stabilizationOff = pausesPreview
+                && PreferenceKeys.getVideoStabilization() != PreferenceKeys.STABILIZATION_OFF;
+        if (!changed.isEmpty()) {
+            if (plan.reason() != null) message.append(plan.reason()).append('\n');
+            message.append("This option is only supported with other settings:\n- ")
+                    .append(android.text.TextUtils.join("\n- ", changed)).append('\n');
+        }
+        if (pausesPreview) {
+            message.append("Live preview pauses during recording.\n");
+            if (stabilizationOff) message.append("Stabilization switches off.\n");
+        }
+        if (ruling.verdict() == VideoRules.Verdict.FAILED_BEFORE) {
+            message.append("This mode failed when it was tested. It is tried again when you record; "
+                    + "if it still fails, the closest mode that works is recorded.\n");
+        } else if (ruling.verdict() == VideoRules.Verdict.UNLISTED) {
+            message.append("The camera does not list this mode. It is tried when you record; "
+                    + "if it fails, the closest mode that works is recorded.\n");
+        }
+        String question = message.append("Use these settings?").toString();
+        String topic = VideoNotice.hideableTopic(!changed.isEmpty() || stabilizationOff, pausesPreview,
+                ruling.verdict());
+        if (topic == null) ConflictConfirm.ask(question, apply);
+        else ConflictConfirm.askOnce(topic, question, apply);
+        return applied[0];
+    }
+
+    private VideoPickResolver.Options options(VideoPickResolver.Combo now, VideoPickResolver.Dimension dimension) {
+        List<String> sizes = videoSizes();
+        sizes.sort((a, b) -> VideoRules.pixels(b) - VideoRules.pixels(a));
         // A framing conflict is not a request to change transfer function. Prefer
         // the current color, rate and bitrate before other ranked profile values.
         boolean framing = dimension == VideoPickResolver.Dimension.RESOLUTION;
-        VideoPickResolver.Options options = new VideoPickResolver.Options(prefer(resolutions, now.resolution),
+        return new VideoPickResolver.Options(prefer(sizes, now.resolution),
                 framing ? prefer(PROFILE.rates(), now.fps) : PROFILE.rates(),
                 prefer(PROFILE.colors(), now.color), prefer(PROFILE.codecs(), now.codec),
                 framing ? prefer(PROFILE.bitrates(), now.mbps) : PROFILE.bitrates());
-        VideoPickResolver.Result result = VideoPickResolver.resolve(now, dimension, picked, options,
-                c -> comboOk(c, true), c -> comboOk(c, false));
-        final VideoPickResolver.Combo target = result.combo;
-        final boolean lab = result.kind == VideoPickResolver.Kind.LAB;
-        String body = result.changes.isEmpty() ? "" : "\n- " + android.text.TextUtils.join("\n- ", result.changes);
-        String message = lab
-                ? "No verified combination supports this option. Video Lab (unverified) can try it:" + body
-                        + "\nSwitch to Video Lab?"
-                : "This option is only supported with other settings:" + body + "\nSwitch them?";
-        ConflictConfirm.ask(message, lab ? "Use Lab (unverified)" : null,
-                () -> {
-                    applyVideoCombo(camera, target, lab);
-                    if (!result.changes.isEmpty())
-                        com.particlesdevs.photoncamera.util.UserMessages.info((lab ? "Lab: " : "Adjusted: ")
-                                + android.text.TextUtils.join(", ", result.changes));
-                });
-        return false;
+    }
+
+    /** Writes one combination to the settings the recorder reads. */
+    private boolean applyVideo(CaptureController camera, VideoPickResolver.Combo now, VideoPickResolver.Combo c,
+                               VideoPickResolver.Dimension dimension, VideoRules.Ruling ruling,
+                               boolean autoFps, boolean autoBitrate, boolean keepLab) {
+        Map<Key, String> changes = new LinkedHashMap<>();
+        boolean wasLab = exactRecorder(), wasSlow = PreferenceKeys.isVideoLabSlowMotion();
+        boolean apv = "apv".equals(c.codec), hevc = "hevc".equals(c.codec);
+        // The ordinary recorder cannot start a mode the camera does not list, except 8-bit 8K.
+        boolean lab = apv ? VideoRules.hdr(c.color) || keepLab : hevc && (keepLab || !"sdr8".equals(c.color)
+                || !VideoCodecSupport.isEightKOutput(c.resolution) && !advertised(c, false));
+        changes.put(Key.KEY_VIDEO_RESOLUTION, c.resolution);
+        changes.put(Key.KEY_VIDEO_APV, apv ? "1" : "0");
+        changes.put(Key.KEY_VIDEO_HEVC, "avc".equals(c.codec) ? "0" : "1");
+        changes.put(Key.KEY_VIDEO_HDR, "0");
+        changes.put(Key.KEY_VIDEO_LAB, lab ? "1" : "0");
+        changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, ruling.recordOnly() ? "1" : "0");
+        changes.put(Key.KEY_VIDEO_BITRATE, autoBitrate ? "0" : Integer.toString(c.mbps));
+        if (lab) {
+            changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(c.fps));
+            changes.put(Key.KEY_VIDEO_LAB_COLOR, c.color);
+            changes.put(Key.KEY_VIDEO_HDR_SESSION_TYPE, "0");
+        }
+        if (lab || VideoCodecSupport.isEightKOutput(c.resolution)) changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
+        // The APV recorder reads the menu rate even for an exact request.
+        if (!lab || apv) changes.put(Key.KEY_FPS_PREVIEW, autoFps ? "0" : Integer.toString(VideoModeSupport.modeForFps(c.fps)));
+        if (wasSlow) {
+            changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+            changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+        }
+        if (ruling.recordOnly() && !PreferenceKeys.isVideoLabRecordOnlyHdr()) {
+            changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_OFF));
+            changes.put(Key.KEY_VIDEO_OIS, "0");
+        }
+        boolean restart = !c.resolution.equals(now.resolution) || apv != "apv".equals(now.codec) || wasSlow
+                || dimension == VideoPickResolver.Dimension.FPS && lab && !wasLab;
+        if (apv && !"apv".equals(now.codec)) notices.add("APV can use over 10 GB per minute.");
+        Remembered memory = new Remembered(now, c, wasLab, !wasLab && PreferenceKeys.getFpsMode() == 0,
+                PreferenceKeys.isVideoBitrateAuto(), camera.getVideoModeCameraId());
+        Field field = dimension == VideoPickResolver.Dimension.RESOLUTION ? Field.RESOLUTION
+                : dimension == VideoPickResolver.Dimension.FPS ? Field.FPS
+                : dimension == VideoPickResolver.Dimension.COLOR ? Field.COLOR
+                : dimension == VideoPickResolver.Dimension.CODEC ? Field.OUTPUT : Field.BITRATE;
+        if (!commit(camera, field, Integer.toString(c.fps), changes, restart, () -> applyVideo(
+                camera, now, c, dimension, ruling, autoFps, autoBitrate, keepLab))) return false;
+        if (dimension == VideoPickResolver.Dimension.RESOLUTION) memory.store();
+        return true;
+    }
+
+    private static final String RESIZE_MEMORY = "pref_video_resize_memory";
+
+    /** What a size pick had to change, so that the next size pick can put it back. */
+    private static final class Remembered {
+        final VideoPickResolver.Combo before, after;
+        final boolean lab, autoFps, autoBitrate;
+        final String lens;
+
+        Remembered(VideoPickResolver.Combo before, VideoPickResolver.Combo after, boolean lab, boolean autoFps,
+                   boolean autoBitrate, String lens) {
+            this.before = before;
+            this.after = after;
+            this.lab = lab;
+            this.autoFps = autoFps;
+            this.autoBitrate = autoBitrate;
+            this.lens = lens;
+        }
+
+        /** Settings the user changed since then stay as they are. */
+        VideoPickResolver.Combo restore(VideoPickResolver.Combo picked, VideoPickResolver.Combo now) {
+            return new VideoPickResolver.Combo(picked.resolution,
+                    now.fps == after.fps ? before.fps : picked.fps,
+                    now.color.equals(after.color) ? before.color : picked.color,
+                    now.codec.equals(after.codec) ? before.codec : picked.codec,
+                    now.mbps == after.mbps ? before.mbps : picked.mbps);
+        }
+
+        void store() {
+            SharedPreferences.Editor edit = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit();
+            if (VideoFraming.aspect(before.resolution).equals(VideoFraming.aspect(after.resolution)) && !autoFps
+                    && VideoPickResolver.with(before, VideoPickResolver.Dimension.RESOLUTION, after.resolution).equals(after))
+                edit.remove(RESIZE_MEMORY);
+            else edit.putString(RESIZE_MEMORY, String.join("|", String.valueOf(lens), encode(before), encode(after),
+                    lab ? "1" : "0", autoFps ? "1" : "0", autoBitrate ? "1" : "0"));
+            edit.apply();
+        }
+    }
+
+    private static String encode(VideoPickResolver.Combo c) {
+        return c.resolution + "," + c.fps + "," + c.color + "," + c.codec + "," + c.mbps;
+    }
+
+    private static VideoPickResolver.Combo decode(String saved) {
+        String[] p = saved.split(",");
+        return new VideoPickResolver.Combo(p[0], Integer.parseInt(p[1]), p[2], p[3], Integer.parseInt(p[4]));
+    }
+
+    private Remembered remembered(VideoPickResolver.Combo now) {
+        String saved = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().getString(RESIZE_MEMORY, null);
+        String[] p = saved == null ? new String[0] : saved.split("\\|");
+        if (p.length != 6 || !p[0].equals(String.valueOf(fragment.captureController.getVideoModeCameraId()))) return null;
+        try {
+            Remembered memory = new Remembered(decode(p[1]), decode(p[2]), "1".equals(p[3]), "1".equals(p[4]),
+                    "1".equals(p[5]), p[0]);
+            return memory.after.resolution.equals(now.resolution) ? memory : null;
+        } catch (NumberFormatException | ArrayIndexOutOfBoundsException damaged) {
+            return null;
+        }
+    }
+
+    /** APV variants for the codec chip, one per color, at the current size and the fastest usable rate. */
+    List<VideoTrial> apvChoices() {
+        List<VideoTrial> result = new ArrayList<>();
+        if (!video() || hyperlapse() || superSteady()) return result;
+        VideoPickResolver.Combo now = currentVideoCombo();
+        String lens = fragment.captureController == null ? null : measuredLens(fragment.captureController);
+        VideoRules rules = rules();
+        for (int i = PROFILE.colors().size() - 1; i >= 0; i--) {
+            String color = PROFILE.colors().get(i);
+            if ("sdr8".equals(color)) continue;
+            VideoPickResolver.Combo c = rules.fit(new VideoPickResolver.Combo(now.resolution, now.fps, color, "apv", now.mbps),
+                    VideoPickResolver.Dimension.CODEC);
+            // A bitrate that was measured for this exact mode is a better start than the current one.
+            VideoTrial route = PROFILE.measuredRoute(Build.FINGERPRINT, lens, c.resolution, c.fps, "apv", color, c.mbps);
+            if (route == null) for (int rate : PROFILE.rates()) {
+                if (rate >= c.fps || rules.evaluate(c).verdict() != VideoRules.Verdict.FAILED_BEFORE) continue;
+                route = PROFILE.measuredRoute(Build.FINGERPRINT, lens, c.resolution, rate, "apv", color, c.mbps);
+                if (route != null) break;
+            }
+            if (route == null) route = rules.trial(c, rules.evaluate(c).recordOnly());
+            if (route != null) result.add(route);
+        }
+        return result;
     }
 
     private static <T> List<T> prefer(List<T> ranked, T current) {
@@ -1683,82 +1583,6 @@ final class CameraQuickSettings {
         result.remove(current);
         result.add(0, current);
         return result;
-    }
-
-    private static int pixels(String size) {
-        try { Size s = Size.parseSize(size); return s.getWidth() * s.getHeight(); }
-        catch (RuntimeException e) { return 0; }
-    }
-
-    private boolean comboOk(VideoPickResolver.Combo c, boolean verified) {
-        boolean hevc = !"avc".equals(c.codec);
-        if ((c.fps > PROFILE.framingFps(c.resolution, c.fps)
-                && !measuredHere(c.resolution, c.fps, c.codec, c.color, false, c.mbps))
-                || (VideoModeSupport.halHfrBroken() && c.fps > PROFILE.regularMax())) return false;
-        if (knownFailedVideo(c.resolution, c.fps, c.color, hevc, c.mbps * 1_000_000)) return false;
-        if (!hevc && !"sdr8".equals(c.color)) return false;
-        int bitrate = c.mbps * 1_000_000;
-        if (verified && com.particlesdevs.photoncamera.probe.ProbeGate.blockedNow(context, c.resolution, c.fps,
-                c.codec, !"sdr8".equals(c.color) && !"sdr10".equals(c.color))) return false;
-        try {
-            if (!verified) {
-                Size s = Size.parseSize(c.resolution);
-                return VideoCodecSupport.advertisesQuickVideoFormat(s.getWidth(), s.getHeight(), c.fps,
-                        bitrate, hevc, !"sdr8".equals(c.color), true);
-            }
-            int mode = VideoModeSupport.modeForFps(c.fps);
-            return verifiedVideo(c.resolution, c.fps, c.color, hevc, false, bitrate)
-                    || advertisedVideoOnly(c.resolution, c.fps, c.color, hevc, bitrate, mode);
-        } catch (RuntimeException unavailable) {
-            return false;
-        }
-    }
-
-    private void applyVideoCombo(CaptureController camera, VideoPickResolver.Combo c, boolean lab) {
-        applyVideoCombo(camera, c, lab, false, false);
-    }
-
-    private void applyVideoCombo(CaptureController camera, VideoPickResolver.Combo c, boolean lab, boolean recordOnly, boolean measured) {
-        Map<Key, String> changes = new LinkedHashMap<>();
-        boolean sdr = "sdr8".equals(c.color);
-        // Rates the ordinary recorder cannot start (4K60 here) must go to Lab, or Record does nothing.
-        boolean useLab = !"avc".equals(c.codec) && (lab || !sdr || PreferenceKeys.isVideoLab()
-                || "hevc".equals(c.codec) && !advertisedVideoOnly(c.resolution, c.fps, c.color, true,
-                        c.mbps * 1_000_000, VideoModeSupport.modeForFps(c.fps)));
-        changes.put(Key.KEY_VIDEO_RESOLUTION, c.resolution);
-        changes.put(Key.KEY_VIDEO_APV, "apv".equals(c.codec) ? "1" : "0");
-        changes.put(Key.KEY_VIDEO_HEVC, "avc".equals(c.codec) ? "0" : "1");
-        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(c.mbps));
-        changes.put(Key.KEY_VIDEO_LAB, useLab ? "1" : "0");
-        changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, recordOnly ? "1" : "0");
-        if (measured) {
-            changes.put(Key.KEY_VIDEO_HDR, "0");
-            changes.put(Key.KEY_VIDEO_HDR_SESSION_TYPE, "0");
-            changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
-            changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_OFF));
-            changes.put(Key.KEY_VIDEO_OIS, "0");
-            changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(VideoModeSupport.modeForFps(c.fps)));
-        }
-        if (useLab) {
-            changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(c.fps));
-            changes.put(Key.KEY_VIDEO_LAB_COLOR, c.color);
-            changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
-            changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
-        } else {
-            changes.put(Key.KEY_VIDEO_HDR, "0");
-            changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(VideoModeSupport.modeForFps(c.fps)));
-        }
-        SharedPreferences live = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
-        SharedPreferences rollback = PhotonCamera.getAppContext().getSharedPreferences(LabRollback.FILE, Context.MODE_PRIVATE);
-        if (!useLab) LabRollback.clear(rollback);
-        else if (!PreferenceKeys.isVideoLab()) LabRollback.save(live, rollback, LabRollback.keys());
-        SharedPreferences.Editor edit = live.edit();
-        for (Map.Entry<Key, String> change : changes.entrySet()) edit.putString(change.getKey().mValue, change.getValue());
-        edit.apply();
-        PhotonCamera.getSettings().loadCache();
-        camera.beginPreviewModeChange();
-        camera.restartCamera();
-        owner.refreshCaptureSettings();
     }
 
     private SuperSteadyResolver.Settings resultingVideoSettings(Map<Key, String> changes) {
@@ -1787,8 +1611,15 @@ final class CameraQuickSettings {
             infoNotices.add("Auto framing records H.265: APV switched off.");
         }
         if (!VideoCodecSupport.EIGHT_K_OUTPUT.equals(PreferenceKeys.getVideoResolution())) {
-            changes.put(Key.KEY_VIDEO_RESOLUTION, VideoCodecSupport.EIGHT_K_OUTPUT);
-            resolveEightK(changes, VideoCodecSupport.EIGHT_K_OUTPUT);
+            VideoPickResolver.Combo now = currentVideoCombo();
+            VideoPickResolver.Combo source = rules().fit(new VideoPickResolver.Combo(VideoCodecSupport.EIGHT_K_OUTPUT,
+                    now.fps, "sdr8", "hevc", now.mbps), VideoPickResolver.Dimension.RESOLUTION);
+            changes.put(Key.KEY_VIDEO_RESOLUTION, source.resolution);
+            changes.put(Key.KEY_VIDEO_HEVC, "1");
+            changes.put(Key.KEY_VIDEO_HDR, "0");
+            changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
+            changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(VideoModeSupport.modeForFps(source.fps)));
+            if (!PreferenceKeys.isVideoBitrateAuto()) changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(source.mbps));
         }
         infoNotices.add("Auto framing captures 8K but the recording is 4K (a window that follows the subject).");
     }
@@ -1842,59 +1673,6 @@ final class CameraQuickSettings {
         }
     }
 
-    private static final String EIGHT_K_SAVED = "pref_8k_saved_settings", EIGHT_K_ENTERED = "pref_8k_entered_settings";
-
-    private EightKResolver.Settings currentVideoSettings() {
-        String ses = PreferenceKeys.getVideoSdrSessionType();
-        return new EightKResolver.Settings(PreferenceKeys.isVideoHevc(), PreferenceKeys.isVideoHdr(),
-                PreferenceKeys.getFpsMode(), ses == null || ses.isEmpty() ? 0 : Integer.parseInt(ses),
-                PreferenceKeys.getVideoBitrateMbps());
-    }
-
-    private static String encode(EightKResolver.Settings s) {
-        return (s.hevc ? 1 : 0) + "," + (s.hdr ? 1 : 0) + "," + s.fpsMode + "," + s.sessionType + "," + s.mbps;
-    }
-
-    private static EightKResolver.Settings decode(String v) {
-        if (v == null) return null;
-        String[] p = v.split(",");
-        return new EightKResolver.Settings("1".equals(p[0]), "1".equals(p[1]), Integer.parseInt(p[2]),
-                Integer.parseInt(p[3]), Integer.parseInt(p[4]));
-    }
-
-    private static void putSettings(Map<Key, String> changes, EightKResolver.Settings s) {
-        changes.put(Key.KEY_VIDEO_HEVC, s.hevc ? "1" : "0");
-        changes.put(Key.KEY_VIDEO_HDR, s.hdr ? "1" : "0");
-        changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(s.fpsMode));
-        changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, Integer.toString(s.sessionType));
-        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(s.mbps));
-    }
-
-    /** Entering 8K moves the other settings to a valid set and remembers them; leaving restores them. */
-    private void resolveEightK(Map<Key, String> changes, String newResolution) {
-        boolean was8k = VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution());
-        boolean to8k = VideoCodecSupport.isEightKOutput(newResolution);
-        SharedPreferences p = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
-        EightKResolver.Settings now = currentVideoSettings();
-        if (to8k && !was8k) {
-            EightKResolver.Result r = EightKResolver.toEightK(now, null, PreferenceKeys.isVideoApv());
-            p.edit().putString(EIGHT_K_SAVED, encode(now)).putString(EIGHT_K_ENTERED, encode(r.settings)).apply();
-            putSettings(changes, r.settings);
-            if (!r.changes.isEmpty()) infoNotices.add("8K: " + android.text.TextUtils.join(", ", r.changes));
-        } else if (!to8k && was8k) {
-            EightKResolver.Settings saved = decode(p.getString(EIGHT_K_SAVED, null));
-            EightKResolver.Settings entered = decode(p.getString(EIGHT_K_ENTERED, null));
-            if (saved != null && entered != null) {
-                EightKResolver.Settings back = EightKResolver.restore(saved, now, entered);
-                if (!back.equals(now)) {
-                    putSettings(changes, back);
-                    com.particlesdevs.photoncamera.util.UserMessages.info("Restored previous video settings");
-                }
-            }
-            p.edit().remove(EIGHT_K_SAVED).remove(EIGHT_K_ENTERED).apply();
-        }
-    }
-
     private String color() {
         return PreferenceKeys.isVideoLab() ? PreferenceKeys.getVideoLabColor()
                 : PreferenceKeys.isVideoHdr() ? ("pq".equals(PreferenceKeys.getVideoHdrTransfer()) ? "hdr10" : "hlg10") : "sdr8";
@@ -1915,69 +1693,33 @@ final class CameraQuickSettings {
         if (ranges != null) for (Range<Integer> range : ranges) if (range.contains(fps)) return true;
         return false;
     }
-    private boolean advertisedVideo(String resolution, int fps, String color, boolean hevc, int bitrate) {
-        return advertisedVideo(resolution, fps, color, hevc, bitrate, PreferenceKeys.getFpsMode());
-    }
-    private boolean advertisedVideo(String resolution, int fps, String color, boolean hevc, int bitrate, int fpsMode) {
-        if (knownFailedVideo(resolution, fps, color, hevc, bitrate)) return false;
-        return ((PreferenceKeys.isVideoLab() || fpsMode != 0) && verifiedVideo(resolution,
-                fps, color, hevc, PreferenceKeys.isVideoLabRecordOnlyHdr(), bitrate))
-                || advertisedVideoOnly(resolution, fps, color, hevc, bitrate, fpsMode);
-    }
-    private boolean verifiedVideo(String resolution, int fps, String color, boolean hevc,
-                                  boolean recordOnlyHdr) {
-        return verifiedVideo(resolution, fps, color, hevc, recordOnlyHdr, bitrate());
-    }
-    private boolean verifiedVideo(String resolution, int fps, String color, boolean hevc,
-                                  boolean recordOnlyHdr, int bitrate) {
-        CaptureController camera = fragment.captureController;
-        return camera != null && camera.isDirectVideoCameraRoute()
-                && PROFILE.evidence(Build.FINGERPRINT, camera.getVideoModeCameraId(), resolution, fps,
-                hevc ? "hevc" : "avc", color, recordOnlyHdr, bitrate) == VideoProfile.Evidence.SUPPORTED;
-    }
-    private boolean advertisedVideoOnly(String resolution, int fps, String color, boolean hevc, int bitrate, int fpsMode) {
-        if (resolution == null) return false;
-        if (knownFailedVideo(resolution, fps, color, hevc, bitrate)) return false;
-        Size size = Size.parseSize(resolution);
-        if (PROFILE.allowUnlistedEightK() && !PreferenceKeys.isVideoLab() && VideoCodecSupport.isEightKOutput(resolution)) {
-            String saved = PreferenceKeys.getVideoSdrSessionType();
-            int session = saved == null || saved.isEmpty()
-                    ? fragment.captureController.sessionType : Integer.parseInt(saved);
-            if (!VideoCodecSupport.matchesEightKSettings(
-                    hevc, !"sdr8".equals(color), fpsMode, session, bitrate / 1_000_000)) return false;
-            return true;
-        }
-        boolean hdr = "hlg10".equals(color) || "hdr10".equals(color);
-        StreamConfigurationMap map = streams();
-        if (PreferenceKeys.isVideoLab() || !"sdr8".equals(color)) {
-            // Lab requests remain regular-session probes, never an implicit high-speed substitution.
-            if (!advertisedFps(fps)) return false;
-            Size[] sizes = map == null ? null : map.getOutputSizes(MediaRecorder.class);
-            if (sizes == null || !Arrays.asList(sizes).contains(size)) return false;
-            long minimum = map.getOutputMinFrameDuration(MediaRecorder.class, size);
-            if (minimum > 0 && minimum > (1_000_000_000L + fps - 1) / fps) return false;
-        } else {
-            try {
-                Range<Integer> highSpeed = VideoModeSupport.requireCameraRoute(characteristics(), size, fps, hdr);
-                if (highSpeed != null && (fragment.captureController == null
-                        || !fragment.captureController.isDirectVideoCameraRoute())) return false;
-            } catch (IllegalArgumentException unavailable) {
-                return false;
-            }
+    /** The camera and the encoder both list this combination. Absence proves nothing. */
+    private boolean advertised(VideoPickResolver.Combo c, boolean recordOnly) {
+        if ("apv".equals(c.codec)) return false;
+        boolean hevc = "hevc".equals(c.codec), hdr = VideoRules.hdr(c.color);
+        Size size = Size.parseSize(c.resolution);
+        try {
+            Range<Integer> highSpeed = VideoModeSupport.requireCameraRoute(characteristics(), size, c.fps,
+                    hdr || exactRecorder());
+            if (highSpeed != null && (fragment.captureController == null
+                    || !fragment.captureController.isDirectVideoCameraRoute())) return false;
+        } catch (IllegalArgumentException unavailable) {
+            return false;
         }
         if (hdr) {
-            if (Build.VERSION.SDK_INT < 33 || characteristics() == null) return false;
+            if (Build.VERSION.SDK_INT < 33) return false;
             DynamicRangeProfiles profiles = characteristics().get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES);
-            long profile = "hlg10".equals(color) ? DynamicRangeProfiles.HLG10 : DynamicRangeProfiles.HDR10;
+            long profile = "hlg10".equals(c.color) ? DynamicRangeProfiles.HLG10 : DynamicRangeProfiles.HDR10;
             if (profiles == null || !profiles.getSupportedProfiles().contains(profile)) return false;
-            if (!PreferenceKeys.isVideoLabRecordOnlyHdr()) {
+            if (!recordOnly) {
                 java.util.Set<Long> compatible = profiles.getProfileCaptureRequestConstraints(profile);
                 if (!compatible.isEmpty() && !compatible.contains(DynamicRangeProfiles.STANDARD)) return false;
             }
-        } else if (PreferenceKeys.isVideoLabRecordOnlyHdr() && PreferenceKeys.isVideoLab()) return false;
-        return VideoCodecSupport.advertisesQuickVideoFormat(size.getWidth(), size.getHeight(), fps,
-                bitrate, hevc, !"sdr8".equals(color),
-                fps > PROFILE.regularMax() || (PreferenceKeys.isVideoLab() && hevc) || !"sdr8".equals(color));
+        }
+        boolean main10 = !"sdr8".equals(c.color);
+        return VideoCodecSupport.advertisesQuickVideoFormat(size.getWidth(), size.getHeight(), c.fps,
+                Math.multiplyExact(c.mbps, 1_000_000), hevc, main10,
+                c.fps > PROFILE.regularMax() || main10 || exactRecorder() && hevc);
     }
     private List<String> videoSizes() {
         List<String> sizes = new ArrayList<>(PROFILE.sizes());
@@ -1996,10 +1738,9 @@ final class CameraQuickSettings {
 
     private String videoResolutionForAspect(String aspect) {
         if ("wide".equals(aspect)) {
-            WideSelection previous = wideSelections.get(fragment.captureController.getVideoModeCameraId());
-            if (previous != null && previous.apv == PreferenceKeys.isVideoApv() && previous.color.equals(color())
-                    && previous.adjustedRate == fps()) return previous.resolution;
-            return PROFILE.wideFallback();
+            Remembered back = remembered(currentVideoCombo());
+            return back != null && "wide".equals(VideoFraming.aspect(back.before.resolution))
+                    ? back.before.resolution : PROFILE.wideFallback();
         }
         StreamConfigurationMap map = streams();
         Size best = map == null ? null : VideoFraming.largest(map.getOutputSizes(MediaRecorder.class), aspect);

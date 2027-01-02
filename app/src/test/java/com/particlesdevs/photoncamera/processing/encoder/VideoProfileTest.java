@@ -32,7 +32,7 @@ public class VideoProfileTest {
         assertEquals(UNKNOWN, phone.evidence(fw,"4","7680x4320",60,"hevc","sdr10",true,50000000));
         assertEquals(UNKNOWN, phone.evidence("other","4","7680x4320",60,"hevc","sdr10",false,50000000));
         assertEquals(UNKNOWN, other.evidence(fw,"4","7680x4320",60,"hevc","sdr10",false,50000000));
-        assertFalse(other.allowUnlistedEightK());
+        assertFalse(other.tryUnlisted());
     }
 
     @Test public void sameRequestedFpsDoesNotImplySamePreviewOrColorSupport() {
@@ -47,11 +47,16 @@ public class VideoProfileTest {
         assertFalse(phone.measured(fw,"3","4080x3064",60,"hevc","sdr10",false,200));
     }
 
-    @Test public void frameLimitIsDeviceSpecificAndRespectsCameraPeriod() {
-        assertEquals(30, phone.framingRate("4080x3064",60,16666667));
-        assertEquals(60, other.framingRate("4080x3064",60,16666667));
-        assertEquals(25, other.framingRate("4080x3064",60,40000000));
-        assertEquals(0, other.framingRate("4080x3064",60,100000000));
-        assertEquals(24, phone.framingRate("4080x3064",24,33333333));
+    @Test public void firmwareSelectsTheProfileWhateverTheModelNameSays() {
+        assertEquals(phone.stills(), VideoProfile.forFirmware(phone.firmware()).stills());
+        assertNull(VideoProfile.forFirmware("other"));
+        assertNull(VideoProfile.forFirmware(null));
+    }
+
+    @Test public void eightKRatesComeFromTheProfile() {
+        assertEquals(60, phone.eightKRate(120, true));
+        assertEquals(50, phone.eightKRate(50, false));
+        assertEquals(30, other.eightKRate(60, true));
+        assertEquals(24, other.eightKRate(10, false));
     }
 }

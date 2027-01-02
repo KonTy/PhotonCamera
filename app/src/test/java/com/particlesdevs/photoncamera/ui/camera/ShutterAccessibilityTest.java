@@ -103,7 +103,6 @@ public class ShutterAccessibilityTest {
         when(fragment.getString(R.string.quick_auto_reset)).thenReturn("Reset to Auto");
         Object topbar = wire(binding, "layoutTopbar");
         wire(topbar, "fpsToggleButton");
-        wire(binding, "settingsBar");
         Object viewfinder = wire(binding, "layoutViewfinder");
         wire(viewfinder, "frameTimer");
         wire(viewfinder, "captureProgressBar");

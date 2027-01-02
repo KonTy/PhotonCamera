@@ -36,7 +36,7 @@ public class HoldVideoWiringTest {
     @Test public void holdNeverSchedulesDeferredConsentRetry() throws Exception {
         String s = src("capture/CaptureController.java");
         assertTrue(s.contains("if (hold || !(activity instanceof CameraActivity cameraActivity)"));
-        assertTrue(s.contains("startVideo(true) ? activeVideoGeneration() : 0"));
+        assertTrue(s.contains("startVideo(true, null, null) ? activeVideoGeneration() : 0"));
     }
 
     @Test public void holdStartsThroughAdmissionNotShutterClick() throws Exception {

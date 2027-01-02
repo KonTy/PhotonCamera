@@ -64,6 +64,10 @@ final class HyperlapseSequentialDecoder implements HyperlapseVideoSource.Decoder
         }
     }
 
+    @Override public int rotationDegrees() {
+        return rotation;
+    }
+
     @Override public long durationUs() throws IOException {
         if (durationUs <= 0) throw new IOException("Hyperlapse source duration is unavailable");
         return durationUs;

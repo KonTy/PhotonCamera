@@ -96,6 +96,12 @@ public final class TimelapseCaptureSpec {
                 width, height, fps, bitrateBps, hevc);
     }
 
+    /** The same recipe for what was really captured or for a differently oriented output. */
+    public TimelapseCaptureSpec with(int frames, long interval, int width, int height) {
+        return new TimelapseCaptureSpec(variant, frames, interval, width, height, outputFps,
+                bitrateBps, hevc);
+    }
+
     public Variant variant() { return variant; }
     public int frameCount() { return frameCount; }
     public long intervalMillis() { return intervalMillis; }

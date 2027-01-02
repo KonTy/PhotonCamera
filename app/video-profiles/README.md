@@ -52,11 +52,26 @@ wrote over 1.3 Gbit/s. The APV recording badge counts muxed payload bytes.
 choices. Keep IDs stable only for identical tests. A `highSpeed` probe discovers
 its dimensions from the constrained high-speed table. `brokenHighSpeed` and
 `boardsWithBrokenHighSpeed` are provider crash guards; an advertised rate does
-not supersede them. `allowUnlistedEightK` is a device exception for the normal
-8K route. Do not infer it from a different model or a still capture.
+not supersede them. `tryUnlisted` says the phone is known to deliver ordinary
+rates and sizes it does not list: such picks are applied without a question.
+Everywhere else the app asks once and then tries them too.
+
+`slowMotion` lists the sizes tried at each high-speed rate, best first.
+`stills` marks maximum-resolution photo sizes per lens: `blocked` ones crash the
+camera (`replacement` is used instead when given), `binFullRaw` ones are binned
+from the full RAW frame with colour cells of `cell` pixels. `when` or `unless`
+names a system property that must or must not be `1`. `stockProviderCrash` names
+cameras that crash the stock build of `firmware`, and the one to open instead.
+
+`VideoRules` is the only code that turns this policy into a decision. Menus,
+chips, saved modes and the recorder ask it for a verdict: proven, listed, try,
+failed before (asks, then tries), unlisted (asks, then tries) or conflict
+(another setting has to change). When a recording does not start, its
+`fallbacks` are tried in order. Do not add a size, rate, codec or lens check
+anywhere else; add a field here.
 
 Run `:app:generateVideoProfiles` to validate and compile the catalogue and
-`VideoProfileTest`, `ProbeGateTest`, `VideoCapabilityMatrixTest` and the camera
+`VideoProfileTest`, `ProbeGateTest`, `VideoRulesTest` and the camera
 UI tests after changes. Confirm actual encoded size, frame cadence, color and
 audio on the target before adding evidence. A new codec implementation or a new
 Android capture path still needs corresponding recorder support.

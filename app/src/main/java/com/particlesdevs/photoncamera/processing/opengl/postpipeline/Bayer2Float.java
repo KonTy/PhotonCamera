@@ -12,6 +12,7 @@ import com.particlesdevs.photoncamera.processing.opengl.GLImage;
 import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
 import com.particlesdevs.photoncamera.util.BufferUtils;
+import com.particlesdevs.photoncamera.processing.ShotSettings;
 import java.io.IOException;
 
 import static android.opengl.GLES20.GL_CLAMP_TO_EDGE;
@@ -147,8 +148,7 @@ public class Bayer2Float extends Node {
         Point rawSize = basePipeline.mParameters.rawSize;
         // When the buffer is already pre-cropped by digital zoom, no extra
         // 16:9 offset should be applied (the crop region is already final).
-        boolean zoomed = PhotonCamera.getCaptureController() != null
-                && PhotonCamera.getCaptureController().zoomController.isZoomed();
+        boolean zoomed = ShotSettings.zoomed();
         if (PhotonCamera.getSettings().aspect169 && !zoomed && basePipeline.mParameters.registrationCrop == null) {
             if (rawSize.x > rawSize.y) {
                 glProg.setDefine("OFFSET", 0, 2 * (((rawSize.y - rawSize.x * 9 / 16) / 2) / 2));

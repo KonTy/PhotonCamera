@@ -72,7 +72,6 @@ public class LensZoomBarController {
 
     private boolean expanded;
     private boolean sliderTouched;
-    private boolean settingsHidden;
     /** Tracks the visibility target so repeated layout callbacks don't restart animations. */
     private boolean barShown = true;
     private String currentPosition;
@@ -119,7 +118,7 @@ public class LensZoomBarController {
         slider.setValueFrom(0f);
         slider.setValueTo(SLIDER_MAX);
         slider.addOnChangeListener((seekBar, value, fromUser) -> {
-            if (!fromUser || !expanded || CaptureController.isProcessing) return;
+            if (!fromUser || !expanded || captureController.processingHoldsCamera()) return;
             float zoom = ZoomSliderMapper.progressToZoom(Math.round(value), SLIDER_MAX,
                     captureController.getMinZoom(), captureController.getMaxZoom());
             // The slider is smooth: it skips the pinch detent snap and
@@ -326,7 +325,6 @@ public class LensZoomBarController {
 
     /** Called on every handled pinch-to-zoom movement. Expands and restarts the 2s timer. */
     public void onPinchGesture() {
-        if (settingsHidden) return;
         if (!expanded) expand();
         syncSlider();
         scheduleCollapse();
@@ -346,16 +344,6 @@ public class LensZoomBarController {
         syncSlider();
         updateBarVisibility(true);
         if (expanded) scheduleCollapse();
-    }
-
-    public void setSettingsHidden(boolean hidden) {
-        settingsHidden = hidden;
-        if (hidden) {
-            handler.removeCallbacks(collapseRunnable);
-            expanded = false;
-            resetSlider();
-        }
-        updateBarVisibility(true);
     }
 
     public void onPause() {
@@ -420,7 +408,7 @@ public class LensZoomBarController {
         // reveals the slider; the settings bar hides the whole pill.
         // The lock pill follows the lens pill (a lock is meaningless with one lens),
         // and stays hidden in video logical mode (member switches never reopen).
-        boolean show = !settingsHidden && (expanded || auxButtons.getChildCount() > 1);
+        boolean show = (expanded || auxButtons.getChildCount() > 1);
         boolean showLock = false; // lock pill replaced by long-press on the active lens button
         if (show == barShown) {
             // The lens pill is unchanged, but the lock pill may still need a

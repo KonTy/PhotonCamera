@@ -49,11 +49,14 @@ final class SuperSteadyMediaAlignment {
                 Math.min(MAX_VIDEO_PREFIX_FRAMES, videoPresentationTimesUs.size() - 1);
         int maximumTimingStart =
                 Math.min(MAX_TIMING_PREFIX_FRAMES, timings.size() - 1);
+        // Session time first. Only if that owns nothing, count from the aligned frames.
+        for (int pass = 0; pass < 2 && best == null; pass++)
         for (int videoStart = 0; videoStart <= maximumVideoStart; videoStart++) {
             for (int timingStart = 0; timingStart <= maximumTimingStart; timingStart++) {
                 int available = Math.min(
                         videoPresentationTimesUs.size() - videoStart,
                         timings.size() - timingStart);
+                boolean fromAlignedFrames = pass == 1;
                 int matching = matchingFrames(
                         videoPresentationTimesUs,
                         timings,
@@ -61,7 +64,17 @@ final class SuperSteadyMediaAlignment {
                         timingStart,
                         available,
                         nominalFramePeriodNs,
-                        maximumRelativeSkewUs);
+                        maximumRelativeSkewUs,
+                        fromAlignedFrames);
+                if (fromAlignedFrames) {
+                    // Only past a skipped startup frame, with a recorder clock starting at zero.
+                    boolean startupGap = videoStart == 0 && timingStart > 0
+                            && videoPresentationTimesUs.get(0) * 1000L < nominalFramePeriodNs
+                            && timings.get(timingStart).sensorTimestampNs()
+                            - timings.get(timingStart - 1).sensorTimestampNs()
+                            > nominalFramePeriodNs * 3 / 2;
+                    if (!startupGap) continue;
+                }
                 int trailingVideo =
                         videoPresentationTimesUs.size() - videoStart - matching;
                 int trailingTiming =
@@ -115,10 +128,12 @@ final class SuperSteadyMediaAlignment {
             int timingStart,
             int available,
             long nominalFramePeriodNs,
-            long maximumRelativeSkewUs) {
-        long firstSensorTimestampNs = timings.get(0).sensorTimestampNs();
+            long maximumRelativeSkewUs,
+            boolean fromAlignedFrames) {
         long maximumSensorIntervalNs =
                 nominalFramePeriodNs + Math.max(1L, nominalFramePeriodNs / 5L);
+        long sensorOriginNs = timings.get(fromAlignedFrames ? timingStart : 0).sensorTimestampNs();
+        long videoOriginUs = fromAlignedFrames ? videoTimes.get(videoStart) : 0;
         int count = 0;
         long previousSensorNs = timings.get(timingStart).sensorTimestampNs();
         long previousVideoUs = videoTimes.get(videoStart);
@@ -126,8 +141,8 @@ final class SuperSteadyMediaAlignment {
             long videoTimeUs = videoTimes.get(videoStart + index);
             SuperSteadyFrameTiming timing = timings.get(timingStart + index);
             long sensorTimeFromSessionStartUs =
-                    (timing.sensorTimestampNs() - firstSensorTimestampNs) / 1000L;
-            if (Math.abs(videoTimeUs - sensorTimeFromSessionStartUs)
+                    (timing.sensorTimestampNs() - sensorOriginNs) / 1000L;
+            if (Math.abs(videoTimeUs - videoOriginUs - sensorTimeFromSessionStartUs)
                     > maximumRelativeSkewUs) {
                 break;
             }

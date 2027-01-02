@@ -9,6 +9,17 @@ public final class PullSettings {
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("pull_ramp", Context.MODE_PRIVATE); }
 
+    /** Last dragged place as {distance from the right edge, offset from the middle}, or null. */
+    public static int[] position(Context c, String target) {
+        SharedPreferences p = prefs(c);
+        return p.contains(target + ".x")
+                ? new int[]{p.getInt(target + ".x", 0), p.getInt(target + ".y", 0)} : null;
+    }
+
+    public static void savePosition(Context c, String target, int x, int y) {
+        prefs(c).edit().putInt(target + ".x", x).putInt(target + ".y", y).apply();
+    }
+
     public static void load(Context c, String target, RampController.Settings s) {
         SharedPreferences p = prefs(c);
         s.fullSpanSeconds = p.getFloat(target + ".seconds", s.fullSpanSeconds);

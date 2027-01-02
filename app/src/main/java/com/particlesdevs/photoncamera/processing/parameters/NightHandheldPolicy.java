@@ -196,6 +196,8 @@ public final class NightHandheldPolicy {
     public static final double ISO_TARGET = 1600, ISO_SOFT_MAX = 3200, TRIPOD_ISO_TARGET = 800;
     public static final long TRIPOD_CEILING_NS = 1_000_000_000L;
     public static final int MIN_STEADY_FRAMES = 12;
+    public static final long DARK_CEILING_NS = 1_000_000_000L / 2;
+    public static final int DARK_ISO = 3200;
     public static volatile long lastHandheldExposureNs = 0;
     public static volatile String lastExposureReason = "n/a";
     private static volatile double gyroSq = -1;
@@ -318,6 +320,18 @@ public final class NightHandheldPolicy {
         return Math.max(exposureNs, Math.min(ceilingNs, need));
     }
 
+    /**
+     * The viewfinder is at its gain and shutter limits, so the scene is darker than the metering
+     * can express and matching the viewfinder would collect far too little light.
+     */
+    public static boolean mayBrighten(double compensationStops, int manualEvSteps) {
+        return compensationStops >= 0 && manualEvSteps >= 0;
+    }
+
+    public static boolean darkerThanMetering(long previewExposureNs, int previewIso, int analogIso) {
+        return analogIso > 0 && previewIso >= analogIso * 0.8 && previewExposureNs >= 1_000_000_000L / 20;
+    }
+
     /** Longest per-frame exposure the measured hand shake allows; OIS is not assumed. */
     public static long gyroCeilingNs(long presetEndNs, double rmsDps) {
         if (rmsDps >= SHAKY_DPS) return presetEndNs;
@@ -431,6 +445,10 @@ public final class NightHandheldPolicy {
     public static int frames(int computed, int configured, boolean tripod) {
         if (tripod && longStack()) {
             int n = longStackFrames(memoryBudgetBytes());
+            if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isAstrophotographyEnabled()) {
+                n = AstroExposurePolicy.stillFrames(IsoExpoSelector.GenerateExpoPair(-1,
+                        com.particlesdevs.photoncamera.app.PhotonCamera.getCaptureController()).exposure, n);
+            }
             lastStillness = "still frames=" + n;
             return n;
         }

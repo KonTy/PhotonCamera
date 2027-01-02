@@ -5,7 +5,7 @@ import com.particlesdevs.photoncamera.util.Allocator;
 
 import static android.hardware.camera2.CaptureRequest.NOISE_REDUCTION_MODE_OFF;
 
-public class Settings {
+public class Settings implements Cloneable {
     private final String TAG = "Settings";
     //Preferences
 
@@ -51,6 +51,15 @@ public class Settings {
     //Camera direct related
     public int noiseReduction = NOISE_REDUCTION_MODE_OFF;
     public CameraMode selectedMode;
+
+    /** A copy that later setting changes leave alone. */
+    public Settings copy() {
+        try {
+            return (Settings) clone();
+        } catch (CloneNotSupportedException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
 
     public void loadCache() {
         noiseReduction = PreferenceKeys.isSystemNrOn();

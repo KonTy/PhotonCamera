@@ -25,15 +25,15 @@ public class YUVSaver extends DefaultSaver{
             saveRecoveryJpeg(image);
             return;
         }
-        Log.d(TAG, "start buffersize:" + IMAGE_BUFFER.size());
-        IMAGE_BUFFER.add(getFrame(image));
-        if (IMAGE_BUFFER.size() == PhotonCamera.getCaptureController().mMeasuredFrameCnt) {
+        Log.d(TAG, "start buffersize:" + frames().size());
+        frames().add(getFrame(image));
+        if (frames().size() == PhotonCamera.getCaptureController().mMeasuredFrameCnt) {
 
-//            hdrxProcessor.start(dngFile, jpgFile, IMAGE_BUFFER, mImage.getFormat(),
+//            hdrxProcessor.start(dngFile, jpgFile, frames(), mImage.getFormat(),
 //                        CaptureController.mCameraCharacteristics, CaptureController.mCaptureResult,
 //                        () -> clearImageReader(mReader));
 
-            IMAGE_BUFFER.clear();
+            frames().clear();
         }
     }
 
@@ -57,7 +57,7 @@ public class YUVSaver extends DefaultSaver{
             processingEventsListener.onProcessingError("YUV save failed");
             processingEventsListener.notifyImageSavedStatus(false, jpegPath);
         } finally {
-            IMAGE_BUFFER.clear();
+            frames().clear();
             image.close();
         }
     }

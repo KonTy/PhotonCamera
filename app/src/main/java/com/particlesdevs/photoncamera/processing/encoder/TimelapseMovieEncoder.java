@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.ImageDecoder;
 import android.graphics.Matrix;
+import android.graphics.Rect;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
@@ -14,6 +15,7 @@ import android.view.Surface;
 import androidx.exifinterface.media.ExifInterface;
 
 import com.particlesdevs.photoncamera.capture.TimelapseCaptureSpec;
+import com.particlesdevs.photoncamera.capture.TimelapseRules;
 import com.particlesdevs.photoncamera.capture.NightSkyTimelapseDeflicker;
 import com.particlesdevs.photoncamera.capture.NightSkyTimelapseMp4Metadata;
 import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseCropTransform;
@@ -220,7 +222,13 @@ public final class TimelapseMovieEncoder {
         Bitmap decoded;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(source.toFile()),
-                    (decoder, info, ignored) -> decoder.setTargetSize(width, height));
+                    (decoder, info, ignored) -> {
+                        TimelapseRules.Cover cover = TimelapseRules.cover(
+                                info.getSize().getWidth(), info.getSize().getHeight(), width, height);
+                        decoder.setTargetSize(cover.width(), cover.height());
+                        decoder.setCrop(new Rect(cover.left(), cover.top(),
+                                cover.left() + width, cover.top() + height));
+                    });
         } else {
             decoded = BitmapFactory.decodeFile(source.toString());
             if (decoded == null) throw new IOException("Timelapse frame decode failed: " + source);
@@ -232,9 +240,13 @@ public final class TimelapseMovieEncoder {
                 decoded = oriented;
             }
             if (decoded.getWidth() != width || decoded.getHeight() != height) {
-                Bitmap scaled = Bitmap.createScaledBitmap(decoded, width, height, true);
+                TimelapseRules.Cover cover = TimelapseRules.cover(
+                        decoded.getWidth(), decoded.getHeight(), width, height);
+                Bitmap scaled = Bitmap.createScaledBitmap(
+                        decoded, cover.width(), cover.height(), true);
                 if (scaled != decoded) decoded.recycle();
-                decoded = scaled;
+                decoded = Bitmap.createBitmap(scaled, cover.left(), cover.top(), width, height);
+                if (scaled != decoded) scaled.recycle();
             }
         }
         if (decoded.getWidth() != width || decoded.getHeight() != height)

@@ -30,8 +30,29 @@ public class ImagePath {
         return getImageFilePath(base + "_BRK" + index, "dng");
     }
 
-    public static String newImageBaseName() {
-        return generateNewFileName("IMG");
+    private static final java.util.Set<String> ISSUED = new java.util.HashSet<>();
+    private static String issuedSecond;
+
+    /** A name no other photo has: two saved in the same second must not overwrite each other. */
+    public static synchronized String newImageBaseName() {
+        String base = generateNewFileName("IMG");
+        if (!java.util.Objects.equals(base, issuedSecond)) {
+            ISSUED.clear();
+            issuedSecond = base;
+        }
+        String name = base;
+        for (int n = 2; ISSUED.contains(name) || photoExists(name); n++) name = base + "_" + n;
+        ISSUED.add(name);
+        return name;
+    }
+
+    private static boolean photoExists(String name) {
+        File dir = FileManager.sDCIM_CAMERA;
+        if (dir == null) return false;
+        for (String extension : new String[]{"jpg", "dng", "heic"}) {
+            if (new File(dir, name + '.' + extension).exists()) return true;
+        }
+        return false;
     }
 
     public static Path newImageFilePath() {
@@ -39,7 +60,7 @@ public class ImagePath {
     }
 
     public static Path getNewImageFilePath(String extension) {
-        return getImageFilePath(generateNewFileName("IMG"), extension);
+        return getImageFilePath(newImageBaseName(), extension);
     }
 
     static Path getImageFilePath(String name, String extension) {

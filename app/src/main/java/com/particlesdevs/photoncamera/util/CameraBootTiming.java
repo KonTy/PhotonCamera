@@ -32,11 +32,9 @@ public final class CameraBootTiming {
     public static final int MAIN_FRAGMENT_MODELS_READY = 9;
     public static final int MAIN_CONTROLLER_BEGIN = 10;
     public static final int MAIN_CONTROLLER_READY = 11;
-    public static final int MAIN_SETTINGS_BAR_BEGIN = 12;
-    public static final int MAIN_SETTINGS_BAR_READY = 13;
     public static final int MAIN_FRAGMENT_VIEW_READY = 14;
     public static final int MAIN_RESUME_BEGIN = 15;
-    public static final int MAIN_RESUME_SETTINGS_BAR_READY = 16;
+    public static final int MAIN_RESUME_CONTROLS_READY = 16;
     public static final int MAIN_RESUME_UI_READY = 17;
     public static final int MAIN_RESUME_SENSORS_READY = 18;
     public static final int MAIN_RESUME_WORKERS_READY = 19;

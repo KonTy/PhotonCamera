@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.processing.opengl.postpipeline;
 
+import com.particlesdevs.photoncamera.processing.ShotSettings;
 import android.graphics.Bitmap;
 import android.graphics.Point;
 
@@ -11,7 +12,6 @@ import com.particlesdevs.photoncamera.processing.opengl.GLCoreBlockProcessing;
 import com.particlesdevs.photoncamera.processing.opengl.GLFormat;
 import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
-import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 
 import java.nio.ByteBuffer;
 
@@ -164,7 +164,7 @@ public class CaptureSharpening extends Node {
      * the driver issues draws per band itself).
      */
     void bindShot() {
-        float str = (0.2f + Math.min(PreferenceKeys.getSharpnessValue(), 0.0f))/0.2f;
+        float str = (0.2f + Math.min(ShotSettings.sharpness(), 0.0f))/0.2f;
         float size = basePipeline.mParameters.sensorSpecifics.captureSharpeningS;
         float strength = basePipeline.mParameters.sensorSpecifics.captureSharpeningIntense*str;
         if (basePipeline.mParameters.isCropped) {

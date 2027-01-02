@@ -330,7 +330,7 @@ public class MoreModesScreenTest {
         screen.rebuild();
         View slow = grid().findViewWithTag(CaptureModeIds.SLOW_MOTION);
         assertTrue(slow.getContentDescription().toString().contains(reason));
-        assertFalse(slow.performClick());
+        assertTrue(slow.performClick()); // explains, does not select
         verify(owner, never()).selectCaptureMode(CaptureModeIds.SLOW_MOTION);
         edit();
         View unavailable = pool().findViewWithTag(CaptureModeIds.SLOW_MOTION);
@@ -346,7 +346,7 @@ public class MoreModesScreenTest {
         screen.rebuild();
         View tile = grid().findViewWithTag(CaptureModeIds.NIGHT_TIMELAPSE);
         assertTrue(tile.getContentDescription().toString().contains(reason));
-        assertFalse(tile.performClick());
+        assertTrue(tile.performClick());
         verify(owner, never()).selectCaptureMode(CaptureModeIds.NIGHT_TIMELAPSE);
         edit();
         View unavailable = pool().findViewWithTag(CaptureModeIds.NIGHT_TIMELAPSE);

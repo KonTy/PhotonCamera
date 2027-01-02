@@ -124,4 +124,15 @@ public class AstroExposurePolicyTest {
         assertTrue("normal=" + normal.exposure + " astro=" + astro.exposure,
                 normal.exposure < astro.exposure);
     }
+
+    @Test
+    public void stillsUseShortEnoughFramesAndBoundTheWait() {
+        long second = 1_000_000_000L;
+        assertEquals(16 * second, AstroExposurePolicy.stillExposureNs(23, second * 30));
+        assertEquals(5 * second, AstroExposurePolicy.stillExposureNs(100, second * 30));
+        assertEquals(7, AstroExposurePolicy.stillFrames(16 * second, 20));
+        assertEquals(20, AstroExposurePolicy.stillFrames(second, 20));
+        assertEquals(6, AstroExposurePolicy.stillFrames(30 * second, 20));
+        assertEquals(4, AstroExposurePolicy.stillFrames(30 * second, 4));
+    }
 }

@@ -39,6 +39,9 @@ public class SlowMotionCapabilityControllerTest {
 
     @Before public void setup() {
         app = mockStatic(PhotonCamera.class);
+        // Preference key names are read once per process.
+        app.when(() -> PhotonCamera.getStringStatic(org.mockito.ArgumentMatchers.anyInt())).thenAnswer(call ->
+                org.robolectric.RuntimeEnvironment.getApplication().getString(call.getArgument(0)));
         app.when(() -> PhotonCamera.getInstance(any())).thenReturn(mock(PhotonCamera.class));
         app.when(PhotonCamera::getSettings).thenReturn(mock(Settings.class));
         managers = mockConstruction(CameraManager2.class, (manager, context) ->
@@ -59,11 +62,12 @@ public class SlowMotionCapabilityControllerTest {
     }
 
     @After public void teardown() {
+        org.robolectric.util.ReflectionHelpers.<java.util.Map<?, ?>>getStaticField(
+                CaptureController.class, "SLOW_MOTION_ENCODER_PROBE").clear();
         managers.close();
         app.close();
     }
 
-    @org.junit.Ignore("Slow motion is gated by SLOW_MOTION_HAL_BROKEN until the HFR matrix lands")
     @Test public void directCameraAndExactEncoderKeepTheSlowMotionEntryAvailable() {
         try (MockedStatic<VideoModeSupport> modes = mockStatic(VideoModeSupport.class);
              MockedStatic<VideoLab> lab = mockStatic(VideoLab.class)) {
@@ -80,7 +84,6 @@ public class SlowMotionCapabilityControllerTest {
         }
     }
 
-    @org.junit.Ignore("Slow motion is gated by SLOW_MOTION_HAL_BROKEN until the HFR matrix lands")
     @Test public void indirectRouteOrMissingEncoderRejectsWithAnActionableReason() {
         try (MockedStatic<VideoModeSupport> modes = mockStatic(VideoModeSupport.class);
              MockedStatic<VideoLab> lab = mockStatic(VideoLab.class)) {

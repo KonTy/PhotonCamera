@@ -1,0 +1,6 @@
+{
+  "app start to first screen": {"median": 0.8, "worst": 1.5},
+  "shutter to photo file": {"median": 4.5, "worst": 6.0},
+  "shutter to photo finished": {"median": 6.0, "worst": 7.5},
+  "stop tap to finished video": {"median": 1.5, "worst": 3.0}
+}

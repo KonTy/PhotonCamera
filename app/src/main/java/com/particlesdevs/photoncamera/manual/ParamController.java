@@ -238,13 +238,18 @@ public class ParamController implements Observer {
         return false;
     }
 
+    /** A knob put back to Auto reports 0; ISO and SHUTTER use -1 for Auto everywhere. */
+    static long unsetWhenAuto(double value) {
+        return value > 0 ? (long) value : -1;
+    }
+
     @Override
     public void update(Observable observable, Object object) {
         if (observable != null && object != null) {
             ManualParamModel model = (ManualParamModel) observable;
             manualParamModel = model;
             if (object.equals(ManualParamModel.ID_ISO)) {
-                ISO = (int) model.getCurrentISOValue();
+                ISO = (int) unsetWhenAuto(model.getCurrentISOValue());
                 setISO((int) model.getCurrentISOValue(), model.getCurrentExposureValue());
             }
             if (object.equals(ManualParamModel.ID_EV)) {
@@ -252,7 +257,7 @@ public class ParamController implements Observer {
                 setEV((int) model.getCurrentEvValue());
             }
             if (object.equals(ManualParamModel.ID_SHUTTER)) {
-                SHUTTER = (long) model.getCurrentExposureValue();
+                SHUTTER = unsetWhenAuto(model.getCurrentExposureValue());
                 setShutter((long) model.getCurrentExposureValue(), (int) model.getCurrentISOValue());
             }
             if (object.equals(ManualParamModel.ID_FOCUS)) {

@@ -28,7 +28,7 @@ public class NightSkyTimelapseManifestTest {
         TimelapseCaptureSession session =
                 new TimelapseCaptureSession(spec, null, plan);
         session.accept(temporary.newFile("first.jpg").toPath(),
-                new NightStackResult(true, 3, List.of(10L, 11L, 12L)));
+                new NightStackResult(true, 3, List.of(10L, 11L, 12L), 250_000_000L, 800));
         session.accept(temporary.newFile("second.heic").toPath(),
                 new NightStackResult(true, 2, List.of(20L, 21L)));
         Path movie = temporary.getRoot().toPath().resolve("night.mp4");
@@ -45,15 +45,14 @@ public class NightSkyTimelapseManifestTest {
         assertEquals(120.0, root.get("capture_to_playback_speed").getAsDouble(), 0);
         assertEquals("UNVERIFIED",
                 root.get("physical_sky_acceptance").getAsString());
-        JsonObject exposure = root.getAsJsonObject("exposure_plan");
-        assertEquals(0.0, exposure.get("fixed_focus_diopters").getAsDouble(), 0);
-        assertEquals(1_000_000_000L,
-                exposure.get("exposure_ns").getAsLong());
-        assertEquals(400, exposure.get("iso").getAsInt());
+        assertFalse(root.has("exposure_plan"));
+        assertEquals(0.0, root.get("fixed_focus_diopters").getAsDouble(), 0);
         JsonObject first = root.getAsJsonArray("frames").get(0).getAsJsonObject();
         assertEquals(3, first.get("contributors").getAsInt());
         assertEquals(10L, first.getAsJsonArray("timestamps").get(0).getAsLong());
         assertEquals("first.jpg", first.get("still_file").getAsString());
+        assertEquals(250_000_000L, first.get("exposure_ns").getAsLong());
+        assertEquals(800, first.get("iso").getAsInt());
         JsonObject second = root.getAsJsonArray("frames").get(1).getAsJsonObject();
         assertEquals(2, second.get("contributors").getAsInt());
     }

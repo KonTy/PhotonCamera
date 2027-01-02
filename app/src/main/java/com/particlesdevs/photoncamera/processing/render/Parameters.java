@@ -27,6 +27,7 @@ import com.particlesdevs.photoncamera.processing.parameters.FrameNumberSelector;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.util.Allocator;
+import com.particlesdevs.photoncamera.processing.ShotSettings;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -162,7 +163,15 @@ public class Parameters {
     )
     float blackLevelOverride;
 
+    private CameraCharacteristics filledFrom;
+
+    /** The camera that took this shot; another lens may be open by now. */
+    private CameraCharacteristics shotCharacteristics() {
+        return filledFrom != null ? filledFrom : CaptureController.mCameraCharacteristics;
+    }
+
     public void FillConstParameters(CameraCharacteristics characteristics, Point size) {
+        filledFrom = characteristics;
         com.particlesdevs.photoncamera.settings.TunableInjector.inject(this);
         cameraID = PhotonCamera.getSettings().mCameraID;
         // Split x-y, x - logical, y - physical
@@ -329,7 +338,7 @@ public class Parameters {
     }
 
     public void FillDynamicParameters(CaptureResult result, CaptureRequest request, int ISO) {
-        sensorSpecifics = PhotonCamera.getSpecificSensor().selectedSensorSpecifics;
+        sensorSpecifics = ShotSettings.sensor();
         Integer sensivity = result.get(CaptureResult.SENSOR_SENSITIVITY);
         if (sensivity == null) {
             sensivity = request.get(CaptureRequest.SENSOR_SENSITIVITY);
@@ -349,7 +358,7 @@ public class Parameters {
         exposureTime = ExposureIndex.time2sec(exposure);
 
         int[] blarr = new int[4];
-        BlackLevelPattern level = CaptureController.mCameraCharacteristics.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN);
+        BlackLevelPattern level = shotCharacteristics().get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN);
         if (result != null) {
             boolean isHuawei = Build.BRAND.equals("Huawei");
 
@@ -462,7 +471,7 @@ public class Parameters {
     public float[] customNeutral;
 
     public void ReCalcColor(boolean customNeutr, CaptureResult result) {
-        CameraCharacteristics characteristics = CaptureController.mCameraCharacteristics;
+        CameraCharacteristics characteristics = shotCharacteristics();
         Rational[] neutralR = result.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT);
         if (!customNeutr) {
             for (int i = 0; i < neutralR.length; i++) {

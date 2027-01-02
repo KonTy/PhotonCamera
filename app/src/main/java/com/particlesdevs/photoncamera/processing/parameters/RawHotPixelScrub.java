@@ -99,6 +99,27 @@ public final class RawHotPixelScrub {
         return d[n / 2] / 0.954f; // median|a-b| = 0.6745*sqrt2*sigma
     }
 
+    /**
+     * A lens spreads even a star over the neighbouring pixels; a sensor defect stays in one.
+     * True when at least two of the four adjacent pixels also rise above their own colour's surroundings.
+     */
+    static boolean spreadsLikeLight(Px s, int w, int h, int i, float excess, float sigma) {
+        final float need = Math.max(2f * sigma, 0.15f * excess);
+        int lit = 0;
+        for (int j : new int[]{i - 1, i + 1, i - w, i + w}) {
+            int x = j % w, y = j / w;
+            int[] around = new int[4];
+            int n = 0;
+            if (x >= 2) around[n++] = s.get(j - 2);
+            if (x + 2 < w) around[n++] = s.get(j + 2);
+            if (y >= 2) around[n++] = s.get(j - 2 * w);
+            if (y + 2 < h) around[n++] = s.get(j + 2 * w);
+            java.util.Arrays.sort(around, 0, n);
+            if (s.get(j) - around[(n - 1) / 2] > need) lit++;
+        }
+        return lit >= 2;
+    }
+
     /** Candidate hot pixels of one frame as (excess &lt;&lt; 32 | index). */
     static long[] candidates(Px s, int w, int h, int black, int white) {
         long[] out = new long[1024];
@@ -117,6 +138,7 @@ public final class RawHotPixelScrub {
                 float margin = Math.min((48f + 0.25f * Math.max(0, max - black)) * scale,
                         3.5f * sigma + 0.05f * Math.max(0, max - black) + 4f * scale);
                 if (v - max <= margin) continue;
+                if (spreadsLikeLight(s, w, h, i, v - max, sigma)) continue;
                 if (n == out.length) out = java.util.Arrays.copyOf(out, n * 2);
                 out[n++] = ((long) (v - max) << 32) | i;
             }
@@ -202,7 +224,8 @@ public final class RawHotPixelScrub {
     /**
      * Temporal spike rejection before the merge: a sample far above the per-pixel median (and MAD) of all
      * frames AND above its four same-colour neighbours in its own frame is a random-telegraph/read spike and is
-     * replaced by the median. Real point sources are consistent across frames so they equal the median and survive.
+     * replaced by the median. Unaligned point sources move between frames, so anything that spreads like light
+     * is kept (see {@link #spreadsLikeLight}).
      * Returns the number of samples replaced.
      */
     public static int scrubTemporalSpikes(List<ByteBuffer> frames, int bits, int w, int h, float kappa) {
@@ -243,7 +266,10 @@ public final class RawHotPixelScrub {
                 for (int f = 0; f < n; f++) {
                     if (v[f] - med <= thr) continue;
                     int a = px[f].get(i - 2), b2 = px[f].get(i + 2), cc = px[f].get(i - 2 * w), d = px[f].get(i + 2 * w);
-                    if (v[f] <= Math.max(Math.max(a, b2), Math.max(cc, d))) continue;
+                    int near = Math.max(Math.max(a, b2), Math.max(cc, d));
+                    if (v[f] <= near) continue;
+                    // A star or lamp that moved between frames is absent from the median but still looks like light.
+                    if (spreadsLikeLight(px[f], w, h, i, v[f] - near, sigma)) continue;
                     if (c == out.length) out = java.util.Arrays.copyOf(out, c * 2);
                     out[c++] = (long) i | ((long) f << 32) | ((long) med << 40);
                 }

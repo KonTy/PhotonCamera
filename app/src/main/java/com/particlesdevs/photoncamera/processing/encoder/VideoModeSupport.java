@@ -16,8 +16,6 @@ import java.util.List;
 /** Camera-side advertisement only; session success and encoded delivery require recording tests. */
 public final class VideoModeSupport {
     private static final int[] FRAME_RATES = {0, 24, 30, 60, 50, 90, 120, 240, 25, 100};
-    private static final Size[] SLOW_MOTION_PREFERRED_SIZES = {
-            new Size(1920, 1080), new Size(1280, 720)};
     public static final int SLOW_MOTION_CAPTURE_FPS = 240;
     /** Offered only when chosen; the default stays 240. */
     public static final int SLOW_MOTION_MAXIMUM_FPS = 480;
@@ -154,6 +152,20 @@ public final class VideoModeSupport {
     }
 
     /**
+     * As {@link #requireCameraRoute}, but an ordinary rate the camera does not list still gets an
+     * ordinary session: {@link VideoRules} already asked where a question was needed.
+     */
+    public static Range<Integer> cameraRoute(CameraCharacteristics camera, Size size, int fps, boolean hdr) {
+        try {
+            return requireCameraRoute(camera, size, fps, hdr);
+        } catch (IllegalArgumentException unlisted) {
+            if (camera == null || fps <= 0 || fps > VideoProfile.current().regularMax()) throw unlisted;
+            android.util.Log.i("VideoModeSupport", "trying unlisted mode: " + unlisted.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Requires an exact constrained-high-speed advertisement. A regular
      * fixed-rate route cannot substitute for an explicitly selected CHS mode.
      */
@@ -171,19 +183,28 @@ public final class VideoModeSupport {
                 "Camera does not advertise constrained high-speed " + size + " at " + fps + " fps");
     }
 
+    /** Sizes this phone's profile tries at a slow-motion rate, best first. */
+    public static List<Size> slowMotionSizes(int fps) {
+        List<Size> sizes = new ArrayList<>();
+        for (VideoProfile.SlowMotion mode : VideoProfile.current().slowMotion())
+            if (mode.fps() == fps) for (String size : mode.sizes()) sizes.add(Size.parseSize(size));
+        return sizes;
+    }
+
     /** Highest-resolution fixed constrained high-speed route at exactly {@code fps} that slow motion can encode. */
     public static HighSpeedRange slowMotionRoute(List<HighSpeedRange> advertised, int fps) {
-        // 480 is tried at 720p only; both sizes still drop frames on the Find X9 Ultra.
-        Size[] sizes = fps == SLOW_MOTION_MAXIMUM_FPS ? new Size[]{SLOW_MOTION_PREFERRED_SIZES[1]}
-                : SLOW_MOTION_PREFERRED_SIZES;
-        for (Size preferred : sizes)
+        for (Size preferred : slowMotionSizes(fps))
             for (HighSpeedRange range : advertised)
                 if (preferred.equals(range.size()) && range.fixed() && range.lowerFps() == fps) return range;
         return null;
     }
 
+    public static int slowMotionMbps(Size size) {
+        return size.getWidth() >= 3840 ? 4 * SLOW_MOTION_BITRATE_MBPS : SLOW_MOTION_BITRATE_MBPS;
+    }
+
     public static String slowMotionPreset(HighSpeedRange route) {
-        return route.size() + "|" + route.lowerFps() + "|" + SLOW_MOTION_BITRATE_MBPS + "|sdr8|false|slow";
+        return route.size() + "|" + route.lowerFps() + "|" + slowMotionMbps(route.size()) + "|sdr8|false|slow";
     }
 
     public static SlowMotionCapability slowMotionCapability(CameraCharacteristics camera) {
@@ -204,7 +225,7 @@ public final class VideoModeSupport {
                 ? new int[]{SLOW_MOTION_FALLBACK_FPS}
                 : new int[]{SLOW_MOTION_CAPTURE_FPS, SLOW_MOTION_FALLBACK_FPS};
         for (int rate : rates) {
-            for (Size preferred : SLOW_MOTION_PREFERRED_SIZES) {
+            for (Size preferred : slowMotionSizes(rate)) {
                 for (HighSpeedRange range : advertised) {
                     if (preferred.equals(range.size()) && range.fixed()
                             && range.lowerFps() == rate) {
@@ -264,9 +285,7 @@ public final class VideoModeSupport {
 
     /** On firmware that needs the OS sensor-mode fix, only the routes recorded with it are offered. */
     private static boolean verifiedSlowMotion(HighSpeedRange range) {
-        return range.fixed() && Arrays.asList(SLOW_MOTION_PREFERRED_SIZES).contains(range.size())
-                && (range.lowerFps() == SLOW_MOTION_CAPTURE_FPS || range.lowerFps() == SLOW_MOTION_FALLBACK_FPS
-                || range.lowerFps() == SLOW_MOTION_MAXIMUM_FPS);
+        return range.fixed() && slowMotionSizes(range.lowerFps()).contains(range.size());
     }
 
     private static boolean constrainedHighSpeedCapable(CameraCharacteristics camera) {

@@ -11,11 +11,15 @@ import android.media.MediaMetadataRetriever;
 import android.media.MediaScannerConnection;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
 
 import androidx.core.app.NotificationCompat;
 
 import com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec;
+import com.particlesdevs.photoncamera.capture.TimelapseRules;
 import com.particlesdevs.photoncamera.processing.ImagePath;
 import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseMoviePipeline;
 import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue;
@@ -37,8 +41,9 @@ public final class LapseRenderService extends Service {
     private static final String TAG = "LapseRenderService";
     private static final String CHANNEL = "lapse_render";
     private static final int NOTIFICATION_ID = 27213;
-    private static final long MIN_FREE_BYTES = 512L << 20;
-    private static volatile boolean running;
+    private static final long MIN_FREE_BYTES =
+            com.particlesdevs.photoncamera.capture.HyperlapseRecordingGuard.RENDER_MIN_FREE_BYTES;
+    private static final LapseDrainGate gate = new LapseDrainGate();
 
     /** Sources live in DCIM/Camera; MediaProvider refuses non-media files there, so the tiny .lapse sidecars stay app-private. */
     public static Path sourceDir() {
@@ -86,7 +91,7 @@ public final class LapseRenderService extends Service {
     }
 
     public static void start(Context context) {
-        if (running) return;
+        if (!gate.request()) return;
         try {
             context.startForegroundService(new Intent(context, LapseRenderService.class));
         } catch (RuntimeException error) {
@@ -124,10 +129,30 @@ public final class LapseRenderService extends Service {
     }
 
     /** Resumes leftovers at launch: always when processing right after stop, else only while charging. */
+    private static boolean failedRequeued;
+
     public static void resumeIfDue(Context context) {
+        TimelapseResume.queue(context);
+        if (recordingSession == null) removeUnusedParts();
+        if (!failedRequeued) {
+            failedRequeued = true;
+            HyperlapseRenderQueue.requeueFailedSegments(sidecarDir(context));
+        }
         boolean orphanParts = recordingSession == null && Files.isDirectory(partsDir(context));
         if (pendingCount(context) == 0 && !orphanParts) return;
         if (!PreferenceKeys.isLapseFinishLater() || charging(context) || orphanParts) start(context);
+    }
+
+    private static void removeUnusedParts() {
+        long now = System.currentTimeMillis();
+        new Thread(() -> {
+            java.io.File[] files = sourceDir().toFile().listFiles();
+            if (files == null) return;
+            // The age check spares the part a take started since this scan was requested has just armed.
+            for (java.io.File file : files)
+                if (LapseSegments.isUnusedPart(file.getName(), file.length())
+                        && file.lastModified() < now && file.delete()) Log.i(TAG, "removed unused part " + file);
+        }, "lapse-sweep").start();
     }
 
     private static boolean charging(Context context) {
@@ -137,9 +162,11 @@ public final class LapseRenderService extends Service {
         return plugged != 0;
     }
 
+    private int lastStartId;
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (running) return START_NOT_STICKY;
-        running = true;
+        lastStartId = startId;
+        if (!gate.begin()) return START_NOT_STICKY;
         NotificationManager saved = getSystemService(NotificationManager.class);
         if (saved != null) saved.cancel(NOTIFICATION_ID + 1);
         try {
@@ -152,32 +179,52 @@ public final class LapseRenderService extends Service {
             }
         } catch (RuntimeException error) {
             Log.e(TAG, "Lapse render foreground promotion failed", error);
-            running = false;
+            gate.abandon();
             stopSelf();
             return START_NOT_STICKY;
         }
+        startWorker();
+        return START_NOT_STICKY;
+    }
+
+    private void startWorker() {
         Thread worker = new Thread(() -> {
+            PowerManager.WakeLock awake = null;
             try {
+                // Keeps rendering with the screen off instead of stalling in suspend.
+                awake = getSystemService(PowerManager.class)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhotonCamera:lapseRender");
+                awake.acquire(6L * 60 * 60_000);
                 drain();
             } finally {
-                running = false;
-                stopForeground(STOP_FOREGROUND_REMOVE);
-                stopSelf();
+                if (awake != null && awake.isHeld()) awake.release();
+                // On the main thread, so no start request can slip in between the check and the stop.
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (gate.again()) {
+                        startWorker();
+                    } else {
+                        stopForeground(STOP_FOREGROUND_REMOVE);
+                        // Not the bare stopSelf(): a start already on its way must survive.
+                        stopSelf(lastStartId);
+                    }
+                });
             }
         }, "lapse-render");
         worker.start();
-        return START_NOT_STICKY;
     }
 
     private void drain() {
         Path scratch = getCacheDir().toPath().resolve("hyperlapse");
+        // Left queued for a later run, when there is room again.
+        java.util.Set<Path> deferred = new java.util.HashSet<>();
         // Segments of a live recording keep arriving, so look again until the queue is empty.
         while (true) {
             if (!jobs.isEmpty()) {
                 notify(notification("Rendering timelapse", 0, 0));
                 jobs.runAll();
             }
-            List<Path> pending = pendingSidecars(this);
+            List<Path> pending = new java.util.ArrayList<>(pendingSidecars(this));
+            pending.removeAll(deferred);
             int total = pending.size();
             if (total == 0) {
                 if (jobs.isEmpty()) break;
@@ -190,10 +237,21 @@ public final class LapseRenderService extends Service {
                     renderOne(sidecar, scratch);
                 } catch (Exception error) {
                     Log.e(TAG, "Lapse render failed; original video kept", error);
+                    if (getCacheDir().getUsableSpace() < MIN_FREE_BYTES) {
+                        deferred.add(sidecar);
+                        notify(notification("Low storage; hyperlapse kept for later", 0, 0));
+                        continue;
+                    }
                     try {
+                        if (HyperlapseRenderQueue.retry(
+                                sidecar, TimelapseRules.MAX_RENDER_ATTEMPTS)) {
+                            // Tried again on the next round of the queue.
+                            continue;
+                        }
                         HyperlapseRenderQueue.markFailed(sidecar);
                         queueChanged();
                     } catch (java.io.IOException ignored) {
+                        deferred.add(sidecar);
                     }
                     notify(notification("Hyperlapse failed; original video kept", 0, 0));
                 }
@@ -244,8 +302,10 @@ public final class LapseRenderService extends Service {
             }
             return;
         }
+        boolean failed = HyperlapseRenderQueue.failedSessions(sidecarDir(this)).contains(session);
+        if (failed) notify(notification("A hyperlapse part failed; originals kept in DCIM/Camera", 0, 0));
         if (!LapseSegments.readyToConcat(session.equals(recordingSession),
-                pendingBySession.getOrDefault(session, java.util.Set.of()), parts.size())) return;
+                pendingBySession.getOrDefault(session, java.util.Set.of()), failed, parts.size())) return;
         Path output = ImagePath.newHyperlapseFilePath(speed);
         boolean published = false;
         try {

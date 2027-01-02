@@ -90,24 +90,6 @@ public class CustomBinding {
         }
     }
 
-    @BindingAdapter("settingsBarVisibility")
-    public static void toggleSettingsBarVisibility(ViewGroup viewGroup, boolean visible) {
-        if (viewGroup != null)
-            if (visible)
-                viewGroup.post(() -> {
-                    viewGroup.animate().setDuration(Motion.durationMedium2(viewGroup.getContext()))
-                            .setInterpolator(Motion.emphasized(viewGroup.getContext()))
-                            .alpha(1).translationY(0).scaleX(1).scaleY(1).start();
-                    viewGroup.setVisibility(View.VISIBLE);
-                });
-            else
-                viewGroup.post(() -> viewGroup.animate().setDuration(Motion.durationMedium2(viewGroup.getContext()))
-                        .setInterpolator(Motion.emphasizedDecelerate(viewGroup.getContext()))
-                        .alpha(0).translationY(-viewGroup.getResources().getDimension(R.dimen.standard_125))
-                        .scaleX(0).scaleY(0).withEndAction(() -> viewGroup.setVisibility(View.INVISIBLE))
-                        .start());
-    }
-
     @BindingAdapter("setAuxButtonModel")
     public static void setAuxButtonModel(AuxButtonsLayout layout, AuxButtonsModel auxButtonsModel) {
         if (auxButtonsModel != null)
@@ -192,7 +174,7 @@ public class CustomBinding {
      * Updates the on-screen zoom indicator (a {@link android.widget.TextView})
      * from the live zoom ratio. Shown only while zoomed off a lens native
      * value (any physical lens or logical member); hidden when sitting
-     * exactly on one, and while the settings bar is open.
+     * exactly on one.
      */
     @BindingAdapter({"zoomIndicator", "zoomOffNative"})
     public static void setZoomIndicator(android.widget.TextView view, float zoomRatio, boolean offNative) {
@@ -205,26 +187,10 @@ public class CustomBinding {
         updateIndicatorVisibility(view);
     }
 
-    /**
-     * Hides the zoom indicator along with the lens switcher when the floating
-     * settings bar is opened.
-     */
-    @BindingAdapter("hideZoomIndicator")
-    public static void setZoomIndicatorHidden(android.widget.TextView view, boolean hidden) {
-        if (view == null) return;
-        view.setTag(R.id.zoom_hidden_tag, hidden);
-        updateIndicatorVisibility(view);
-    }
-
-    private static boolean isHiddenBySettings(android.widget.TextView view) {
-        Object tag = view.getTag(R.id.zoom_hidden_tag);
-        return tag instanceof Boolean && (Boolean) tag;
-    }
-
     private static boolean shouldShowZoom(android.widget.TextView view) {
         Object offNativeTag = view.getTag(R.id.zoom_offnative_tag);
         boolean offNative = offNativeTag instanceof Boolean && (Boolean) offNativeTag;
-        return offNative && !isHiddenBySettings(view);
+        return offNative;
     }
 
     /**

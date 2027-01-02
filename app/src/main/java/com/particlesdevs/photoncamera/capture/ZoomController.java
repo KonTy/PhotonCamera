@@ -51,6 +51,15 @@ public class ZoomController {
     private static final float DEFAULT_HYSTERESIS = 0.05f;
 
     /** Describes one physical lens available for the active facing. */
+    /**
+     * The zoom to ask a logical camera for when selecting a lens. Focal lengths give values
+     * such as 2.96x for a lens the camera only hands over to at 3x.
+     */
+    static float handoverRatio(float opticalRatio) {
+        float whole = (float) Math.ceil(opticalRatio);
+        return opticalRatio > 1f && whole - opticalRatio <= 0.02f * whole ? whole : opticalRatio;
+    }
+
     public static class LensEntry {
         public final String cameraId;
         public final float nativeZoom;
@@ -153,6 +162,16 @@ public class ZoomController {
             activeLensIndex = selectLensIndex(targetZoom);
         }
         recomputeDigitalZoom();
+    }
+
+    /** Selects a lens, moving the zoom to its native ratio unless it is already on that lens. */
+    public void anchorTo(String cameraId) {
+        setActiveLens(cameraId);
+        LensEntry lens = activeLens();
+        if (lens != null && selectLensIndex(targetZoom) != activeLensIndex) {
+            targetZoom = lens.nativeZoom;
+            recomputeDigitalZoom();
+        }
     }
 
     /**
@@ -260,6 +279,12 @@ public class ZoomController {
     public float recordingMax(boolean logical) {
         LensEntry lens = activeLens();
         return logical || lens == null ? getMaxZoom() : lens.nativeZoom * Math.max(1f, lens.maxDigitalZoom);
+    }
+
+    public float[] nativeZooms() {
+        float[] out = new float[lensesAsc.size()];
+        for (int i = 0; i < out.length; i++) out[i] = lensesAsc.get(i).nativeZoom;
+        return out;
     }
 
     public float lensRatio(String id) {

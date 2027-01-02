@@ -108,4 +108,19 @@ public class HyperlapseRenderQueueTest {
         Path mp4 = fakeMp4(Files.createTempDirectory("media"), "VID.mp4");
         assertThrows(java.io.IOException.class, () -> HyperlapseRenderQueue.readEmbedded(mp4));
     }
+
+    @Test public void failedRendersAreRetriedBeforeGivingUp() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("lapse-retry");
+        java.nio.file.Path sidecar = HyperlapseRenderQueue.write(dir, "a",
+                new HyperlapseRenderQueue.Entry(dir.resolve("a.mp4"), 8, 30, 1920, 1080,
+                        1_000_000, true, java.util.List.of(), "s1", 0, false));
+        org.junit.Assert.assertTrue(HyperlapseRenderQueue.retry(sidecar, 3));
+        org.junit.Assert.assertTrue(HyperlapseRenderQueue.retry(sidecar, 3));
+        org.junit.Assert.assertFalse(HyperlapseRenderQueue.retry(sidecar, 3));
+        HyperlapseRenderQueue.markFailed(sidecar);
+        org.junit.Assert.assertTrue(HyperlapseRenderQueue.failedSessions(dir).contains("s1"));
+        HyperlapseRenderQueue.requeueFailedSegments(dir);
+        org.junit.Assert.assertTrue(java.nio.file.Files.exists(sidecar));
+        org.junit.Assert.assertTrue(HyperlapseRenderQueue.failedSessions(dir).isEmpty());
+    }
 }

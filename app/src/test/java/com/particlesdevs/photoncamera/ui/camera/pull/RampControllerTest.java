@@ -84,8 +84,8 @@ public class RampControllerTest {
         long t = 30 * S / 30;
         int i = 31;
         while (r.active() && i < 200) r.tick(i++ * S / 30);
-        assertTrue((i - 31) / 30f <= 0.4f);
-        assertTrue(r.value() >= at && r.value() < at * 1.2f);
+        assertTrue((i - 31) / 30f <= 1.3f);
+        assertTrue(r.value() >= at && r.value() < at * 1.6f);
     }
 
     @Test public void zoomIsFrameRateIndependent() {
@@ -126,9 +126,9 @@ public class RampControllerTest {
         assertTrue(moving > 5f);
         r.rocker(0f);
         float v = r.tick(S / 2 + S / 30);
-        for (int i = 2; i < 40; i++) v = r.tick(S / 2 + i * S / 30);
+        for (int i = 2; i < 60; i++) v = r.tick(S / 2 + i * S / 30);
         assertFalse(r.active());
-        assertTrue(v > moving && v < moving + 0.5f);
+        assertTrue(v > moving && v < moving + 1.5f);
         assertEquals(v, r.tick(3 * S), 1e-6f);
     }
 
@@ -146,14 +146,16 @@ public class RampControllerTest {
         run(rCin, 60, 1f, 0.5f);
         float startLin = rLin.value(), startCin = rCin.value();
         rLin.rocker(0f); rCin.rocker(0f);
-        for (int i = 31; i <= 55; i++) {
+        for (int i = 61; i <= 100; i++) {
             rLin.tick(i * S / 60);
             rCin.tick(i * S / 60);
         }
+        // Half a second on, linear has stopped and cinema is still easing to rest.
         assertFalse(rLin.active());
+        assertTrue(rCin.active());
+        for (int i = 101; i <= 160; i++) rCin.tick(i * S / 60);
         assertFalse(rCin.active());
-        // Cinema feathers down earlier so its total coast distance after release is smaller than linear.
-        assertTrue(rCin.value() - startCin < rLin.value() - startLin);
+        assertTrue(rCin.value() - startCin > 2 * (rLin.value() - startLin));
     }
 
     @Test public void jumpToStartsPullFromMarkAAndClampsNegativeDt() {

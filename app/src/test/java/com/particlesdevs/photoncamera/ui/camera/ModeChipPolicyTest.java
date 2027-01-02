@@ -59,6 +59,15 @@ public class ModeChipPolicyTest {
         assertFalse(v(CameraMode.UNLIMITED, false, false, false).contains(Field.FRAMES));
     }
 
+    @Test public void meteringAndBracketFollowTheCaptureMode() {
+        for (CameraMode m : CameraMode.values()) {
+            List<Field> f = v(m, false, false, false);
+            assertEquals(m + " metering", true, f.contains(Field.METERING));
+            assertEquals(m + " bracket", m != CameraMode.VIDEO && m != CameraMode.PANORAMA,
+                    f.contains(Field.BRACKET));
+        }
+    }
+
     private static List<ControlDescriptor> items(Mode m) {
         return ControlLayoutConfig.resolve(ControlDescriptor.Slot.OVERLAY, m,
                 ControlLayoutConfig.Orientation.LANDSCAPE);

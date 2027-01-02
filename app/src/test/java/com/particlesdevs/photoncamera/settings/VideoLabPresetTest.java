@@ -221,4 +221,12 @@ public class VideoLabPresetTest {
         assertFalse(PreferenceKeys.isVideoLabRecordOnlyHdr());
         assertFalse(PreferenceKeys.isVideoLabSlowMotion());
     }
+
+    @Test public void autoBitrateFollowsTheExactRateAndColorNotTheMenu() {
+        PreferenceKeys.applyVideoLabPreset("3840x2160|60|50|hlg10|false");
+        stored.put("KEY_VIDEO_BITRATE", "0");
+        stored.put("KEY_VIDEO_HDR", "0");
+        assertEquals(com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions
+                .autoBitrateMbps(3840, 2160, 60, true, true), PreferenceKeys.getVideoBitrateMbps());
+    }
 }

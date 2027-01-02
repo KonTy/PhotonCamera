@@ -28,6 +28,10 @@ public class QuickModePreferenceTest {
         singleton.setAccessible(true);
         previous = singleton.get(null);
         manager = mock(SettingsManager.class);
+        var context = mock(android.content.Context.class);
+        when(context.getSharedPreferences(anyString(), anyInt()))
+                .thenReturn(mock(android.content.SharedPreferences.class));
+        when(manager.getContext()).thenReturn(context);
         when(manager.getString(PreferenceKeys.SCOPE_GLOBAL, PreferenceKeys.Key.KEY_QUICK_MODES, null))
                 .thenAnswer(call -> stored.get());
         doAnswer(call -> { stored.set(call.getArgument(2)); return null; })

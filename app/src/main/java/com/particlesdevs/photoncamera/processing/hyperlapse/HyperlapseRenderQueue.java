@@ -228,6 +228,61 @@ public final class HyperlapseRenderQueue {
             Files.write(sidecar.resolveSibling(name.substring(0, name.length() - SUFFIX.length()) + DONE), new byte[0]);
     }
 
+    private static final String ATTEMPTS = ".attempts";
+
+    /** Counts a failed render; true while the entry should stay queued for another try. */
+    public static boolean retry(Path sidecar, int maxAttempts) throws IOException {
+        Path counter = sidecar.resolveSibling(sidecar.getFileName() + ATTEMPTS);
+        int attempts = 1;
+        if (Files.exists(counter)) {
+            try {
+                attempts += Integer.parseInt(new String(Files.readAllBytes(counter),
+                        StandardCharsets.UTF_8).trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (attempts >= maxAttempts) {
+            Files.deleteIfExists(counter);
+            return false;
+        }
+        Files.write(counter, Integer.toString(attempts).getBytes(StandardCharsets.UTF_8));
+        return true;
+    }
+
+    /** Sessions that have a part which failed for good; joining them would leave a hole. */
+    public static java.util.Set<String> failedSessions(Path dir) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (!Files.isDirectory(dir)) return out;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*" + SUFFIX + FAILED)) {
+            for (Path path : stream) {
+                try {
+                    Entry entry = read(path);
+                    if (entry.segmented()) out.add(entry.sessionId());
+                } catch (IOException | RuntimeException ignored) {
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return out;
+    }
+
+    /** Gives failed parts of a recording another chance, once per app start. */
+    public static void requeueFailedSegments(Path dir) {
+        if (!Files.isDirectory(dir)) return;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*" + SUFFIX + FAILED)) {
+            for (Path path : stream) {
+                try {
+                    if (!read(path).segmented()) continue;
+                    String name = path.getFileName().toString();
+                    Files.move(path, path.resolveSibling(
+                            name.substring(0, name.length() - FAILED.length())));
+                } catch (IOException | RuntimeException ignored) {
+                }
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
     public static void markFailed(Path sidecar) throws IOException {
         Files.move(sidecar, sidecar.resolveSibling(sidecar.getFileName() + FAILED),
                 StandardCopyOption.REPLACE_EXISTING);

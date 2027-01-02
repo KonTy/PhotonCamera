@@ -38,13 +38,12 @@ import com.particlesdevs.photoncamera.databinding.LayoutMainTopbarBinding;
 import com.particlesdevs.photoncamera.processing.encoder.HeicSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoLab;
+import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys.Key;
 import com.particlesdevs.photoncamera.settings.SettingsManager;
 import com.particlesdevs.photoncamera.ui.camera.views.modeswitcher.wefika.horizontalpicker.HorizontalPicker;
-import com.particlesdevs.photoncamera.ui.camera.viewmodel.SettingsBarEntryProvider;
 import com.particlesdevs.photoncamera.ui.camera.views.FpsButton;
-import com.particlesdevs.photoncamera.ui.camera.views.settingsbar.SettingsBarLayout;
 import com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference;
 
 import org.junit.After;
@@ -88,7 +87,6 @@ public class CameraQuickControlsTest {
     private Settings cache;
     private LayoutMainViewfinderBinding binding;
     private LayoutMainTopbarBinding sharedTopbar;
-    private SettingsBarLayout sharedBar;
 
     @Before public void setup() {
         context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Photon_BaseApp);
@@ -128,9 +126,6 @@ public class CameraQuickControlsTest {
                 anyInt(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn(true);
         codecs.when(() -> VideoCodecSupport.clampVideoResolution(any())).thenCallRealMethod();
         codecs.when(() -> VideoCodecSupport.isEightKOutput(anyString())).thenCallRealMethod();
-        codecs.when(() -> VideoCodecSupport.isEightKFpsMode(anyInt())).thenCallRealMethod();
-        codecs.when(() -> VideoCodecSupport.matchesEightKSettings(anyBoolean(), anyBoolean(),
-                anyInt(), anyInt(), anyInt())).thenCallRealMethod();
         previousCharacteristics = CaptureController.mCameraCharacteristics;
         CameraCharacteristics chars = mock(CameraCharacteristics.class);
         StreamConfigurationMap map = mock(StreamConfigurationMap.class);
@@ -160,7 +155,6 @@ public class CameraQuickControlsTest {
         }).when(camera).restartCamera();
         fragment = mock(CameraFragment.class);
         when(fragment.requireContext()).thenReturn(context);
-        doCallRealMethod().when(fragment).showEightKPreviewWarning();
         when(fragment.getString(anyInt())).thenAnswer(call -> context.getString(call.getArgument(0)));
         fragment.captureController = camera;
         owner = mock(CameraUIViewImpl.class, CALLS_REAL_METHODS);
@@ -248,22 +242,16 @@ public class CameraQuickControlsTest {
                 entry -> entry.field == CameraQuickSettings.Field.SCREEN_OFF));
     }
 
-    @Test public void reproducibleProducerCadenceMismatchDisablesSuperSteadyPreset() {
+    @Test public void superSteadyPresetStaysAvailableWhenItsSourceIsNotListed() {
         mode(CameraMode.VIDEO);
         ReflectionHelpers.setStaticField(Build.class, "FINGERPRINT",
                 "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/"
                         + "B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys");
         when(camera.getVideoModeCameraId()).thenReturn("3");
+        codecs.when(() -> VideoCodecSupport.advertisesQuickVideoFormat(anyInt(), anyInt(), anyInt(),
+                anyInt(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn(false);
         set(Key.KEY_SUPER_STEADY, "1");
-        set(Key.KEY_SUPER_STEADY_PRESET,
-                SuperSteadyCaptureSpec.HIKE_RUN_PRESET);
-
-        CameraQuickSettings.Entry preset = settings.entry(
-                CameraQuickSettings.Field.SUPER_STEADY_PRESET);
-        assertFalse(preset.choices.get(0).enabled);
-        assertFalse(settings.select(
-                CameraQuickSettings.Field.SUPER_STEADY_PRESET,
-                SuperSteadyCaptureSpec.HIKE_RUN_PRESET));
+        assertTrue(settings.entry(CameraQuickSettings.Field.SUPER_STEADY_PRESET).choices.get(0).enabled);
     }
 
     @Test public void actualFnEnablesMeasuredUnadvertised4k60ThroughExactRegularSession() {
@@ -373,34 +361,37 @@ public class CameraQuickControlsTest {
         assertFalse(request.regularSlowMotion);
     }
 
-    @Test public void measured4k25DoesNotPromoteFailed90fpsOrUntestedCodec() {
-        ConflictConfirm.setHandler((m, l, y) -> { });
+    @Test public void crashingHighSpeedRatesAreExplainedAndUnlistedOrdinaryOnesAreTried() {
+        List<String> asked = new ArrayList<>();
+        ConflictConfirm.setHandler((m, l, y) -> asked.add(m));
         verifiedRear4k();
         assertTrue(settings.select(CameraQuickSettings.Field.FPS, "8"));
         Map<String, ?> before = prefs.getAll();
         assertFalse(settings.select(CameraQuickSettings.Field.FPS, "90"));
         assertEquals(before, prefs.getAll());
-        assertFalse(settings.select(CameraQuickSettings.Field.OUTPUT, "avc"));
-        assertEquals(before, prefs.getAll());
+        assertTrue(asked.toString(), asked.isEmpty());
+        assertTrue(settings.select(CameraQuickSettings.Field.OUTPUT, "avc"));
+        assertFalse(PreferenceKeys.isVideoLab());
+        assertFalse(PreferenceKeys.isVideoHevc());
+        assertEquals("25", Integer.toString(VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode())));
     }
 
-    @Test public void measured4k60DoesNotPromoteOtherFirmwareLensCodecOrHigherFrameRates() {
-        ConflictConfirm.setHandler((m, l, y) -> { });
-        verifiedRear4k();
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "9"));
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "6"));
-        when(camera.getVideoModeCameraId()).thenReturn("1");
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
-        when(camera.getVideoModeCameraId()).thenReturn("2");
-        when(camera.isDirectVideoCameraRoute()).thenReturn(false);
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
-        when(camera.isDirectVideoCameraRoute()).thenReturn(true);
-        set(Key.KEY_VIDEO_HEVC, "0");
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
-        set(Key.KEY_VIDEO_HEVC, "1");
-        ReflectionHelpers.setStaticField(Build.class, "FINGERPRINT", "different-firmware");
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
-        assertFalse(PreferenceKeys.isVideoLab());
+    @Test public void unlisted4k60IsTriedWhateverTheRouteFirmwareOrCodec() {
+        List<String> asked = new ArrayList<>();
+        ConflictConfirm.setHandler((m, l, y) -> asked.add(m));
+        for (String variant : new String[]{"lens", "route", "codec", "firmware"}) {
+            verifiedRear4k();
+            set(Key.KEY_VIDEO_HEVC, "codec".equals(variant) ? "0" : "1");
+            when(camera.getVideoModeCameraId()).thenReturn("lens".equals(variant) ? "1" : "2");
+            when(camera.isDirectVideoCameraRoute()).thenReturn(!"route".equals(variant));
+            if ("firmware".equals(variant))
+                ReflectionHelpers.setStaticField(Build.class, "FINGERPRINT", "different-firmware");
+            assertTrue(variant, settings.select(CameraQuickSettings.Field.FPS, "3"));
+            assertEquals(variant, "3840x2160", PreferenceKeys.getVideoResolution());
+            assertEquals(variant, "60", PreferenceKeys.isVideoLab() ? PreferenceKeys.getVideoLabFps()
+                    : Integer.toString(VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode())));
+        }
+        assertTrue(asked.toString(), asked.isEmpty());
     }
 
     @Test public void verifiedHdrSelectionUsesTestedSessionDespiteMissingAdvertisement() {
@@ -416,14 +407,13 @@ public class CameraQuickControlsTest {
         assertFalse(PreferenceKeys.isVideoLabRecordOnlyHdr());
     }
 
-    @Test public void main4k60PqOffersWorkingApvAndDeclineLeavesHevcUntouched() {
+    @Test public void main4k60PqThatFailedBeforeAsksAndThenKeepsThePick() {
         verifiedRear4k();
         PreferenceKeys.setCameraID("2");
         set(Key.KEY_FPS_PREVIEW,"3");
         List<Runnable> approvals = new ArrayList<>();
         ConflictConfirm.setHandler((message,label,action) -> {
-            assertTrue(message.contains("APV"));
-            assertTrue(message.contains("Live preview stays on"));
+            assertTrue(message.contains("failed when it was tested"));
             approvals.add(action);
         });
         Map<String, ?> before = prefs.getAll();
@@ -431,9 +421,30 @@ public class CameraQuickControlsTest {
         assertEquals(before, prefs.getAll());
         assertEquals(1, approvals.size());
         approvals.get(0).run();
-        assertTrue(PreferenceKeys.isVideoApv());
+        assertFalse(PreferenceKeys.isVideoApv());
+        assertEquals("hdr10",PreferenceKeys.getVideoLabColor());
+        assertEquals("3840x2160",PreferenceKeys.getVideoResolution());
         assertEquals("60",PreferenceKeys.getVideoLabFps());
-        assertFalse(PreferenceKeys.isVideoLabRecordOnlyHdr());
+    }
+
+    @Test public void eightKHdrPickStaysEightKOnTheLogicalCameraToo() {
+        ConflictConfirm.setHandler((message, label, action) -> action.run());
+        for (boolean direct : new boolean[]{true, false}) for (String color : new String[]{"hlg10", "hdr10"}) {
+            verifiedRear4k();
+            when(camera.isDirectVideoCameraRoute()).thenReturn(direct);
+            settings.select(CameraQuickSettings.Field.RESOLUTION, "7680x4320");
+            settings.select(CameraQuickSettings.Field.COLOR, color);
+            assertEquals("7680x4320", PreferenceKeys.getVideoResolution());
+            assertEquals(color, PreferenceKeys.getVideoLabColor());
+            assertEquals("30", PreferenceKeys.getVideoLabFps());
+            assertTrue(PreferenceKeys.isVideoLab());
+            verifiedRear4k();
+            when(camera.isDirectVideoCameraRoute()).thenReturn(direct);
+            settings.select(CameraQuickSettings.Field.COLOR, color);
+            settings.select(CameraQuickSettings.Field.RESOLUTION, "7680x4320");
+            assertEquals("7680x4320", PreferenceKeys.getVideoResolution());
+            assertEquals(color, PreferenceKeys.getVideoLabColor());
+        }
     }
 
     @Test public void failedMeasuredModeSelectionRollsBackRouteAndExactRequestTogether() {
@@ -471,9 +482,10 @@ public class CameraQuickControlsTest {
             assertEquals(2, PreferenceKeys.getFpsMode());
             Map<String, ?> before = prefs.getAll();
             assertFalse(settings.select(CameraQuickSettings.Field.COLOR, "hlg10"));
-            assertFalse(settings.select(CameraQuickSettings.Field.FPS, "25"));
             assertFalse(settings.select(CameraQuickSettings.Field.FPS, "90"));
             assertEquals(before, prefs.getAll());
+            assertTrue(settings.select(CameraQuickSettings.Field.FPS, "25"));
+            assertEquals("7680x4320", PreferenceKeys.getVideoResolution());
         }
         ReflectionHelpers.setStaticField(Build.class, "FINGERPRINT", "different-firmware");
         assertFalse(settings.entry(CameraQuickSettings.Field.COLOR).detail.contains(
@@ -506,7 +518,6 @@ public class CameraQuickControlsTest {
                 Map<String, ?> before = prefs.getAll();
                 assertFalse(settings.select(CameraQuickSettings.Field.COLOR, "hlg10"));
                 assertFalse(settings.select(CameraQuickSettings.Field.COLOR, "hdr10"));
-                assertFalse(settings.select(CameraQuickSettings.Field.FPS, "25"));
                 assertFalse(settings.select(CameraQuickSettings.Field.FPS, "90"));
                 assertEquals(before, prefs.getAll());
             }
@@ -560,7 +571,7 @@ public class CameraQuickControlsTest {
             yes.add(action);
         });
         Map<String,?> before = prefs.getAll();
-        settings.selectMeasured(option);
+        settings.selectApv(option);
         assertEquals(before, prefs.getAll());
         yes.get(0).run();
         assertTrue(PreferenceKeys.isVideoApv());
@@ -659,16 +670,16 @@ public class CameraQuickControlsTest {
         codecs.when(() -> VideoCodecSupport.advertisesQuickVideoFormat(anyInt(), anyInt(), anyInt(),
                 anyInt(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn(false);
 
+        // Missing advertisement alone is no reason to doubt a saved mode.
+        assertTrue(settings.savedModeRestoreProblems(CameraMode.VIDEO).isEmpty());
+        set(Key.KEY_VIDEO_LAB_FPS, "120");
         List<String> problems = settings.savedModeRestoreProblems(CameraMode.VIDEO);
 
         assertTrue(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_output))));
-        assertTrue(problems.stream().anyMatch(value -> value.contains(
+        // Stabilization differs by lens and is adjusted silently, never a restore error.
+        assertFalse(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_stabilization))));
-        assertTrue(problems.stream().anyMatch(value -> value.contains("optical")));
-        when(camera.hasConfirmedOpticalStabilization()).thenReturn(true);
-        assertFalse(settings.savedModeRestoreProblems(CameraMode.VIDEO).stream()
-                .anyMatch(value -> value.contains("optical")));
         assertTrue(problems.stream().anyMatch(value -> value.contains(
                 context.getString(R.string.quick_bitrate))));
     }
@@ -1005,14 +1016,11 @@ public class CameraQuickControlsTest {
         verify(camera, never()).stopIntervalCapture();
     }
 
-    @Test public void unsupportedVideoRateCannotBecomeATimelapseMovieChoice() {
+    @Test public void timelapseMovieRateDoesNotDependOnTheVideoRate() {
         mode(CameraMode.PHOTO);
         set(Key.KEY_INTERVAL_CAPTURE_COUNT, "2");
         set(Key.KEY_VIDEO_LAB_FPS, "240");
-        assertFalse(settings.entry(CameraQuickSettings.Field.TIMELAPSE).choices.stream()
-                .filter(choice -> "1".equals(choice.value)).findFirst().get().enabled);
-        assertFalse(settings.select(CameraQuickSettings.Field.TIMELAPSE, "1"));
-        assertFalse(PreferenceKeys.isTimelapseMovie());
+        assertEquals(30, CameraUIController.timelapseSpec(CameraMode.PHOTO).outputFps());
     }
 
     @Test public void singleFrameSequenceClearsMovieAndSavedRecallRejectsContradictions() {
@@ -1082,15 +1090,9 @@ public class CameraQuickControlsTest {
         CameraFragment fragment = ReflectionHelpers.getField(owner, "cameraFragment");
         CameraFragmentBinding full = mock(CameraFragmentBinding.class);
         sharedTopbar = LayoutMainTopbarBinding.inflate(LayoutInflater.from(context));
-        sharedBar = new SettingsBarLayout(context, null);
         ReflectionHelpers.setField(full, "layoutTopbar", sharedTopbar);
-        ReflectionHelpers.setField(full, "settingsBar", sharedBar);
         fragment.cameraFragmentBinding = full;
-        SettingsBarEntryProvider provider = new SettingsBarEntryProvider();
-        provider.createEntries();
-        provider.addEntries(sharedBar);
-        ReflectionHelpers.setField(fragment, "settingsBarEntryProvider", provider);
-        doCallRealMethod().when(fragment).refreshCaptureSettingsEntries();
+        doCallRealMethod().when(fragment).refreshCaptureSettingsViews();
         ReflectionHelpers.setField(owner, "mQuickSettings", settings);
         ReflectionHelpers.setField(owner, "mQuickControls", binding.captureQuickControls);
         ReflectionHelpers.setField(owner, "mConfigurationHud", binding.captureConfigurationHud);
@@ -1107,14 +1109,6 @@ public class CameraQuickControlsTest {
                 .getCreatedFromResId());
     }
 
-    private void assertLegacySelection(int row, int selected, int summary) {
-        View entry = sharedBar.findViewById(row);
-        assertNotNull(entry);
-        assertTrue(entry.findViewById(selected).isSelected());
-        assertEquals(context.getString(summary),
-                ((TextView) entry.findViewById(android.R.id.summary)).getText().toString());
-    }
-
     private void assertPresentationDidNotReconfigureCapture() {
         verify(camera, never()).restartCamera();
         verify(camera, never()).beginPreviewModeChange();
@@ -1126,31 +1120,24 @@ public class CameraQuickControlsTest {
         verify(owner, never()).lockUIForBurst(anyBoolean());
     }
 
-    @Test public void fnNormalFpsRefreshesRealBadgeAndLegacySelectionInBothDirections() {
+    @Test public void fnNormalFpsRefreshesRealBadgeInBothDirections() {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_VIDEO_HDR, "0");
         set(Key.KEY_FPS_PREVIEW, "1");
         bindSharedPresentation();
-        sharedBar.setChildVisibility(R.id.timer_entry_layout, View.GONE);
-        sharedBar.setChildVisibility(R.id.saveraw_entry_layout, View.GONE);
         binding.captureQuickControls.show();
         tile(CameraQuickSettings.Field.FPS);
         option("3");
         assertNormalFpsIcon(R.drawable.fps60_select_24px);
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps60_button, R.string.fps_60);
         assertTrue(binding.captureConfigurationHud.getText().toString().contains("60 fps"));
         option("1");
         assertNormalFpsIcon(R.drawable.fps24_select_24px);
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps24_button, R.string.fps_24);
-        assertFalse(sharedBar.findViewById(R.id.fps60_button).isSelected());
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.timer_entry_layout).getVisibility());
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.saveraw_entry_layout).getVisibility());
         verify(camera, times(2)).applyFpsRange();
         assertPresentationDidNotReconfigureCapture();
     }
 
-    @Test public void fnLabEntryFpsChangeAndAvcExitRefreshRealBadgeAndRowVisibility() {
+    @Test public void fnLabEntryFpsChangeAndAvcExitRefreshRealBadge() {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_VIDEO_HDR, "0");
@@ -1165,7 +1152,6 @@ public class CameraQuickControlsTest {
         assertFalse(sharedTopbar.fpsToggleButton.isEnabled());
         assertEquals(context.getString(R.string.video_lab_fps_badge, "60"),
                 sharedTopbar.fpsToggleButton.getText().toString());
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
         tile(CameraQuickSettings.Field.FPS);
         option("30");
         assertEquals(context.getString(R.string.video_lab_fps_badge, "30"),
@@ -1181,8 +1167,6 @@ public class CameraQuickControlsTest {
         assertFalse(PreferenceKeys.isVideoHevc());
         assertEquals(2, PreferenceKeys.getFpsMode());
         assertNormalFpsIcon(R.drawable.fps30_select_24px);
-        assertEquals(View.VISIBLE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps30_button, R.string.fps_30);
         verify(camera, never()).applyFpsRange();
         assertPresentationDidNotReconfigureCapture();
     }
@@ -1202,12 +1186,11 @@ public class CameraQuickControlsTest {
         assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
         assertEquals(before, prefs.getAll());
         assertNormalFpsIcon(R.drawable.fps24_select_24px);
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps24_button, R.string.fps_24);
         assertTrue(binding.captureConfigurationHud.getText().toString().contains("24 fps"));
         assertPresentationDidNotReconfigureCapture();
     }
 
-    @Test public void failedFnLabEntryRollsBackActualBadgeAndLegacyRowAfterPartialRefresh() {
+    @Test public void failedFnLabEntryRollsBackActualBadgeAfterPartialRefresh() {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_VIDEO_HDR, "0");
@@ -1222,7 +1205,6 @@ public class CameraQuickControlsTest {
                 assertFalse(sharedTopbar.fpsToggleButton.isEnabled());
                 assertEquals(context.getString(R.string.video_lab_fps_badge, "24"),
                         sharedTopbar.fpsToggleButton.getText().toString());
-                assertEquals(View.GONE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
                 throw new IllegalStateException("synthetic failure after Lab presentation");
             }
             return null;
@@ -1231,31 +1213,22 @@ public class CameraQuickControlsTest {
         assertEquals(2, refreshes.get());
         assertEquals(before, prefs.getAll());
         assertNormalFpsIcon(R.drawable.fps24_select_24px);
-        assertEquals(View.VISIBLE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps24_button, R.string.fps_24);
         assertPresentationDidNotReconfigureCapture();
     }
 
-    @Test public void fnOutputBracketMeteringAndEisRefreshSharedRowsWithoutModeReset() {
+    @Test public void fnOutputBracketMeteringAndEisApplyWithoutModeReset() {
         mode(CameraMode.NIGHT);
         set(Key.KEY_SAVE_HEIC, "0");
         set(Key.KEY_SAVE_RAW, "0");
         set(Key.KEY_BRACKETING_MODE, "0");
         bindSharedPresentation();
-        sharedBar.setChildVisibility(R.id.fps_entry_layout, View.GONE);
-        sharedBar.setChildVisibility(R.id.eis_entry_layout, View.GONE);
         assertTrue(settings.select(CameraQuickSettings.Field.OUTPUT, "heic1"));
-        assertLegacySelection(R.id.saveraw_entry_layout, R.id.raw_on_button, R.string.raw_plus_heic);
         assertTrue(settings.select(CameraQuickSettings.Field.OUTPUT, "jpeg0"));
-        assertLegacySelection(R.id.saveraw_entry_layout, R.id.raw_off_button, R.string.jpg_only);
         assertTrue(settings.select(CameraQuickSettings.Field.BRACKET, "2"));
-        assertLegacySelection(R.id.bracketing_entry_layout, R.id.bracketing_high_button, R.string.bracketing_high);
         assertTrue(settings.select(CameraQuickSettings.Field.BRACKET, "0"));
-        assertLegacySelection(R.id.bracketing_entry_layout, R.id.bracketing_off_button, R.string.bracketing_off);
         assertTrue(settings.select(CameraQuickSettings.Field.METERING, "2"));
-        assertLegacySelection(R.id.ae_metering_std_entry_layout, R.id.ae_metering_std_spot_button, R.string.ae_metering_spot);
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.eis_entry_layout).getVisibility());
+        assertEquals(2, PreferenceKeys.getAeMeteringStd());
+        verify(camera).applyAeMetering();
         assertPresentationDidNotReconfigureCapture();
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
@@ -1264,7 +1237,6 @@ public class CameraQuickControlsTest {
         when(camera.hasConfirmedOpticalStabilization()).thenReturn(true);
         assertTrue(settings.select(CameraQuickSettings.Field.STABILIZATION, "1"));
         assertTrue(PreferenceKeys.isVideoOisOn());
-        assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.eis_standard);
         doAnswer(call -> {
             owner.refreshCaptureSettings();
             throw new IllegalStateException("synthetic EIS application failure");
@@ -1272,7 +1244,6 @@ public class CameraQuickControlsTest {
         Map<String, ?> before = prefs.getAll();
         assertFalse(settings.select(CameraQuickSettings.Field.STABILIZATION, "0"));
         assertEquals(before, prefs.getAll());
-        assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.eis_standard);
         verify(camera, times(2)).restartCamera();
         verify(owner, never()).initModeState(any());
     }
@@ -1354,7 +1325,7 @@ public class CameraQuickControlsTest {
         assertEquals("60",PreferenceKeys.getVideoLabFps());
     }
 
-    @Test public void aspectRoundTripRestoresWideRateAndSizeAfterTemporaryFullHeightLimit() {
+    @Test public void aspectRoundTripRestoresWideRateAndSizeThroughFullHeight() {
         normalEightK();
         set(Key.KEY_FPS_PREVIEW, "3");
         when(camera.getVideoModeCameraId()).thenReturn("2");
@@ -1365,7 +1336,8 @@ public class CameraQuickControlsTest {
         when(map.getOutputMinFrameDuration(MediaRecorder.class, full)).thenReturn(33333333L);
         assertTrue(settings.select(CameraQuickSettings.Field.ASPECT, "full"));
         assertEquals("4080x3064", PreferenceKeys.getVideoResolution());
-        assertEquals(2, PreferenceKeys.getFpsMode());
+        assertEquals("60", PreferenceKeys.isVideoLab() ? PreferenceKeys.getVideoLabFps()
+                : Integer.toString(VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode())));
         assertTrue(settings.select(CameraQuickSettings.Field.ASPECT, "wide"));
         assertEquals("7680x4320", PreferenceKeys.getVideoResolution());
         assertEquals(3, PreferenceKeys.getFpsMode());
@@ -1451,58 +1423,35 @@ public class CameraQuickControlsTest {
         set(Key.KEY_FPS_PREVIEW, "2");
         assertTrue(settings.select(CameraQuickSettings.Field.FPS, "3"));
         assertEquals("1", prefs.getString(Key.KEY_VIDEO_HEVC.mValue, null));
-        set(Key.KEY_VIDEO_HDR, "1");
-        set(Key.KEY_FPS_PREVIEW, "2");
-        assertTrue(settings.select(CameraQuickSettings.Field.FPS, "3"));
-        assertEquals("0", prefs.getString(Key.KEY_VIDEO_HDR.mValue, null));
         set(Key.KEY_VIDEO_SDR_SESSION_TYPE, "1");
         set(Key.KEY_FPS_PREVIEW, "2");
         assertTrue(settings.select(CameraQuickSettings.Field.FPS, "3"));
         assertEquals("0", prefs.getString(Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue, null));
+        // HDR moves to the exact recorder instead of being dropped.
+        set(Key.KEY_VIDEO_HDR, "1");
+        set(Key.KEY_FPS_PREVIEW, "2");
+        assertTrue(settings.select(CameraQuickSettings.Field.FPS, "3"));
+        assertEquals("0", prefs.getString(Key.KEY_VIDEO_HDR.mValue, null));
+        assertTrue(PreferenceKeys.isVideoLab());
+        assertTrue(com.particlesdevs.photoncamera.processing.encoder.VideoRules.hdr(PreferenceKeys.getVideoLabColor()));
         verify(camera, never()).VideoStart();
         verify(camera, never()).callUnlimitedStart();
     }
 
-    @Test public void conflictingEightKChoiceAsksAndNoKeepsEverythingYesAppliesHighestCompatible() {
+    @Test public void eightKApvKeepsApvAtSixtyWithoutAsking() {
         normalEightK();
         set(Key.KEY_VIDEO_APV, "1");
         set(Key.KEY_FPS_PREVIEW, "2");
-        Map<String, ?> before = prefs.getAll();
         java.util.List<String> asked = new java.util.ArrayList<>();
-        java.util.List<Runnable> yes = new java.util.ArrayList<>();
-        ConflictConfirm.setHandler((m, l, y) -> { asked.add(m); yes.add(y); });
+        ConflictConfirm.setHandler((m, l, y) -> asked.add(m));
         try {
-            assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
-            assertEquals(1, asked.size());
-            assertTrue(asked.get(0).contains("H.265"));
-            assertEquals(before, prefs.getAll());
-            yes.get(0).run();
-            assertEquals("3", prefs.getString(Key.KEY_FPS_PREVIEW.mValue, null));
-            assertEquals("0", prefs.getString(Key.KEY_VIDEO_APV.mValue, null));
-            assertEquals("1", prefs.getString(Key.KEY_VIDEO_HEVC.mValue, null));
-            for (CameraQuickSettings.Choice c : settings.entry(CameraQuickSettings.Field.FPS).choices)
-                if (java.util.Arrays.asList("24", "25", "30", "60").contains(c.value)) assertTrue(c.label, c.enabled);
+            settings.select(CameraQuickSettings.Field.FPS, "3");
         } finally {
             ConflictConfirm.setHandler(null);
         }
-    }
-
-    @Test public void eightKApvInVideoLabAlsoConfirmsAndLeavesLabForHevc60() {
-        normalEightK();
-        set(Key.KEY_VIDEO_LAB, "1");
-        set(Key.KEY_VIDEO_LAB_FPS, "30");
-        set(Key.KEY_VIDEO_APV, "1");
-        java.util.List<String> asked = new java.util.ArrayList<>();
-        ConflictConfirm.setHandler((m, l, y) -> { asked.add(m); y.run(); });
-        try {
-            settings.select(CameraQuickSettings.Field.FPS, "60");
-        } finally {
-            ConflictConfirm.setHandler(null);
-        }
-        assertEquals(1, asked.size());
-        assertEquals("0", prefs.getString(Key.KEY_VIDEO_LAB.mValue, null));
-        assertEquals("0", prefs.getString(Key.KEY_VIDEO_APV.mValue, null));
+        assertEquals(0, asked.size());
         assertEquals("3", prefs.getString(Key.KEY_FPS_PREVIEW.mValue, null));
+        assertEquals("1", prefs.getString(Key.KEY_VIDEO_APV.mValue, null));
     }
 
     @Test public void rawOrdinalIsPreservedAndRestoredThroughVideoFnCaptureTile() {
