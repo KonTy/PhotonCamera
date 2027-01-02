@@ -52,6 +52,7 @@ def find_tile(name):
         else: sh('input tap 3100 258'); time.sleep(1.5)
     raise RuntimeError('More does not open')
 def launch():
+    sh('input keyevent WAKEUP; sleep .3; wm dismiss-keyguard'); time.sleep(3); UI['adb']('wait-for-device')
     sh('input keyevent WAKEUP; sleep .3; wm dismiss-keyguard'); sh(f'am force-stop {PKG}'); sh(f'am start -W -n {PKG}/.ui.camera.CameraActivity'); time.sleep(3.5)
 def mode(name):
     """Choose any mode like a user: on the side bar, else in More."""

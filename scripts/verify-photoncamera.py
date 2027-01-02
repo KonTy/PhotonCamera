@@ -39,11 +39,8 @@ def adb(*args):
     try:
         return attempt()
     except sp.CalledProcessError:
-        # The phone drops off USB briefly now and then; only that is worth a second try,
-        # and only for commands that change nothing.
-        if not safe_to_repeat(args) or sp.run(
-            ADB + ["get-state"], capture_output=True, timeout=20
-        ).returncode == 0:
+        # The phone re-enumerates USB when it unlocks, cutting the command in flight.
+        if not safe_to_repeat(args):
             raise
         sp.check_call(ADB + ["wait-for-device"], timeout=60)
         return attempt()

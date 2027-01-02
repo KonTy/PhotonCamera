@@ -13,7 +13,8 @@ UNJUDGED = []  # everything this process could not judge, for its exit code
 PROBLEM_LOG = r'FATAL EXCEPTION|Fatal signal|ANR in com\.particlesdevs|ImageSavingError|recorder failed|Recording failed'
 EXIT_NOT_JUDGED = 2
 ALIASES = {'hlg10': 'hlg'}
-READ_ONLY = ('ls', 'cat', 'stat', 'dumpsys', 'logcat -d', 'pidof', 'df', 'getprop', 'date', 'f=$(mktemp')
+REPEATABLE = ('ls', 'cat', 'stat', 'dumpsys', 'logcat -d', 'pidof', 'df', 'getprop', 'date', 'f=$(mktemp',
+              'input keyevent WAKEUP', 'am start', 'am force-stop')
 
 
 def black(message, notes):
@@ -45,8 +46,8 @@ def setting_kept(chips, name, label):
 
 
 def safe_to_repeat(args):
-    """An adb command that changes nothing, so it may run again after a dropped link."""
-    return args[0] == 'pull' or (args[0] == 'shell' and args[1].startswith(READ_ONLY))
+    """An adb command that may run again after a dropped link: it reads, wakes or launches."""
+    return args[0] == 'pull' or (args[0] == 'shell' and args[1].startswith(REPEATABLE))
 
 
 def over_budget(name, values, budgets=None):

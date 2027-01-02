@@ -29,7 +29,8 @@ class JudgingRules(unittest.TestCase):
         self.assertFalse(c.setting_kept(['CODEC H.265'], 'CODEC', 'H.265 10-bit'))
         self.assertFalse(c.setting_kept(['CODEC H.265 10-bit'], 'CODEC', 'H.265 8-bit'))
 
-    def test_only_reading_commands_are_repeated(self):
+    def test_only_harmless_commands_are_repeated(self):
+        self.assertTrue(c.safe_to_repeat(('shell', 'input keyevent WAKEUP; wm dismiss-keyguard')))
         self.assertTrue(c.safe_to_repeat(('pull', 'a', 'b')))
         self.assertTrue(c.safe_to_repeat(('shell', 'ls /sdcard')))
         self.assertFalse(c.safe_to_repeat(('shell', 'input tap 1 2')))

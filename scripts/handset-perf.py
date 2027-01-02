@@ -28,14 +28,14 @@ def timed_save(button,pattern,hold=0):
     """Seconds from the tap (or the stop tap) until a new file exists, and until it stops growing."""
     x,y=centre(button)
     start=f'input tap {x} {y}; sleep {hold}; ' if hold else ''
-    out=sh(f'cd {CAM}; old=$(ls | grep -c "{pattern}"); {start}t0=$(date +%s%3N); input tap {x} {y}; i=0; '
-           f'while [ $(ls | grep -c "{pattern}") -le $old ] && [ $i -lt 600 ]; do sleep .1; i=$((i+1)); done; '
-           f't1=$(date +%s%3N); f=$(ls -t | grep "{pattern}" | head -1); a=x; b=$(stat -c %s "$f"); t2=$t1; '
+    out=sh(f'cd {CAM}; old=$(ls | grep -cE "{pattern}"); {start}t0=$(date +%s%3N); input tap {x} {y}; i=0; '
+           f'while [ $(ls | grep -cE "{pattern}") -le $old ] && [ $i -lt 200 ]; do sleep .1; i=$((i+1)); done; '
+           f't1=$(date +%s%3N); f=$(ls -t | grep -E "{pattern}" | head -1); a=x; b=$(stat -c %s "$f"); t2=$t1; '
            'while [ "$a" != "$b" ]; do a=$b; t2=$(date +%s%3N); sleep 1; b=$(stat -c %s "$f"); done; '
            'echo $i $((t1-t0)) $((t2-t0))')
     polls,shown,settled=map(int,out.split()[-3:])
     # the loop below only counts a file that did not exist before this tap
-    return None if polls>=600 else (shown/1000,settled/1000)
+    return None if polls>=200 else (shown/1000,settled/1000)
 
 def report(name,values):
     good=[v for v in values if v is not None]
@@ -56,7 +56,7 @@ def photos():
     m.launch(); m.mode('Photo'); m.hit(m.ui(),'1x',3)
     u=m.ui(); shown=m.chips(u)
     before=m.files()
-    saved=[timed_save(u['Take photo'],r'\.\(jpg\|heic\|dng\)$') or (None,None) for _ in range(5) if not time.sleep(6)]
+    saved=[timed_save(u['Take photo'],r'\.(jpg|heic|dng)$') or (None,None) for _ in range(5) if not time.sleep(6)]
     shots={n.rsplit('.',1)[0] for n in m.new_media(before)}
     if len(shots)<5: fail(f'only {len(shots)} of 5 photos saved')
     print('photo settings',shown)
