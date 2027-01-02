@@ -17,7 +17,7 @@ import java.util.List;
  */
 final class HikeGyroLogger implements SensorEventListener {
     private static final int RATE_US = 20_000;
-    private static final int MAX_LATENCY_US = 10_000_000;
+    private static final int MAX_LATENCY_US = 500_000;
 
     private final SensorManager manager;
     private final HyperlapseGyroIntegrator integrator;
