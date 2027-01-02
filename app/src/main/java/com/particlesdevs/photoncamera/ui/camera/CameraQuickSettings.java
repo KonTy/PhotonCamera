@@ -900,6 +900,7 @@ final class CameraQuickSettings {
 
     /** A change requested while the session reconfigures is applied once idle; the latest request wins. */
     private void deferSelection(Field field, String value) {
+        pickRetry.cancel();
         pending.queue(field, value);
         pendingHandler.removeCallbacks(pendingRetry);
         pendingHandler.postDelayed(pendingRetry, 150);
@@ -920,6 +921,7 @@ final class CameraQuickSettings {
             return false;
         }
         pending.clear();
+        pickRetry.cancel();
         Entry entry = safeEntry(field);
         Choice selected = null;
         for (Choice choice : entry.choices) if (choice.value.equals(value)) selected = choice;
@@ -1315,26 +1317,55 @@ final class CameraQuickSettings {
 
     /** The codec chip picks a codec together with its bit depth. */
     boolean pickCodec(String codec, String color) {
-        return pick(currentVideoCombo(), new VideoPickResolver.Combo(PreferenceKeys.getVideoResolution(), fps(), color,
-                codec, bitrate() / 1_000_000), VideoPickResolver.Dimension.CODEC, "apv".equals(codec));
+        return whenEditable(camera -> pick(camera, new VideoPickResolver.Combo(PreferenceKeys.getVideoResolution(),
+                        fps(), color, codec, bitrate() / 1_000_000), "apv".equals(codec),
+                // As in a menu pick, Auto frame rate stays Auto.
+                !PreferenceKeys.isVideoLab() && PreferenceKeys.getFpsMode() == 0));
     }
 
     /** One of the combinations listed by {@link #apvChoices}. */
     boolean selectApv(VideoTrial route) {
-        return pick(currentVideoCombo(), new VideoPickResolver.Combo(route.size(), route.fps(), route.color(),
-                route.codec(), route.mbps()), VideoPickResolver.Dimension.CODEC, false);
+        return whenEditable(camera -> pick(camera, new VideoPickResolver.Combo(route.size(), route.fps(),
+                route.color(), route.codec(), route.mbps()), false, false));
     }
 
-    private boolean pick(VideoPickResolver.Combo now, VideoPickResolver.Combo picked,
-                         VideoPickResolver.Dimension dimension, boolean autoBitrate) {
+    private boolean pick(CaptureController camera, VideoPickResolver.Combo picked, boolean autoBitrate,
+                         boolean autoFps) {
+        if (!video()) return false;
+        VideoPickResolver.Combo now = currentVideoCombo();
+        notices.clear();
+        infoNotices.clear();
+        return pickVideo(camera, now, picked, VideoPickResolver.Dimension.CODEC, autoFps,
+                autoBitrate || PreferenceKeys.isVideoBitrateAuto() && picked.mbps == now.mbps, exactRecorder());
+    }
+
+    private final DeferredAction pickRetry = new DeferredAction(new DeferredAction.Host() {
+        @Override public long now() { return android.os.SystemClock.uptimeMillis(); }
+        @Override public void postDelayed(Runnable r, long delayMillis) { pendingHandler.postDelayed(r, delayMillis); }
+        @Override public void remove(Runnable r) { pendingHandler.removeCallbacks(r); }
+    }, PendingSelection.MAX_TRIES * DeferredAction.RETRY_MS);
+
+    /**
+     * Runs a codec or confirmed video pick now, or once the camera has finished reconfiguring.
+     * False when it did not run now.
+     */
+    private boolean whenEditable(java.util.function.Predicate<CaptureController> action) {
+        pending.clear();
+        pickRetry.cancel();
+        return runWhenEditable(action);
+    }
+
+    private boolean runWhenEditable(java.util.function.Predicate<CaptureController> action) {
         CaptureController camera = fragment.captureController;
-        if (camera == null || !video() || !camera.canEditCaptureConfiguration()) return false;
-        synchronized (camera.getPreviewRequestLock()) {
-            notices.clear();
-            infoNotices.clear();
-            return pickVideo(camera, now, picked, dimension, false, autoBitrate || PreferenceKeys.isVideoBitrateAuto()
-                    && picked.mbps == now.mbps, exactRecorder());
+        if (camera != null && camera.canEditCaptureConfiguration()) {
+            synchronized (camera.getPreviewRequestLock()) {
+                return action.test(camera);
+            }
         }
+        if (camera != null && camera.mIsRecordingVideo) PhotonCamera.showToast(R.string.quick_stop_recording);
+        else if (camera == null || !pickRetry.retryLater("video", () -> runWhenEditable(action)))
+            PhotonCamera.showToast(R.string.quick_busy);
+        return false;
     }
 
     private boolean pickVideo(CaptureController camera, VideoPickResolver.Dimension dimension, Object value,
@@ -1362,40 +1393,42 @@ final class CameraQuickSettings {
         boolean pausesPreview = ruling.recordOnly() && !PreferenceKeys.isVideoLabRecordOnlyHdr();
         List<String> changed = VideoPickResolver.describe(picked, target);
         final boolean[] applied = {false};
-        Runnable apply = () -> {
-            if (fragment.captureController != camera || !camera.canEditCaptureConfiguration() || !video()) return;
-            applied[0] = applyVideo(camera, now, target, dimension, ruling,
+        Runnable apply = () -> whenEditable(current -> {
+            if (!video()) return false;
+            applied[0] = applyVideo(current, now, target, dimension, ruling,
                     autoFps && target.fps == picked.fps, autoBitrate && target.mbps == picked.mbps, keepLab);
             if (applied[0] && !changed.isEmpty()) com.particlesdevs.photoncamera.util.UserMessages.info(
                     "Adjusted: " + android.text.TextUtils.join(", ", changed));
-        };
+            return applied[0];
+        });
         if (changed.isEmpty() && ruling.direct() && !pausesPreview) {
             apply.run();
             return applied[0];
         }
         StringBuilder message = new StringBuilder();
-        String topic = "video_settings";
+        boolean stabilizationOff = pausesPreview
+                && PreferenceKeys.getVideoStabilization() != PreferenceKeys.STABILIZATION_OFF;
         if (!changed.isEmpty()) {
             if (plan.reason() != null) message.append(plan.reason()).append('\n');
             message.append("This option is only supported with other settings:\n- ")
                     .append(android.text.TextUtils.join("\n- ", changed)).append('\n');
         }
         if (pausesPreview) {
-            topic = "preview_pauses";
             message.append("Live preview pauses during recording.\n");
-            if (PreferenceKeys.getVideoStabilization() != PreferenceKeys.STABILIZATION_OFF)
-                message.append("Stabilization switches off.\n");
+            if (stabilizationOff) message.append("Stabilization switches off.\n");
         }
         if (ruling.verdict() == VideoRules.Verdict.FAILED_BEFORE) {
-            topic = "failed_before";
             message.append("This mode failed when it was tested. It is tried again when you record; "
                     + "if it still fails, the closest mode that works is recorded.\n");
         } else if (ruling.verdict() == VideoRules.Verdict.UNLISTED) {
-            topic = "unlisted";
             message.append("The camera does not list this mode. It is tried when you record; "
                     + "if it fails, the closest mode that works is recorded.\n");
         }
-        ConflictConfirm.askOnce(topic, message.append("Use these settings?").toString(), apply);
+        String question = message.append("Use these settings?").toString();
+        String topic = VideoNotice.hideableTopic(!changed.isEmpty() || stabilizationOff, pausesPreview,
+                ruling.verdict());
+        if (topic == null) ConflictConfirm.ask(question, apply);
+        else ConflictConfirm.askOnce(topic, question, apply);
         return applied[0];
     }
 
