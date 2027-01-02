@@ -132,6 +132,7 @@ public final class LapseRenderService extends Service {
     private static boolean failedRequeued;
 
     public static void resumeIfDue(Context context) {
+        TimelapseResume.queue(context);
         if (!failedRequeued) {
             failedRequeued = true;
             HyperlapseRenderQueue.requeueFailedSegments(sidecarDir(context));

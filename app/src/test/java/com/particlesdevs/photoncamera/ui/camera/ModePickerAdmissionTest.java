@@ -833,7 +833,7 @@ public class ModePickerAdmissionTest {
             assertEquals(id, view.activeModeIdentity());
             if (id.equals(CaptureModeIds.TIMELAPSE) || id.equals(CaptureModeIds.NIGHT_TIMELAPSE)) {
                 assertTrue(PreferenceKeys.isTimelapseMovie());
-                assertEquals(id.equals(CaptureModeIds.NIGHT_TIMELAPSE) ? 4 : 2,
+                assertEquals(id.equals(CaptureModeIds.NIGHT_TIMELAPSE) ? 4 : 120,
                         PreferenceKeys.getIntervalCaptureCount());
                 if (id.equals(CaptureModeIds.NIGHT_TIMELAPSE)) {
                     assertTrue(PreferenceKeys.isAstrophotographyEnabled());

@@ -1019,14 +1019,11 @@ public class CameraQuickControlsTest {
         verify(camera, never()).stopIntervalCapture();
     }
 
-    @Test public void unsupportedVideoRateCannotBecomeATimelapseMovieChoice() {
+    @Test public void timelapseMovieRateDoesNotDependOnTheVideoRate() {
         mode(CameraMode.PHOTO);
         set(Key.KEY_INTERVAL_CAPTURE_COUNT, "2");
         set(Key.KEY_VIDEO_LAB_FPS, "240");
-        assertFalse(settings.entry(CameraQuickSettings.Field.TIMELAPSE).choices.stream()
-                .filter(choice -> "1".equals(choice.value)).findFirst().get().enabled);
-        assertFalse(settings.select(CameraQuickSettings.Field.TIMELAPSE, "1"));
-        assertFalse(PreferenceKeys.isTimelapseMovie());
+        assertEquals(30, CameraUIController.timelapseSpec(CameraMode.PHOTO).outputFps());
     }
 
     @Test public void singleFrameSequenceClearsMovieAndSavedRecallRejectsContradictions() {

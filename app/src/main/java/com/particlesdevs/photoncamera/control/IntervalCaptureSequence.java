@@ -124,6 +124,18 @@ public final class IntervalCaptureSequence {
         return true;
     }
 
+    /** A lost shot: it is not counted, and the sequence goes on at the next slot. */
+    public synchronized boolean skip(long ticket, long now) {
+        if (ticket == 0 || pending != ticket) return false;
+        if (active && period > 0) {
+            long elapsed = Math.max(now, lastStarted) - origin;
+            due = Math.addExact(origin, Math.multiplyExact(elapsed / period + 1, period));
+        }
+        pending = 0;
+        releaseProcessIfIdle();
+        return true;
+    }
+
     public synchronized void stop() {
         active = false;
         releaseProcessIfIdle();

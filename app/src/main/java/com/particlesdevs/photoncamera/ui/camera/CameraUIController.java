@@ -17,6 +17,7 @@ import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.capture.DiagnosticWriteScope;
 import com.particlesdevs.photoncamera.capture.TimelapseCaptureSpec;
+import com.particlesdevs.photoncamera.capture.TimelapseRules;
 import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
 import com.particlesdevs.photoncamera.control.CountdownTimer;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
@@ -412,7 +413,8 @@ final class CameraUIController implements CameraUIEventsListener,
         CameraMode mode = PhotonCamera.getSettings().selectedMode;
         try {
             if ((mode == CameraMode.PHOTO || mode == CameraMode.NIGHT)
-                    && PreferenceKeys.getIntervalCaptureCount() != 1) {
+                    && (PreferenceKeys.isTimelapseMovie()
+                    || PreferenceKeys.getIntervalCaptureCount() != 1)) {
                 if (PreferenceKeys.isTimelapseMovie())
                     cameraFragment.captureController.startTimelapseCapture(timelapseSpec(mode));
                 else
@@ -439,15 +441,12 @@ final class CameraUIController implements CameraUIEventsListener,
         if (mode != CameraMode.PHOTO && mode != CameraMode.NIGHT)
             throw new IllegalStateException("Timelapse requires Photo or Night");
         Size output = Size.parseSize(PreferenceKeys.getVideoResolution());
-        int fps = PreferenceKeys.isVideoLab()
-                ? Integer.parseInt(PreferenceKeys.getVideoLabFps())
-                : VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode());
-        if (fps == 0) fps = 30;
+        int fps = TimelapseRules.OUTPUT_FPS;
         int bitrateMbps = PreferenceKeys.isVideoLab()
                 ? Integer.parseInt(PreferenceKeys.getVideoLabBitrate())
                 : PreferenceKeys.getVideoBitrateMbps();
         int bitrate = lapseBitrateBps(bitrateMbps);
-        int count = PreferenceKeys.getIntervalCaptureCount();
+        int count = TimelapseRules.frameCount(PreferenceKeys.getIntervalCaptureCount());
         long interval = PreferenceKeys.getIntervalCapturePeriodMillis();
         return mode == CameraMode.NIGHT
                 ? TimelapseCaptureSpec.nightSky(count,

@@ -241,6 +241,21 @@ public class IntervalCaptureControllerTest {
         Files.deleteIfExists(workspace);
     }
 
+    @Test public void stoppingEarlyRendersTheFramesAlreadyTaken() throws Exception {
+        TimelapseCaptureSession timelapse = new TimelapseCaptureSession(
+                TimelapseCaptureSpec.normal(10, 1_000, 1920, 1080, 30, 8_000_000, true));
+        timelapse.accept(Paths.get("first.jpg"));
+        timelapse.accept(Paths.get("second.jpg"));
+        set("timelapseCapture", timelapse);
+        sequence.start(10, 1_000, 0);
+
+        controller.stopTimelapseCapture();
+
+        assertFalse(timelapse.cancelled());
+        assertTrue(timelapse.state().rendering());
+        verify(executor).submit(any(Runnable.class));
+    }
+
     @Test public void cancelledTimelapseRenderFinishesUiWithoutReportingAnError() throws Exception {
         TimelapseCaptureSpec spec = TimelapseCaptureSpec.normal(
                 2, 1_000, 1920, 1080, 30, 8_000_000, true);
@@ -374,8 +389,11 @@ public class IntervalCaptureControllerTest {
         completion.notifyImageSavedStatus(true, renderedStill());
         completion.finish(true);
 
-        assertTrue(timelapse.cancelled());
+        // The unproven still is skipped; the sequence carries on for the next slot.
+        assertFalse(timelapse.cancelled());
         assertEquals(0, timelapse.state().frames());
+        assertTrue(sequence.active());
+        assertEquals(0, sequence.state().completed());
         verify(executor, never()).submit(any(Runnable.class));
     }
 

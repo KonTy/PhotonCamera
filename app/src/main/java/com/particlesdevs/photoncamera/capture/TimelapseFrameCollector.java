@@ -33,6 +33,10 @@ final class TimelapseFrameCollector {
         return frames.size() == spec.frameCount();
     }
 
+    synchronized boolean renderable() {
+        return TimelapseRules.renderable(frames.size());
+    }
+
     synchronized boolean complete() {
         return frames.size() == spec.frameCount();
     }

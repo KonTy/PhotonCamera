@@ -38,26 +38,19 @@ public final class NightSkyTimelapseManifest {
         root.addProperty("variant", "night-sky");
         root.addProperty("movie_file", movie.getFileName().toString());
         root.addProperty("frame_count", frames.size());
-        root.addProperty("capture_interval_ms", session.spec().intervalMillis());
+        TimelapseCaptureSpec spec = session.renderSpec();
+        root.addProperty("capture_interval_ms", spec.intervalMillis());
+        root.addProperty("planned_interval_ms", session.spec().intervalMillis());
+        root.addProperty("planned_frame_count", session.spec().frameCount());
         root.addProperty("output_fps", session.spec().outputFps());
         root.addProperty("capture_to_playback_speed",
-                session.spec().intervalMillis()
-                        * session.spec().outputFps() / 1000.0);
+                spec.intervalMillis() * spec.outputFps() / 1000.0);
         root.addProperty("physical_sky_acceptance", "UNVERIFIED");
         NightSkyTimelapsePlan plan = session.nightSkyPlan();
         if (plan != null) {
-            JsonObject planned = new JsonObject();
-            planned.addProperty("fixed_focus_diopters", plan.fixedFocusDiopters());
-            planned.addProperty("target_mean_luma", plan.targetMeanLuma());
-            planned.addProperty(
-                    "exposure_ns", plan.slots().get(0).exposure().exposureNs());
-            planned.addProperty("iso", plan.slots().get(0).exposure().iso());
-            planned.addProperty("minimum_exposure_ns", plan.minimumExposureNs());
-            planned.addProperty("maximum_exposure_ns", plan.maximumExposureNs());
-            planned.addProperty("minimum_iso", plan.minimumIso());
-            planned.addProperty("maximum_iso", plan.maximumIso());
-            root.add("exposure_plan", planned);
+            root.addProperty("fixed_focus_diopters", plan.fixedFocusDiopters());
         }
+        List<Long> capturedAt = session.capturedAtMillis();
         JsonArray encodedFrames = new JsonArray();
         for (int index = 0; index < frames.size(); index++) {
             NightStackResult stack = stacks.get(index);
@@ -71,6 +64,11 @@ public final class NightSkyTimelapseManifest {
             JsonArray timestamps = new JsonArray();
             for (Long timestamp : stack.timestamps()) timestamps.add(timestamp);
             frame.add("timestamps", timestamps);
+            frame.addProperty("captured_at_ms", capturedAt.get(index));
+            if (stack.exposureNs() > 0) {
+                frame.addProperty("exposure_ns", stack.exposureNs());
+                frame.addProperty("iso", stack.iso());
+            }
             encodedFrames.add(frame);
         }
         root.add("frames", encodedFrames);

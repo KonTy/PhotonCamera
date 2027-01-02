@@ -25,6 +25,12 @@ public class IsoExpoSelector {
     private static final String TAG = "IsoExpoSelector";
     public static boolean HDR = false;
     public static boolean useTripod = false;
+    private static volatile Boolean burstTripod;
+
+    /** Holds the tripod state for one burst so its frames share one exposure policy; null releases it. */
+    public static void latchTripod(Boolean tripod) {
+        burstTripod = tripod;
+    }
     public static final int patternSize = 3;
     public static ArrayList<ExpoPair> pairs = new ArrayList<>();
     public static ArrayList<ExpoPair> fullpairs = new ArrayList<>();
@@ -136,7 +142,10 @@ public class IsoExpoSelector {
         }
 
         // Dynamically update tripod state from gyro to avoid stale exposure caching across modes
-        if (PhotonCamera.getGyro() != null) {
+        Boolean latched = burstTripod;
+        if (latched != null) {
+            useTripod = latched;
+        } else if (PhotonCamera.getGyro() != null) {
             useTripod = PhotonCamera.getGyro().getTripod();
         }
 

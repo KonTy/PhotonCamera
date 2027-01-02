@@ -27,9 +27,9 @@ public final class TimelapseManifest {
         Objects.requireNonNull(movie);
         if (session.spec().nightSky())
             throw new IllegalArgumentException("Use Night-sky manifest for Night timelapse");
-        TimelapseCaptureSpec spec = session.spec();
+        TimelapseCaptureSpec spec = session.renderSpec();
         List<Path> frames = session.frames();
-        if (frames.size() != spec.frameCount())
+        if (!TimelapseRules.renderable(frames.size()))
             throw new IllegalArgumentException("Timelapse render provenance is incomplete");
         JsonObject root = new JsonObject();
         root.addProperty("schema", 1);
@@ -37,6 +37,8 @@ public final class TimelapseManifest {
         root.addProperty("movie_file", movie.getFileName().toString());
         root.addProperty("frame_count", frames.size());
         root.addProperty("interval_ms", spec.intervalMillis());
+        root.addProperty("planned_interval_ms", session.spec().intervalMillis());
+        root.addProperty("planned_frame_count", session.spec().frameCount());
         root.addProperty("output_fps", spec.outputFps());
         root.addProperty("width", spec.outputWidth());
         root.addProperty("height", spec.outputHeight());

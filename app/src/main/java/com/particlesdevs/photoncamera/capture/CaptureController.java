@@ -125,7 +125,7 @@ import com.particlesdevs.photoncamera.processing.eis.EisCapture;
 import com.particlesdevs.photoncamera.processing.autoframe.AutoFrameGlRenderer;
 import com.particlesdevs.photoncamera.processing.autoframe.AutoFramePath;
 import com.particlesdevs.photoncamera.processing.encoder.ImageFormatConfig;
-import com.particlesdevs.photoncamera.processing.encoder.TimelapseMovieEncoder;
+import com.particlesdevs.photoncamera.processing.encoder.TimelapseRenderer;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoLab;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
@@ -137,6 +137,8 @@ import com.particlesdevs.photoncamera.processing.parameters.EvBracket;
 import com.particlesdevs.photoncamera.processing.parameters.ExposureIndex;
 import com.particlesdevs.photoncamera.processing.parameters.FrameNumberSelector;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
+import com.particlesdevs.photoncamera.processing.parameters.AstroExposurePolicy;
+import com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy;
 import com.particlesdevs.photoncamera.processing.parameters.ResolutionSolution;
 import com.particlesdevs.photoncamera.processing.parameters.ColorTemperatureConverter;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
@@ -1878,6 +1880,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private CameraMode intervalMode;
     private long intervalReadyDeadline;
     private TimelapseCaptureSession timelapseCapture;
+    private boolean intervalRebuild;
+    private boolean nightSteadyWarned;
     private HyperlapseRenderJob hyperlapseRender;
     private SuperSteadyRenderJob superSteadyRender;
     private PanoramaCaptureSession panoramaCapture;
@@ -9283,9 +9287,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     || sensorSize == null || sensorSize.getWidth() <= 0)
                 throw new IllegalStateException(
                         "Current camera has no finite focal/sensor bound for Astro exposure");
-            int frameCount = Math.max(
-                    TimelapseCaptureSpec.MIN_FRAMES,
-                    PreferenceKeys.getIntervalCaptureCount());
+            int frameCount = TimelapseRules.frameCount(PreferenceKeys.getIntervalCaptureCount());
             long intervalMillis = TimelapseCaptureSpec.nightSkyAdmissionInterval(
                     PreferenceKeys.getIntervalCapturePeriodMillis());
             Size nightOutput = Size.parseSize(PreferenceKeys.getVideoResolution());
@@ -10352,6 +10354,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     PhotonCamera.getSettings().isHeicSave());
             TimelapseAdmission.require(spec, mode, PhotonCamera.getSettings().frameCount,
                     ImageFormatConfig.isRawOnly(saveMode));
+            if (spec.nightSky() && (paramController.SHUTTER != -1 || paramController.ISO != -1)) {
+                showToast("Night-sky timelapse needs shutter and ISO on Auto");
+                throw new IllegalStateException("Night-sky timelapse cannot stack with manual shutter or ISO");
+            }
             Path privateWorkspace = null;
             NightSkyTimelapsePlan nightPlan = null;
             if (spec.nightSky()) {
@@ -10362,6 +10368,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         nightSkyTimelapseCapability();
                 if (!capability.available())
                     throw new IllegalStateException(capability.reason());
+                long stackExposure = AstroExposurePolicy.stillExposureNs(
+                        IsoExpoSelector.getEffectiveFocalLengthMm(), capability.maximumExposureNs());
+                spec = spec.with(spec.frameCount(), TimelapseRules.nightIntervalMillis(
+                                spec.intervalMillis(), stackExposure, AstroExposurePolicy.stillFrames(
+                                        stackExposure, NightHandheldPolicy.LONG_STACK_FRAMES)),
+                        spec.outputWidth(), spec.outputHeight());
                 nightPlan = nightSkyTimelapsePlan(
                         spec,
                         capability.minimumExposureNs(),
@@ -10374,7 +10386,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (!resources.allowed())
                     throw new IllegalStateException(resources.reason());
                 try {
-                    Path root = activity.getCacheDir().toPath()
+                    // Not the cache: the system may empty it while frames still wait to render.
+                    Path root = activity.getFilesDir().toPath()
                             .resolve("night-sky-timelapse");
                     Files.createDirectories(root);
                     privateWorkspace = Files.createTempDirectory(
@@ -10395,35 +10408,67 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             TimelapseCaptureSession session = new TimelapseCaptureSession(
                     spec, privateWorkspace, nightPlan);
             timelapseCapture = session;
+            TimelapseJobStore.claim(session.id());
+            // From the start, so a killed app leaves no frames without an owner.
+            TimelapseRenderer.persist(activity, session);
+            nightSteadyWarned = false;
             try {
                 startIntervalCapture(spec.frameCount(), spec.intervalMillis());
             } catch (RuntimeException error) {
                 timelapseCapture = null;
                 session.cancel();
+                TimelapseJobStore.release(session.id());
                 try {
-                    session.cleanupPrivateFrames();
+                    TimelapseRenderer.discard(activity, session);
                 } catch (IOException cleanup) {
                     error.addSuppressed(cleanup);
                 }
                 throw error;
             }
+            showToast(String.format(Locale.US, "Timelapse: %d frames every %d s, %.1f s at %d fps",
+                    spec.frameCount(), spec.intervalMillis() / 1000, spec.outputDurationSeconds(),
+                    spec.outputFps()));
         }
     }
 
+    /** Ends capture early; whatever was captured is still rendered. */
     public void stopTimelapseCapture() {
         synchronized (mVideoLock) {
             TimelapseCaptureSession session = timelapseCapture;
             if (session == null) return;
-            session.cancel();
+            session.end();
             stopIntervalCapture();
-            if (intervalShot == 0 && !session.state().rendering()) {
-                session.finish();
-                reportNightSkyPrivateCleanup(
-                        session, "Stopped Night-sky capture cleanup failed");
-                timelapseCapture = null;
-            }
+            if (!intervalCapture.busy()) completeTimelapse();
             notifyIntervalCaptureChanged();
         }
+    }
+
+    /** Renders or drops a session once no further shot can reach it. Caller holds mVideoLock. */
+    private void completeTimelapse() {
+        TimelapseCaptureSession session = timelapseCapture;
+        if (session == null || session.state().rendering() || !session.state().active()) return;
+        if (!session.cancelled()) {
+            session.end();
+            if (session.beginRendering()) {
+                renderTimelapseMovie(session);
+                return;
+            }
+        }
+        boolean failed = !session.cancelled() && session.abandoned();
+        session.finish();
+        try {
+            TimelapseRenderer.discard(activity, session);
+        } catch (IOException error) {
+            Log.e(TAG, "Timelapse cleanup failed", error);
+        }
+        TimelapseJobStore.release(session.id());
+        timelapseCapture = null;
+        notifyIntervalCaptureChanged();
+        if (failed) cameraEventsListener.onIntervalCaptureFailed();
+    }
+
+    private boolean timelapseCapturing() {
+        return timelapseCapture != null && timelapseCapture.capturing();
     }
 
     public int getIntervalCaptureUnavailableReason() {
@@ -10738,14 +10783,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             intervalDeviceClosed = false;
             if (IdleClosePlanner.reopenOnStop(closed, isCameraResumed, mSubjectClosing))
                 reopenCameraForInterval();
+            intervalRebuild = false;
             notifyIntervalCaptureChanged();
+            if (!intervalCapture.pending()) completeTimelapse();
         }
     }
 
     private void retireIntervalCapture() {
         synchronized (mVideoLock) {
             if (intervalCapture.busy() && timelapseCapture != null)
-                timelapseCapture.cancel();
+                timelapseCapture.interrupt();
             intervalRetiring = true;
             stopIntervalCapture();
             if (intervalShot != 0 && (intervalSaver == null || intervalSaver.abortPendingStillCapture())) {
@@ -10779,7 +10826,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.e(TAG, reason);
             if (intervalCompletionObserver == null) cameraEventsListener.onProcessingError(reason);
             else intervalCompletionObserver.onProcessingError(reason);
-            stopIntervalCapture();
+            if (!timelapseCapturing()) stopIntervalCapture();
             if (saver == null || saver.abortPendingStillCapture()) {
                 burst = false;
                 if (intervalCompletionObserver == null) finishIntervalShot(ticket, false);
@@ -10792,6 +10839,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (mBackgroundHandler == null || !mBackgroundHandler.postDelayed(intervalNext, delay)) {
             intervalCapture.stop();
             Log.e(TAG, "Interval capture callback handler retired");
+            if (!intervalCapture.pending()) completeTimelapse();
             cameraEventsListener.onProcessingError(PhotonCamera.getStringStatic(R.string.interval_capture_failed));
             notifyIntervalCaptureChanged();
         }
@@ -10836,7 +10884,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         synchronized (mVideoLock) {
             if (!intervalCapture.active() || intervalCapture.pending()) return;
             TimelapseCaptureSession nightSky = timelapseCapture;
-            if (nightSky != null && nightSky.spec().nightSky()) {
+            if (nightSky != null && nightSky.spec().nightSky() && nightSky.capturing()) {
                 NightSkyTimelapsePlan plan = nightSky.nightSkyPlan();
                 if (plan == null || manualModeConsole == null
                         || manualModeConsole.getManualParamModel() == null
@@ -10850,8 +10898,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     return;
                 }
                 NightSkyTimelapseGuard.Admission resources =
-                        NightSkyTimelapseGuard.evaluate(
-                                activity, nightSky.spec().frameCount());
+                        NightSkyTimelapseGuard.evaluate(activity, Math.max(
+                                TimelapseCaptureSpec.MIN_FRAMES,
+                                nightSky.spec().frameCount() - nightSky.state().frames()));
                 if (!resources.allowed()) {
                     cameraEventsListener.onProcessingError(
                             "Night-sky timelapse stopped: " + resources.reason());
@@ -10865,6 +10914,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return;
             }
             long now = SystemClock.elapsedRealtime();
+            if (intervalRebuild) {
+                // A failed shot took the RAW reader with it; reopen without ending the sequence.
+                intervalRebuild = false;
+                if (closeCameraForInterval()) {
+                    intervalStreamIdle = false;
+                } else {
+                    stopIntervalCapture();
+                    return;
+                }
+            }
             if (intervalDeviceClosed) {
                 intervalDeviceClosed = false;
                 intervalStreamIdle = false;
@@ -10947,28 +11006,29 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             StillCaptureCompletion completion = intervalCompletionObserver;
             TimelapseCaptureSession timelapse = timelapseCapture;
             logLapseTelemetry(ticket);
+            boolean forTimelapse = timelapse != null && !timelapse.cancelled()
+                    && !timelapse.state().rendering();
+            boolean admitted = false;
+            boolean storageFull = false;
             Log.i(TAG, "Interval finish: saved=" + saved + " timelapse=" + (timelapse != null)
                     + " active=" + intervalCapture.active() + " safePreviewWithoutRaw=" + safePreviewWithoutRaw);
-            if (saved && timelapse != null) {
+            if (saved && forTimelapse) {
                 try {
                     Path still = completion == null ? null : completion.savedStillOutput();
                     if (still == null)
                         throw new IllegalStateException("Timelapse frame has no rendered still");
-                    long lastBytes = java.nio.file.Files.size(still);
-                    if (LapseDiskBudget.mustStop(lapseFreeBytes(), lastBytes)) {
-                        showToast("Storage is almost full: timelapse stopped.");
-                        throw new IllegalStateException("Timelapse stopped: free storage below floor");
-                    }
                     if (timelapse.spec().nightSky()
                             && (completion == null || !completion.hasAlignedNightStack(2)))
                         throw new IllegalStateException(
                                 "Night-sky timelapse frame lacks an aligned multi-exposure stack");
                     timelapse.accept(still, timelapse.spec().nightSky()
                             ? completion.nightStackResult() : null);
+                    admitted = true;
+                    TimelapseRenderer.persist(activity, timelapse);
+                    storageFull = LapseDiskBudget.mustStop(
+                            lapseFreeBytes(), java.nio.file.Files.size(still));
                 } catch (RuntimeException | IOException error) {
                     Log.e(TAG, "Timelapse frame could not be admitted", error);
-                    timelapse.cancel();
-                    saved = false;
                 }
             }
             boolean rebuild = !saved && intervalReader != null && !intervalRetiring
@@ -10997,7 +11057,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             intervalReader = null;
             intervalRawListener = null;
             boolean active = intervalCapture.active();
-            if (!intervalCapture.finish(ticket, saved, SystemClock.elapsedRealtime())) {
+            boolean skipped = forTimelapse && !admitted;
+            boolean giveUp = skipped && timelapse.frameFailed();
+            if (!(skipped && !giveUp
+                    ? intervalCapture.skip(ticket, SystemClock.elapsedRealtime())
+                    : intervalCapture.finish(ticket, saved && !skipped, SystemClock.elapsedRealtime()))) {
                 Log.w(TAG, "Interval finish rejected by sequence: ticket=" + ticket);
                 return;
             }
@@ -11007,7 +11071,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             PanoramaCaptureSession panorama = panoramaCapture;
             PanoramaMotion panoramaMotion = pendingPanoramaMotion;
             boolean panoramaShot = panorama != null && panoramaMotion != null;
-            if (!saved && active && !panoramaShot) {
+            if ((giveUp || !saved && !forTimelapse) && active && !panoramaShot) {
                 Log.e(TAG, "Interval capture stopped without all requested outputs");
                 cameraEventsListener.onProcessingError(PhotonCamera.getStringStatic(R.string.interval_capture_failed));
             }
@@ -11018,30 +11082,23 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 cleanupPanoramaWorkspace(panoramaRetiring);
                 panoramaRetiring = null;
             }
-            if (rebuild) restartIntervalCamera();
-            if (!intervalCapture.active() && timelapse != null && timelapse.cancelled()) {
-                timelapse.finish();
-                reportNightSkyPrivateCleanup(
-                        timelapse, "Cancelled Night-sky capture cleanup failed");
-                if (timelapseCapture == timelapse) timelapseCapture = null;
-            } else if (intervalCapture.active()) {
+            if (rebuild) {
+                if (intervalCapture.active() && forTimelapse) intervalRebuild = true;
+                else restartIntervalCamera();
+            }
+            if (storageFull && intervalCapture.active()) {
+                showToast("Storage is almost full: finishing the timelapse.");
+                stopIntervalCapture();
+                return;
+            }
+            if (intervalCapture.active()) {
                 long now = SystemClock.elapsedRealtime();
                 long delay = intervalCapture.delay(now);
                 intervalReadyDeadline = now + delay + 10_000;
                 // Long waits go through advanceIntervalCapture so it can idle the stream.
                 scheduleIntervalCapture(delay >= INTERVAL_IDLE_MIN_DELAY_MS && !mIsRecordingVideo ? 100 : delay);
-            } else if (timelapse != null && timelapse.beginRendering()) {
-                renderTimelapseMovie(timelapse);
-            } else if (timelapse != null && timelapse.abandoned()) {
-                // A failed shot (e.g. RAW-less provider path) must not leave the timelapse active.
-                Log.w(TAG, "Timelapse abandoned after failed shot; state cleared");
-                timelapse.cancel();
-                timelapse.finish();
-                reportNightSkyPrivateCleanup(
-                        timelapse, "Failed Night-sky capture cleanup failed");
-                if (timelapseCapture == timelapse) timelapseCapture = null;
-                notifyIntervalCaptureChanged();
-                cameraEventsListener.onIntervalCaptureFailed();
+            } else {
+                completeTimelapse();
             }
         }
     }
@@ -11184,167 +11241,50 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private void renderTimelapseMovie(TimelapseCaptureSession session) {
         try {
             Runnable renderJob = () -> {
-                Path output = null;
-                Path manifest = null;
-                boolean outputOwned = false;
-                boolean manifestOwned = false;
-                AtomicReference<String> nightSkyStop = new AtomicReference<>();
-                BooleanSupplier renderCancelled = () -> {
-                    if (session.cancelled()) return true;
-                    if (session.spec().nightSky()) {
-                        NightSkyTimelapseGuard.Admission resources =
-                                NightSkyTimelapseGuard.evaluate(
-                                        activity, session.spec().frameCount());
-                        if (!resources.allowed()) {
-                            nightSkyStop.compareAndSet(
-                                    null, resources.reason());
-                            return true;
-                        }
-                    }
-                    return false;
-                };
                 try {
-                    if (session.cancelled()) {
-                        cameraEventsListener.onProcessingFinished("Timelapse rendering cancelled");
-                        return;
-                    }
-                    output = ImagePath.newTimelapseFilePath();
-                    cameraEventsListener.onProcessingStarted("Rendering timelapse");
-                    timelapseEncodeFrameGaps.begin();
-                    try {
-                        TimelapseMovieEncoder.encode(
-                                session.spec(), session.frames(), output, renderCancelled);
-                    } finally {
-                        Log.i(TAG, "TimelapseEncodeFrameGaps " + timelapseEncodeFrameGaps.end());
-                    }
-                    outputOwned = true;
-                    if (session.cancelled() || nightSkyStop.get() != null) {
-                        IOException cleanup = deleteTimelapseArtifacts(
-                                outputOwned ? output : null, null,
-                                "Cancelled timelapse output cleanup failed");
-                        if (cleanup == null) {
-                            if (nightSkyStop.get() == null)
-                                cameraEventsListener.onProcessingFinished(
-                                        "Timelapse rendering cancelled");
-                        } else {
-                            cameraEventsListener.onProcessingError(
-                                    "Cancelled timelapse output cleanup failed: "
-                                            + cleanup.getMessage());
+                    TimelapseRenderer.render(activity, session, new TimelapseRenderer.Events() {
+                        @Override public void started() {
+                            cameraEventsListener.onProcessingStarted("Rendering timelapse");
+                            timelapseEncodeFrameGaps.begin();
                         }
-                        if (nightSkyStop.get() != null)
-                            cameraEventsListener.onProcessingError(
-                                    "Night-sky timelapse stopped: "
-                                            + nightSkyStop.get());
-                        return;
-                    }
-                    manifest = session.spec().nightSky()
-                            ? NightSkyTimelapseManifest.write(session, output)
-                            : TimelapseManifest.write(session, output);
-                    manifestOwned = true;
-                    Log.i(TAG, "TimelapseOutput saved " + output + " manifest=" + manifest);
-                    if (session.cancelled()) {
-                        IOException cleanup = deleteTimelapseArtifacts(
-                                outputOwned ? output : null,
-                                manifestOwned ? manifest : null,
-                                "Cancelled Night-sky timelapse output cleanup failed");
-                        if (cleanup == null)
-                            cameraEventsListener.onProcessingFinished(
-                                    "Timelapse rendering cancelled");
-                        else
-                            cameraEventsListener.onProcessingError(
-                                    "Cancelled Night-sky timelapse output cleanup failed: "
-                                            + cleanup.getMessage());
-                        return;
-                    }
-                    cameraEventsListener.onProcessingFinished(output);
-                    cameraEventsListener.onRequestTriggerMediaScanner(
-                            Uri.fromFile(output.toFile()));
-                } catch (Exception error) {
-                    if (nightSkyStop.get() != null) {
-                        IOException cleanup = deleteTimelapseArtifacts(
-                                outputOwned ? output : null,
-                                manifestOwned ? manifest : null,
-                                "Night-sky guarded output cleanup failed");
-                        if (cleanup != null) error.addSuppressed(cleanup);
-                        Log.e(TAG, "Night-sky rendering stopped by resource guard", error);
-                        cameraEventsListener.onProcessingError(
-                                "Night-sky timelapse stopped: " + nightSkyStop.get());
-                    } else if (session.cancelled()) {
-                        IOException cleanup = deleteTimelapseArtifacts(
-                                outputOwned ? output : null,
-                                manifestOwned ? manifest : null,
-                                "Cancelled timelapse output cleanup failed");
-                        if (cleanup == null) {
-                            Log.d(TAG, "Timelapse rendering cancelled");
-                            cameraEventsListener.onProcessingFinished(
-                                    "Timelapse rendering cancelled");
-                        } else {
-                            error.addSuppressed(cleanup);
-                            cameraEventsListener.onProcessingError(
-                                    "Cancelled timelapse output cleanup failed: "
-                                            + cleanup.getMessage());
+
+                        @Override public void finished(Object message) {
+                            cameraEventsListener.onProcessingFinished(message);
                         }
-                    } else {
-                        IOException cleanup = deleteTimelapseArtifacts(
-                                outputOwned ? output : null,
-                                manifestOwned ? manifest : null,
-                                "Timelapse output cleanup failed");
-                        if (cleanup != null) error.addSuppressed(cleanup);
-                        Log.e(TAG, "Timelapse render failed", error);
-                        cameraEventsListener.onProcessingError(
-                                "Timelapse render failed: " + error.getMessage());
-                    }
+
+                        @Override public void error(String message) {
+                            cameraEventsListener.onProcessingError(message);
+                        }
+
+                        @Override public void saved(Path movie) {
+                            Log.i(TAG, "TimelapseEncodeFrameGaps " + timelapseEncodeFrameGaps.end());
+                            cameraEventsListener.onProcessingFinished(movie);
+                            cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(movie.toFile()));
+                        }
+                    });
                 } finally {
-                    session.finish();
-                    reportNightSkyPrivateCleanup(
-                            session, "Rendered Night-sky frame cleanup failed");
                     synchronized (mVideoLock) {
                         if (timelapseCapture == session) timelapseCapture = null;
                     }
                     notifyIntervalCaptureChanged();
                 }
             };
-            if (PreferenceKeys.isTimelapseEncodeInService()) {
+            // An interrupted render must outlive the camera screen.
+            if (session.interrupted() || PreferenceKeys.isTimelapseEncodeInService()) {
                 LapseRenderService.submitJob(activity, renderJob);
             } else {
                 processExecutor.submit(renderJob);
             }
         } catch (RuntimeException error) {
+            TimelapseRenderer.persist(activity, session);
             session.finish();
+            TimelapseJobStore.release(session.id());
             synchronized (mVideoLock) {
                 if (timelapseCapture == session) timelapseCapture = null;
             }
             cameraEventsListener.onProcessingError(
                     "Timelapse render could not start: " + error.getMessage());
             notifyIntervalCaptureChanged();
-        }
-    }
-
-    private IOException deleteTimelapseArtifacts(Path output, Path manifest, String message) {
-        IOException failure = null;
-        for (Path path : new Path[]{manifest, output}) {
-            if (path == null) continue;
-            try {
-                SharedMediaOutput.deleteIfOwned(path);
-            } catch (IOException error) {
-                Log.e(TAG, message, error);
-                if (failure == null) failure = error;
-                else failure.addSuppressed(error);
-            }
-        }
-        return failure;
-    }
-
-    private void reportNightSkyPrivateCleanup(
-            TimelapseCaptureSession session, String message) {
-        if (session == null || !session.spec().nightSky()
-                || session.privateWorkspace() == null) return;
-        try {
-            session.cleanupPrivateFrames();
-        } catch (IOException error) {
-            Log.e(TAG, message, error);
-            cameraEventsListener.onProcessingError(
-                    message + ": " + error.getMessage());
         }
     }
 
@@ -12032,6 +11972,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         ManualPhotoCaptureLog submissionLog = null;
         ImageSaver nightSubmissionSaver = null;
         try {
+            IsoExpoSelector.latchTripod(PhotonCamera.getGyro() == null
+                    ? null : PhotonCamera.getGyro().getTripod());
             if (null == mCameraDevice) {
                 if (intervalTicket != 0) finishIntervalShot(intervalTicket, false);
                 return;
@@ -12204,6 +12146,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             rebuildPreviewBuilder();*/
 
             IsoExpoSelector.useTripod = PhotonCamera.getGyro().getTripod();
+            if (intervalTicket != 0 && !IsoExpoSelector.useTripod && !nightSteadyWarned
+                    && timelapseCapturing() && timelapseCapture.spec().nightSky()) {
+                nightSteadyWarned = true;
+                showToast("Phone is not steady: night-sky frames use short handheld exposures");
+            }
             final boolean handheldNight = !safeProviderCapture && handheldNightEligible(
                     PhotonCamera.getSettings().selectedMode, frameCount, IsoExpoSelector.useTripod,
                     mImageReaderRaw.getImageFormat(), PhotonCamera.getSettings().QuadBayer,
@@ -12291,6 +12238,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     PhotonCamera.getSettings().isHeicSave());
             TimelapseCaptureSession privateNightTimelapse =
                     timelapseCapture != null && timelapseCapture.spec().nightSky()
+                            && !timelapseCapture.cancelled() && timelapseCapture.state().active()
+                            && !timelapseCapture.state().rendering()
                             ? timelapseCapture : null;
             final StillCaptureCompletion intervalCompletion = intervalTicket == 0 ? null
                     : new StillCaptureCompletion(cameraEventsListener,
@@ -12943,6 +12892,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             burst = false;
             cameraEventsListener.onProcessingError(e.getMessage());
             cameraEventsListener.onCaptureSequenceCompleted(null);
+        } finally {
+            IsoExpoSelector.latchTripod(null);
         }
     }
 

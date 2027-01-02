@@ -810,7 +810,9 @@ public class HdrxProcessor extends ProcessorBase {
             processingEventsListener.onProcessingChanged(new NightStackResult(
                     contributors > 1, contributors,
                     esd4d == null ? java.util.List.of(reference.timestamp)
-                            : esd4d.admittedTimestamps));
+                            : esd4d.admittedTimestamps,
+                    reference.nightCaptureResult.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                    reference.nightCaptureResult.get(CaptureResult.SENSOR_SENSITIVITY)));
             processingEventsListener.onProcessingChanged(
                     com.particlesdevs.photoncamera.processing.ProcessingStage.merging(contributors));
         }

@@ -19,6 +19,13 @@ public final class TimelapseCaptureSession {
     private final List<NightStackResult> nightStacks = new ArrayList<>();
     private final Path privateWorkspace;
     private final NightSkyTimelapsePlan nightSkyPlan;
+    private final String id;
+    private int renderAttempts;
+    private boolean portrait;
+    private final List<Long> capturedAtMillis = new ArrayList<>();
+    private int consecutiveFailures;
+    private boolean ended;
+    private boolean interrupted;
     private boolean cancelled;
     private boolean rendering;
     private boolean finished;
@@ -35,6 +42,15 @@ public final class TimelapseCaptureSession {
             TimelapseCaptureSpec spec,
             Path privateWorkspace,
             NightSkyTimelapsePlan nightSkyPlan) {
+        this(spec, privateWorkspace, nightSkyPlan, java.util.UUID.randomUUID().toString());
+    }
+
+    TimelapseCaptureSession(
+            TimelapseCaptureSpec spec,
+            Path privateWorkspace,
+            NightSkyTimelapsePlan nightSkyPlan,
+            String id) {
+        this.id = id;
         this.spec = Objects.requireNonNull(spec);
         this.collector = new TimelapseFrameCollector(spec);
         this.privateWorkspace = privateWorkspace == null
@@ -47,6 +63,10 @@ public final class TimelapseCaptureSession {
     }
 
     synchronized boolean accept(Path frame, NightStackResult nightStack) {
+        return accept(frame, nightStack, System.currentTimeMillis());
+    }
+
+    synchronized boolean accept(Path frame, NightStackResult nightStack, long capturedAt) {
         if (cancelled || finished || rendering)
             throw new IllegalStateException("Timelapse session cannot accept another frame");
         if (spec.nightSky() && (nightStack == null
@@ -57,31 +77,60 @@ public final class TimelapseCaptureSession {
             throw new IllegalArgumentException("Normal timelapse cannot retain Night stack proof");
         boolean complete = collector.accept(frame);
         if (spec.nightSky()) nightStacks.add(nightStack);
+        capturedAtMillis.add(capturedAt);
+        consecutiveFailures = 0;
         return complete;
     }
 
-    synchronized boolean beginRendering() {
-        if (cancelled || finished || rendering || !collector.complete()) return false;
+    /** Notes a lost frame; true once so many failed in a row that capture should end. */
+    synchronized boolean frameFailed() {
+        return ++consecutiveFailures >= TimelapseRules.MAX_CONSECUTIVE_FAILURES;
+    }
+
+    /** No more frames will come; what exists can be rendered. */
+    synchronized void end() {
+        ended = true;
+    }
+
+    /** Ended because the app lost the camera, so the render has to survive in the background. */
+    synchronized void interrupt() {
+        ended = true;
+        interrupted = true;
+    }
+
+    public synchronized boolean interrupted() {
+        return interrupted;
+    }
+
+    /** Still taking frames: not ended, cancelled, rendering or finished. */
+    synchronized boolean capturing() {
+        return !ended && !cancelled && !finished && !rendering && !collector.complete();
+    }
+
+    public synchronized boolean beginRendering() {
+        if (cancelled || finished || rendering
+                || !(collector.complete() || ended && collector.renderable())) return false;
         rendering = true;
         return true;
     }
 
-    synchronized void finish() {
+    public synchronized void finish() {
         finished = true;
         rendering = false;
     }
 
-    synchronized void cancel() {
+    public synchronized void cancel() {
         cancelled = true;
         rendering = false;
     }
 
-    /** Capture ended (success or failure) but the frames never completed and no render is running. */
+    /** Capture ended with too little to render and no render is running. */
     synchronized boolean abandoned() {
-        return !finished && !rendering && !collector.complete();
+        return !finished && !rendering && !collector.complete()
+                && !(ended && collector.renderable());
     }
 
-    synchronized boolean cancelled() {
+    public synchronized boolean cancelled() {
         return cancelled;
     }
 
@@ -93,8 +142,48 @@ public final class TimelapseCaptureSession {
         return new State(active(), rendering, collector.size(), spec.frameCount());
     }
 
-    TimelapseCaptureSpec spec() {
+    public TimelapseCaptureSpec spec() {
         return spec;
+    }
+
+    /** The captured frame count and, when frames were skipped or slow, the real interval. */
+    public synchronized TimelapseCaptureSpec renderSpec() {
+        int frames = collector.size();
+        long interval = spec.intervalMillis();
+        if (capturedAtMillis.size() > 1) {
+            long mean = (capturedAtMillis.get(capturedAtMillis.size() - 1) - capturedAtMillis.get(0))
+                    / (capturedAtMillis.size() - 1);
+            // Shots never start early; jitter is not a slower interval.
+            if (mean - interval > interval / 10)
+                interval = Math.min(TimelapseCaptureSpec.MAX_INTERVAL_MS, mean);
+        }
+        if (frames == spec.frameCount() && interval == spec.intervalMillis() && !portrait)
+            return spec;
+        return spec.with(frames, interval,
+                portrait ? spec.outputHeight() : spec.outputWidth(),
+                portrait ? spec.outputWidth() : spec.outputHeight());
+    }
+
+    public String id() {
+        return id;
+    }
+
+    /** Turns the output to match the frames, so an upright phone gets an upright movie. */
+    public synchronized void orient(int frameWidth, int frameHeight) {
+        portrait = frameWidth > 0 && frameHeight > 0
+                && frameWidth < frameHeight != spec.outputWidth() < spec.outputHeight();
+    }
+
+    public synchronized int renderAttempts() {
+        return renderAttempts;
+    }
+
+    public synchronized void setRenderAttempts(int attempts) {
+        renderAttempts = attempts;
+    }
+
+    synchronized List<Long> capturedAtMillis() {
+        return new ArrayList<>(capturedAtMillis);
     }
 
     NightSkyTimelapsePlan nightSkyPlan() {
@@ -105,14 +194,14 @@ public final class TimelapseCaptureSession {
         if (!spec.nightSky() || privateWorkspace == null)
             throw new IllegalStateException("Session has no private Night-sky workspace");
         return privateWorkspace.resolve(String.format(
-                java.util.Locale.ROOT, "frame-%03d", collector.size()));
+                java.util.Locale.ROOT, "frame-%03d-%d", collector.size(), consecutiveFailures));
     }
 
-    Path privateWorkspace() {
+    public Path privateWorkspace() {
         return privateWorkspace;
     }
 
-    void cleanupPrivateFrames() throws IOException {
+    public void cleanupPrivateFrames() throws IOException {
         if (privateWorkspace == null) return;
         IOException failure = null;
         if (Files.isDirectory(privateWorkspace)) {
@@ -143,7 +232,7 @@ public final class TimelapseCaptureSession {
         if (failure != null) throw failure;
     }
 
-    synchronized List<Path> frames() {
+    public synchronized List<Path> frames() {
         return collector.frames();
     }
 
