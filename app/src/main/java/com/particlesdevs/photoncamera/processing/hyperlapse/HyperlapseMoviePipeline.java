@@ -90,6 +90,7 @@ public final class HyperlapseMoviePipeline {
         if (Files.exists(output))
             throw new IOException("Hyperlapse output already exists: " + output);
         requireNotCancelled(cancelled);
+        render = oriented(render, source.rotationDegrees());
         HyperlapseVideoSource.VideoPlan videoPlan = source.plan(
                 sampling.intervalUs(), sampling.analysisWidth(), sampling.analysisHeight(),
                 sampling.maxFrames(), planning, cancelled);
@@ -103,12 +104,12 @@ public final class HyperlapseMoviePipeline {
                     plan.sourceFrames().length, render.width(), render.height(),
                     render.fps(), render.bitrateBps(), render.hevc());
             try {
+                // Gyro roll only: yaw and pitch axes are not mapped to the held orientation.
                 List<HyperlapsePathSmoother.Affine2D> corrections =
                         HyperlapseGyroPath.combine(
                                 scaleCorrections(plan.corrections(), sampling.analysisWidth(),
                                         sampling.analysisHeight(), render.width(), render.height()),
-                                gyro, videoPlan.selectedTimestampsUs(),
-                                0.65d * render.width(), 0.02d * render.width());
+                                gyro, videoPlan.selectedTimestampsUs());
                 Path encoded = null;
                 for (int attempt = 0; ; attempt++) {
                     try {
@@ -138,6 +139,13 @@ public final class HyperlapseMoviePipeline {
                 throw error;
             }
         }
+    }
+
+    /** The output keeps the displayed aspect: a portrait source gives a portrait result. */
+    static Output oriented(Output render, int rotation) {
+        if (rotation % 180 == 0) return render;
+        return new Output(render.height(), render.width(), render.fps(),
+                render.bitrateBps(), render.hevc());
     }
 
     private static void requireNotCancelled(BooleanSupplier cancelled) {
