@@ -133,6 +133,7 @@ public final class LapseRenderService extends Service {
 
     public static void resumeIfDue(Context context) {
         TimelapseResume.queue(context);
+        if (recordingSession == null) removeUnusedParts();
         if (!failedRequeued) {
             failedRequeued = true;
             HyperlapseRenderQueue.requeueFailedSegments(sidecarDir(context));
@@ -140,6 +141,18 @@ public final class LapseRenderService extends Service {
         boolean orphanParts = recordingSession == null && Files.isDirectory(partsDir(context));
         if (pendingCount(context) == 0 && !orphanParts) return;
         if (!PreferenceKeys.isLapseFinishLater() || charging(context) || orphanParts) start(context);
+    }
+
+    private static void removeUnusedParts() {
+        long now = System.currentTimeMillis();
+        new Thread(() -> {
+            java.io.File[] files = sourceDir().toFile().listFiles();
+            if (files == null) return;
+            // The age check spares the part a take started since this scan was requested has just armed.
+            for (java.io.File file : files)
+                if (LapseSegments.isUnusedPart(file.getName(), file.length())
+                        && file.lastModified() < now && file.delete()) Log.i(TAG, "removed unused part " + file);
+        }, "lapse-sweep").start();
     }
 
     private static boolean charging(Context context) {

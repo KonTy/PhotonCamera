@@ -12,6 +12,11 @@ public final class LapseSegments {
 
     private LapseSegments() {}
 
+    /** The file armed for the next part stays empty when the app is killed; only that one matches. */
+    public static boolean isUnusedPart(String name, long length) {
+        return length == 0 && name.matches("VID_\\d{13}_\\d+\\.mp4");
+    }
+
     /** Recording time, in microseconds, at which segment index starts. */
     public static long startUs(int index) {
         return index * SEGMENT_MS * 1000L;
