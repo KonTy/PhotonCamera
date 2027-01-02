@@ -43,9 +43,7 @@ import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys.Key;
 import com.particlesdevs.photoncamera.settings.SettingsManager;
 import com.particlesdevs.photoncamera.ui.camera.views.modeswitcher.wefika.horizontalpicker.HorizontalPicker;
-import com.particlesdevs.photoncamera.ui.camera.viewmodel.SettingsBarEntryProvider;
 import com.particlesdevs.photoncamera.ui.camera.views.FpsButton;
-import com.particlesdevs.photoncamera.ui.camera.views.settingsbar.SettingsBarLayout;
 import com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference;
 
 import org.junit.After;
@@ -89,7 +87,6 @@ public class CameraQuickControlsTest {
     private Settings cache;
     private LayoutMainViewfinderBinding binding;
     private LayoutMainTopbarBinding sharedTopbar;
-    private SettingsBarLayout sharedBar;
 
     @Before public void setup() {
         context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Photon_BaseApp);
@@ -1093,15 +1090,9 @@ public class CameraQuickControlsTest {
         CameraFragment fragment = ReflectionHelpers.getField(owner, "cameraFragment");
         CameraFragmentBinding full = mock(CameraFragmentBinding.class);
         sharedTopbar = LayoutMainTopbarBinding.inflate(LayoutInflater.from(context));
-        sharedBar = new SettingsBarLayout(context, null);
         ReflectionHelpers.setField(full, "layoutTopbar", sharedTopbar);
-        ReflectionHelpers.setField(full, "settingsBar", sharedBar);
         fragment.cameraFragmentBinding = full;
-        SettingsBarEntryProvider provider = new SettingsBarEntryProvider();
-        provider.createEntries();
-        provider.addEntries(sharedBar);
-        ReflectionHelpers.setField(fragment, "settingsBarEntryProvider", provider);
-        doCallRealMethod().when(fragment).refreshCaptureSettingsEntries();
+        doCallRealMethod().when(fragment).refreshCaptureSettingsViews();
         ReflectionHelpers.setField(owner, "mQuickSettings", settings);
         ReflectionHelpers.setField(owner, "mQuickControls", binding.captureQuickControls);
         ReflectionHelpers.setField(owner, "mConfigurationHud", binding.captureConfigurationHud);
@@ -1118,14 +1109,6 @@ public class CameraQuickControlsTest {
                 .getCreatedFromResId());
     }
 
-    private void assertLegacySelection(int row, int selected, int summary) {
-        View entry = sharedBar.findViewById(row);
-        assertNotNull(entry);
-        assertTrue(entry.findViewById(selected).isSelected());
-        assertEquals(context.getString(summary),
-                ((TextView) entry.findViewById(android.R.id.summary)).getText().toString());
-    }
-
     private void assertPresentationDidNotReconfigureCapture() {
         verify(camera, never()).restartCamera();
         verify(camera, never()).beginPreviewModeChange();
@@ -1137,31 +1120,24 @@ public class CameraQuickControlsTest {
         verify(owner, never()).lockUIForBurst(anyBoolean());
     }
 
-    @Test public void fnNormalFpsRefreshesRealBadgeAndLegacySelectionInBothDirections() {
+    @Test public void fnNormalFpsRefreshesRealBadgeInBothDirections() {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_VIDEO_HDR, "0");
         set(Key.KEY_FPS_PREVIEW, "1");
         bindSharedPresentation();
-        sharedBar.setChildVisibility(R.id.timer_entry_layout, View.GONE);
-        sharedBar.setChildVisibility(R.id.saveraw_entry_layout, View.GONE);
         binding.captureQuickControls.show();
         tile(CameraQuickSettings.Field.FPS);
         option("3");
         assertNormalFpsIcon(R.drawable.fps60_select_24px);
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps60_button, R.string.fps_60);
         assertTrue(binding.captureConfigurationHud.getText().toString().contains("60 fps"));
         option("1");
         assertNormalFpsIcon(R.drawable.fps24_select_24px);
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps24_button, R.string.fps_24);
-        assertFalse(sharedBar.findViewById(R.id.fps60_button).isSelected());
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.timer_entry_layout).getVisibility());
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.saveraw_entry_layout).getVisibility());
         verify(camera, times(2)).applyFpsRange();
         assertPresentationDidNotReconfigureCapture();
     }
 
-    @Test public void fnLabEntryFpsChangeAndAvcExitRefreshRealBadgeAndRowVisibility() {
+    @Test public void fnLabEntryFpsChangeAndAvcExitRefreshRealBadge() {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_VIDEO_HDR, "0");
@@ -1176,7 +1152,6 @@ public class CameraQuickControlsTest {
         assertFalse(sharedTopbar.fpsToggleButton.isEnabled());
         assertEquals(context.getString(R.string.video_lab_fps_badge, "60"),
                 sharedTopbar.fpsToggleButton.getText().toString());
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
         tile(CameraQuickSettings.Field.FPS);
         option("30");
         assertEquals(context.getString(R.string.video_lab_fps_badge, "30"),
@@ -1192,8 +1167,6 @@ public class CameraQuickControlsTest {
         assertFalse(PreferenceKeys.isVideoHevc());
         assertEquals(2, PreferenceKeys.getFpsMode());
         assertNormalFpsIcon(R.drawable.fps30_select_24px);
-        assertEquals(View.VISIBLE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps30_button, R.string.fps_30);
         verify(camera, never()).applyFpsRange();
         assertPresentationDidNotReconfigureCapture();
     }
@@ -1213,12 +1186,11 @@ public class CameraQuickControlsTest {
         assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
         assertEquals(before, prefs.getAll());
         assertNormalFpsIcon(R.drawable.fps24_select_24px);
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps24_button, R.string.fps_24);
         assertTrue(binding.captureConfigurationHud.getText().toString().contains("24 fps"));
         assertPresentationDidNotReconfigureCapture();
     }
 
-    @Test public void failedFnLabEntryRollsBackActualBadgeAndLegacyRowAfterPartialRefresh() {
+    @Test public void failedFnLabEntryRollsBackActualBadgeAfterPartialRefresh() {
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_VIDEO_HDR, "0");
@@ -1233,7 +1205,6 @@ public class CameraQuickControlsTest {
                 assertFalse(sharedTopbar.fpsToggleButton.isEnabled());
                 assertEquals(context.getString(R.string.video_lab_fps_badge, "24"),
                         sharedTopbar.fpsToggleButton.getText().toString());
-                assertEquals(View.GONE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
                 throw new IllegalStateException("synthetic failure after Lab presentation");
             }
             return null;
@@ -1242,31 +1213,22 @@ public class CameraQuickControlsTest {
         assertEquals(2, refreshes.get());
         assertEquals(before, prefs.getAll());
         assertNormalFpsIcon(R.drawable.fps24_select_24px);
-        assertEquals(View.VISIBLE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
-        assertLegacySelection(R.id.fps_entry_layout, R.id.fps24_button, R.string.fps_24);
         assertPresentationDidNotReconfigureCapture();
     }
 
-    @Test public void fnOutputBracketMeteringAndEisRefreshSharedRowsWithoutModeReset() {
+    @Test public void fnOutputBracketMeteringAndEisApplyWithoutModeReset() {
         mode(CameraMode.NIGHT);
         set(Key.KEY_SAVE_HEIC, "0");
         set(Key.KEY_SAVE_RAW, "0");
         set(Key.KEY_BRACKETING_MODE, "0");
         bindSharedPresentation();
-        sharedBar.setChildVisibility(R.id.fps_entry_layout, View.GONE);
-        sharedBar.setChildVisibility(R.id.eis_entry_layout, View.GONE);
         assertTrue(settings.select(CameraQuickSettings.Field.OUTPUT, "heic1"));
-        assertLegacySelection(R.id.saveraw_entry_layout, R.id.raw_on_button, R.string.raw_plus_heic);
         assertTrue(settings.select(CameraQuickSettings.Field.OUTPUT, "jpeg0"));
-        assertLegacySelection(R.id.saveraw_entry_layout, R.id.raw_off_button, R.string.jpg_only);
         assertTrue(settings.select(CameraQuickSettings.Field.BRACKET, "2"));
-        assertLegacySelection(R.id.bracketing_entry_layout, R.id.bracketing_high_button, R.string.bracketing_high);
         assertTrue(settings.select(CameraQuickSettings.Field.BRACKET, "0"));
-        assertLegacySelection(R.id.bracketing_entry_layout, R.id.bracketing_off_button, R.string.bracketing_off);
         assertTrue(settings.select(CameraQuickSettings.Field.METERING, "2"));
-        assertLegacySelection(R.id.ae_metering_std_entry_layout, R.id.ae_metering_std_spot_button, R.string.ae_metering_spot);
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.fps_entry_layout).getVisibility());
-        assertEquals(View.GONE, sharedBar.findViewById(R.id.eis_entry_layout).getVisibility());
+        assertEquals(2, PreferenceKeys.getAeMeteringStd());
+        verify(camera).applyAeMetering();
         assertPresentationDidNotReconfigureCapture();
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
@@ -1275,7 +1237,6 @@ public class CameraQuickControlsTest {
         when(camera.hasConfirmedOpticalStabilization()).thenReturn(true);
         assertTrue(settings.select(CameraQuickSettings.Field.STABILIZATION, "1"));
         assertTrue(PreferenceKeys.isVideoOisOn());
-        assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.eis_standard);
         doAnswer(call -> {
             owner.refreshCaptureSettings();
             throw new IllegalStateException("synthetic EIS application failure");
@@ -1283,7 +1244,6 @@ public class CameraQuickControlsTest {
         Map<String, ?> before = prefs.getAll();
         assertFalse(settings.select(CameraQuickSettings.Field.STABILIZATION, "0"));
         assertEquals(before, prefs.getAll());
-        assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.eis_standard);
         verify(camera, times(2)).restartCamera();
         verify(owner, never()).initModeState(any());
     }

@@ -1571,7 +1571,6 @@ public class CameraUIViewImpl implements CameraUIView {
     @Override
     public void showFlashButton(boolean flashAvailable) {
         this.topbar.setFlashVisible(flashAvailable);
-        cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.flash_entry_layout, flashAvailable ? View.VISIBLE : GONE);
     }
 
     @Override
@@ -1606,13 +1605,6 @@ public class CameraUIViewImpl implements CameraUIView {
             cameraFragment.cameraFragmentBinding.auxButtonsContainer.post(() -> {
                 cameraFragment.cameraFragmentBinding.auxButtonsContainer.setEnabled(!locked);
                 cameraFragment.auxButtonsViewModel.setEnabled(!locked);
-            });
-        }
-
-        // Lock/unlock settings bar - disable touch events and reduce alpha
-        if (cameraFragment.cameraFragmentBinding != null) {
-            cameraFragment.cameraFragmentBinding.settingsBar.post(() -> {
-                cameraFragment.cameraFragmentBinding.settingsBar.setEnabled(!locked);
             });
         }
 
@@ -1693,7 +1685,7 @@ public class CameraUIViewImpl implements CameraUIView {
 
     void refreshCaptureSettings() {
         if (mDestroyed) return;
-        cameraFragment.refreshCaptureSettingsEntries();
+        cameraFragment.refreshCaptureSettingsViews();
         syncFpsButton(sessionMode());
         refreshQuickControls();
     }
@@ -1745,16 +1737,10 @@ public class CameraUIViewImpl implements CameraUIView {
             if (mode == CameraMode.VIDEO && PreferenceKeys.isVideoLab()) {
                 cameraFragment.cameraFragmentBinding.layoutTopbar.fpsToggleButton
                         .setVideoLabFpsState(PreferenceKeys.getVideoLabFps());
-                cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
-                        R.id.fps_entry_layout, View.GONE);
             } else {
                 cameraFragment.cameraFragmentBinding.layoutTopbar.fpsToggleButton
                         .setFpsModeState(mode != CameraMode.VIDEO && PreferenceKeys.getFpsMode() >= 4
                                 ? 0 : PreferenceKeys.getFpsMode());
-                if (mode == CameraMode.VIDEO) {
-                    cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
-                            R.id.fps_entry_layout, View.VISIBLE);
-                }
             }
         } catch (Exception e) {
             Log.w(TAG, "syncFpsButton failed", e);
@@ -1771,15 +1757,6 @@ public class CameraUIViewImpl implements CameraUIView {
             topbar.setQuadVisible(false);
             topbar.setFpsVisible(true);
             topbar.setTimerVisible(false);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.fps_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.timer_entry_layout, View.GONE);
-            // Video mode: RAW, Quad Bayer, Battery Saver and Exposure bracketing do not apply.
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.saveraw_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.quad_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.batterysaver_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.bracketing_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
-                    R.id.eis_entry_layout, hyperlapse ? View.GONE : View.VISIBLE);
             attachRecordButton();
             // VIDEO has its own REC badge (video_recording_info); the photo
             // countdown timer and burst progress ring do not apply here.
@@ -1797,14 +1774,9 @@ public class CameraUIViewImpl implements CameraUIView {
     public class UnlimitedModeState implements CameraModeState {
         @Override
         public void reConfigureModeViews(CameraMode mode) {
-            topbar.setFpsVisible(false);
+            topbar.setQuadVisible(enableQuadRes);
+            topbar.setFpsVisible(true);
             topbar.setTimerVisible(false);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.fps_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.timer_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.saveraw_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.batterysaver_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.bracketing_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.quad_entry_layout, enableQuadRes ? View.VISIBLE : View.GONE);
             attachRecordButton();
             if (mode == CameraMode.RAWVIDEO) {
                 cameraFragment.cameraFragmentBinding.layoutViewfinder.frameTimer.setVisibility(View.GONE);
@@ -1834,19 +1806,11 @@ public class CameraUIViewImpl implements CameraUIView {
         public void reConfigureModeViews(CameraMode mode) {
             topbar.setEisVisible(true);
             topbar.setQuadVisible(enableQuadRes);
-            topbar.setFpsVisible(false);
+            topbar.setFpsVisible(true);
             topbar.setTimerVisible(true);
             cameraFragment.cameraFragmentBinding.layoutViewfinder.frameTimer.setVisibility(View.VISIBLE);
             cameraFragment.cameraFragmentBinding.layoutViewfinder.captureProgressBar.setVisibility(View.VISIBLE);
             setVideoRecordingInfoVisible(false);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.eis_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.fps_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.timer_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.hdrx_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.saveraw_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.batterysaver_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.bracketing_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.quad_entry_layout, enableQuadRes ? View.VISIBLE : View.GONE);
             mShutterButton.setBackground(mShutterMorph);
             //cameraFragment.cameraFragmentBinding.layoutBottombar.layoutBottombar.setBackground(null);
             //cameraFragment.cameraFragmentBinding.getRoot().setBackground(Utilities.resolveDrawable(cameraFragment.requireActivity(), R.attr.cameraFragmentBackground));
@@ -1876,18 +1840,12 @@ public class CameraUIViewImpl implements CameraUIView {
         @Override
         public void reConfigureModeViews(CameraMode mode) {
             topbar.setEisVisible(false);
+            topbar.setQuadVisible(enableQuadRes);
             topbar.setFpsVisible(false);
             topbar.setTimerVisible(true);
             cameraFragment.cameraFragmentBinding.layoutViewfinder.frameTimer.setVisibility(View.VISIBLE);
             cameraFragment.cameraFragmentBinding.layoutViewfinder.captureProgressBar.setVisibility(View.VISIBLE);
             setVideoRecordingInfoVisible(false);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.eis_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.fps_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.timer_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.saveraw_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.batterysaver_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.bracketing_entry_layout, View.VISIBLE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.quad_entry_layout, enableQuadRes ? View.VISIBLE : View.GONE);
             mShutterButton.setBackground(mShutterMorph);
             if(PhotonCamera.getSettings().aspect169) {
                 // Set the dummy view's aspect ratio to 16:9
@@ -1916,16 +1874,9 @@ public class CameraUIViewImpl implements CameraUIView {
             super.reConfigureModeViews(mode);
             topbar.setTimerVisible(false);
             topbar.setQuadVisible(false);
+            topbar.setFpsVisible(false);
             cameraFragment.cameraFragmentBinding.layoutViewfinder.frameTimer.setVisibility(View.GONE);
             cameraFragment.cameraFragmentBinding.layoutViewfinder.panoramaGuide.setVisibility(View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
-                    R.id.timer_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
-                    R.id.saveraw_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
-                    R.id.bracketing_entry_layout, View.GONE);
-            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
-                    R.id.quad_entry_layout, View.GONE);
             attachRecordButton();
             toggleConstraints(mode);
         }

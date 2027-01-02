@@ -36,7 +36,6 @@ public class CameraFragmentViewModel extends AndroidViewModel {
     }
 
     public void onResume() {
-        cameraFragmentModel.setSettingsBarVisibility(false);
     }
 
     public void onPause() {
@@ -90,14 +89,6 @@ public class CameraFragmentViewModel extends AndroidViewModel {
 
     public float getZoomRatio() {
         return cameraFragmentModel.getZoomRatio();
-    }
-
-    public boolean isSettingsBarVisible() {
-        return cameraFragmentModel.isSettingsBarVisibility();
-    }
-
-    public void setSettingsBarVisible(boolean visible) {
-        cameraFragmentModel.setSettingsBarVisibility(visible);
     }
 
     @Override

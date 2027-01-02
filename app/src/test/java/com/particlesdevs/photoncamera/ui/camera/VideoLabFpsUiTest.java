@@ -16,11 +16,8 @@ import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.databinding.CameraFragmentBinding;
 import com.particlesdevs.photoncamera.databinding.LayoutMainTopbarBinding;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
-import com.particlesdevs.photoncamera.settings.SettingType;
 import com.particlesdevs.photoncamera.settings.TunableInjector;
-import com.particlesdevs.photoncamera.ui.camera.model.TopBarSettingsData;
 import com.particlesdevs.photoncamera.ui.camera.views.FpsButton;
-import com.particlesdevs.photoncamera.ui.camera.views.settingsbar.SettingsBarLayout;
 
 import org.junit.After;
 import org.junit.Before;
@@ -43,7 +40,6 @@ public class VideoLabFpsUiTest {
     private CameraFragment fragment;
     private CaptureController capture;
     private FpsButton fps;
-    private SettingsBarLayout quick;
     private CameraUIController controller;
     private final AtomicInteger normalIndex = new AtomicInteger(3);
 
@@ -68,9 +64,7 @@ public class VideoLabFpsUiTest {
         CameraFragmentBinding binding = mock(CameraFragmentBinding.class);
         LayoutMainTopbarBinding topbar = mock(LayoutMainTopbarBinding.class);
         fps = mock(FpsButton.class);
-        quick = mock(SettingsBarLayout.class);
         setPublic(binding, "layoutTopbar", topbar);
-        setPublic(binding, "settingsBar", quick);
         setPublic(topbar, "fpsToggleButton", fps);
         fragment.cameraFragmentBinding = binding;
         controller = new CameraUIController(fragment);
@@ -90,19 +84,10 @@ public class VideoLabFpsUiTest {
         assertEquals(3, normalIndex.get());
     }
 
-    @Test public void activeLabQuickDispatchCannotMutateNormalFpsOrPreview() {
-        controller.onChanged(quickAction(1));
-        preferences.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
-        verifyNoInteractions(capture);
-        verify(fragment).showSnackBar(any());
-        assertEquals(3, normalIndex.get());
-    }
-
-    @Test public void selectedVideoGuardsBothActionsBeforeCachedCaptureModeCatchesUp() {
+    @Test public void selectedVideoGuardsTopbarBeforeCachedCaptureModeCatchesUp() {
         settings.selectedMode = CameraMode.PHOTO;
         preferences.when(PreferenceKeys::getCameraModeOrdinal).thenReturn(CameraMode.VIDEO.ordinal());
         controller.onClick(topbarAction());
-        controller.onChanged(quickAction(1));
         preferences.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
         verify(capture).hasIntervalCapture();
         verifyNoMoreInteractions(capture);
@@ -115,44 +100,31 @@ public class VideoLabFpsUiTest {
         preferences.verify(() -> PreferenceKeys.setFpsMode(0));
         verify(capture).applyFpsRange();
         verify(fps).setFpsModeState(0);
-        verify(fragment).updateSettingsBar();
+        verify(fragment).refreshCameraControls();
     }
 
-    @Test public void labOffQuickStillAppliesSelectedNormalIndex() {
-        preferences.when(PreferenceKeys::isVideoLab).thenReturn(false);
-        controller.onChanged(quickAction(2));
-        assertEquals(2, normalIndex.get());
-        verify(capture).applyFpsRange();
-        verify(fps).setFpsModeState(2);
-    }
-
-    @Test public void photoRetainsBothNormalActionsEvenWhenLabIsSavedOn() {
+    @Test public void photoRetainsTheNormalActionEvenWhenLabIsSavedOn() {
         settings.selectedMode = CameraMode.PHOTO;
         controller.onClick(topbarAction());
         assertEquals(0, normalIndex.get());
-        controller.onChanged(quickAction(1));
-        assertEquals(1, normalIndex.get());
-        verify(capture, times(2)).applyFpsRange();
+        verify(capture).applyFpsRange();
         verify(fps).setFpsModeState(0);
-        verify(fps).setFpsModeState(1);
         verify(fragment, never()).showSnackBar(any());
     }
 
-    @Test public void labPresentationUsesActualLabRequestAndHidesQuickEntry() throws Exception {
+    @Test public void labPresentationUsesActualLabRequest() throws Exception {
         sync(CameraMode.VIDEO);
         verify(fps).setVideoLabFpsState("50");
         verify(fps, never()).setFpsModeState(anyInt());
-        verify(quick).setChildVisibility(R.id.fps_entry_layout, View.GONE);
         preferences.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
     }
 
-    @Test public void customHighFpsBadgeAndBothDispatchGuardsPreserveNormalIndex() throws Exception {
+    @Test public void customHighFpsBadgeAndDispatchGuardPreserveNormalIndex() throws Exception {
         for (String requested : new String[]{"90", "100", "120", "240", "500", "1000"}) {
             preferences.when(PreferenceKeys::getVideoLabFps).thenReturn(requested);
             sync(CameraMode.VIDEO);
             verify(fps).setVideoLabFpsState(requested);
             controller.onClick(topbarAction());
-            controller.onChanged(quickAction(1));
             assertEquals(3, normalIndex.get());
         }
         preferences.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
@@ -210,7 +182,7 @@ public class VideoLabFpsUiTest {
         }
     }
 
-    @Test public void normalRefreshHidesAfterModeResetAndRestoresRowWhenLabTurnsOff() throws Exception {
+    @Test public void normalRefreshShowsLabBadgeAfterModeResetAndRestoresWhenLabTurnsOff() throws Exception {
         CameraUIViewImpl ui = mock(CameraUIViewImpl.class, CALLS_REAL_METHODS);
         ui.enableQuadRes = true;
         Field owner = CameraUIViewImpl.class.getDeclaredField("cameraFragment");
@@ -229,23 +201,16 @@ public class VideoLabFpsUiTest {
         Field current = CameraUIViewImpl.class.getDeclaredField("currentState");
         current.setAccessible(true);
         current.set(ui, state);
-        doAnswer(call -> {
-            quick.setChildVisibility(R.id.fps_entry_layout, View.VISIBLE);
-            return null;
-        }).when(state).reConfigureModeViews(CameraMode.VIDEO);
         doNothing().when(ui).resetCaptureProgressBar();
         preferences.when(PreferenceKeys::getCameraModeOrdinal).thenReturn(CameraMode.VIDEO.ordinal());
         try (MockedStatic<TunableInjector> injector = mockStatic(TunableInjector.class)) {
             ui.refresh(true);
-            InOrder order = inOrder(state, quick, fps);
+            InOrder order = inOrder(state, fps);
             order.verify(state).reConfigureModeViews(CameraMode.VIDEO);
-            order.verify(quick).setChildVisibility(R.id.fps_entry_layout, View.VISIBLE);
             order.verify(fps).setVideoLabFpsState("50");
-            order.verify(quick).setChildVisibility(R.id.fps_entry_layout, View.GONE);
             preferences.when(PreferenceKeys::isVideoLab).thenReturn(false);
             ui.refresh(true);
             order.verify(state).reConfigureModeViews(CameraMode.VIDEO);
-            order.verify(quick).setChildVisibility(R.id.fps_entry_layout, View.VISIBLE);
             order.verify(fps).setFpsModeState(3);
         }
         preferences.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
@@ -267,10 +232,6 @@ public class VideoLabFpsUiTest {
         View button = mock(View.class);
         when(button.getId()).thenReturn(R.id.fps_toggle_button);
         return button;
-    }
-
-    private TopBarSettingsData<SettingType, Integer> quickAction(int index) {
-        return new TopBarSettingsData<>(SettingType.FPS_60, index);
     }
 
     private static void setPublic(Object owner, String field, Object value) throws Exception {

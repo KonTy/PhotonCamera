@@ -130,7 +130,8 @@ final class CameraControlBindings {
             map.put(BindingKey.FOCUS_AREA, new Quick(quick, CameraQuickSettings.Field.AF_AREA, null));
             map.put(BindingKey.STABILIZATION, new Quick(quick, CameraQuickSettings.Field.STABILIZATION, null));
             map.put(BindingKey.FRAMES, new Quick(quick, CameraQuickSettings.Field.FRAMES, null));
-            map.put(BindingKey.BRACKET, new Quick(quick, CameraQuickSettings.Field.BRACKET, null));
+            map.put(BindingKey.BRACKET, new ModeQuick(quick, CameraQuickSettings.Field.BRACKET));
+            map.put(BindingKey.METER, new ModeQuick(quick, CameraQuickSettings.Field.METERING));
             // Video's dynamic range is its colour choice; it sits in the RANGE slot, not at the pinned end.
             ControlBinding videoRange = new Quick(quick, CameraQuickSettings.Field.COLOR, null) {
                 @Override public boolean available() { return videoColor() && super.available(); }
@@ -615,6 +616,23 @@ final class CameraControlBindings {
         }
     }
 
+    /** Quick chip offered only in the capture modes whose output the field changes. */
+    private static final class ModeQuick extends Quick {
+        private final CameraQuickSettings.Field field;
+
+        ModeQuick(CameraQuickSettings quick, CameraQuickSettings.Field field) {
+            super(quick, field, null);
+            this.field = field;
+        }
+
+        @Override public boolean available() {
+            return ModeChipPolicy.visible(CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal()),
+                    PreferenceKeys.isHyperlapse(), PreferenceKeys.isSuperSteady(),
+                    PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoLabSlowMotion()).contains(field)
+                    && super.available();
+        }
+    }
+
     private static String shortOption(CameraQuickSettings.Field field, CameraQuickSettings.Choice c) {
         return field == CameraQuickSettings.Field.AF_AREA ? shortLabel(field, c.value, c.label) : c.label;
     }
@@ -630,6 +648,14 @@ final class CameraControlBindings {
                 case "spot": return "Spot";
                 case "zone": return "Zone";
                 case "wide": return "Wide";
+                default: return label;
+            }
+        }
+        if (field == CameraQuickSettings.Field.METERING && value != null) {
+            switch (value) {
+                case "0": return "Center";
+                case "1": return "Average";
+                case "2": return "Spot";
                 default: return label;
             }
         }

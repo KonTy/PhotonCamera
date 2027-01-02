@@ -12,7 +12,7 @@ import java.util.List;
 public final class ControlLayoutConfig {
     public enum Orientation { PORTRAIT, LANDSCAPE }
 
-    private static final List<String> R4 = Arrays.asList("overflow", "ev", "iso", "shutter", "aperture", "focus", "histogram");
+    private static final List<String> R4 = Arrays.asList("overflow", "ev", "iso", "shutter", "aperture", "focus", "meter", "histogram");
     /** Less-used controls behind the R4 overflow cell. */
     private static final List<String> OVERFLOW = Arrays.asList("wb", "grid");
     /**

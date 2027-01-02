@@ -21,6 +21,16 @@ public class CameraControlRegistryTest {
         org.junit.Assert.assertFalse(ControlLayoutConfig.overflow().contains("flash"));
     }
 
+    @Test public void meterSitsOnTheSideRailBesideFocus() {
+        for (Orientation o : Orientation.values()) for (Mode m : Mode.values()) {
+            java.util.List<String> ids = new java.util.ArrayList<>();
+            for (ControlDescriptor d : ControlLayoutConfig.resolve(Slot.R4, m, o)) ids.add(d.id);
+            assertEquals(ids.indexOf("focus") + 1, ids.indexOf("meter"));
+        }
+        assertEquals("METER", CameraControlRegistry.get("meter").label);
+        assertTrue(CameraControlRegistry.isPicker("meter"));
+    }
+
     @Test
     public void everyLayoutIdExistsInRegistryAndMatchesSlot() {
         for (Orientation o : Orientation.values()) {

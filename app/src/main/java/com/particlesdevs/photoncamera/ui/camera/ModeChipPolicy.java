@@ -40,6 +40,7 @@ final class ModeChipPolicy {
             fields = new ArrayList<>(Arrays.asList(Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT,
                     Field.COLOR, Field.FPS, Field.ASPECT, Field.FOCUS, Field.AF_AREA,
                     Field.STABILIZATION, Field.BITRATE));
+            if (mode == CameraMode.RAWVIDEO) fields.add(Field.BRACKET);
             if (video) {
                 fields.add(Field.SCREEN_OFF);
                 fields.add(Field.SUBJECT);
@@ -52,7 +53,7 @@ final class ModeChipPolicy {
         } else {
             fields = new ArrayList<>(Arrays.asList(Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT,
                     Field.COLOR, Field.FPS, Field.FOCUS, Field.AF_AREA, Field.METERING));
-            if (mode != CameraMode.NIGHT) fields.add(Field.BRACKET);
+            fields.add(Field.BRACKET);
             if (mode == CameraMode.PHOTO || mode == CameraMode.NIGHT) {
                 fields.add(Field.FRAMES);
                 fields.add(Field.STABILIZATION);

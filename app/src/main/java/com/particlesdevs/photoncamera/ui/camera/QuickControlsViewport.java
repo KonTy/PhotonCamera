@@ -30,7 +30,7 @@ final class QuickControlsViewport {
         obstacles.clear();
         float leftInset = 0, rightInset = 0;
         for (int id : new int[]{R.id.open_close_manual, R.id.manual_mode, R.id.lens_zoom_bar,
-                R.id.zoom_lock_pill, R.id.zoom_slider_container, R.id.zoom_indicator, R.id.settings_bar}) {
+                R.id.zoom_lock_pill, R.id.zoom_slider_container, R.id.zoom_indicator}) {
             View chrome = root.findViewById(id);
             if (chrome == null || chrome.getVisibility() != View.VISIBLE
                     || chrome.getWidth() == 0 || chrome.getHeight() == 0) continue;

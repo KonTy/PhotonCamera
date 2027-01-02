@@ -75,7 +75,6 @@
     <string name="version_title">Версія</string>
     <string name="contributors_title">Автори ↗</string>
     <string name="eis_toggle_text">Стабілізація зображення</string>
-    <string name="fps_60_toggle_text">Частота кадрів</string>
     <string name="quad_bayer_toggle_text">Quad Bayer Res. (48/64 МП)</string>
     <string name="backup_restore">Резервне копіювання</string>
     <string name="reset">Скинути все</string>
@@ -98,14 +97,8 @@
     <string name="mode_night">Ніч</string>
     <string name="mode_video">Відео</string>
     <string name="processing_processname">Обробка %1$s...</string>
-    <string name="countdown_timer">Таймер</string>
-    <string name="flash">Спалах</string>
     <string name="torch">Ліхтар</string>
-    <string name="on">Ввімк.</string>
     <string name="auto">Авто</string>
-    <string name="t_3s">3 сек.</string>
-    <string name="t_10s">10 сек.</string>
-    <string name="jpg_only">Тільки JPEG</string>
     <string name="off">Вимк.</string>
     <string name="golden_ratio">Золоті проп.</string>
     <string name="diag_triangle">Діаг. трик.</string>

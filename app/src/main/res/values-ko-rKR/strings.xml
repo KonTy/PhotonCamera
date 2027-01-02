@@ -89,11 +89,6 @@
     <string name="version_title">버전</string>
     <string name="contributors_title">기여자 ↗</string>
     <string name="eis_toggle_text">이미지 안정화 (EIS)</string>
-    <string name="fps_60_toggle_text">프레임 레이트</string>
-    <string name="fps_auto" translatable="false">AUTO</string>
-    <string name="fps_24" translatable="false">24fps</string>
-    <string name="fps_30" translatable="false">30fps</string>
-    <string name="fps_60" translatable="false">60fps</string>
     <string name="quad_bayer_toggle_text">쿼드 베이어 해상도 (48/64 MP)</string>
     <string name="backup_restore">설정 백업/복원</string>
     <string name="reset">모든 설정 초기화</string>
@@ -122,16 +117,8 @@
     <string name="mode_photo">사진</string>
     <string name="mode_night">야간</string>
     <string name="mode_video">비디오</string>
-    <string name="countdown_timer">타이머</string>
-    <string name="flash">플래시</string>
     <string name="torch">토치(상시등)</string>
-    <string name="on">켬</string>
     <string name="auto">자동</string>
-    <string name="t_3s">3초</string>
-    <string name="t_10s">10초</string>
-    <string name="raw_string" translatable="false">RAW</string>
-    <string name="raw_plus_jpg" translatable="false">RAW + JPEG</string>
-    <string name="jpg_only" translatable="false">JPEG</string>
     <string name="off">끔</string>
     <string name="golden_ratio">황금비</string>
     <string name="diag_triangle">대각선 삼각형</string>
@@ -145,7 +132,6 @@
     <string name="options">옵션</string>
     <string name="session_on_configure_failed">시스템 세션 구성 실패. 프리뷰 형식을 변경해 보세요.</string>
     
-    <string name="exposure_bracketing">노출 브라케팅</string>
     <string name="bracketing_off">사용 안 함 (1x)</string>
     <string name="bracketing_normal">보통 (1x, 4x)</string>
     <string name="bracketing_high">높음 (1x, 8x)</string>

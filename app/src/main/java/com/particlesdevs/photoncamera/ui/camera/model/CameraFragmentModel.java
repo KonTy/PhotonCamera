@@ -14,7 +14,6 @@ public class CameraFragmentModel extends BaseObservable {
     private int orientation;
     private int duration;
     private Bitmap bitmap;
-    private boolean settingsBarVisibility;
     private float screenAspectRatio = 9f / 16;
     private String dummyAspectRatio = "16:9";
     private String viewfinderAspectRatio = "3:4";
@@ -84,15 +83,6 @@ public class CameraFragmentModel extends BaseObservable {
 
     public void setDuration(int duration) {
         this.duration = duration;
-    }
-    @Bindable
-    public boolean isSettingsBarVisibility() {
-        return settingsBarVisibility;
-    }
-
-    public void setSettingsBarVisibility(boolean settingsBarVisibility) {
-        this.settingsBarVisibility = settingsBarVisibility;
-        notifyChange();
     }
     
     @Bindable

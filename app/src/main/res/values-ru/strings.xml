@@ -67,7 +67,6 @@
     <string name="version_title">Версия</string>
     <string name="contributors_title">Разработчики</string>
     <string name="eis_toggle_text">Стабилизация тряски</string>
-    <string name="fps_60_toggle_text">Частота кадров</string>
     <string name="quad_bayer_toggle_text">Сверхвысокое разрешение</string>
     <string name="frame_count_summary">Количество кадров изображения, которые необходимо объединить</string>
     <string name="unprocessed_raw">Необработанный RAW</string>
@@ -98,17 +97,11 @@
     <string name="theme_accent_cyan">Голубой</string>
     <string name="theme_accent_teal">Бирюзовый</string>
     <string name="theme_accent_white">Белый</string>
-    <string name="on">Вкл.</string>
-    <string name="t_3s">3 сек.</string>
-    <string name="t_10s">10 сек.</string>
-    <string name="jpg_only">Только JPEG</string>
     <string name="off">Выкл.</string>
     <string name="golden_ratio">Золотое сеч.</string>
     <string name="diag_triangle">Диаг. треуг.</string>
     <string name="auto">Авто</string>
     <string name="torch">Фонарик</string>
-    <string name="flash">Вспышка</string>
-    <string name="countdown_timer">Таймер</string>
     <string name="processing_processname">Обработка %1$s...</string>
     <string name="mode_video">Видео</string>
     <string name="mode_unlimited">Бесконечный</string>
@@ -137,7 +130,6 @@
     <string name="perm_rationale_dcim_message">Доступ к папке DCIM требуется для сохранения RAW видео и чтения локальных конфигов</string>
     <string name="video_settings">Настройки видео</string>
     <string name="session_on_configure_failed">"Системная ошибка конфигурации, попробуйте другой формат превью "</string>
-    <string name="exposure_bracketing">Брекетинг экспозиции</string>
     <string name="bracketing_off">Выкл (1x)</string>
     <string name="bracketing_normal">Нормальный (1x, 4x)</string>
     <string name="bracketing_high">Высокий (1x, 8x)</string>

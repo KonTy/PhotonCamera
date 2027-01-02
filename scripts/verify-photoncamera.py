@@ -579,6 +579,7 @@ def controls(u):
         "TIMER",
         "FRAMES",
         "BRACKET",
+        "METER",
         "RANGE",
         "FORMAT",
         "RES",

@@ -5,11 +5,8 @@ import android.content.Context;
 import android.os.CountDownTimer;
 import android.util.Size;
 
-import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
 import com.particlesdevs.photoncamera.util.Log;
 import android.view.View;
-
-import androidx.lifecycle.Observer;
 
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraMode;
@@ -22,8 +19,6 @@ import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
 import com.particlesdevs.photoncamera.control.CountdownTimer;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
-import com.particlesdevs.photoncamera.settings.SettingType;
-import com.particlesdevs.photoncamera.ui.camera.model.TopBarSettingsData;
 import com.particlesdevs.photoncamera.ui.camera.views.AuxButtonsLayout;
 import com.particlesdevs.photoncamera.ui.camera.views.FlashButton;
 import com.particlesdevs.photoncamera.ui.camera.views.TimerButton;
@@ -34,7 +29,7 @@ import com.particlesdevs.photoncamera.ui.camera.views.TimerButton;
  * Responsible for converting user inputs into actions
  */
 final class CameraUIController implements CameraUIEventsListener,
-        Observer<TopBarSettingsData<?, ?>>, AuxButtonsLayout.AuxButtonListener {
+        AuxButtonsLayout.AuxButtonListener {
     private static final String TAG = "CameraUIController";
     private final CameraFragment cameraFragment;
     private CountDownTimer countdownTimer;
@@ -163,7 +158,7 @@ final class CameraUIController implements CameraUIEventsListener,
                 if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
                     cameraFragment.captureController.applyVideoStabilization();
                 }
-                cameraFragment.updateSettingsBar();
+                cameraFragment.refreshCameraControls();
                 break;
 
             case R.id.fps_toggle_button:
@@ -173,7 +168,7 @@ final class CameraUIController implements CameraUIEventsListener,
                 cameraFragment.captureController.applyFpsRange();
                 cameraFragment.cameraFragmentBinding.layoutTopbar.fpsToggleButton
                         .setFpsModeState(PreferenceKeys.getFpsMode());
-                cameraFragment.updateSettingsBar();
+                cameraFragment.refreshCameraControls();
                 break;
 
             case R.id.quad_res_toggle_button:
@@ -181,7 +176,7 @@ final class CameraUIController implements CameraUIEventsListener,
                 PreferenceKeys.setQuadBayer(!PreferenceKeys.isQuadBayerOn());
                 cameraFragment.showSnackBar(cameraFragment.getString(R.string.quad_bayer_toggle_text) + ':' + onOff(PreferenceKeys.isQuadBayerOn()));
                 this.restartCamera();
-                cameraFragment.updateSettingsBar();
+                cameraFragment.refreshCameraControls();
                 break;
 
             case R.id.flip_camera_button:
@@ -199,20 +194,20 @@ final class CameraUIController implements CameraUIEventsListener,
                 PreferenceKeys.setGridValue((PreferenceKeys.getGridValue() + 1) % view.getResources().getStringArray(R.array.vf_grid_entryvalues).length);
                 view.setSelected(PreferenceKeys.getGridValue() != 0);
                 cameraFragment.invalidateSurfaceView();
-                cameraFragment.updateSettingsBar();
+                cameraFragment.refreshCameraControls();
                 break;
 
             case R.id.flash_button:
                 PreferenceKeys.setAeMode((PreferenceKeys.getAeMode() + 1) % 2); //cycles in 0 (torch), 1 (off)
                 ((FlashButton) view).setFlashValueState(PreferenceKeys.getAeMode());
                 cameraFragment.captureController.setPreviewAEModeRebuild(PreferenceKeys.getAeMode());
-                cameraFragment.updateSettingsBar();
+                cameraFragment.refreshCameraControls();
                 break;
 
             case R.id.countdown_timer_button:
                 PreferenceKeys.setCountdownTimerIndex((PreferenceKeys.getCountdownTimerIndex() + 1) % view.getResources().getIntArray(R.array.countdowntimer_entryvalues).length);
                 ((TimerButton) view).setTimerIconState(PreferenceKeys.getCountdownTimerIndex());
-                cameraFragment.updateSettingsBar();
+                cameraFragment.refreshCameraControls();
                 break;
         }
     }
@@ -466,83 +461,6 @@ final class CameraUIController implements CameraUIEventsListener,
         var timelapse = camera.getTimelapseCaptureState();
         if (timelapse != null && timelapse.active()) camera.stopTimelapseCapture();
         else camera.stopIntervalCapture();
-    }
-
-    @Override
-    public void onChanged(TopBarSettingsData<?, ?> topBarSettingsData) {
-        if (DiagnosticWriteScope.readOnly()) {
-            Log.w(TAG, "UNKNOWN: diagnostic status/preference UI change rejected");
-            return;
-        }
-        if (topBarSettingsData != null && topBarSettingsData.getType() != null && topBarSettingsData.getValue() != null) {
-            if (topBarSettingsData.getType() instanceof SettingType) {
-                SettingType type = (SettingType) topBarSettingsData.getType();
-                Object value = topBarSettingsData.getValue();
-                switch (type) {
-                    case FLASH:
-                        PreferenceKeys.setAeMode((Integer) value); //cycles in 0,1,2,3
-                        cameraFragment.captureController.setPreviewAEModeRebuild(PreferenceKeys.getAeMode());
-                        cameraFragment.cameraFragmentBinding.layoutTopbar.flashButton.setFlashValueState((Integer) value);
-                        break;
-                    case HDRX:
-                        PreferenceKeys.setHdrX(value.equals(1));
-                        if (value.equals(1))
-                            CaptureController.setTargetFormat(CaptureController.RAW_FORMAT);
-                        else
-                            CaptureController.setTargetFormat(CaptureController.YUV_FORMAT);
-                        this.restartCamera();
-                        break;
-                    case QUAD:
-                        PreferenceKeys.setQuadBayer(value.equals(1));
-                        this.restartCamera();
-                        break;
-                    case GRID:
-                        PreferenceKeys.setGridValue((Integer) value);
-                        cameraFragment.invalidateSurfaceView();
-                        break;
-                    case FPS_60:
-                        if (rejectVideoLabFpsChange()) return;
-                        PreferenceKeys.setFpsMode((Integer) value);
-                        cameraFragment.captureController.applyFpsRange();
-                        cameraFragment.cameraFragmentBinding.layoutTopbar.fpsToggleButton
-                                .setFpsModeState((Integer) value);
-                        break;
-                    case TIMER:
-                        PreferenceKeys.setCountdownTimerIndex((Integer) value);
-                        cameraFragment.cameraFragmentBinding.layoutTopbar.countdownTimerButton.setTimerIconState((Integer) value);
-                        break;
-                    case EIS:
-                        if (PreferenceKeys.isHyperlapse()) {
-                            cameraFragment.showSnackBar(
-                                    cameraFragment.getString(R.string.hyperlapse_eis_required));
-                            break;
-                        }
-                        PreferenceKeys.setVideoStabilization((Integer) value);
-                        if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
-                            cameraFragment.captureController.applyVideoStabilization();
-                        }
-                        break;
-                    case RAW:
-                        PreferenceKeys.setSaveRaw((Integer) value);
-                        break;
-                    case BATTERY_SAVER:
-                        PreferenceKeys.setBatterySaver(value.equals(1));
-                        break;
-                    case BRACKETING:
-                        PreferenceKeys.setBracketingMode((Integer) value);
-                        // Update HDR class to use the new bracketing mode
-                        IsoExpoSelector.HDR = (Integer) value > 0;
-                        break;
-                    case AE_METERING_STD:
-                        PreferenceKeys.setAeMeteringStd((Integer) value);
-                        cameraFragment.captureController.applyAeMetering();
-                        break;
-
-                }
-                cameraFragment.cameraFragmentBinding.layoutTopbar.invalidateAll();
-            }
-        }
-
     }
 
     private boolean rejectVideoLabFpsChange() {

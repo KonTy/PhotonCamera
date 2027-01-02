@@ -68,7 +68,6 @@ public class Swipe {
             //GestureDetector suppresses tap callbacks once a long press fires, and holds
             //released before the long-press threshold resolve as taps (touch wins over WB).
             public boolean onSingleTapUp(MotionEvent e) {
-                cameraFragmentViewModel.setSettingsBarVisible(false);
                 startTouchToFocus(e);
                 return true;
             }
@@ -97,9 +96,6 @@ public class Swipe {
                     if (diffY > 0) {
                         Log.d(TAG, "Bottom");//it swipes from top to bottom
                         SwipeDown();
-                    } else {
-                        Log.d(TAG, "Top");//it swipes from bottom to top
-                        SwipeUp();
                     }
                     return true;
                 }
@@ -186,17 +182,10 @@ public class Swipe {
         }
     }
 
-    /** The legacy manual panel is gone: R4 owns manual controls, so a swipe up only dismisses the settings bar. */
-    public void SwipeUp() {
-        if (cameraFragmentViewModel.isSettingsBarVisible()) cameraFragmentViewModel.setSettingsBarVisible(false);
-    }
-
     public void SwipeDown() {
         if (manualModeConsole.isPanelVisible()) {
             manualModeConsole.retractAllKnobs();
             manualModeConsole.setPanelVisibility(false);
-        } else {
-            cameraFragmentViewModel.setSettingsBarVisible(true);
         }
     }
 

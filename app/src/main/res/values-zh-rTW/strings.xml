@@ -96,14 +96,8 @@
     <string name="mode_photo">照片</string>
     <string name="mode_night">夜景</string>
     <string name="mode_video">影片</string>
-    <string name="countdown_timer">計時器</string>
-    <string name="flash">閃光燈</string>
     <string name="torch">手電筒</string>
-    <string name="on">開啟</string>
     <string name="auto">自動</string>
-    <string name="t_3s">3 秒</string>
-    <string name="t_10s">10 秒</string>
-    <string name="jpg_only">僅 JPEG</string>
     <string name="off">關閉</string>
     <string name="golden_ratio">黃金比例</string>
     <string name="diag_triangle">Diag. Triangles</string>

@@ -3,7 +3,6 @@
         xmlns:app="http://schemas.android.com/apk/res-auto"
         xmlns:tools="http://schemas.android.com/tools">
     <data>
-        <import type="android.view.View"/>
         <variable
                 name="uimodel"
                 type="com.particlesdevs.photoncamera.ui.camera.model.CameraFragmentModel" />
@@ -109,7 +108,6 @@
                     bindRotate="@{uimodel}"
                     zoomIndicator="@{uimodel.zoomRatio}"
                     zoomOffNative="@{uimodel.zoomOffNative}"
-                    hideZoomIndicator="@{uimodel.settingsBarVisibility}"
                     app:layout_constraintBottom_toTopOf="@+id/zoom_slider_container"
                     app:layout_constraintStart_toStartOf="@+id/lens_zoom_bar"
                     app:layout_constraintEnd_toEndOf="@+id/lens_zoom_bar" />
@@ -265,24 +263,6 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintHorizontal_bias="0.0" />
 
-            <!--    Block 1.7-->
-            <!--    floating settings bar menu-->
-            <com.particlesdevs.photoncamera.ui.camera.views.settingsbar.SettingsBarLayout
-                    android:layout_width="match_parent"
-                    android:id="@+id/settings_bar"
-                    android:layout_marginEnd="16dp"
-                    android:layout_marginStart="16dp"
-                    android:layout_height="0dp"
-                    android:elevation="@dimen/standard_20"
-                    app:layout_constraintHeight_max="300dp"
-                    app:layout_constraintBottom_toTopOf="@id/layout_bottombar"
-                    app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    settingsBarVisibility="@{uimodel.settingsBarVisibility}"
-                    bindRotate="@{uimodel}"
-                    android:layout_marginTop="16dp"
-                    android:layout_marginBottom="16dp" />
         </androidx.constraintlayout.widget.ConstraintLayout>
 
         <include
@@ -293,27 +273,8 @@
                 app:adjustTopBar="@{uimodel.screenAspectRatio}"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
-                android:visibility="@{uimodel.settingsBarVisibility ? View.INVISIBLE : View.VISIBLE}"
                 tools:visibility="visible"
                 app:layout_constraintTop_toTopOf="parent" />
-
-        <ImageButton
-                android:layout_width="60dp"
-                android:layout_height="wrap_content"
-                android:id="@+id/arrow_top"
-                android:src="@drawable/chevron_up"
-                android:background="@null"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                android:layout_marginTop="16dp"
-                android:rotation="180"
-                android:clickable="true"
-                android:onClick="@{()-> uimodel.setSettingsBarVisibility(!uimodel.settingsBarVisibility)}"
-                app:layout_constraintTop_toBottomOf="@+id/layout_topbar"
-                android:visibility="gone"
-                tools:visibility="visible"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintVertical_bias="0" />
 
         <!--    Single overlay row (registry chips) in the former top bar slot -->
         <FrameLayout
