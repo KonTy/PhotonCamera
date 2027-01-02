@@ -37,7 +37,8 @@ public final class LapseRenderService extends Service {
     private static final String TAG = "LapseRenderService";
     private static final String CHANNEL = "lapse_render";
     private static final int NOTIFICATION_ID = 27213;
-    private static final long MIN_FREE_BYTES = 512L << 20;
+    private static final long MIN_FREE_BYTES =
+            com.particlesdevs.photoncamera.capture.HyperlapseRecordingGuard.RENDER_MIN_FREE_BYTES;
     private static volatile boolean running;
 
     /** Sources live in DCIM/Camera; MediaProvider refuses non-media files there, so the tiny .lapse sidecars stay app-private. */
@@ -171,13 +172,16 @@ public final class LapseRenderService extends Service {
 
     private void drain() {
         Path scratch = getCacheDir().toPath().resolve("hyperlapse");
+        // Left queued for a later run, when there is room again.
+        java.util.Set<Path> deferred = new java.util.HashSet<>();
         // Segments of a live recording keep arriving, so look again until the queue is empty.
         while (true) {
             if (!jobs.isEmpty()) {
                 notify(notification("Rendering timelapse", 0, 0));
                 jobs.runAll();
             }
-            List<Path> pending = pendingSidecars(this);
+            List<Path> pending = new java.util.ArrayList<>(pendingSidecars(this));
+            pending.removeAll(deferred);
             int total = pending.size();
             if (total == 0) {
                 if (jobs.isEmpty()) break;
@@ -190,6 +194,11 @@ public final class LapseRenderService extends Service {
                     renderOne(sidecar, scratch);
                 } catch (Exception error) {
                     Log.e(TAG, "Lapse render failed; original video kept", error);
+                    if (getCacheDir().getUsableSpace() < MIN_FREE_BYTES) {
+                        deferred.add(sidecar);
+                        notify(notification("Low storage; hyperlapse kept for later", 0, 0));
+                        continue;
+                    }
                     try {
                         HyperlapseRenderQueue.markFailed(sidecar);
                         queueChanged();
