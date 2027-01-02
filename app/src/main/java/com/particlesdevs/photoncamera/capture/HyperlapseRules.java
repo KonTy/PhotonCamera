@@ -9,6 +9,11 @@ public final class HyperlapseRules {
         return hyperlapse && recorderStopped;
     }
 
+    /** A power press or lock keeps a hike recording only while its foreground lease is held. */
+    public static boolean survivesPause(boolean hike, boolean recording, boolean leaseHeld) {
+        return hike && recording && leaseHeld;
+    }
+
     /** Stays safely under the 4 GB MP4 limit of the platform recorder. */
     static final long MAX_PART_BYTES = 3_500_000_000L;
 

@@ -897,7 +897,8 @@ public class CameraFragment extends Fragment {
         }
         boolean retainScreenOffRecording = captureController.pauseForScreenOffRecording();
         if (!retainScreenOffRecording) captureController.closeCamera();
-        textureView.onPause();
+        // A retained hike take keeps its preview texture so the finder returns after wake.
+        if (!captureController.retainsHikeRecording()) textureView.onPause();
         surfaceView.clear();
         if (mViewfinderHudView != null) mViewfinderHudView.clear();
 //        stopBackgroundThread();

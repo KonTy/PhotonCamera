@@ -879,7 +879,7 @@ public class CameraActivity extends BaseActivity {
         setShowWhenLocked(true);
         com.particlesdevs.photoncamera.capture.CaptureController cc0 = PhotonCamera.getCaptureController();
         if (cc0 != null && cc0.mIsRecordingVideo && !cc0.isRecorderOnlyScreenOffRecording()
-                && !cc0.screenOffLease && cc0.setScreenOffPreviewDetached(true)) {
+                && cc0.setScreenOffPreviewDetached(true) && !cc0.screenOffLease) {
             if (com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.grantVisibleConsent(this, true))
                 cc0.screenOffLease = com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.start(this, true);
         }

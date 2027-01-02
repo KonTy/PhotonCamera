@@ -2795,6 +2795,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         boolean successful;
         boolean deviceClosed;
         boolean rebuildPreview = true;
+        boolean retainedInBackground;
         boolean configureFailed;
         /** Settings this recording stands for, or null when nothing else may be tried instead. */
         Combo wanted;
@@ -4566,6 +4567,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             screenOffLease = false;
             ScreenOffRecordingLease.stop(activity);
         }
+        releaseHikeHold(attempt);
         boolean renderSuperSteady = finalized && attempt.input.superSteady
                 && attempt.input.superSteadySpec != null && attempt.output != null;
         if (renderSuperSteady) {
@@ -14968,6 +14970,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     public boolean pauseForScreenOffRecording() {
         synchronized (mVideoLock) {
+            VideoAttempt hike = mVideoAttempt;
+            if (hike != null && HyperlapseRules.survivesPause(hike.input.hike, mIsRecordingVideo,
+                    screenOffLease && ScreenOffRecordingLease.isActive())
+                    && setScreenOffPreviewDetached(true)) {
+                hike.retainedInBackground = true;
+            }
             if (screenOffDetached && mIsRecordingVideo) {
                 cameraDisplayActive = false;
                 return true;
@@ -16033,6 +16041,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 attempt.startedMs = SystemClock.elapsedRealtime();
                 attempt.started = true;
                 requireEightKRecorderMetrics(attempt);
+                if (attempt.input.hike) holdHikeRecording(attempt);
                 if (attempt.lapseSession != null) {
                     com.particlesdevs.photoncamera.app.LapseRenderService.recordingSession = attempt.lapseSession;
                     armNextLapseSegment(attempt);
@@ -16054,6 +16063,66 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         ? "Video recording failed; temporary output removed"
                         : "Video recording start failed; output retained");
             }
+        }
+    }
+
+    private android.os.PowerManager.WakeLock mHikeWakeLock;
+
+    /**
+     * Takes the screen-off foreground lease while the camera screen is still visible, so that a later
+     * power press or screen lock can keep this recording running. The preview stays as it is.
+     */
+    private void holdHikeRecording(VideoAttempt attempt) {
+        runOnMain(() -> {
+            synchronized (mVideoLock) {
+                if (mVideoAttempt != attempt || attempt.closing) return;
+                if (!screenOffLease) {
+                    screenOffLease = ScreenOffRecordingLease.grantVisibleConsent(activity, false)
+                            && ScreenOffRecordingLease.start(activity, false);
+                }
+                if (!screenOffLease) {
+                    showToast("Locking the phone will stop this hyperlapse. Allow notifications to prevent that.");
+                    return;
+                }
+                try {
+                    android.os.PowerManager power = activity.getSystemService(android.os.PowerManager.class);
+                    mHikeWakeLock = power.newWakeLock(
+                            android.os.PowerManager.PARTIAL_WAKE_LOCK, "PhotonCamera:hike");
+                    mHikeWakeLock.acquire(12L * 60 * 60_000);
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "Hike wake lock unavailable", error);
+                }
+            }
+        });
+    }
+
+    private void releaseHikeHold(VideoAttempt attempt) {
+        if (mHikeWakeLock != null) {
+            if (mHikeWakeLock.isHeld()) mHikeWakeLock.release();
+            mHikeWakeLock = null;
+        }
+        if (!attempt.retainedInBackground) return;
+        attempt.retainedInBackground = false;
+        // The take ended while the app was away: give the camera back.
+        runOnMain(() -> {
+            if (cameraDisplayActive) return;
+            closeCamera();
+            if (mTextureView != null) mTextureView.onPause();
+        });
+    }
+
+    /** True while a hike recording runs in the background with its preview surface kept alive. */
+    public boolean retainsHikeRecording() {
+        synchronized (mVideoLock) {
+            VideoAttempt attempt = mVideoAttempt;
+            return attempt != null && attempt.retainedInBackground;
+        }
+    }
+
+    public boolean isRecordingHikeHyperlapse() {
+        synchronized (mVideoLock) {
+            VideoAttempt attempt = mVideoAttempt;
+            return attempt != null && mIsRecordingVideo && attempt.input.hike;
         }
     }
 
@@ -16439,6 +16508,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mLiveTraceSwitches = 0;
             mIdleBaselineTraceCount = 0;
             cameraDisplayActive = true;
+            if (retainsHikeRecording()) {
+                mVideoAttempt.retainedInBackground = false;
+                isCameraResumed = true;
+                return;
+            }
             if (isRecorderOnlyScreenOffRecording()) {
                 isCameraResumed = true;
                 return;

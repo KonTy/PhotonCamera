@@ -17,6 +17,13 @@ public class HyperlapseRulesTest {
         assertFalse(HyperlapseRules.livePartsWanted(false, false));
     }
 
+    @Test public void onlyALeasedHikeRecordingSurvivesAPause() {
+        assertTrue(HyperlapseRules.survivesPause(true, true, true));
+        assertFalse(HyperlapseRules.survivesPause(true, true, false));
+        assertFalse(HyperlapseRules.survivesPause(true, false, true));
+        assertFalse(HyperlapseRules.survivesPause(false, true, true));
+    }
+
     @Test public void partsStayUnderFourGigabytes() {
         assertEquals(450_000_000L, HyperlapseRules.partBytes(true, 12_000_000, 300_000));
         assertEquals(8L << 20, HyperlapseRules.partBytes(true, 1_000_000, 10_000));
