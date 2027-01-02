@@ -14,6 +14,12 @@ public final class HyperlapseRules {
         return hike && recording && leaseHeld;
     }
 
+    /** Volume keys get pressed in a pocket; they must not stop a hike recording. */
+    public static boolean swallowsKey(int keyCode, boolean recordingHike) {
+        return recordingHike && (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
+                || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN);
+    }
+
     /** Stays safely under the 4 GB MP4 limit of the platform recorder. */
     static final long MAX_PART_BYTES = 3_500_000_000L;
 

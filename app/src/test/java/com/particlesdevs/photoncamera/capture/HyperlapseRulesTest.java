@@ -24,6 +24,13 @@ public class HyperlapseRulesTest {
         assertFalse(HyperlapseRules.survivesPause(false, true, true));
     }
 
+    @Test public void volumeKeysCannotStopAHikeRecording() {
+        assertTrue(HyperlapseRules.swallowsKey(android.view.KeyEvent.KEYCODE_VOLUME_UP, true));
+        assertTrue(HyperlapseRules.swallowsKey(android.view.KeyEvent.KEYCODE_VOLUME_DOWN, true));
+        assertFalse(HyperlapseRules.swallowsKey(android.view.KeyEvent.KEYCODE_VOLUME_DOWN, false));
+        assertFalse(HyperlapseRules.swallowsKey(android.view.KeyEvent.KEYCODE_CAMERA, true));
+    }
+
     @Test public void partsStayUnderFourGigabytes() {
         assertEquals(450_000_000L, HyperlapseRules.partBytes(true, 12_000_000, 300_000));
         assertEquals(8L << 20, HyperlapseRules.partBytes(true, 1_000_000, 10_000));

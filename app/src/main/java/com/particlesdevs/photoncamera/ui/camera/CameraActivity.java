@@ -925,6 +925,11 @@ public class CameraActivity extends BaseActivity {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.isLongPress()) hideScreenOff();
             return true;
         }
+        com.particlesdevs.photoncamera.capture.CaptureController hiking = PhotonCamera.getCaptureController();
+        if (hiking != null && com.particlesdevs.photoncamera.capture.HyperlapseRules.swallowsKey(
+                event.getKeyCode(), hiking.isRecordingHikeHyperlapse())) {
+            return true;
+        }
         if (dispatchCameraZoomKey(event, this::performCameraHardwareZoom)) {
             return true;
         }
