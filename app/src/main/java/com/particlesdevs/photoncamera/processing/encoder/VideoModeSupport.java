@@ -225,7 +225,7 @@ public final class VideoModeSupport {
                 ? new int[]{SLOW_MOTION_FALLBACK_FPS}
                 : new int[]{SLOW_MOTION_CAPTURE_FPS, SLOW_MOTION_FALLBACK_FPS};
         for (int rate : rates) {
-            for (Size preferred : slowMotionSizes(SLOW_MOTION_CAPTURE_FPS)) {
+            for (Size preferred : slowMotionSizes(rate)) {
                 for (HighSpeedRange range : advertised) {
                     if (preferred.equals(range.size()) && range.fixed()
                             && range.lowerFps() == rate) {

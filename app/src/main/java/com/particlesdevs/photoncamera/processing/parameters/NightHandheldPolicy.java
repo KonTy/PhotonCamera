@@ -324,6 +324,10 @@ public final class NightHandheldPolicy {
      * The viewfinder is at its gain and shutter limits, so the scene is darker than the metering
      * can express and matching the viewfinder would collect far too little light.
      */
+    public static boolean mayBrighten(double compensationStops, int manualEvSteps) {
+        return compensationStops >= 0 && manualEvSteps >= 0;
+    }
+
     public static boolean darkerThanMetering(long previewExposureNs, int previewIso, int analogIso) {
         return analogIso > 0 && previewIso >= analogIso * 0.8 && previewExposureNs >= 1_000_000_000L / 20;
     }

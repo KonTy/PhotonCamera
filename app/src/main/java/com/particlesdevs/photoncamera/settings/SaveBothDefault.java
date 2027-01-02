@@ -28,7 +28,10 @@ public final class SaveBothDefault {
         }
         editor.apply();
         SharedPreferences.Editor marked = settings.edit().putBoolean(MARKER, true);
-        if (settings.contains(KEY)) marked.putString(KEY, "1");
+        // A size that only exists as RAW keeps its format.
+        if (settings.contains(KEY)
+                && !settings.getString("pref_photo_resolution_key", "").startsWith("max"))
+            marked.putString(KEY, "1");
         marked.apply();
     }
 

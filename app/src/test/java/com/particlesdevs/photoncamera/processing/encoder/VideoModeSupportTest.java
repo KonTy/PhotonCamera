@@ -247,4 +247,12 @@ public class VideoModeSupportTest {
         org.junit.Assert.assertFalse(VideoModeSupport.halHfrBroken("pineapple", "Pixel"));
         org.junit.Assert.assertEquals(VideoModeSupport.offered(120), VideoModeSupport.offered(240));
     }
+
+    @Test public void the120FallbackTriesTheSizesListedFor120() {
+        when(streams.getHighSpeedVideoSizes()).thenReturn(new Size[]{uhd});
+        when(streams.getHighSpeedVideoFpsRangesFor(uhd)).thenReturn(new Range[]{new Range<>(120, 120)});
+        VideoModeSupport.SlowMotionCapability capability = VideoModeSupport.slowMotionCapability(camera);
+        assertTrue(capability.available());
+        assertEquals(120, capability.selected().lowerFps());
+    }
 }

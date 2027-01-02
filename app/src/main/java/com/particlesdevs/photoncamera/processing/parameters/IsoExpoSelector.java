@@ -285,6 +285,9 @@ public class IsoExpoSelector {
 
         if (!useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
                 && currentManExp == 0 && currentManISO == 0 && captureController != null
+                && NightHandheldPolicy.mayBrighten(PhotonCamera.getSettings().exposureCompensation,
+                        captureController.getParamController() == null
+                                ? 0 : captureController.getParamController().EV)
                 && NightHandheldPolicy.darkerThanMetering(captureController.mPreviewExposureTime,
                         captureController.mPreviewIso, getISOAnalog())
                 && NightHandheldPolicy.gyroRmsDps() <= NightHandheldPolicy.STEADY_DPS

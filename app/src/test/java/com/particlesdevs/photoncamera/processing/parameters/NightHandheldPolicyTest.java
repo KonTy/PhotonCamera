@@ -196,4 +196,10 @@ public class NightHandheldPolicyTest {
         assertFalse(NightHandheldPolicy.darkerThanMetering(66_000_000L, 3200, 9100));
         assertFalse(NightHandheldPolicy.darkerThanMetering(10_000_000L, 9052, 9100));
     }
+
+    @Test public void aChosenDarkerExposureIsNotBrightened() {
+        assertTrue(NightHandheldPolicy.mayBrighten(0, 0));
+        assertFalse(NightHandheldPolicy.mayBrighten(-0.5, 0));
+        assertFalse(NightHandheldPolicy.mayBrighten(0, -3));
+    }
 }

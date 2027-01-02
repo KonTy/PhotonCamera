@@ -1010,7 +1010,10 @@ public class PreferenceKeys {
             if (v > 0) return v;
         } catch (NumberFormatException ignored) {
         }
-        int fps = com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(getFpsMode());
+        // An exact recording carries its own rate and colour; the menu values are stale then.
+        boolean exact = isVideoLab() && !isVideoLabSlowMotion();
+        int fps = exact ? Integer.parseInt(getVideoLabFps())
+                : com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(getFpsMode());
         int w = 1920, h = 1080;
         try {
             String[] wh = getVideoResolution().split("x");
@@ -1020,7 +1023,9 @@ public class PreferenceKeys {
         }
         if (isVideoApv() && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable())
             return com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.apvAutoBitrateMbps(w, h, fps);
-        return com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.autoBitrateMbps(w, h, fps, isVideoHevc(), isVideoHevc() && isVideoHdr());
+        boolean hdr = exact ? com.particlesdevs.photoncamera.processing.encoder.VideoRules.hdr(getVideoLabColor())
+                : isVideoHdr();
+        return com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.autoBitrateMbps(w, h, fps, isVideoHevc(), isVideoHevc() && hdr);
     }
 
 
