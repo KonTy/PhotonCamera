@@ -2441,7 +2441,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             superSteady = !qualification && !hyperlapse && PreferenceKeys.isSuperSteady();
             if (hyperlapse && PreferenceKeys.isSuperSteady())
                 throw new IllegalArgumentException("Hyperlapse and Super Steady are mutually exclusive");
-            screenOffRecordOnly = !qualification && !superSteady
+            screenOffRecordOnly = !qualification && !superSteady && !hyperlapse
                     && owner.screenOffRecordingRequested
                     && PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO;
             boolean slowMotion = trial == null && PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoLabSlowMotion();
