@@ -326,9 +326,13 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     private boolean recallMode(String id, SavedCameraMode workingCopy) {
-        if (workingCopy == null && busyForNow()) {
-            mModePicker.postDelayed(() -> { if (!mDestroyed) recallMode(id, null); }, 150);
-            return true;
+        if (workingCopy == null) {
+            // A preset tap: it replaces whatever was still waiting.
+            holdReturn().cancel();
+            String key = "saved:" + id;
+            pendingSwitch().cancelOthers(key);
+            if (busyForNow() && pendingSwitch().retryLater(key,
+                    () -> { if (!mDestroyed) recallMode(id, null); })) return true;
         }
         if (!allowModeManagement()) return false;
         CaptureController camera = cameraFragment.captureController;
@@ -955,35 +959,45 @@ public class CameraUIViewImpl implements CameraUIView {
     @Override
     public void cancelHoldVideo() {
         // Stops a bound hold recording before pause retention can leave it without a release owner.
-        mHoldFromPhoto = false;
-        cancelPendingModeSwitch();
         releaseHold();
+        mHoldFromPhoto = false;
+        holdReturn().cancel();
+        pendingSwitch().cancel();
     }
 
-    private static final long MODE_SWITCH_WAIT_MS = 6000L;
     private static final long MODE_BUSY_WAIT_MS = 60000L;
     private String mDefaultsOnlyModeId;
     private boolean mHoldFromPhoto;
-    private String mPendingModeId;
-    private long mPendingModeDeadline;
-    private Runnable mPendingModeSwitch;
+    // Created on first use; read through the accessors below.
+    private DeferredAction mPendingSwitchAction, mHoldReturnAction;
+
+    /** The one mode or preset tap waiting for the camera; the latest one wins. */
+    private DeferredAction pendingSwitch() {
+        if (mPendingSwitchAction == null) mPendingSwitchAction = deferred();
+        return mPendingSwitchAction;
+    }
+
+    /** The way back to Photo after a hold recording. */
+    private DeferredAction holdReturn() {
+        if (mHoldReturnAction == null) mHoldReturnAction = deferred();
+        return mHoldReturnAction;
+    }
+
+    private DeferredAction deferred() {
+        return new DeferredAction(new DeferredAction.Host() {
+            @Override public long now() { return android.os.SystemClock.uptimeMillis(); }
+            @Override public void postDelayed(Runnable r, long delayMillis) {
+                mShutterButton.postDelayed(r, delayMillis);
+            }
+            @Override public void remove(Runnable r) { mShutterButton.removeCallbacks(r); }
+        }, MODE_BUSY_WAIT_MS);
+    }
 
     /** Retries a mode switch once the camera is free, instead of failing it. False when out of time. */
     private boolean deferModeSwitch(String id, CameraMode mode, long request) {
-        long now = android.os.SystemClock.uptimeMillis();
-        if (!id.equals(mPendingModeId)) {
-            mPendingModeId = id;
-            mPendingModeDeadline = now + MODE_BUSY_WAIT_MS;
-        } else if (now >= mPendingModeDeadline) {
-            mPendingModeId = null;
-            return false;
-        }
-        mShutterButton.removeCallbacks(mPendingModeSwitch);
-        mPendingModeSwitch = () -> {
-            if (!mDestroyed && id.equals(mPendingModeId)) switchToMode(id, mode, request);
-        };
-        mShutterButton.postDelayed(mPendingModeSwitch, 150);
-        return true;
+        return pendingSwitch().retryLater(id, () -> {
+            if (!mDestroyed) switchToMode(id, mode, request);
+        });
     }
 
     /** Saving or reopening the camera: it frees itself, so a mode tap waits instead of failing. */
@@ -1003,30 +1017,31 @@ public class CameraUIViewImpl implements CameraUIView {
         mModePicker.post(() -> { if (!mDestroyed) selectCaptureMode(id); });
     }
 
-    private void cancelPendingModeSwitch() {
-        mPendingModeId = null;
-        if (mPendingModeSwitch != null) mShutterButton.removeCallbacks(mPendingModeSwitch);
-    }
-
     /** A hold borrowed Video from Photo; go back once the clip has been closed. */
     private void returnFromHoldVideo() {
         if (!mHoldFromPhoto) return;
         mHoldFromPhoto = false;
-        long deadline = android.os.SystemClock.uptimeMillis() + MODE_SWITCH_WAIT_MS;
-        mShutterButton.post(new Runnable() {
-            @Override public void run() {
-                CaptureController camera = cameraFragment.captureController;
-                if (mDestroyed || camera == null) return;
-                // A quick release can land while Video is still being set up.
-                boolean waiting = sessionMode() != CameraMode.VIDEO || captureOwnsModeChanges()
-                        || !camera.canEditCaptureConfiguration();
-                if (waiting && android.os.SystemClock.uptimeMillis() < deadline) {
-                    mShutterButton.postDelayed(this, 150);
-                } else if (!waiting) {
-                    selectCaptureMode(CaptureModeIds.PHOTO);
-                }
-            }
-        });
+        String videoId = QuickModeOrder.idFor(CameraMode.VIDEO);
+        if (pendingSwitch().pending(videoId)) {
+            // Let go before Video could open: stay in Photo.
+            pendingSwitch().cancel();
+            restoreModePickerSelection();
+            return;
+        }
+        // Posted, so that pausing the camera can still take it back.
+        holdReturn().retryLater(CaptureModeIds.PHOTO, this::returnToPhotoWhenIdle);
+    }
+
+    private void returnToPhotoWhenIdle() {
+        CaptureController camera = cameraFragment.captureController;
+        if (mDestroyed || camera == null) return;
+        // A quick release can land while Video is still being set up.
+        if (sessionMode() != CameraMode.VIDEO || captureOwnsModeChanges()
+                || !camera.canEditCaptureConfiguration()) {
+            holdReturn().retryLater(CaptureModeIds.PHOTO, this::returnToPhotoWhenIdle);
+        } else {
+            selectCaptureMode(CaptureModeIds.PHOTO);
+        }
     }
 
     /** Release ends the recording this press admitted, matched by attempt generation; nothing else. */
@@ -1247,7 +1262,9 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     private boolean switchToMode(String id, CameraMode cameraMode, long request) {
-        if (mPendingModeId != null && !mPendingModeId.equals(id)) cancelPendingModeSwitch();
+        pendingSwitch().cancelOthers(id);
+        // Choosing another mode overrides the way back from a hold recording.
+        if (!QuickModeOrder.idFor(CameraMode.VIDEO).equals(id)) holdReturn().cancel();
         if (externalImageCaptureSession()) {
             restoreModePickerSelection();
             return false;
@@ -1307,7 +1324,7 @@ public class CameraUIViewImpl implements CameraUIView {
                     CaptureController camera = cameraFragment.captureController;
                     if (camera != null && !camera.canEditCaptureConfiguration()
                             && deferModeSwitch(id, cameraMode, request)) return true;
-                    mPendingModeId = null;
+                    pendingSwitch().cancel();
                     // if recalling fails, still switch to the mode that was asked for
                     if (recallMode(id, remembered)) return true;
                 }
@@ -1388,7 +1405,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 Log.w(TAG, "MODE_PICKER result request=" + request + " result=REJECT_UNAVAILABLE");
                 return false;
             }
-            mPendingModeId = null;
+            pendingSwitch().cancel();
             mDefaultsOnlyModeId = null;
             mSelectedSavedMode = null;
             if (mSavedModes != null) mSavedModes.selectedPreset(null);
