@@ -53,9 +53,9 @@ def health(where):
     for name in ('driver', 'app'):
         before, after = old.get(name, {}).get('pid'), now.get(name, {}).get('pid')
         if before and before != after and not (name == 'app' and where == 'restart'):
-            detail = sh('logcat -d -b crash | grep -E "Fatal signal|Exception|>>>|#0[0-2] pc" | tail -6 | cut -c1-200')
+            detail = sh('logcat -d -b crash | grep -E -A40 "FATAL EXCEPTION|Fatal signal" | cut -c20-220 | head -60')
             events.append(dict(kind=f'{name} died', where=where, trail=list(trail), detail=detail))
-            print(f'CRASH {name} during {where}: {detail[-240:]}', flush=True)
+            print(f'CRASH {name} during {where}:\n{detail}', flush=True)
             sh('logcat -c -b crash')
             time.sleep(4)
     if not now['front']:

@@ -728,6 +728,11 @@ public class CameraFragment extends Fragment {
         CaptureController camera = captureController;
         if (camera == null || cameraFragmentBinding == null || cameraFragmentViewModel == null
                 || cameraFragmentViewModel.getCameraFragmentModel() == null) return;
+        // Camera open callbacks and model changes also arrive on background threads.
+        if (!android.os.Looper.getMainLooper().isCurrentThread()) {
+            cameraFragmentBinding.auxButtonsContainer.post(this::updateLensHighlight);
+            return;
+        }
         boolean follow = camera.isVideoLogicalActive() || camera.mIsRecordingVideo;
         cameraFragmentBinding.auxButtonsContainer.followZoom(
                 cameraFragmentViewModel.getCameraFragmentModel().getZoomRatio(),
