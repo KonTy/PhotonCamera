@@ -2750,6 +2750,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         /** Set while "process while recording" rolls the recording over into 5 minute segments. */
         String lapseSession;
         int lapseSegment;
+        /** Parts are rendered while recording; otherwise they only exist to stay under 4 GB. */
+        boolean lapseLive;
         long lapseSegmentStartUs;
         File lapseNextFile;
         final List<SuperSteadyFrameTiming> superSteadyFrames = new ArrayList<>();
@@ -4533,7 +4535,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             File unused = attempt.lapseNextFile;
             attempt.lapseNextFile = null;
             if (unused != null && unused.length() == 0) unused.delete();
-            if (!renderGyro.isEmpty()) {
+            if (!renderGyro.isEmpty() && HyperlapseRules.parted(attempt.lapseLive, attempt.lapseSegment)) {
                 long endUs = renderGyro.isEmpty() ? 0 : renderGyro.get(renderGyro.size() - 1).timestampUs();
                 renderGyro = LapseSegments.slice(renderGyro, attempt.lapseSegmentStartUs,
                         Math.max(endUs, attempt.lapseSegmentStartUs + 1));
@@ -4542,6 +4544,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (renderHyperlapse) {
             try {
                 boolean enqueued = attempt.lapseSession != null
+                        && HyperlapseRules.parted(attempt.lapseLive, attempt.lapseSegment)
                         ? enqueueHyperlapse(attempt.output.toPath(), attempt.input.hyperlapseSpec, renderGyro,
                                 attempt.lapseSession, attempt.lapseSegment, true)
                         : enqueueHyperlapse(attempt.output.toPath(), attempt.input.hyperlapseSpec, renderGyro);
@@ -15823,10 +15826,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         } else {
             if (input.hyperlapse && input.hyperlapseSpec != null) {
                 // No length cap: recording ends on stop, low storage or low battery.
-                if (PreferenceKeys.isLapseProcessWhileRecording() && !usesPrivateVideoOutput(input)) {
+                if (!usesPrivateVideoOutput(input)) {
                     attempt.lapseSession = UUID.randomUUID().toString().substring(0, 8);
+                    attempt.lapseLive = HyperlapseRules.livePartsWanted(input.hike,
+                            PreferenceKeys.isLapseProcessWhileRecording());
                     // setNextOutputFile only rolls over on the file-size limit, never on the duration limit.
-                    mMediaRecorder.setMaxFileSize(Math.max(8L << 20, bitrateBps / 8L * lapseSegmentMs() / 1000L));
+                    mMediaRecorder.setMaxFileSize(HyperlapseRules.partBytes(
+                            attempt.lapseLive, bitrateBps, lapseSegmentMs()));
                 }
             } else if (input.superSteady && input.superSteadySpec != null)
                 mMediaRecorder.setMaxDuration(
@@ -16087,6 +16093,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (attempt != null && mr == attempt.recorder && attempt.lapseSession != null
                     && what == MediaRecorder.MEDIA_RECORDER_INFO_NEXT_OUTPUT_FILE_STARTED) {
                 rolloverLapseSegment(attempt);
+            } else if (attempt != null && mr == attempt.recorder && attempt.lapseSession != null
+                    && what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_APPROACHING) {
+                // Queuing the next file can have failed earlier; without one the take would end here.
+                if (attempt.lapseNextFile == null) armNextLapseSegment(attempt);
             } else if (attempt != null && mr == attempt.recorder
                     && (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED
                     || what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED)

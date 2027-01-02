@@ -8,4 +8,23 @@ public final class HyperlapseRules {
     public static boolean renders(boolean hyperlapse, boolean recorderStopped) {
         return hyperlapse && recorderStopped;
     }
+
+    /** Stays safely under the 4 GB MP4 limit of the platform recorder. */
+    static final long MAX_PART_BYTES = 3_500_000_000L;
+
+    /** Hike speeds always render in parts; the others only when the setting asks. */
+    public static boolean livePartsWanted(boolean hike, boolean processWhileRecording) {
+        return hike || processWhileRecording;
+    }
+
+    /** File size at which the recorder rolls over to the next part. */
+    public static long partBytes(boolean live, long bitrateBps, long segmentMs) {
+        if (!live) return MAX_PART_BYTES;
+        return Math.min(MAX_PART_BYTES, Math.max(8L << 20, bitrateBps / 8L * segmentMs / 1000L));
+    }
+
+    /** Whether the take is handled as a session of parts rather than as one recording. */
+    public static boolean parted(boolean live, int finishedParts) {
+        return live || finishedParts > 0;
+    }
 }
