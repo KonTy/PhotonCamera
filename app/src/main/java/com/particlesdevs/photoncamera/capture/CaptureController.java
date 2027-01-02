@@ -11469,6 +11469,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             showToast("Still saving earlier photos. Try again in a moment.");
             return false;
         }
+        // A new focus run here would be reset when the shot in flight completes, losing this press.
+        if (isHiResPhoto() && (hiResSensorBusy() || mState == STATE_WAITING_LOCK
+                || mState == STATE_WAITING_PRECAPTURE || mState == STATE_WAITING_NON_PRECAPTURE)) {
+            synchronized (mVideoLock) {
+                queueHiResTap();
+            }
+            return true;
+        }
         if (isZslMode()) {
             captureStillPicture();
             return true;
@@ -11947,15 +11955,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         if (intervalTicket != 0 && intervalSaver != null) return;
-        if (intervalTicket == 0 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
-                && (PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes
-                || ultraHdrWanted())) {
-            if (mHiResSaver != null || mHiResRawShot != null || mHiResBracket != null || mHiResBracketBusy
-                    || mHiResFramesHeld.get() >= 2) {
-                // The sensor is still busy: remember the tap instead of dropping it.
-                if (mHiResTaps < 3) mHiResTaps++;
-                else showToast("Saving previous photo\u2026");
-                cameraEventsListener.onShutterFree();
+        if (isHiResPhoto()) {
+            if (hiResSensorBusy()) {
+                queueHiResTap();
                 return;
             }
             if (mImageReaderHiRes == null || !hiResWanted() || !captureHiResStill()) {
@@ -13599,6 +13601,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             new java.util.concurrent.atomic.AtomicInteger();
     private static final ExecutorService HIRES_BIN_QUEUE =
             java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private boolean isHiResPhoto() {
+        return intervalShot == 0 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
+                && (PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes
+                || ultraHdrWanted());
+    }
+
+    private boolean hiResSensorBusy() {
+        return mHiResSaver != null || mHiResRawShot != null || mHiResBracket != null
+                || mHiResBracketBusy || mHiResFramesHeld.get() >= 2;
+    }
+
+    /** Under mVideoLock: remember a press the sensor cannot take yet instead of dropping it. */
+    private void queueHiResTap() {
+        if (mHiResTaps < 3) mHiResTaps++;
+        else showToast("Saving previous photo\u2026");
+        cameraEventsListener.onShutterFree();
+    }
 
     /** Under mVideoLock: the sensor mode these presses were for is gone. */
     private void dropQueuedHiResTaps() {

@@ -37,7 +37,7 @@ def clean_case(before,problems,notes):
     return []
 def crash_lines():
     """Crashes of any buffer and save or recorder errors since the last logcat clear."""
-    return sh(f"logcat -d -b main,crash | grep -E '{PROBLEM_LOG}' | tail -3 | cut -c1-220")
+    return sh(f"logcat -d -b main,crash adbd:S '*:V' | grep -E '{PROBLEM_LOG}' | tail -3 | cut -c1-220")
 def centre(box): return (box[0]+box[2])//2,(box[1]+box[3])//2
 def tap(box,wait=0.0):
     x,y=centre(box); sh(f'input tap {x} {y}'); time.sleep(wait)
@@ -136,7 +136,7 @@ def record(case,seconds=8,want_fps=None,audio=True,during=None,inspect=None):
     for i in range(20):
         time.sleep(2); new={f for f in files()-before if f.endswith('.mp4') and not f.startswith('.')}
         if new and 'Record video' in ui(): break
-    log=sh(f'logcat -d -T "{start}" | grep -E "FATAL EXCEPTION|ANR in {PKG}|RecordingHealth|recorder failed|Recording failed|VIDEO_.*FAIL|PhotonUserMsg" | cut -c20-220 | tail -4')
+    log=sh(f'logcat -d -T "{start}" adbd:S "*:V" | grep -E "FATAL EXCEPTION|ANR in {PKG}|RecordingHealth|recorder failed|Recording failed|VIDEO_.*FAIL|PhotonUserMsg" | cut -c20-220 | tail -4')
     if not new: return dict(chips=shown),['NO FILE '+log]
     name=sorted(new)[-1]; UI['adb']('pull',f'{CAM}/{name}',f'{D}/{name}')
     info,problems=analyze(name,want_fps,seconds,audio); info['file']=name; info['chips']=shown
@@ -197,7 +197,7 @@ def photo(case,wait=14):
     for i in range(int(wait*2)):
         time.sleep(2); new={f for f in files()-before if f.lower().endswith(('.jpg','.dng','.heic')) and not f.startswith('.')}
         if new: time.sleep(5); new={f for f in files()-before if f.lower().endswith(('.jpg','.dng','.heic')) and not f.startswith('.')}; break
-    log=sh(f'logcat -d -T "{start}" | grep -E "FATAL EXCEPTION|ANR in {PKG}|ImageSavingError|timed out|PhotonUserMsg" | cut -c20-220 | tail -4')
+    log=sh(f'logcat -d -T "{start}" adbd:S "*:V" | grep -E "FATAL EXCEPTION|ANR in {PKG}|ImageSavingError|timed out|PhotonUserMsg" | cut -c20-220 | tail -4')
     if not new: return dict(chips=shown),['NO PHOTO '+log]
     for name in new:
         prev=None
