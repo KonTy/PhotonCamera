@@ -5,6 +5,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TimelapseRulesTest {
+    @Test public void sequencesNeverUseTheHiResOutput() {
+        org.junit.Assert.assertTrue(TimelapseRules.singleShot(1));
+        org.junit.Assert.assertFalse(TimelapseRules.singleShot(2));
+        org.junit.Assert.assertFalse(TimelapseRules.singleShot(120));
+    }
+
     @Test public void unsetSequenceGetsADefaultLength() {
         assertEquals(120, TimelapseRules.frameCount(1));
         assertEquals(2, TimelapseRules.frameCount(2));

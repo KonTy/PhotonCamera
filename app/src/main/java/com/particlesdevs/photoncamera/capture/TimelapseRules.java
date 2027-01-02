@@ -12,6 +12,11 @@ public final class TimelapseRules {
 
     private TimelapseRules() {}
 
+    /** Only a single shot may use the hi-res output; it replaces the streams sequences capture from. */
+    public static boolean singleShot(int sequenceCount) {
+        return sequenceCount <= 1;
+    }
+
     /** A movie needs a sequence; an unset (single shot) count gets the default length. */
     public static int frameCount(int configured) {
         return configured < TimelapseCaptureSpec.MIN_FRAMES ? DEFAULT_FRAMES : configured;

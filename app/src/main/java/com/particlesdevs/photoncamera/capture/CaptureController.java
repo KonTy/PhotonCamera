@@ -13344,6 +13344,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private boolean hiResWanted() {
+        // A hi-res output replaces the streams that sequence shots are taken from.
+        if (!TimelapseRules.singleShot(PreferenceKeys.getIntervalCaptureCount())) return false;
         if (ultraHdrWanted()) return true;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;
         if (PhotonCamera.getSettings().selectedMode != CameraMode.PHOTO) return false;
@@ -13580,7 +13582,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             java.util.concurrent.Executors.newSingleThreadExecutor();
 
     private boolean isHiResPhoto() {
-        return intervalShot == 0 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
+        return intervalShot == 0 && TimelapseRules.singleShot(PreferenceKeys.getIntervalCaptureCount())
+                && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
                 && (PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes
                 || ultraHdrWanted());
     }
