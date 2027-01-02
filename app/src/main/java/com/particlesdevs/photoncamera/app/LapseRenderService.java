@@ -11,7 +11,10 @@ import android.media.MediaMetadataRetriever;
 import android.media.MediaScannerConnection;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
 
 import androidx.core.app.NotificationCompat;
 
@@ -39,7 +42,7 @@ public final class LapseRenderService extends Service {
     private static final int NOTIFICATION_ID = 27213;
     private static final long MIN_FREE_BYTES =
             com.particlesdevs.photoncamera.capture.HyperlapseRecordingGuard.RENDER_MIN_FREE_BYTES;
-    private static volatile boolean running;
+    private static final LapseDrainGate gate = new LapseDrainGate();
 
     /** Sources live in DCIM/Camera; MediaProvider refuses non-media files there, so the tiny .lapse sidecars stay app-private. */
     public static Path sourceDir() {
@@ -87,7 +90,7 @@ public final class LapseRenderService extends Service {
     }
 
     public static void start(Context context) {
-        if (running) return;
+        if (!gate.request()) return;
         try {
             context.startForegroundService(new Intent(context, LapseRenderService.class));
         } catch (RuntimeException error) {
@@ -139,8 +142,7 @@ public final class LapseRenderService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (running) return START_NOT_STICKY;
-        running = true;
+        if (!gate.begin()) return START_NOT_STICKY;
         NotificationManager saved = getSystemService(NotificationManager.class);
         if (saved != null) saved.cancel(NOTIFICATION_ID + 1);
         try {
@@ -153,21 +155,37 @@ public final class LapseRenderService extends Service {
             }
         } catch (RuntimeException error) {
             Log.e(TAG, "Lapse render foreground promotion failed", error);
-            running = false;
+            gate.abandon();
             stopSelf();
             return START_NOT_STICKY;
         }
+        startWorker();
+        return START_NOT_STICKY;
+    }
+
+    private void startWorker() {
         Thread worker = new Thread(() -> {
+            PowerManager.WakeLock awake = null;
             try {
+                // Keeps rendering with the screen off instead of stalling in suspend.
+                awake = getSystemService(PowerManager.class)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhotonCamera:lapseRender");
+                awake.acquire(6L * 60 * 60_000);
                 drain();
             } finally {
-                running = false;
-                stopForeground(STOP_FOREGROUND_REMOVE);
-                stopSelf();
+                if (awake != null && awake.isHeld()) awake.release();
+                // On the main thread, so no start request can slip in between the check and the stop.
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (gate.again()) {
+                        startWorker();
+                    } else {
+                        stopForeground(STOP_FOREGROUND_REMOVE);
+                        stopSelf();
+                    }
+                });
             }
         }, "lapse-render");
         worker.start();
-        return START_NOT_STICKY;
     }
 
     private void drain() {
